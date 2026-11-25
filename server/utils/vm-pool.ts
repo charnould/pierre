@@ -11,32 +11,28 @@ import {
 import { resolve } from 'node:path'
 
 import type { Subprocess } from 'bun'
-import { $ } from 'bun'
 
-import { datastorePaths, resolvePathWithin, SMOLVM_BIN } from './paths'
+import { datastorePaths, resolvePathWithin } from './paths'
 import { PiRpcClient } from './pi-rpc'
-import { readAi } from './providers'
 import {
+  createSmolvmMachine,
   emptyDirectory,
   getSmolmachinePath,
   type HotPoolVm,
+  listSmolvmMachines,
   providerFingerprint,
-  smolvmBlockIoArgs,
+  removeSmolvmMachine,
+  type SmolvmMachineInfo,
   spawnPiProcess,
-  vmResources,
-  withVmCreationSlot
+  startSmolvmMachine,
+  stopSmolvmMachine,
+  vmResources
 } from './smolvm'
 
 export const POOL_PREFIX = 'pierre-pool-'
 const DEFAULT_POOL_SIZE = 4
 const POOL_FINGERPRINT_VERSION = 'hot-v1'
 const HASH_CHUNK_BYTES = 1024 * 1024
-
-type PoolMachineInfo = {
-  name: string
-  state: string
-  labels: Record<string, string>
-}
 
 export type WarmPiResult = {
   piProcess: Subprocess<'pipe', 'pipe', 'inherit'> | null
@@ -49,7 +45,7 @@ export type VmPoolDependencies = {
   poolSize: () => number
   slotsRoot: () => string
   fingerprint: () => string
-  listMachines: () => Promise<PoolMachineInfo[]>
+  listMachines: () => Promise<SmolvmMachineInfo[]>
   createMachine: (
     name: string,
     slotKnowledgePath: string,
@@ -135,25 +131,8 @@ function parsePoolIndex(name: string): number {
   return Number.isSafeInteger(suffix) && suffix >= 0 ? suffix : Number.MAX_SAFE_INTEGER
 }
 
-async function listPoolMachines(): Promise<PoolMachineInfo[]> {
-  try {
-    const raw = await $`${SMOLVM_BIN} machine ls --json`.json()
-    const machines = Array.isArray(raw) ? raw : (raw?.machines ?? [])
-    return machines
-      .filter(
-        (m: { name?: unknown }) => typeof m.name === 'string' && m.name.startsWith(POOL_PREFIX)
-      )
-      .map((m: { name: string; state?: unknown; labels?: unknown }) => ({
-        name: m.name,
-        state: typeof m.state === 'string' ? m.state : '',
-        labels:
-          m.labels && typeof m.labels === 'object' && !Array.isArray(m.labels)
-            ? (m.labels as Record<string, string>)
-            : {}
-      }))
-  } catch {
-    return []
-  }
+async function listPoolMachines(): Promise<SmolvmMachineInfo[]> {
+  return (await listSmolvmMachines()).filter((m) => m.name.startsWith(POOL_PREFIX))
 }
 
 async function defaultCreateMachine(
@@ -165,37 +144,14 @@ async function defaultCreateMachine(
   mkdirSync(slotKnowledgePath, { recursive: true })
   mkdirSync(slotWorkPath, { recursive: true })
   const { cpus, memoryMiB } = vmResources()
-  const result = await withVmCreationSlot(
-    () =>
-      $`${SMOLVM_BIN} machine create --net --net-backend virtio-net ${smolvmBlockIoArgs()} --from ${getSmolmachinePath()} --name ${name} --cpus ${cpus} --mem ${memoryMiB} --label pierre-role=pool --label ${`pierre-pool-fp=${fp}`} -v ${slotKnowledgePath}:/knowledge:ro -v ${slotWorkPath}:/work`.nothrow(),
-    'low'
-  )
-  if (result.exitCode !== 0) {
-    throw new Error(
-      result.stderr.toString().trim() ||
-        `Failed to create pool VM ${name} (exit ${result.exitCode})`
-    )
-  }
-}
-
-async function defaultStartMachine(name: string): Promise<void> {
-  await withVmCreationSlot(async () => {
-    await $`${SMOLVM_BIN} machine start --name ${name}`.quiet()
-  }, 'low')
-}
-
-async function defaultStopMachine(name: string): Promise<void> {
-  await withVmCreationSlot(async () => {
-    await $`${SMOLVM_BIN} machine stop --name ${name}`.nothrow().quiet()
-  }, 'low')
-}
-
-async function defaultDeleteMachine(name: string): Promise<void> {
-  console.log(`[VM_POOL] Removing pool VM: ${name}`)
-  await withVmCreationSlot(async () => {
-    await $`${SMOLVM_BIN} machine stop --name ${name}`.nothrow().quiet()
-    await $`${SMOLVM_BIN} machine delete --name ${name} -f`.nothrow().quiet()
-  }, 'low')
+  await createSmolvmMachine({
+    name,
+    knowledgePath: slotKnowledgePath,
+    workspacePath: slotWorkPath,
+    cpus,
+    memoryMiB,
+    labels: { 'pierre-role': 'pool', 'pierre-pool-fp': fp }
+  })
 }
 
 async function defaultWarmPi(name: string): Promise<WarmPiResult> {
@@ -203,8 +159,7 @@ async function defaultWarmPi(name: string): Promise<WarmPiResult> {
   if (fp === null) {
     return { piProcess: null, piClient: null, providerFingerprint: null, thinkingLevel: null }
   }
-  const thinkingLevel = readAi().effort
-  const piProcess = spawnPiProcess(name, false)
+  const { piProcess, thinkingLevel } = spawnPiProcess(name, false)
   const piClient = new PiRpcClient(piProcess)
   try {
     await piClient.waitForReady()
@@ -235,9 +190,12 @@ const defaultVmPoolDependencies: VmPoolDependencies = {
   fingerprint: () => computePoolFingerprint(getSmolmachinePath(), vmResources(), poolSlotsRoot()),
   listMachines: listPoolMachines,
   createMachine: defaultCreateMachine,
-  startMachine: defaultStartMachine,
-  stopMachine: defaultStopMachine,
-  deleteMachine: defaultDeleteMachine,
+  startMachine: (name) => startSmolvmMachine(name, { quiet: true }),
+  stopMachine: stopSmolvmMachine,
+  deleteMachine: (name) => {
+    console.log(`[VM_POOL] Removing pool VM: ${name}`)
+    return removeSmolvmMachine(name)
+  },
   warmPi: defaultWarmPi,
   currentProviderFingerprint: providerFingerprint,
   emptySlot: defaultEmptySlot,

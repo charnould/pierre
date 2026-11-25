@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   linkSync,
@@ -8,7 +9,7 @@ import {
   rmSync,
   statSync
 } from 'node:fs'
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import type { Subprocess } from 'bun'
 import { $ } from 'bun'
@@ -18,7 +19,7 @@ import { datastorePaths, resolvePathWithin, SMOLMACHINE_PATH, SMOLVM_BIN } from 
 import { PiRpcClient } from './pi-rpc'
 import { type LlmType, type Providers, readAi, readProviders } from './providers'
 
-export type VmSlotPriority = 'high' | 'low'
+type VmSlotPriority = 'high' | 'low'
 
 export type HotPoolVm = {
   name: string
@@ -122,8 +123,154 @@ export function getSmolmachinePath(): string {
   return smolmachinePath
 }
 
-export function smolvmBlockIoArgs(): string[] {
+function smolvmBlockIoArgs(): string[] {
   return process.platform === 'linux' ? ['--block-io', 'async'] : []
+}
+
+const SMOLVM_DISK_TEMPLATES = ['storage-template.ext4', 'overlay-template.ext4'] as const
+
+/**
+ * Ensures smolvm's lazily decompressed ext4 disk templates are readable by per-VM isolated UIDs.
+ * Under root on Linux, smolvm 1.36.1 extracts `.ext4.zst` templates with mode 0600, which causes
+ * libkrun VMM subprocesses (uid 2000000+) to fail with `-22 (EINVAL)` on virtio-blk open.
+ * Returns `true` if at least one template's permissions were upgraded.
+ */
+export function ensureReadableSmolvmTemplates(smolvmBin: string = SMOLVM_BIN): boolean {
+  const resolvedBin = isAbsolute(smolvmBin) ? smolvmBin : Bun.which(smolvmBin)
+  if (!resolvedBin) return false
+  let runtimeDir: string
+  try {
+    runtimeDir = dirname(realpathSync(resolvedBin))
+  } catch {
+    return false
+  }
+  let fixed = false
+  for (const filename of SMOLVM_DISK_TEMPLATES) {
+    const filePath = join(runtimeDir, filename)
+    try {
+      const mode = statSync(filePath).mode & 0o777
+      if ((mode & 0o444) !== 0o444) {
+        chmodSync(filePath, mode | 0o444)
+        fixed = true
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn(`[SMOLVM] Failed to make disk template readable (${filePath}):`, error)
+      }
+    }
+  }
+  return fixed
+}
+
+export type SmolvmMachineInfo = {
+  name: string
+  state: string
+  labels: Record<string, string>
+}
+
+export type CreateSmolvmMachineInput = {
+  name: string
+  knowledgePath: string
+  workspacePath: string
+  cpus: number
+  memoryMiB: number
+  labels?: Record<string, string>
+}
+
+type StartMachineDeps = {
+  exec: (name: string, quiet: boolean) => Promise<{ exitCode: number; stderr: string }>
+  repairTemplates: () => boolean
+}
+
+const defaultStartMachineDeps: StartMachineDeps = {
+  exec: async (name, quiet) => {
+    const cmd = $`${SMOLVM_BIN} machine start --name ${name}`.nothrow()
+    const result = await (quiet ? cmd.quiet() : cmd)
+    return { exitCode: result.exitCode, stderr: result.stderr.toString().trim() }
+  },
+  repairTemplates: () => (process.platform === 'linux' ? ensureReadableSmolvmTemplates() : false)
+}
+
+export async function listSmolvmMachines(): Promise<SmolvmMachineInfo[]> {
+  try {
+    const raw = await $`${SMOLVM_BIN} machine ls --json`.json()
+    const machines = Array.isArray(raw) ? raw : (raw?.machines ?? [])
+    return machines
+      .filter((m: { name?: unknown }) => typeof m.name === 'string')
+      .map((m: { name: string; state?: unknown; labels?: unknown }) => ({
+        name: m.name,
+        state: typeof m.state === 'string' ? m.state : '',
+        labels:
+          m.labels && typeof m.labels === 'object' && !Array.isArray(m.labels)
+            ? (m.labels as Record<string, string>)
+            : {}
+      }))
+  } catch {
+    return []
+  }
+}
+
+/** Unlocked smolvm CLI primitives — callers must hold `withVmCreationSlot`. */
+const rawSmolvm = {
+  async create(input: CreateSmolvmMachineInput): Promise<void> {
+    const labelArgs = Object.entries(input.labels ?? {}).flatMap(([key, value]) => [
+      '--label',
+      `${key}=${value}`
+    ])
+    const result =
+      await $`${SMOLVM_BIN} machine create --net --net-backend virtio-net ${smolvmBlockIoArgs()} --from ${getSmolmachinePath()} --name ${input.name} --cpus ${input.cpus} --mem ${input.memoryMiB} ${labelArgs} --volume ${input.knowledgePath}:/knowledge:ro --volume ${input.workspacePath}:/work`.nothrow()
+    if (result.exitCode !== 0) {
+      throw new Error(
+        result.stderr.toString().trim() ||
+          `Failed to create VM ${input.name} (exit ${result.exitCode})`
+      )
+    }
+  },
+
+  async start(
+    name: string,
+    options?: { quiet?: boolean },
+    deps: StartMachineDeps = defaultStartMachineDeps
+  ): Promise<void> {
+    const quiet = options?.quiet === true
+    deps.repairTemplates()
+    for (let attempt = 0; ; attempt++) {
+      const result = await deps.exec(name, quiet)
+      if (result.exitCode === 0) return
+      // If `machine start` lazily extracted a 0600 template, fix perms and retry (up to once per template).
+      if (attempt < SMOLVM_DISK_TEMPLATES.length && deps.repairTemplates()) continue
+      throw new Error(result.stderr || `Failed to start VM ${name} (exit ${result.exitCode})`)
+    }
+  },
+
+  async stop(name: string): Promise<void> {
+    await $`${SMOLVM_BIN} machine stop --name ${name}`.nothrow().quiet()
+  },
+
+  async remove(name: string): Promise<void> {
+    await rawSmolvm.stop(name)
+    await $`${SMOLVM_BIN} machine delete --name ${name} -f`.nothrow().quiet()
+  }
+}
+
+export async function createSmolvmMachine(input: CreateSmolvmMachineInput): Promise<void> {
+  await withVmCreationSlot(() => rawSmolvm.create(input), 'low')
+}
+
+export async function startSmolvmMachine(
+  name: string,
+  options?: { quiet?: boolean },
+  deps: StartMachineDeps = defaultStartMachineDeps
+): Promise<void> {
+  await withVmCreationSlot(() => rawSmolvm.start(name, options, deps), 'low')
+}
+
+export async function stopSmolvmMachine(name: string): Promise<void> {
+  await withVmCreationSlot(() => rawSmolvm.stop(name), 'low')
+}
+
+export async function removeSmolvmMachine(name: string): Promise<void> {
+  await withVmCreationSlot(() => rawSmolvm.remove(name), 'low')
 }
 
 export function getKnowledgePath(configId: string): string {
@@ -246,7 +393,7 @@ export function buildPiCommand(
 export function spawnPiProcess(
   name: string,
   autonomous = false
-): Subprocess<'pipe', 'pipe', 'inherit'> {
+): { piProcess: Subprocess<'pipe', 'pipe', 'inherit'>; thinkingLevel: string } {
   const { provider, envArgs } = piLaunch()
   const ai = readAi()
   const piProcess = Bun.spawn(
@@ -268,7 +415,7 @@ export function spawnPiProcess(
     console.log(`[SMOLVM] Pi process exited with code ${code} for VM ${name}`)
   )
 
-  return piProcess
+  return { piProcess, thinkingLevel: ai.effort }
 }
 
 function isWithinCanonicalRoot(canonicalRoot: string, candidate: string): boolean {
@@ -397,8 +544,7 @@ export async function activateHotPoolVm(
     slot.piProcess?.kill()
   } catch {}
 
-  const thinkingLevel = readAi().effort
-  const piProcess = spawnPiProcess(slot.name, autonomous)
+  const { piProcess, thinkingLevel } = spawnPiProcess(slot.name, autonomous)
   const piClient = new PiRpcClient(piProcess)
   try {
     await piClient.waitForReady()
@@ -425,14 +571,31 @@ export async function activateHotPoolVm(
   }
 }
 
+type ColdInstanceDeps = {
+  create: (input: CreateSmolvmMachineInput) => Promise<void>
+  start: (name: string) => Promise<void>
+  spawn: (name: string, autonomous: boolean) => ReturnType<typeof spawnPiProcess>
+  remove: (name: string) => Promise<void>
+}
+
+const defaultColdInstanceDeps: ColdInstanceDeps = {
+  create: rawSmolvm.create,
+  start: rawSmolvm.start,
+  spawn: spawnPiProcess,
+  remove: rawSmolvm.remove
+}
+
 /**
  * Creates and starts a smolVM instance for a Pierre conversation (slow fallback path).
- * Used when the VM pool is empty.
+ * Used when the VM pool is empty. Rolls back the VM inside the same high-priority slot
+ * if start or spawn fails; `create` stays outside the rollback try so an "already exists"
+ * failure cannot delete a live VM.
  */
 export async function createPierreInstance(
   convId: string,
   configId: string,
-  autonomous = false
+  autonomous = false,
+  deps: ColdInstanceDeps = defaultColdInstanceDeps
 ): Promise<PierreInstance> {
   const name = convId
   const knowledgePath = getKnowledgePath(configId)
@@ -440,21 +603,19 @@ export async function createPierreInstance(
   const { cpus, memoryMiB } = vmResources()
   mkdirSync(workspacePath, { recursive: true })
 
-  await withVmCreationSlot(async () => {
-    await $`${SMOLVM_BIN} machine create --net --net-backend virtio-net ${smolvmBlockIoArgs()} --from ${getSmolmachinePath()} --volume ${knowledgePath}:/knowledge:ro --volume ${workspacePath}:/work --name ${name} --cpus ${cpus} --mem ${memoryMiB}`
-    await $`${SMOLVM_BIN} machine start --name ${name}`
+  const { piProcess, thinkingLevel } = await withVmCreationSlot(async () => {
+    await deps.create({ name, knowledgePath, workspacePath, cpus, memoryMiB })
+    try {
+      await deps.start(name)
+      return deps.spawn(name, autonomous)
+    } catch (error) {
+      await deps.remove(name).catch((cleanupError) => {
+        console.error(`[SMOLVM] Failed to clean up VM ${name}:`, cleanupError)
+      })
+      throw error
+    }
   }, 'high')
 
-  const thinkingLevel = readAi().effort
-  const piProcess = spawnPiProcess(name, autonomous)
   console.log(`[SMOLVM] VM ${name} ready — Pi RPC subprocess started`)
   return { name, knowledgePath, workspacePath, fromPool: false, piProcess, thinkingLevel }
-}
-
-/** Stops and deletes a non-pool conversation VM in background priority. */
-export async function destroyColdMachine(name: string): Promise<void> {
-  await withVmCreationSlot(async () => {
-    await $`${SMOLVM_BIN} machine stop --name ${name}`.nothrow().quiet()
-    await $`${SMOLVM_BIN} machine delete --name ${name} -f`.nothrow().quiet()
-  }, 'low')
 }
