@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 
 import type { NotificationsApi } from '@/features/activity/hooks/use-notifications'
 import { BulkEditor } from '@/features/bulk/components/BulkEditor'
@@ -12,6 +12,8 @@ import {
 } from '@/features/bulk/lib/sort-bulk-operations'
 import { ModuleGate } from '@/shared/components/ModuleGate'
 import { Spinner } from '@/shared/components/ui/spinner'
+import { authenticatedScopeKey } from '@/shared/lib/authenticated-scope'
+import { usePolledDirectory } from '@/shared/lib/use-polled-directory'
 import { cn } from '@/shared/lib/utils'
 import type { BulkOperationRecord, BulkOperationSummary } from '@/shared/types/bulk-operations'
 import type { Settings } from '@/shared/types/settings'
@@ -24,7 +26,6 @@ interface Props {
 }
 
 export function BulkOperationsView({ hidden, settings, userLogin, notifications }: Props) {
-  const [bulkOperations, setBulkOperations] = useState<BulkOperationSummary[]>([])
   const [selectedBulkOperationId, setSelectedBulkOperationId] = useState<string | null>(null)
   const [selectedBulkOperation, setSelectedBulkOperation] = useState<BulkOperationRecord | null>(
     null
@@ -38,6 +39,23 @@ export function BulkOperationsView({ hidden, settings, userLogin, notifications 
   )
   const detailRequest = useRef(0)
 
+  const editingBulkOperation = isCreatingBulkOperation || selectedBulkOperationId !== null
+  const showingBulkReports = reportsBulkOperationId !== null
+
+  const {
+    items: bulkOperations,
+    loading,
+    setItems: setBulkOperations
+  } = usePolledDirectory<BulkOperationSummary>({
+    scopeKey: authenticatedScopeKey(settings.url, userLogin),
+    enabled: !hidden && !editingBulkOperation && !showingBulkReports,
+    fetcher: async () => {
+      if (!settings.url || !window.api?.getBulkOperations) return null
+      const res = await window.api.getBulkOperations({ url: settings.url })
+      return res ? [...new Map(res.data.map((row) => [row.id, row])).values()] : null
+    }
+  })
+
   const normalizedBulkOperationQuery = bulkOperationQuery.trim().toLowerCase()
   const filteredBulkOperations = useMemo(() => {
     const rows = normalizedBulkOperationQuery
@@ -48,40 +66,8 @@ export function BulkOperationsView({ hidden, settings, userLogin, notifications 
     return sortBulkOperations(rows, bulkOperationSortKey)
   }, [bulkOperationSortKey, bulkOperations, normalizedBulkOperationQuery])
 
-  const editingBulkOperation = isCreatingBulkOperation || selectedBulkOperationId !== null
   const reportsBulkOperation =
     bulkOperations.find((row) => row.id === reportsBulkOperationId) ?? null
-  const showingBulkReports = reportsBulkOperationId !== null
-
-  const refreshBulkOperations = useCallback(async () => {
-    if (!settings.url || !window.api?.getBulkOperations) {
-      return
-    }
-    const res = await window.api.getBulkOperations({ url: settings.url })
-    if (!res) return
-    setBulkOperations([...new Map(res.data.map((row) => [row.id, row])).values()])
-  }, [settings.url])
-
-  useEffect(() => {
-    if (
-      hidden ||
-      editingBulkOperation ||
-      showingBulkReports ||
-      !settings.url ||
-      !window.api?.getBulkOperations
-    ) {
-      return
-    }
-    const url = settings.url
-    void window.api.getBulkOperations({ url }).then((res) => {
-      if (!res) return
-      setBulkOperations([...new Map(res.data.map((row) => [row.id, row])).values()])
-    })
-    const id = window.setInterval(() => {
-      void refreshBulkOperations()
-    }, 15_000)
-    return () => window.clearInterval(id)
-  }, [editingBulkOperation, hidden, refreshBulkOperations, settings.url, showingBulkReports])
 
   function closeBulkEditor() {
     detailRequest.current += 1
@@ -89,12 +75,10 @@ export function BulkOperationsView({ hidden, settings, userLogin, notifications 
     setSelectedBulkOperation(null)
     setLoadingBulkOperation(false)
     setIsCreatingBulkOperation(false)
-    void refreshBulkOperations()
   }
 
   function closeBulkReports() {
     setReportsBulkOperationId(null)
-    void refreshBulkOperations()
   }
 
   async function handleSelectBulkOperation(row: BulkOperationSummary) {
@@ -182,6 +166,7 @@ export function BulkOperationsView({ hidden, settings, userLogin, notifications 
           <BulkOperationsList
             url={settings.url ?? ''}
             bulkOperations={filteredBulkOperations}
+            loading={loading}
             query={bulkOperationQuery}
             normalizedQuery={normalizedBulkOperationQuery}
             onQueryChange={setBulkOperationQuery}

@@ -75,7 +75,10 @@ export function useFindInPage() {
     }
 
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      if (openRef.current) void window.api?.stopFindInPage?.('clearSelection')
+    }
   }, [])
 
   useEffect(() => {

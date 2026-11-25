@@ -24,7 +24,7 @@ interface DirectorySortOption<SortKey extends string> {
 
 interface Props<SortKey extends string> {
   title: string
-  countLabel: string
+  countLabel: string | null
   searchLabel: string
   query: string
   onQueryChange: (query: string) => void
@@ -71,10 +71,14 @@ export function DirectoryListChrome<SortKey extends string>({
     <header className="border-border bg-background sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-b py-2 ps-4 pe-2">
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
         <h2 className={cn('m-0', titleType)}>{title}</h2>
-        <span className={metaType} aria-hidden>
-          ·
-        </span>
-        <span className={cn(metaType, 'tabular-nums')}>{countLabel}</span>
+        {countLabel !== null ? (
+          <>
+            <span className={metaType} aria-hidden>
+              ·
+            </span>
+            <span className={cn(metaType, 'tabular-nums')}>{countLabel}</span>
+          </>
+        ) : null}
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">

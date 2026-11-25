@@ -8,7 +8,11 @@ import {
   type AutomationSortKey
 } from '@/features/automations/lib/sort-automations'
 import { CollaboratorAccessAvatars } from '@/shared/components/CollaboratorAccessAvatars'
-import { DirectoryList, DirectoryRow } from '@/shared/components/DirectoryList'
+import {
+  DirectoryList,
+  DirectoryListLoading,
+  DirectoryRow
+} from '@/shared/components/DirectoryList'
 import { DirectoryListChrome } from '@/shared/components/DirectoryListChrome'
 import { TableCellValue } from '@/shared/components/table/TableCellValue'
 import { Badge } from '@/shared/components/ui/badge'
@@ -142,6 +146,7 @@ function AutomationItem({
 
 interface AutomationsListProps {
   automations: Automation[]
+  loading?: boolean
   url?: string
   agentName: string
   query: string
@@ -159,6 +164,7 @@ interface AutomationsListProps {
 
 export function AutomationsList({
   automations,
+  loading = false,
   url,
   agentName,
   query,
@@ -175,7 +181,9 @@ export function AutomationsList({
 }: AutomationsListProps) {
   useOrgUsers(url)
 
-  const countLabel = `${automations.length} automatisation${automations.length === 1 ? '' : 's'}`
+  const countLabel = loading
+    ? null
+    : `${automations.length} automatisation${automations.length === 1 ? '' : 's'}`
 
   return (
     <section className="bg-background flex w-full min-w-0 flex-col [&:first-child>header]:border-t-0">
@@ -191,7 +199,9 @@ export function AutomationsList({
         onNew={onNewAutomation}
       />
       <div className="bg-background w-full min-w-0">
-        {automations.length === 0 && normalizedQuery ? (
+        {loading ? (
+          <DirectoryListLoading />
+        ) : automations.length === 0 && normalizedQuery ? (
           <Empty className="min-h-60">
             <EmptyHeader>
               <EmptyMedia variant="icon">
