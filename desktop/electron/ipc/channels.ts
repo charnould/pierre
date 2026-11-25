@@ -110,6 +110,7 @@ export const IpcChannel = {
     patch: 'patch-intake',
     delete: 'delete-intake',
     action: 'run-intake-action',
+    getLogo: 'get-intake-logo',
     exportZip: 'export-intake-zip',
     downloadFile: 'download-intake-file'
   },

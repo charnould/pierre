@@ -70,6 +70,7 @@ import type {
   CreateIntakePayload,
   DownloadIntakeFilePayload,
   ExportIntakeZipPayload,
+  GetIntakeLogoPayload,
   IntakeActionPayload,
   IntakeRecord,
   ListIntakesParams,
@@ -407,6 +408,7 @@ export interface DesktopApi {
   patchIntake: (params: PatchIntakePayload) => Promise<IpcDataResult<IntakeRecord>>
   deleteIntake: (params: IntakeActionPayload) => Promise<IpcDataResult<{ deleted: true }>>
   runIntakeAction: (params: RunIntakeActionPayload) => Promise<IpcDataResult<IntakeRecord>>
+  getIntakeLogo: (params: GetIntakeLogoPayload) => Promise<ArrayBuffer | null>
   exportIntakeZip: (params: ExportIntakeZipPayload) => Promise<BinaryDownloadResult | null>
   downloadIntakeFile: (params: DownloadIntakeFilePayload) => Promise<BinaryDownloadResult | null>
   getBulkOperations: (

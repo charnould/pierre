@@ -1,5 +1,7 @@
 import type Docxtemplater from 'docxtemplater'
 
+import { bytesToBase64 } from '@/shared/lib/base64'
+
 export const MAX_BULK_DOCX_BYTES = 1_000_000
 
 type DocxPart = Docxtemplater.DXT.Part
@@ -11,20 +13,6 @@ export type BulkDocxUpload = {
 }
 
 const identifier = /^[A-Za-z_][A-Za-z0-9_]*$/
-
-export function bytesToBase64(bytes: Uint8Array): string {
-  let binary = ''
-  const chunkSize = 0x8000
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
-  }
-  return btoa(binary)
-}
-
-export function base64ToBytes(value: string): Uint8Array {
-  const binary = atob(value)
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0))
-}
 
 export async function inspectBulkDocx(
   filename: string,

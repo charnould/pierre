@@ -406,3 +406,39 @@ export function IntakeSectionCards({
     </>
   )
 }
+
+function IntakeLogo({ src }: { src: string | null }) {
+  if (!src) return null
+  return (
+    <img
+      src={src}
+      alt=""
+      decoding="async"
+      className="h-16 w-auto max-w-full self-start object-contain"
+    />
+  )
+}
+
+export function IntakeFormHeader({
+  logoSrc,
+  description,
+  as = 'header'
+}: {
+  logoSrc: string | null
+  description?: string | null
+  as?: 'header' | 'div'
+}) {
+  const trimmed = description?.trim() || ''
+  if (!logoSrc && !trimmed) return null
+  const Wrapper = as
+  return (
+    <Wrapper className="flex flex-col gap-4">
+      <IntakeLogo src={logoSrc} />
+      {trimmed ? (
+        <p className="text-foreground font-serif text-base leading-6 text-pretty whitespace-pre-wrap">
+          {trimmed}
+        </p>
+      ) : null}
+    </Wrapper>
+  )
+}

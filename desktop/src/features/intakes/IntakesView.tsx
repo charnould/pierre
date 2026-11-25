@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react'
 
+import { IntakeCollaboratorDialog } from '@/features/intakes/components/IntakeCollaboratorDialog'
 import {
-  IntakeCollaboratorDialog,
   IntakeFormDialog,
   type SaveIntakePayload
 } from '@/features/intakes/components/IntakeFormDialog'
-import { IntakePreviewDialog } from '@/features/intakes/components/IntakePreviewDialog'
+import {
+  IntakePreviewDialog,
+  type IntakePreviewDraft,
+  remotePreviewLogo
+} from '@/features/intakes/components/IntakePreviewDialog'
 import { IntakesList } from '@/features/intakes/components/IntakesList'
 import { exportIntakeZipWithToast } from '@/features/intakes/lib/intake-downloads'
 import {
@@ -20,7 +24,7 @@ import { canManageCollaboratorResource } from '@/shared/lib/collaborator-access'
 import { ipcErrorMessage } from '@/shared/lib/ipc-error'
 import { usePolledDirectory } from '@/shared/lib/use-polled-directory'
 import { cn } from '@/shared/lib/utils'
-import type { IntakeConfig, IntakeLifecycleAction, IntakeRecord } from '@/shared/types/intakes'
+import type { IntakeLifecycleAction, IntakeRecord } from '@/shared/types/intakes'
 import type { IpcDataResult } from '@/shared/types/ipc'
 import type { Settings } from '@/shared/types/settings'
 
@@ -36,12 +40,6 @@ interface Props {
 
 type IntakeDialogState = { mode: 'create' } | { mode: 'edit'; intakeId: string } | null
 type ConfirmAction = { kind: IntakeMenuAction; intake: IntakeRecord }
-
-type PreviewState = {
-  name: string
-  description: string
-  config: IntakeConfig
-}
 
 type IntakeActionSpec = {
   fallbackError: string
@@ -134,7 +132,7 @@ export function IntakesView({
   const [sortKey, setSortKey] = useState<IntakeSortKey>('recent')
   const [dialog, setDialog] = useState<IntakeDialogState>(null)
   const [saving, setSaving] = useState(false)
-  const [preview, setPreview] = useState<PreviewState | null>(null)
+  const [preview, setPreview] = useState<IntakePreviewDraft | null>(null)
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null)
 
   const {
@@ -163,6 +161,12 @@ export function IntakesView({
   )
 
   const closeDialog = () => setDialog(null)
+  const openRecordPreview = (intake: IntakeRecord) =>
+    setPreview({
+      logo: remotePreviewLogo(intake),
+      name: intake.name,
+      config: intake.config
+    })
 
   async function runIntakeMutation(
     invoke: () => Promise<IpcDataResult<unknown>> | undefined,
@@ -291,13 +295,7 @@ export function IntakesView({
             selectedIntakeId={selectedIntake?.id ?? null}
             onSelectIntake={(intake) => setDialog({ mode: 'edit', intakeId: intake.id })}
             onNewIntake={() => setDialog({ mode: 'create' })}
-            onPreview={(intake) =>
-              setPreview({
-                name: intake.name,
-                description: intake.description,
-                config: intake.config
-              })
-            }
+            onPreview={openRecordPreview}
             onCopyLink={(intake) => void handleCopyLink(intake)}
             onExportZip={(intake) => void handleExportZip(intake)}
             onAction={handleAction}
@@ -325,7 +323,7 @@ export function IntakesView({
           open
           intake={selectedIntake}
           onClose={closeDialog}
-          onPreview={setPreview}
+          onPreview={openRecordPreview}
           onCopyLink={(intake) => void handleCopyLink(intake)}
           onExportZip={(intake) => void handleExportZip(intake)}
         />
@@ -335,9 +333,10 @@ export function IntakesView({
         <IntakePreviewDialog
           open
           onClose={() => setPreview(null)}
+          url={settings.url}
           organizationName={agentName}
+          logo={preview.logo}
           name={preview.name}
-          description={preview.description}
           config={preview.config}
         />
       ) : null}

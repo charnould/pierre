@@ -9,13 +9,14 @@ import {
   checkIntakeSubmitLimit,
   recordIntakePasswordFailure
 } from '../utils/intakes/rate-limit'
-import { get_active_intake_by_token, has_active_intake_token } from '../utils/intakes/store'
+import { get_active_intake_by_token, get_active_intake_logo_by_token } from '../utils/intakes/store'
 import { record_intake_submission } from '../utils/intakes/submissions'
 import { validateIntakeSubmission } from '../utils/intakes/submit'
 import { name } from '../utils/setup-store'
 import { speechReady } from '../utils/speech-runtime'
 import { emptyPage } from '../views/empty'
 import { intakePage } from '../views/intake'
+import { sendBinary } from './intakes'
 import { speechBodyLimit, transcribeSpeechRequest } from './speech'
 
 const SUBMIT_BODY_LIMIT = 26 * 1024 * 1024
@@ -39,6 +40,22 @@ publicIntake.get('/:token', (c) => {
       initialSubmissionId: crypto.randomUUID()
     })
   )
+})
+
+publicIntake.get('/:token/logo', (c) => {
+  const token = c.req.param('token')
+  const logo = get_active_intake_logo_by_token(token)
+  if (!logo) {
+    return c.body(null, 404)
+  }
+  const cacheControl =
+    c.req.query('v') === logo.version ? 'public, max-age=31536000, immutable' : 'no-store'
+  return sendBinary(c, logo.bytes, {
+    'content-type': 'image/png',
+    'cache-control': cacheControl,
+    'x-content-type-options': 'nosniff',
+    'x-robots-tag': 'noindex, nofollow'
+  })
 })
 
 publicIntake.post(
@@ -142,7 +159,7 @@ publicIntake.post(
 
 publicIntake.post('/:token/speech', speechBodyLimit, async (c) => {
   const token = c.req.param('token')
-  if (!has_active_intake_token(token)) {
+  if (!get_active_intake_by_token(token)) {
     return c.json({ error: { code: 'not_found', message: 'Collecte introuvable.' } }, 404)
   }
 

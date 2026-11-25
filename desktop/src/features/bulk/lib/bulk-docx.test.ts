@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test'
 
 import PizZip from 'pizzip'
 
-import { base64ToBytes, bytesToBase64, inspectBulkDocx, MAX_BULK_DOCX_BYTES } from './bulk-docx'
+import { base64ToBytes, bytesToBase64 } from '@/shared/lib/base64'
+
+import { inspectBulkDocx, MAX_BULK_DOCX_BYTES } from './bulk-docx'
 
 function docxWith(body: string): ArrayBuffer {
   const zip = new PizZip()

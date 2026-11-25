@@ -19,7 +19,7 @@ import {
 } from './knowledge'
 import { buildSubmissionActivityValues, notifyImmediateIntakeSubmission } from './notify'
 import { parseStoredIntakeConfig } from './schemas'
-import { getIntakeRowById, type IntakeDbRow } from './store'
+import { getIntakeRowById, INTAKE_META_COLUMNS, type IntakeDbRow } from './store'
 import { intakeBusinessColumns, quoteSqlIdent } from './table'
 
 export type RecordSubmissionResult = {
@@ -52,7 +52,7 @@ export function record_intake_submission(
   db.transaction(() => {
     const active = db
       .query<IntakeDbRow, [string, string]>(
-        `SELECT * FROM intakes
+        `SELECT ${INTAKE_META_COLUMNS} FROM intakes
          WHERE id = ? AND token = ? AND published_at IS NOT NULL AND closed_at IS NULL
          LIMIT 1`
       )

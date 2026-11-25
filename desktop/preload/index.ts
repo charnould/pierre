@@ -80,6 +80,7 @@ import type {
   CreateIntakePayload,
   DownloadIntakeFilePayload,
   ExportIntakeZipPayload,
+  GetIntakeLogoPayload,
   IntakeActionPayload,
   IntakeRecord,
   ListIntakesParams,
@@ -581,6 +582,8 @@ const desktopApi = {
     >,
   runIntakeAction: (params: RunIntakeActionPayload) =>
     ipcRenderer.invoke(IpcChannel.intakes.action, params) as Promise<IpcDataResult<IntakeRecord>>,
+  getIntakeLogo: (params: GetIntakeLogoPayload) =>
+    ipcRenderer.invoke(IpcChannel.intakes.getLogo, params) as Promise<ArrayBuffer | null>,
   exportIntakeZip: (params: ExportIntakeZipPayload) =>
     ipcRenderer.invoke(
       IpcChannel.intakes.exportZip,
