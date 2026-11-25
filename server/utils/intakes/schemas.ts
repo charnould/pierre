@@ -161,7 +161,8 @@ export const CreateIntakeBodySchema = z
     tableName: NonEmptyTrimmed,
     publishToKnowledge: z.boolean().optional().default(false),
     mentions: z.array(NonEmptyTrimmed).optional().default([]),
-    config: IntakeConfigSchema
+    config: IntakeConfigSchema,
+    logo: z.string().nullable().optional()
   })
   .strict()
 
@@ -172,7 +173,8 @@ export const PatchIntakeBodySchema = z
     tableName: NonEmptyTrimmed.optional(),
     publishToKnowledge: z.boolean().optional(),
     mentions: z.array(NonEmptyTrimmed).optional(),
-    config: IntakeConfigSchema.optional()
+    config: IntakeConfigSchema.optional(),
+    logo: z.string().nullable().optional()
   })
   .strict()
 

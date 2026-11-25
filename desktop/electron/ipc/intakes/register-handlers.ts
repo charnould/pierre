@@ -1,9 +1,10 @@
-import { ipcMain } from 'electron'
+import { ipcMain, session } from 'electron'
 
 import {
   type CreateIntakePayload,
   type DownloadIntakeFilePayload,
   type ExportIntakeZipPayload,
+  type GetIntakeLogoPayload,
   INTAKE_LIFECYCLE_ACTIONS,
   type IntakeActionPayload,
   type IntakeRecord,
@@ -11,6 +12,8 @@ import {
   type PatchIntakePayload,
   type RunIntakeActionPayload
 } from '../../../src/shared/types/intakes'
+import { netFetch } from '../../lib/net-fetch'
+import { logMainError } from '../../services/logging'
 import { IpcChannel } from '../channels'
 import { downloadBinary } from '../download-binary'
 import { ipcJsonRequest, joinServerUrl } from '../http-json'
@@ -68,6 +71,21 @@ export function registerIntakesHandlers(partition: string): void {
       'POST',
       `${params.action}-intake`
     )
+  })
+
+  ipcMain.handle(IpcChannel.intakes.getLogo, async (_, params: GetIntakeLogoPayload) => {
+    const ses = session.fromPartition(partition)
+    try {
+      const resp = await netFetch(
+        joinServerUrl(params.url, `/intakes/${encodeURIComponent(params.id)}/logo`),
+        { session: ses }
+      )
+      if (!resp.ok) return null
+      return await resp.arrayBuffer()
+    } catch (error) {
+      logMainError('get-intake-logo', error)
+      return null
+    }
   })
 
   ipcMain.handle(IpcChannel.intakes.exportZip, async (_, params: ExportIntakeZipPayload) => {

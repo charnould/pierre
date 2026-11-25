@@ -38,6 +38,7 @@ const sampleRecord = (overrides: Partial<IntakeRecord> = {}): IntakeRecord => ({
   submissionCount: 4,
   lastSubmissionAt: '2026-11-20T09:00:00Z',
   lockedColumns: ['nom'],
+  logoVersion: null,
   ...overrides
 })
 

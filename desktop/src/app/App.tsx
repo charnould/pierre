@@ -23,6 +23,7 @@ import { ActivityRailProvider, useActivityRail } from '@/features/activity/lib/A
 import { ChatWindowTrigger } from '@/features/chat/components/ChatWindowTrigger'
 import { VoiceDictationProvider } from '@/features/dictation/VoiceDictationContext'
 import { useHomeOpenActions } from '@/features/home/use-home-open-actions'
+import { clearIntakeLogoCache } from '@/features/intakes/lib/use-intake-logo'
 import { clearRepaymentTimelineCache } from '@/features/repayment/lib/repayment-timeline-cache'
 import { FindInPageBar } from '@/shared/components/find-in-page/FindInPageBar'
 import { TitleBar } from '@/shared/components/layout/TitleBar'
@@ -291,6 +292,7 @@ export function App() {
     pendingLogoutRef.current = false
     pendingLoginRef.current = null
     resetCustomization()
+    clearIntakeLogoCache()
     clearRepaymentTimelineCache()
     setAgentName(DEFAULT_AGENT_NAME)
     setUser(null)

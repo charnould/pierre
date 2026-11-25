@@ -1,9 +1,15 @@
 import { normalize_knowledge_name } from '@pierre/shared/knowledge'
-import { BookOpen, Copy, Eye, FileArchive } from 'lucide-react'
+import { BookOpen, Eye } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 
 import { IntakeAccessSection } from '@/features/intakes/components/IntakeAccessSection'
 import { IntakeFieldEditor } from '@/features/intakes/components/IntakeFieldEditor'
+import { IntakeLogoField } from '@/features/intakes/components/IntakeLogoField'
+import {
+  type IntakePreviewDraft,
+  type IntakePreviewLogo,
+  remotePreviewLogo
+} from '@/features/intakes/components/IntakePreviewDialog'
 import {
   cleanIntakeFields,
   createEmptyIntakeConfig,
@@ -13,13 +19,13 @@ import {
   toDraftIntakeFields,
   validateIntakeDraft
 } from '@/features/intakes/lib/intake-ui'
+import { useIntakeLogo } from '@/features/intakes/lib/use-intake-logo'
 import { Badge } from '@/shared/components/ui/badge'
 import { Button } from '@/shared/components/ui/button'
 import { Checkbox } from '@/shared/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle
@@ -48,86 +54,7 @@ import type {
 export type SaveIntakePayload =
   { mode: 'create'; body: CreateIntakeBody } | { mode: 'patch'; body: PatchIntakeBody }
 
-type PreviewHandler = (draft: { name: string; description: string; config: IntakeConfig }) => void
-
-export function IntakeCollaboratorDialog({
-  open,
-  intake,
-  onClose,
-  onPreview,
-  onCopyLink,
-  onExportZip
-}: {
-  open: boolean
-  intake: IntakeRecord
-  onClose: () => void
-  onPreview: PreviewHandler
-  onCopyLink?: (intake: IntakeRecord) => void
-  onExportZip?: (intake: IntakeRecord) => void
-}) {
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) onClose()
-      }}
-    >
-      <DialogContent viewport="form" className="overflow-y-auto sm:max-w-2xl" showCloseButton>
-        <DialogHeader>
-          <div className="flex flex-wrap items-center gap-2">
-            <DialogTitle>{intake.name}</DialogTitle>
-            <Badge variant={intakeStatusVariant(intake.status)}>
-              {intakeStatusLabel(intake.status)}
-            </Badge>
-          </div>
-          <DialogDescription>
-            Vous êtes collaborateur sur cette collecte. Vous pouvez prévisualiser le formulaire,
-            copier son lien public et exporter les réponses.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex flex-col gap-4 py-2">
-          {intake.description ? (
-            <p className="text-muted-foreground text-sm">{intake.description}</p>
-          ) : null}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                onPreview({
-                  name: intake.name,
-                  description: intake.description,
-                  config: intake.config
-                })
-              }
-            >
-              <Eye data-icon="inline-start" />
-              Prévisualiser
-            </Button>
-            {intake.status === 'published' && intake.token && onCopyLink ? (
-              <Button type="button" variant="outline" onClick={() => onCopyLink(intake)}>
-                <Copy data-icon="inline-start" />
-                Copier le lien
-              </Button>
-            ) : null}
-            {intake.publishedAt && onExportZip ? (
-              <Button type="button" variant="outline" onClick={() => onExportZip(intake)}>
-                <FileArchive data-icon="inline-start" />
-                Exporter en ZIP
-              </Button>
-            ) : null}
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Fermer
-            </Button>
-          </DialogFooter>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
+type LogoEdit = { kind: 'unchanged' } | { kind: 'removed' } | { kind: 'replaced'; base64: string }
 
 interface Props {
   open: boolean
@@ -138,7 +65,7 @@ interface Props {
   saving: boolean
   onClose: () => void
   onSave: (payload: SaveIntakePayload) => Promise<void>
-  onPreview: PreviewHandler
+  onPreview: (draft: IntakePreviewDraft) => void
 }
 
 export function IntakeFormDialog({
@@ -160,6 +87,7 @@ export function IntakeFormDialog({
   const [tableName, setTableName] = useState(intake?.tableName ?? '')
   const [tableTouched, setTableTouched] = useState(isEditing)
   const [description, setDescription] = useState(intake?.description ?? '')
+  const [formDescription, setFormDescription] = useState(initialConfig.form.description ?? '')
   const [publishToKnowledge, setPublishToKnowledge] = useState(intake?.publishToKnowledge ?? false)
   const [mentions, setMentions] = useState<string[]>(intake?.mentions ?? [])
   const [notice, setNotice] = useState(initialConfig.form.notice ?? '')
@@ -170,18 +98,44 @@ export function IntakeFormDialog({
   const [draftFields, setDraftFields] = useState<DraftIntakeField[]>(() =>
     toDraftIntakeFields(initialConfig.form.fields, isPublished)
   )
+  const [logoEdit, setLogoEdit] = useState<LogoEdit>({ kind: 'unchanged' })
   const [validationError, setValidationError] = useState<string | null>(null)
+
+  const existingLogoUrl = useIntakeLogo(
+    url,
+    intake?.id,
+    intake?.logoVersion,
+    open && logoEdit.kind === 'unchanged'
+  )
+
+  const logoPreviewUrl =
+    logoEdit.kind === 'replaced'
+      ? `data:image/png;base64,${logoEdit.base64}`
+      : logoEdit.kind === 'removed'
+        ? null
+        : existingLogoUrl
+
+  const hasCurrentLogo =
+    logoEdit.kind === 'replaced' || (logoEdit.kind === 'unchanged' && Boolean(intake?.logoVersion))
+
+  const previewLogo: IntakePreviewLogo = logoPreviewUrl
+    ? { kind: 'dataUrl', url: logoPreviewUrl }
+    : logoEdit.kind === 'unchanged' && intake
+      ? remotePreviewLogo(intake)
+      : { kind: 'none' }
+
+  const cleanPasswords = passwords.map((password) => password.trim()).filter(Boolean)
 
   function buildConfig(): IntakeConfig {
     return {
       form: {
         title: name.trim(),
-        description: description.trim() || undefined,
+        description: formDescription.trim() || undefined,
         notice: notice.trim() || undefined,
         fields: cleanIntakeFields(draftFields.map((entry) => entry.field))
       },
       access: {
-        passwords: passwords.map((password) => password.trim()).filter(Boolean)
+        passwords: cleanPasswords
       },
       notifications
     }
@@ -219,7 +173,12 @@ export function IntakeFormDialog({
         description: description.trim(),
         publishToKnowledge,
         mentions,
-        config
+        config,
+        ...(logoEdit.kind === 'replaced'
+          ? { logo: logoEdit.base64 }
+          : logoEdit.kind === 'removed'
+            ? { logo: null }
+            : {})
       }
       if (!isPublished) {
         patch.tableName = normalizedTable
@@ -236,7 +195,8 @@ export function IntakeFormDialog({
         tableName: normalizedTable,
         publishToKnowledge,
         mentions,
-        config
+        config,
+        ...(logoEdit.kind === 'replaced' ? { logo: logoEdit.base64 } : {})
       }
     })
   }
@@ -299,7 +259,7 @@ export function IntakeFormDialog({
                   id="intake-description"
                   rows={2}
                   value={description}
-                  placeholder="Contexte affiché aux répondants et transmis à l’encyclopédie."
+                  placeholder="Résumé affiché dans la liste des collectes et transmis à l’encyclopédie."
                   onChange={(event) => setDescription(event.target.value)}
                 />
               </Field>
@@ -359,13 +319,33 @@ export function IntakeFormDialog({
           <FieldSet>
             <FieldLegend>Formulaire</FieldLegend>
             <FieldGroup>
+              <IntakeLogoField
+                previewUrl={logoPreviewUrl}
+                hasLogo={hasCurrentLogo}
+                onReplace={(base64) => setLogoEdit({ kind: 'replaced', base64 })}
+                onRemove={() => setLogoEdit({ kind: 'removed' })}
+              />
+
+              <Field>
+                <FieldLabel htmlFor="intake-form-description">
+                  Description d’en-tête (optionnel)
+                </FieldLabel>
+                <Textarea
+                  id="intake-form-description"
+                  rows={2}
+                  value={formDescription}
+                  placeholder="Courte présentation affichée en haut du formulaire public."
+                  onChange={(event) => setFormDescription(event.target.value)}
+                />
+              </Field>
+
               <Field>
                 <FieldLabel htmlFor="intake-notice">Mentions libres (optionnel)</FieldLabel>
                 <Textarea
                   id="intake-notice"
                   rows={2}
                   value={notice}
-                  placeholder="Mentions RGPD, consignes ou coordonnées affichées en haut du formulaire."
+                  placeholder="Mentions RGPD, consignes ou coordonnées affichées en bas du formulaire."
                   onChange={(event) => setNotice(event.target.value)}
                 />
               </Field>
@@ -386,8 +366,8 @@ export function IntakeFormDialog({
               variant="outline"
               onClick={() =>
                 onPreview({
+                  logo: previewLogo,
                   name: name.trim() || 'Collecte sans titre',
-                  description: description.trim(),
                   config: buildConfig()
                 })
               }

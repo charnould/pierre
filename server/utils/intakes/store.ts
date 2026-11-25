@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite'
 
 import {
   type CreateIntakeBody,
+  INTAKE_MAX_LOGO_BYTES,
   type IntakeConfig,
   type IntakeNotificationSchedule,
   type IntakeRecord,
@@ -9,8 +10,10 @@ import {
   intakeTableName,
   isIntakeInputField,
   type PatchIntakeBody,
-  validateIntakeTableName
+  validateIntakeTableName,
+  validateTransparentPng
 } from '../../../shared/intakes'
+import { pngTooLargeMessage } from '../../../shared/png'
 import { isRecurrenceSchedule } from '../../../shared/schedule'
 import {
   canManageCollaboratorResource,
@@ -44,6 +47,9 @@ import {
   quoteSqlIdent
 } from './table'
 
+export const INTAKE_META_COLUMNS =
+  'id, name, description, table_name, publish_to_knowledge, owner, mentions, token, config, column_types, created_at, published_at, closed_at, last_notified_at, next_notify_at, logo_version'
+
 export type IntakeDbRow = {
   id: string
   name: string
@@ -60,6 +66,28 @@ export type IntakeDbRow = {
   closed_at: string | null
   last_notified_at: string | null
   next_notify_at: string | null
+  logo_version: string | null
+}
+
+const MAX_LOGO_BASE64_LENGTH = Math.ceil((INTAKE_MAX_LOGO_BYTES * 4) / 3) + 64
+
+function decodeAndValidateLogo(raw: string): { bytes: Uint8Array; version: string } {
+  const trimmed = raw.trim()
+  if (trimmed.length > MAX_LOGO_BASE64_LENGTH) {
+    throw new IntakesError(pngTooLargeMessage(INTAKE_MAX_LOGO_BYTES), 'invalid')
+  }
+  let bytes: Uint8Array
+  try {
+    bytes = Uint8Array.fromBase64(trimmed)
+  } catch {
+    throw new IntakesError('Le logo doit être encodé en base64 valide.', 'invalid')
+  }
+  const checked = validateTransparentPng(bytes)
+  if (!checked.ok) {
+    throw new IntakesError(checked.message, 'invalid')
+  }
+  const version = new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 12)
+  return { bytes, version }
 }
 
 function computeIntakeNextNotifyAt(
@@ -73,12 +101,16 @@ function computeIntakeNextNotifyAt(
 
 export type PublicIntake = Pick<
   IntakeRecord,
-  'id' | 'name' | 'description' | 'tableName' | 'token' | 'config'
+  'id' | 'name' | 'description' | 'tableName' | 'token' | 'config' | 'logoVersion'
 >
 
 export function getIntakeRowById(db: Database, id: string): IntakeDbRow | null {
   return (
-    db.query<IntakeDbRow, [string]>('SELECT * FROM intakes WHERE id = ? LIMIT 1').get(id) ?? null
+    db
+      .query<IntakeDbRow, [string]>(
+        `SELECT ${INTAKE_META_COLUMNS} FROM intakes WHERE id = ? LIMIT 1`
+      )
+      .get(id) ?? null
   )
 }
 
@@ -107,7 +139,8 @@ function rowToRecord(db: Database, row: IntakeDbRow): IntakeRecord {
     nextNotifyAt: row.next_notify_at,
     submissionCount: stats.count,
     lastSubmissionAt: stats.lastSubmissionAt,
-    lockedColumns
+    lockedColumns,
+    logoVersion: row.logo_version
   }
 }
 
@@ -150,7 +183,7 @@ function assertTableNameFreeInDb(db: Database, tableName: string, ignoreId?: str
 export function list_intakes(actor: CollaboratorActor): IntakeRecord[] {
   using db = openDatastore({ readonly: true })
   return db
-    .query<IntakeDbRow, []>('SELECT * FROM intakes ORDER BY created_at DESC')
+    .query<IntakeDbRow, []>(`SELECT ${INTAKE_META_COLUMNS} FROM intakes ORDER BY created_at DESC`)
     .all()
     .filter((row) => canSeeCollaboratorResource(row.owner, parseMentionsJson(row.mentions), actor))
     .map((row) => rowToRecord(db, row))
@@ -165,6 +198,24 @@ export function get_intake(id: string, actor: CollaboratorActor): IntakeRecord |
   return rowToRecord(db, row)
 }
 
+export function get_intake_logo(
+  id: string,
+  actor: CollaboratorActor
+): { bytes: Uint8Array; version: string } | null {
+  using db = openDatastore({ readonly: true })
+  const row = db
+    .query<
+      { owner: string; mentions: string; logo: Uint8Array | null; logo_version: string | null },
+      [string]
+    >('SELECT owner, mentions, logo, logo_version FROM intakes WHERE id = ? LIMIT 1')
+    .get(id)
+  if (!row || !canSeeCollaboratorResource(row.owner, parseMentionsJson(row.mentions), actor)) {
+    return null
+  }
+  if (!row.logo || !row.logo_version) return null
+  return { bytes: row.logo, version: row.logo_version }
+}
+
 /** Public lookup: returns only fields needed to render and validate an open public intake. */
 export function get_active_intake_by_token(token: string): PublicIntake | null {
   const trimmed = token.trim()
@@ -172,10 +223,13 @@ export function get_active_intake_by_token(token: string): PublicIntake | null {
   using db = openDatastore({ readonly: true })
   const row = db
     .query<
-      Pick<IntakeDbRow, 'id' | 'name' | 'description' | 'table_name' | 'token' | 'config'>,
+      Pick<
+        IntakeDbRow,
+        'id' | 'name' | 'description' | 'table_name' | 'token' | 'config' | 'logo_version'
+      >,
       [string]
     >(
-      `SELECT id, name, description, table_name, token, config FROM intakes
+      `SELECT id, name, description, table_name, token, config, logo_version FROM intakes
        WHERE token = ? AND published_at IS NOT NULL AND closed_at IS NULL
        LIMIT 1`
     )
@@ -187,24 +241,26 @@ export function get_active_intake_by_token(token: string): PublicIntake | null {
     description: row.description,
     tableName: row.table_name,
     token: row.token,
-    config: parseStoredIntakeConfig(row.config)
+    config: parseStoredIntakeConfig(row.config),
+    logoVersion: row.logo_version
   }
 }
 
-/** Lightweight existence check for open public endpoints like speech transcription. */
-export function has_active_intake_token(token: string): boolean {
+export function get_active_intake_logo_by_token(
+  token: string
+): { bytes: Uint8Array; version: string } | null {
   const trimmed = token.trim()
-  if (!trimmed) return false
+  if (!trimmed) return null
   using db = openDatastore({ readonly: true })
-  return (
-    db
-      .query<{ ok: number }, [string]>(
-        `SELECT 1 AS ok FROM intakes
-         WHERE token = ? AND published_at IS NOT NULL AND closed_at IS NULL
-         LIMIT 1`
-      )
-      .get(trimmed) !== null
-  )
+  const row = db
+    .query<{ logo: Uint8Array | null; logo_version: string | null }, [string]>(
+      `SELECT logo, logo_version FROM intakes
+       WHERE token = ? AND published_at IS NOT NULL AND closed_at IS NULL
+       LIMIT 1`
+    )
+    .get(trimmed)
+  if (!row?.logo || !row.logo_version) return null
+  return { bytes: row.logo, version: row.logo_version }
 }
 
 export function create_intake(owner: string, body: CreateIntakeBody): IntakeRecord {
@@ -213,6 +269,7 @@ export function create_intake(owner: string, body: CreateIntakeBody): IntakeReco
     throw new IntakesError('Nom de table invalide ou réservé', 'invalid')
   }
   const config = IntakeConfigSchema.parse(body.config)
+  const decodedLogo = typeof body.logo === 'string' ? decodeAndValidateLogo(body.logo) : null
   const canonicalOwner = normalizeCollaboratorPrincipal(owner)
   const id = Bun.randomUUIDv7()
   const createdAt = new Date().toISOString()
@@ -229,14 +286,27 @@ export function create_intake(owner: string, body: CreateIntakeBody): IntakeReco
       const inserted = db
         .query<
           IntakeDbRow,
-          [string, string, string, string, number, string, string, string, string]
+          [
+            string,
+            string,
+            string,
+            string,
+            number,
+            string,
+            string,
+            string,
+            string,
+            Uint8Array | null,
+            string | null
+          ]
         >(
           `INSERT INTO intakes (
              id, name, description, table_name, publish_to_knowledge,
              owner, mentions, token, config, created_at,
-             published_at, closed_at, last_notified_at, next_notify_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL, NULL)
-           RETURNING *`
+             published_at, closed_at, last_notified_at, next_notify_at,
+             logo, logo_version
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL, NULL, ?, ?)
+           RETURNING ${INTAKE_META_COLUMNS}`
         )
         .get(
           id,
@@ -247,7 +317,9 @@ export function create_intake(owner: string, body: CreateIntakeBody): IntakeReco
           canonicalOwner,
           JSON.stringify(mentions),
           JSON.stringify(config),
-          createdAt
+          createdAt,
+          decodedLogo?.bytes ?? null,
+          decodedLogo?.version ?? null
         )!
       return rowToRecord(db, inserted)
     })
@@ -259,7 +331,10 @@ export function update_intake(
   actor: CollaboratorActor,
   patch: PatchIntakeBody
 ): IntakeRecord {
+  const logoChanged = patch.logo !== undefined
+
   const { record, rebuild } = withManagedIntake(id, actor, (db, existing) => {
+    const decodedLogo = typeof patch.logo === 'string' ? decodeAndValidateLogo(patch.logo) : null
     const isPublished = existing.published_at !== null
     const prevConfig = parseStoredIntakeConfig(existing.config)
     const existingColumnTypes = parseColumnTypesJson(existing.column_types)
@@ -340,6 +415,14 @@ export function update_intake(
     const nextDescription =
       patch.description !== undefined ? patch.description.trim() : existing.description
 
+    if (logoChanged) {
+      db.run('UPDATE intakes SET logo = ?, logo_version = ? WHERE id = ?', [
+        decodedLogo?.bytes ?? null,
+        decodedLogo?.version ?? null,
+        id
+      ])
+    }
+
     const updated = db
       .query<
         IntakeDbRow,
@@ -360,7 +443,7 @@ export function update_intake(
          SET name = ?, description = ?, table_name = ?, publish_to_knowledge = ?,
              mentions = ?, config = ?, column_types = ?, last_notified_at = ?, next_notify_at = ?
          WHERE id = ?
-         RETURNING *`
+         RETURNING ${INTAKE_META_COLUMNS}`
       )
       .get(
         nextName,
@@ -413,7 +496,7 @@ export function publish_intake(id: string, actor: CollaboratorActor): IntakeReco
         `UPDATE intakes
          SET token = ?, published_at = ?, last_notified_at = ?, next_notify_at = ?, column_types = ?
          WHERE id = ?
-         RETURNING *`
+         RETURNING ${INTAKE_META_COLUMNS}`
       )
       .get(token, nowIso, nowIso, nextNotifyAt, JSON.stringify(columnTypes), id)!
 
@@ -431,7 +514,9 @@ export function revoke_intake(id: string, actor: CollaboratorActor): IntakeRecor
       throw new IntakesError('Impossible de révoquer une collecte en brouillon', 'conflict')
     }
     const updated = db
-      .query<IntakeDbRow, [string, string]>('UPDATE intakes SET token = ? WHERE id = ? RETURNING *')
+      .query<IntakeDbRow, [string, string]>(
+        `UPDATE intakes SET token = ? WHERE id = ? RETURNING ${INTAKE_META_COLUMNS}`
+      )
       .get(crypto.randomUUID(), id)!
     return rowToRecord(db, updated)
   })
@@ -447,7 +532,7 @@ export function close_intake(id: string, actor: CollaboratorActor): IntakeRecord
     }
     const updated = db
       .query<IntakeDbRow, [string, string]>(
-        'UPDATE intakes SET closed_at = ? WHERE id = ? RETURNING *'
+        `UPDATE intakes SET closed_at = ? WHERE id = ? RETURNING ${INTAKE_META_COLUMNS}`
       )
       .get(new Date().toISOString(), id)!
     return rowToRecord(db, updated)
@@ -464,7 +549,7 @@ export function reopen_intake(id: string, actor: CollaboratorActor): IntakeRecor
       existing.next_notify_at ?? computeIntakeNextNotifyAt(config.notifications, new Date())
     const updated = db
       .query<IntakeDbRow, [string | null, string]>(
-        'UPDATE intakes SET closed_at = NULL, next_notify_at = ? WHERE id = ? RETURNING *'
+        `UPDATE intakes SET closed_at = NULL, next_notify_at = ? WHERE id = ? RETURNING ${INTAKE_META_COLUMNS}`
       )
       .get(nextNotifyAt, id)!
     return rowToRecord(db, updated)
@@ -479,7 +564,7 @@ export function purge_intake(id: string, actor: CollaboratorActor): IntakeRecord
     db.run(`DELETE FROM ${quoteSqlIdent(intakeTableName(existing.table_name))}`)
     const updated = db
       .query<IntakeDbRow, [string, string]>(
-        'UPDATE intakes SET last_notified_at = ? WHERE id = ? RETURNING *'
+        `UPDATE intakes SET last_notified_at = ? WHERE id = ? RETURNING ${INTAKE_META_COLUMNS}`
       )
       .get(new Date().toISOString(), id)!
     return {

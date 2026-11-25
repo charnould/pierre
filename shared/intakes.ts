@@ -1,5 +1,6 @@
 import { DATASTORE_TABLES } from './core-data'
 import { normalize_knowledge_name } from './knowledge'
+import { validateTransparentPng as validatePngBytes } from './png'
 import type { IntakeNotificationSchedule } from './schedule'
 
 export type { IntakeNotificationSchedule }
@@ -10,6 +11,7 @@ export const INTAKE_LONG_TEXT_MAX = 10_000
 export const INTAKE_MAX_FILES_PER_FIELD = 10
 export const INTAKE_MAX_FILE_BYTES = 10 * 1024 * 1024
 export const INTAKE_MAX_TOTAL_BYTES = 25 * 1024 * 1024
+export const INTAKE_MAX_LOGO_BYTES = 512 * 1024
 
 export const INTAKE_ALLOWED_MIMES = [
   'application/pdf',
@@ -161,6 +163,7 @@ export type IntakeRecord = {
   lastSubmissionAt: string | null
   /** Column names locked in `intake_{table_name}` after publication (including removed fields). */
   lockedColumns: string[]
+  logoVersion: string | null
 }
 
 export type CreateIntakeBody = {
@@ -170,6 +173,7 @@ export type CreateIntakeBody = {
   publishToKnowledge?: boolean
   mentions?: string[]
   config: IntakeConfig
+  logo?: string | null
 }
 
 export type PatchIntakeBody = {
@@ -179,6 +183,7 @@ export type PatchIntakeBody = {
   publishToKnowledge?: boolean
   mentions?: string[]
   config?: IntakeConfig
+  logo?: string | null
 }
 
 export type IntakePublicBoot = {
@@ -188,6 +193,12 @@ export type IntakePublicBoot = {
   actionUrl: string
   speechUrl: string | null
   initialSubmissionId: string
+}
+
+export function validateTransparentPng(
+  bytes: Uint8Array
+): { ok: true } | { ok: false; message: string } {
+  return validatePngBytes(bytes, { maxBytes: INTAKE_MAX_LOGO_BYTES })
 }
 
 const INTAKE_KNOWLEDGE_PREFIX = 'intake:'

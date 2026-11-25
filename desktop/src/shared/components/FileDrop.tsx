@@ -17,6 +17,7 @@ export function FileDrop({
   placeholder,
   multiple = false,
   disabled = false,
+  invalid = false,
   onFiles
 }: {
   id?: string
@@ -25,6 +26,7 @@ export function FileDrop({
   placeholder: string
   multiple?: boolean
   disabled?: boolean
+  invalid?: boolean
   onFiles: (files: File[]) => void
 }) {
   const generatedId = useId()
@@ -82,10 +84,12 @@ export function FileDrop({
       <input
         ref={inputRef}
         id={inputId}
+        data-slot="input-group-control"
         type="file"
         accept={accept}
         multiple={multiple}
         disabled={disabled}
+        aria-invalid={invalid || undefined}
         className="sr-only"
         onChange={handleChange}
       />

@@ -135,7 +135,9 @@ CREATE TABLE intakes (
   published_at TEXT,
   closed_at TEXT,
   last_notified_at TEXT,
-  next_notify_at TEXT
+  next_notify_at TEXT,
+  logo BLOB,
+  logo_version TEXT
 ) STRICT;
 
 -- Activities & communications

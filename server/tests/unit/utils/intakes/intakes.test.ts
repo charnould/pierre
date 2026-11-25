@@ -29,7 +29,6 @@ import {
   delete_intake,
   get_active_intake_by_token,
   get_intake,
-  has_active_intake_token,
   list_intakes,
   publish_intake,
   purge_intake,
@@ -762,8 +761,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
 
   it('rejects 0-byte uploaded files, formats archived checkbox/file columns in CSV, and honors live metadata on submission', async () => {
     const published = publish_intake(create_intake(alice.email, baseBody()).id, alice)
-    expect(has_active_intake_token(published.token!)).toBe(true)
-    expect(has_active_intake_token('unknown')).toBe(false)
+    expect(get_active_intake_by_token('unknown')).toBeNull()
     const publicIntake = get_active_intake_by_token(published.token!)
     expect(publicIntake?.id).toBe(published.id)
 
