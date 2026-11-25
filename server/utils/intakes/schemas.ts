@@ -2,10 +2,13 @@ import { z } from 'zod'
 
 import {
   INTAKE_ALLOWED_MIMES,
+  INTAKE_DEFAULT_SESSION_MINUTES,
   INTAKE_FIELD_TYPES,
   INTAKE_MAX_FIELDS,
   INTAKE_MAX_FILE_BYTES,
   INTAKE_MAX_FILES_PER_FIELD,
+  INTAKE_MAX_SESSION_MINUTES,
+  INTAKE_MIN_SESSION_MINUTES,
   type IntakeConfig,
   type IntakeField,
   intakeFieldColumnName,
@@ -114,10 +117,17 @@ export const IntakeConfigSchema = z
       .strict(),
     access: z
       .object({
-        passwords: z.array(NonEmptyTrimmed).default([])
+        passwords: z.array(NonEmptyTrimmed).default([]),
+        sessionMinutes: z
+          .number()
+          .int()
+          .min(INTAKE_MIN_SESSION_MINUTES)
+          .max(INTAKE_MAX_SESSION_MINUTES)
+          .optional()
+          .default(INTAKE_DEFAULT_SESSION_MINUTES)
       })
       .strict()
-      .default({ passwords: [] }),
+      .default({ passwords: [], sessionMinutes: INTAKE_DEFAULT_SESSION_MINUTES }),
     notifications: IntakeNotificationScheduleSchema.default({ frequency: 'immediate' })
   })
   .strict()

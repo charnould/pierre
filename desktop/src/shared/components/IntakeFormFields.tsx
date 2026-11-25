@@ -102,50 +102,6 @@ export function IntakeNoticeCard({ notice }: { notice: string }) {
   )
 }
 
-export function IntakePasswordCard({
-  layout = 'rows',
-  disabled = false,
-  error,
-  onClearError
-}: {
-  layout?: IntakeFormLayout
-  disabled?: boolean
-  error?: string
-  onClearError?: () => void
-}) {
-  const stacked = layout === 'stacked'
-  const fieldId = disabled ? 'intake-preview-password' : 'intake-password'
-  const invalid = Boolean(error)
-
-  return (
-    <Field
-      orientation={stacked ? 'vertical' : 'horizontal'}
-      data-field-key="_password"
-      data-invalid={invalid || undefined}
-    >
-      <FieldContent>
-        <FieldLabel htmlFor={fieldId}>
-          Mot de passe
-          <RequiredMark />
-        </FieldLabel>
-      </FieldContent>
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <Input
-          id={fieldId}
-          name={disabled ? undefined : '_password'}
-          type="password"
-          autoComplete="off"
-          disabled={disabled}
-          required={!disabled}
-          aria-invalid={invalid || undefined}
-          onChange={disabled ? undefined : onClearError}
-        />
-        <FieldError>{error}</FieldError>
-      </div>
-    </Field>
-  )
-}
-
 function renderControl({
   field,
   fieldId,
@@ -407,7 +363,7 @@ export function IntakeSectionCards({
   )
 }
 
-function IntakeLogo({ src }: { src: string | null }) {
+export function IntakeLogo({ src }: { src: string | null }) {
   if (!src) return null
   return (
     <img

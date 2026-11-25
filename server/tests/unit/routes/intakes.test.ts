@@ -14,6 +14,7 @@ import {
   setIntakeKnowledgeDebounceForTests
 } from '../../../utils/intakes/knowledge'
 import { resetIntakeRateLimits } from '../../../utils/intakes/rate-limit'
+import { createIntakeSessionCookie } from '../../../utils/intakes/session'
 import { findKnowledgeSourcesByFilename } from '../../../utils/knowledge/knowledge-sources'
 import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
 import { setup } from '../../../utils/setup'
@@ -21,6 +22,7 @@ import { setSpeechWorkerForTests } from '../../../utils/speech-session'
 import { intakeCss, intakeJs } from '../../../views/assets'
 import { seedInstanceSetup } from '../../seed-setup'
 import { createTestUser } from '../../test-user'
+import { makeTestPng } from '../utils/intakes/png-fixture'
 
 const paths = testDatastorePaths('intake_routes')
 const app = createApp()
@@ -143,7 +145,7 @@ describe('intakes authenticated and public routes', () => {
     const published = ((await pubRes.json()) as { data: IntakeRecord }).data
     expect(published.token).toBeTruthy()
 
-    // Public GET renders React shell with desktop stylesheet, JSON boot without leaking passwords, and no inline script
+    // Public GET renders locked React shell without leaking fields, description, notice, or passwords
     const pageRes = await app.request(`/repondre/${published.token}`)
     expect(pageRes.status).toBe(200)
     expect(pageRes.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
@@ -152,9 +154,23 @@ describe('intakes authenticated and public routes', () => {
     expect(html).toContain(`href="${intakeCss}"`)
     expect(html).toContain(`src="${intakeJs}"`)
     expect(html).toContain('id="intake-data"')
-    expect(html).toContain('"hasPasswords":true')
+    expect(html).toContain('"locked":true')
+    expect(html).not.toContain('Décrivez votre demande.')
+    expect(html).not.toContain('"fields"')
     expect(html).not.toContain('secret-2026')
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)(?![^>]*\btype="application\/json")[^>]*>/)
+
+    // POST without cookie and without _password -> 401 session_expired
+    const noAuthFd = new FormData()
+    noAuthFd.set('_id', '0198f1a0-7b6c-7000-8000-000000000400')
+    noAuthFd.set('objet', 'Ascenseur bloqué')
+    const noAuthRes = await app.request(`/repondre/${published.token}`, {
+      method: 'POST',
+      body: noAuthFd
+    })
+    expect(noAuthRes.status).toBe(401)
+    const noAuthJson = (await noAuthRes.json()) as { error: { code: string } }
+    expect(noAuthJson.error.code).toBe('session_expired')
 
     // Honeypot returns 400 without storing a row
     const botFd = new FormData()
@@ -175,7 +191,7 @@ describe('intakes authenticated and public routes', () => {
     })
     expect(badRes.status).toBe(422)
 
-    // Valid submission -> 201 with reference ID
+    // Valid curl/re-auth submission with _password and no cookie -> 201 + fresh session cookie
     const okFd = new FormData()
     okFd.set('_id', '0198f1a0-7b6c-7000-8000-000000000402')
     okFd.set('_password', 'secret-2026')
@@ -186,6 +202,7 @@ describe('intakes authenticated and public routes', () => {
       body: okFd
     })
     expect(okRes.status).toBe(201)
+    expect(okRes.headers.get('set-cookie')).toContain('pierre_intake_session=')
     const okJson = (await okRes.json()) as { data: { id: string } }
     expect(okJson.data.id).toBe('0198f1a0-7b6c-7000-8000-000000000402')
 
@@ -313,15 +330,217 @@ describe('intakes authenticated and public routes', () => {
       kill: () => undefined
     }))
 
-    const speechRes = await app.request(`/repondre/${published.token}/speech`, {
+    // Password-protected speech requires a valid session cookie
+    const unauthSpeech = await app.request(`/repondre/${published.token}/speech`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: new Uint8Array(16_000)
     })
+    expect(unauthSpeech.status).toBe(401)
+
+    const unlockRes = await app.request(`/repondre/${published.token}/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'secret-2026' })
+    })
+    expect(unlockRes.status).toBe(200)
+    const sessionCookie = (unlockRes.headers.get('set-cookie') ?? '').split(';')[0]!
+
+    const speechRes = await app.request(`/repondre/${published.token}/speech`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', Cookie: sessionCookie },
+      body: new Uint8Array(16_000)
+    })
     expect([200, 503]).toContain(speechRes.status)
     if (speechRes.status === 200) {
+      expect(speechRes.headers.get('set-cookie')).toContain('pierre_intake_session=')
       expect(await speechRes.json()).toEqual({ data: { text: 'Fuite dans la cuisine.' } })
     }
+  })
+
+  it('handles unlock flow, sliding cookie refresh, expiry, password/link invalidation, and logo endpoints', async () => {
+    const rgbaPng = makeTestPng(6)
+
+    const createdRes = await app.request(
+      '/intakes',
+      jsonReq(
+        'POST',
+        aliceCookie,
+        sampleBody({
+          tableName: 'gate_and_logo',
+          publishToKnowledge: false,
+          logo: rgbaPng.toBase64(),
+          config: {
+            form: {
+              title: 'Collecte sécurisée',
+              description: 'Description confidentielle.',
+              notice: 'Notice confidentielle.',
+              fields: [{ type: 'short_text', label: 'Objet', required: true }]
+            },
+            access: { passwords: ['secret-2026'], sessionMinutes: 10 },
+            notifications: { frequency: 'none' }
+          }
+        })
+      )
+    )
+    expect(createdRes.status).toBe(201)
+    const created = ((await createdRes.json()) as { data: IntakeRecord }).data
+    expect(created.logoVersion).toMatch(/^[0-9a-f]{12}$/)
+
+    // Authenticated GET /intakes/:id/logo
+    const authLogoRes = await app.request(`/intakes/${created.id}/logo`, {
+      headers: { Cookie: bobCookie }
+    })
+    expect(authLogoRes.status).toBe(200)
+    expect(authLogoRes.headers.get('content-type')).toBe('image/png')
+    expect(authLogoRes.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(authLogoRes.headers.get('cache-control')).toBe('no-store')
+    expect(Array.from(new Uint8Array(await authLogoRes.arrayBuffer()))).toEqual(Array.from(rgbaPng))
+
+    const pubRes = await app.request(`/intakes/${created.id}/publish`, {
+      method: 'POST',
+      headers: { Cookie: aliceCookie }
+    })
+    const published = ((await pubRes.json()) as { data: IntakeRecord }).data
+    const token = published.token!
+
+    // Public logo works even while locked; immutable when ?v matches, no-store otherwise, and inherits x-robots-tag
+    const publicLogoImmutable = await app.request(
+      `/repondre/${token}/logo?v=${published.logoVersion}`
+    )
+    expect(publicLogoImmutable.status).toBe(200)
+    expect(publicLogoImmutable.headers.get('cache-control')).toContain('immutable')
+    expect(publicLogoImmutable.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(publicLogoImmutable.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+
+    const publicLogoNoStore = await app.request(`/repondre/${token}/logo`)
+    expect(publicLogoNoStore.status).toBe(200)
+    expect(publicLogoNoStore.headers.get('cache-control')).toBe('no-store')
+
+    // Oversized JSON payload on POST /intakes is rejected with 413 before JSON parsing
+    const hugeBodyRes = await app.request(
+      '/intakes',
+      jsonReq('POST', aliceCookie, sampleBody({ logo: 'A'.repeat(1_200_000) }))
+    )
+    expect(hugeBodyRes.status).toBe(413)
+
+    // Wrong password on /unlock -> 422 + rate-limited after 10 failures
+    for (let i = 0; i < 10; i += 1) {
+      const badUnlock = await app.request(`/repondre/${token}/unlock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.55' },
+        body: JSON.stringify({ password: 'nope' })
+      })
+      expect(badUnlock.status).toBe(422)
+    }
+    const limitedUnlock = await app.request(`/repondre/${token}/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.55' },
+      body: JSON.stringify({ password: 'secret-2026' })
+    })
+    expect(limitedUnlock.status).toBe(429)
+
+    // Valid unlock from fresh IP sets HttpOnly cookie and returns form
+    const okUnlock = await app.request(`/repondre/${token}/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.56' },
+      body: JSON.stringify({ password: 'secret-2026' })
+    })
+    expect(okUnlock.status).toBe(200)
+    expect(okUnlock.headers.get('cache-control')).toBe('no-store')
+    expect(okUnlock.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+    const setCookieHeader = okUnlock.headers.get('set-cookie') ?? ''
+    expect(setCookieHeader).toContain('pierre_intake_session=')
+    expect(setCookieHeader).toContain('HttpOnly')
+    expect(setCookieHeader).toContain('Max-Age=600')
+    const cookiePair = setCookieHeader.split(';')[0]!
+    const unlockBody = (await okUnlock.json()) as {
+      data: { form: { description?: string }; initialSubmissionId: string }
+    }
+    expect(unlockBody.data.form.description).toBe('Description confidentielle.')
+    expect(unlockBody.data.initialSubmissionId).toBeTruthy()
+
+    // Subsequent GET with cookie is unlocked and refreshes cookie
+    const unlockedPage = await app.request(`/repondre/${token}`, {
+      headers: { Cookie: cookiePair }
+    })
+    expect(unlockedPage.status).toBe(200)
+    expect(unlockedPage.headers.get('set-cookie')).toContain('pierre_intake_session=')
+    const unlockedHtml = await unlockedPage.text()
+    expect(unlockedHtml).toContain('"locked":false')
+    expect(unlockedHtml).toContain('Description confidentielle.')
+    expect(unlockedHtml).toContain(`/repondre/${token}/logo?v=${published.logoVersion}`)
+
+    // Submission with valid cookie (no _password) succeeds and refreshes cookie
+    const fd = new FormData()
+    fd.set('_id', '0198f1a0-7b6c-7000-8000-000000000901')
+    fd.set('objet', 'Chauffage')
+    const cookieSubmit = await app.request(`/repondre/${token}`, {
+      method: 'POST',
+      headers: { Cookie: cookiePair },
+      body: fd
+    })
+    expect(cookieSubmit.status).toBe(201)
+    expect(cookieSubmit.headers.get('set-cookie')).toContain('pierre_intake_session=')
+
+    // Expired cookie -> 401 session_expired
+    const expiredCookie = createIntakeSessionCookie(
+      token,
+      ['secret-2026'],
+      10,
+      Date.now() - 11 * 60_000
+    ).split(';')[0]!
+    const expiredSubmit = await app.request(`/repondre/${token}`, {
+      method: 'POST',
+      headers: { Cookie: expiredCookie },
+      body: fd
+    })
+    expect(expiredSubmit.status).toBe(401)
+
+    // Re-auth with valid _password + invalid form field returns 422 AND restores the session cookie
+    const reauthInvalidFd = new FormData()
+    reauthInvalidFd.set('_id', '0198f1a0-7b6c-7000-8000-000000000902')
+    reauthInvalidFd.set('_password', 'secret-2026')
+    reauthInvalidFd.set('objet', '')
+    const reauthInvalidRes = await app.request(`/repondre/${token}`, {
+      method: 'POST',
+      body: reauthInvalidFd
+    })
+    expect(reauthInvalidRes.status).toBe(422)
+    expect(reauthInvalidRes.headers.get('set-cookie')).toContain('pierre_intake_session=')
+
+    // Password change immediately invalidates previous session cookie
+    const patchPwRes = await app.request(
+      `/intakes/${created.id}`,
+      jsonReq('PATCH', aliceCookie, {
+        config: {
+          ...published.config,
+          access: { passwords: ['secret-2027'], sessionMinutes: 10 }
+        }
+      })
+    )
+    expect(patchPwRes.status).toBe(200)
+    const afterPwChange = await app.request(`/repondre/${token}`, {
+      headers: { Cookie: cookiePair }
+    })
+    expect(await afterPwChange.text()).toContain('"locked":true')
+
+    // Revoking link invalidates token + session cookie
+    const newUnlock = await app.request(`/repondre/${token}/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.57' },
+      body: JSON.stringify({ password: 'secret-2027' })
+    })
+    const cookieForOldToken = (newUnlock.headers.get('set-cookie') ?? '').split(';')[0]!
+    const revokeRes = await app.request(`/intakes/${created.id}/revoke`, {
+      method: 'POST',
+      headers: { Cookie: aliceCookie }
+    })
+    const revoked = ((await revokeRes.json()) as { data: IntakeRecord }).data
+    const oldCookieOnNewToken = await app.request(`/repondre/${revoked.token}`, {
+      headers: { Cookie: cookieForOldToken }
+    })
+    expect(await oldCookieOnNewToken.text()).toContain('"locked":true')
   })
 
   it('downloads attachments with non-Latin1 French filenames without failing Content-Disposition', async () => {

@@ -32,9 +32,8 @@ export type IntakeSubmissionValidationResult =
     }
   | {
       ok: false
-      kind: 'honeypot' | 'password_invalid' | 'validation_error'
       message: string
-      fields?: Record<string, string>
+      fields: Record<string, string>
     }
 
 function isValidLocalDateTime(value: string): boolean {
@@ -182,30 +181,11 @@ export async function validateIntakeSubmission(
   intake: Pick<IntakeRecord, 'config'>,
   formData: FormData
 ): Promise<IntakeSubmissionValidationResult> {
-  const honeypot = formData.get('_website')
-  if (typeof honeypot === 'string' && honeypot.trim().length > 0) {
-    return { ok: false, kind: 'honeypot', message: 'Soumission rejetée' }
-  }
-
-  if (intake.config.access.passwords.length > 0) {
-    const rawPassword = formData.get('_password')
-    const password = typeof rawPassword === 'string' ? rawPassword : ''
-    if (!intake.config.access.passwords.includes(password)) {
-      return {
-        ok: false,
-        kind: 'password_invalid',
-        message: 'Mot de passe incorrect',
-        fields: { _password: 'Mot de passe incorrect.' }
-      }
-    }
-  }
-
   const rawId = formData.get('_id')
   const submissionId = typeof rawId === 'string' ? rawId.trim() : ''
   if (!UUID_RE.test(submissionId)) {
     return {
       ok: false,
-      kind: 'validation_error',
       message: 'Identifiant de soumission invalide',
       fields: { _id: 'Veuillez recharger la page et réessayer.' }
     }
@@ -278,7 +258,6 @@ export async function validateIntakeSubmission(
   if (Object.keys(fields).length > 0) {
     return {
       ok: false,
-      kind: 'validation_error',
       message: 'Veuillez corriger les champs en erreur.',
       fields
     }

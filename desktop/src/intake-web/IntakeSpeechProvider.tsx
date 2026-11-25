@@ -14,10 +14,12 @@ function canRecordAudio(): boolean {
 export function IntakeSpeechProvider({
   speechUrl,
   onError,
+  onSessionExpired,
   children
 }: {
   speechUrl: string | null
   onError: (message: string | null) => void
+  onSessionExpired?: (message: string) => void
   children: ReactNode
 }) {
   const transcribe = useCallback(
@@ -32,12 +34,19 @@ export function IntakeSpeechProvider({
         data?: { text?: string }
         error?: { message?: string }
       } | null
+      if (response.status === 401 && onSessionExpired) {
+        onSessionExpired(
+          payload?.error?.message ||
+            'Votre session a expiré. Saisissez le mot de passe pour continuer.'
+        )
+        return null
+      }
       if (!response.ok) {
         throw new Error(payload?.error?.message || 'La transcription a échoué.')
       }
       return payload?.data?.text ?? null
     },
-    [speechUrl]
+    [onSessionExpired, speechUrl]
   )
 
   const { value } = useVoiceDictationController({

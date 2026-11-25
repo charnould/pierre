@@ -15,7 +15,7 @@ export function serverBaseUrl(): string {
   return host.startsWith('http://') || host.startsWith('https://') ? host : `https://${host}`
 }
 
-function authSecret(): string {
+export function authSecret(): string {
   const secret = Bun.env['AUTH_SECRET']
   if (secret && secret.length >= 32) return secret
   if (Bun.env['NODE_ENV'] === 'production') {
