@@ -181,6 +181,17 @@
       transform: translateY(8px);
     }
   }
+
+  [data-directory-loading-spinner] {
+    opacity: 1;
+    transition: opacity 150ms var(--ease-pierre-out);
+  }
+
+  @starting-style {
+    [data-directory-loading-spinner] {
+      opacity: 0;
+    }
+  }
 }
 
 @layer components {

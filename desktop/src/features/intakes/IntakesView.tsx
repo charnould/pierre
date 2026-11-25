@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import {
   IntakeCollaboratorDialog,
@@ -15,8 +15,10 @@ import {
 } from '@/features/intakes/lib/intake-ui'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { toast } from '@/shared/components/ui/toast'
+import { authenticatedScopeKey } from '@/shared/lib/authenticated-scope'
 import { canManageCollaboratorResource } from '@/shared/lib/collaborator-access'
 import { ipcErrorMessage } from '@/shared/lib/ipc-error'
+import { usePolledDirectory } from '@/shared/lib/use-polled-directory'
 import { cn } from '@/shared/lib/utils'
 import type { IntakeConfig, IntakeLifecycleAction, IntakeRecord } from '@/shared/types/intakes'
 import type { IpcDataResult } from '@/shared/types/ipc'
@@ -128,13 +130,22 @@ export function IntakesView({
   isAdministrator = false,
   settings
 }: Props) {
-  const [intakes, setIntakes] = useState<IntakeRecord[]>([])
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState<IntakeSortKey>('recent')
   const [dialog, setDialog] = useState<IntakeDialogState>(null)
   const [saving, setSaving] = useState(false)
   const [preview, setPreview] = useState<PreviewState | null>(null)
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null)
+
+  const {
+    items: intakes,
+    loading,
+    refresh
+  } = usePolledDirectory<IntakeRecord>({
+    scopeKey: authenticatedScopeKey(settings.url, userLogin),
+    enabled: !hidden && dialog === null,
+    fetcher: async () => (settings.url && userLogin ? fetchIntakes(settings.url) : null)
+  })
 
   const selectedIntake =
     dialog?.mode === 'edit' ? (intakes.find((item) => item.id === dialog.intakeId) ?? null) : null
@@ -145,41 +156,11 @@ export function IntakesView({
       ? canManageCollaboratorResource(selectedIntake.owner, userLogin, isAdministrator)
       : false)
 
-  const dialogOpenRef = useRef(dialogOpen)
-  useEffect(() => {
-    dialogOpenRef.current = dialogOpen
-  }, [dialogOpen])
-
   const normalizedQuery = query.trim()
   const sortedIntakes = useMemo(
     () => filterAndSortIntakes(intakes, query, sortKey),
     [intakes, query, sortKey]
   )
-
-  const refresh = useCallback(async () => {
-    if (!settings.url || !userLogin) return
-    const data = await fetchIntakes(settings.url)
-    if (data) setIntakes(data)
-  }, [settings.url, userLogin])
-
-  useEffect(() => {
-    if (hidden || !settings.url || !window.api?.getIntakes || !userLogin) return
-    let cancelled = false
-    const url = settings.url
-    const poll = () => {
-      void fetchIntakes(url).then((data) => {
-        if (!cancelled && data) setIntakes(data)
-      })
-    }
-    if (!dialogOpenRef.current) poll()
-    const id = window.setInterval(() => {
-      if (!dialogOpenRef.current) poll()
-    }, 15_000)
-    return () => {
-      cancelled = true
-      window.clearInterval(id)
-    }
-  }, [hidden, settings.url, userLogin])
 
   const closeDialog = () => setDialog(null)
 
@@ -298,6 +279,7 @@ export function IntakesView({
         <div className="flex min-h-0 w-full min-w-0 flex-1 scroll-pb-4 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pb-6">
           <IntakesList
             intakes={sortedIntakes}
+            loading={loading}
             url={settings.url}
             userLogin={userLogin}
             isAdministrator={isAdministrator}

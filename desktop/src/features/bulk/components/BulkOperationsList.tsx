@@ -5,7 +5,11 @@ import {
   BULK_OPERATION_SORT_OPTIONS,
   type BulkOperationSortKey
 } from '@/features/bulk/lib/sort-bulk-operations'
-import { DirectoryList, DirectoryRow } from '@/shared/components/DirectoryList'
+import {
+  DirectoryList,
+  DirectoryListLoading,
+  DirectoryRow
+} from '@/shared/components/DirectoryList'
 import { DirectoryListChrome } from '@/shared/components/DirectoryListChrome'
 import { Badge } from '@/shared/components/ui/badge'
 import { Button } from '@/shared/components/ui/button'
@@ -25,6 +29,7 @@ import { type BulkOperationSummary, lastBulkOperationEdit } from '@/shared/types
 interface Props {
   url: string
   bulkOperations: BulkOperationSummary[]
+  loading?: boolean
   query: string
   normalizedQuery: string
   onQueryChange: (query: string) => void
@@ -53,6 +58,7 @@ function LastEditor({ login, at }: { login: string; at: string }) {
 export function BulkOperationsList({
   url,
   bulkOperations,
+  loading = false,
   query,
   normalizedQuery,
   onQueryChange,
@@ -65,7 +71,9 @@ export function BulkOperationsList({
 }: Props) {
   useOrgUsers(url)
 
-  const countLabel = `${bulkOperations.length} traitement${bulkOperations.length === 1 ? '' : 's'}`
+  const countLabel = loading
+    ? null
+    : `${bulkOperations.length} traitement${bulkOperations.length === 1 ? '' : 's'}`
 
   return (
     <section className="bg-background flex w-full min-w-0 flex-col [&:first-child>header]:border-t-0">
@@ -81,7 +89,9 @@ export function BulkOperationsList({
         onNew={onNew}
       />
       <div className="bg-background w-full min-w-0">
-        {bulkOperations.length === 0 && normalizedQuery ? (
+        {loading ? (
+          <DirectoryListLoading />
+        ) : bulkOperations.length === 0 && normalizedQuery ? (
           <Empty className="min-h-60">
             <EmptyHeader>
               <EmptyMedia variant="icon">

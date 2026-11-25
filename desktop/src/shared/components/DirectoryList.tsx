@@ -1,5 +1,6 @@
-import { type KeyboardEvent, type ReactNode, useId } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useState } from 'react'
 
+import { Spinner } from '@/shared/components/ui/spinner'
 import { cn } from '@/shared/lib/utils'
 
 /** Shared tracks so every Directory row aligns. Identity + access + generation + actions. */
@@ -12,6 +13,23 @@ interface DirectoryListProps {
 
 export function DirectoryList({ children, className }: DirectoryListProps) {
   return <ul className={cn('flex min-w-0 flex-col', className)}>{children}</ul>
+}
+
+const LOADING_DELAY_MS = 150
+
+export function DirectoryListLoading() {
+  const [visible, setVisible] = useState(false)
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setVisible(true), LOADING_DELAY_MS)
+    return () => window.clearTimeout(id)
+  }, [])
+
+  return (
+    <div className="flex min-h-60 items-center justify-center">
+      {visible ? <Spinner data-directory-loading-spinner aria-label="Chargement" /> : null}
+    </div>
+  )
 }
 
 interface DirectoryRowProps {

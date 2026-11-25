@@ -1,5 +1,5 @@
 import { DEFAULT_AUTOMATION_SCHEDULE } from '@pierre/shared/schedule'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { useRegisterNavigationHandlers } from '@/contexts/NavigationHistoryContext'
 import { useUiSettings } from '@/contexts/UiSettingsContext'
@@ -17,7 +17,9 @@ import {
 import { openAutomationRun } from '@/features/automations/lib/open-automation-run'
 import { ModuleGate } from '@/shared/components/ModuleGate'
 import { toast } from '@/shared/components/ui/toast'
+import { authenticatedScopeKey } from '@/shared/lib/authenticated-scope'
 import { ipcErrorMessage, isIpcData } from '@/shared/lib/ipc-error'
+import { usePolledDirectory } from '@/shared/lib/use-polled-directory'
 import { cn } from '@/shared/lib/utils'
 import type { CreateAutomationBody, PatchAutomationBody } from '@/shared/types/automations'
 import type { Settings } from '@/shared/types/settings'
@@ -46,42 +48,33 @@ export function AutomationsView({
   const { settings: settingsUi, loading } = useUiSettings()
   const panelReady = !loading && !hidden
 
-  const [automations, setAutomations] = useState<Automation[]>([])
   const [selectedAutomationId, setSelectedAutomationId] = useState<string | null>(null)
   const [isCreatingNew, setIsCreatingNew] = useState(false)
   const stoppedRunIdsRef = useRef(new Set<string>())
 
   const sheetOpen = isCreatingNew || selectedAutomationId !== null
-  const hasRunning = automations.some((a) => a.status === 'running')
+  const {
+    items: automations,
+    loading: loadingList,
+    refresh,
+    setItems: setAutomations
+  } = usePolledDirectory<Automation>({
+    scopeKey: authenticatedScopeKey(
+      settings.url,
+      userLogin,
+      isAdministrator ? 'administrator' : 'member'
+    ),
+    enabled: !hidden && !sheetOpen,
+    intervalMs: (rows) => (rows.some((row) => row.status === 'running') ? 3_000 : 15_000),
+    fetcher: async () => {
+      if (!settings.url || !window.api?.getAutomations || !userLogin) return null
+      const res = await window.api.getAutomations({ url: settings.url })
+      return res ? res.data.map((row) => recordToAutomation(row, userLogin, isAdministrator)) : null
+    }
+  })
   const selectedAutomation = automations.find((a) => a.id === selectedAutomationId) ?? null
   const { query, setQuery, sortKey, setSortKey, normalizedQuery, sortedAutomations } =
     useAutomationsListFilters(automations)
-
-  const refresh = useCallback(async () => {
-    if (!settings.url || !window.api?.getAutomations || !userLogin) {
-      return
-    }
-    const res = await window.api.getAutomations({ url: settings.url })
-    if (!res) return
-    setAutomations(res.data.map((row) => recordToAutomation(row, userLogin, isAdministrator)))
-  }, [isAdministrator, settings.url, userLogin])
-
-  useEffect(() => {
-    if (hidden || sheetOpen || !settings.url || !window.api?.getAutomations || !userLogin) return
-    const url = settings.url
-    const login = userLogin
-    void window.api.getAutomations({ url }).then((res) => {
-      if (!res) return
-      setAutomations(res.data.map((row) => recordToAutomation(row, login, isAdministrator)))
-    })
-    const id = window.setInterval(
-      () => {
-        void refresh()
-      },
-      hasRunning ? 3_000 : 15_000
-    )
-    return () => window.clearInterval(id)
-  }, [hasRunning, hidden, isAdministrator, refresh, settings.url, sheetOpen, userLogin])
 
   useRegisterNavigationHandlers('automations', {
     getSnapshot: () =>
@@ -204,8 +197,8 @@ export function AutomationsView({
       toast.add({ title: refused, type: 'error' })
       return
     }
-    closeSheet()
     await refresh()
+    closeSheet()
     toast.add({ title: 'Automatisation supprimée', type: 'success' })
   }
 
@@ -319,6 +312,7 @@ export function AutomationsView({
           <div className="flex min-h-0 w-full min-w-0 flex-1 scroll-pb-4 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pb-6">
             <AutomationsList
               automations={sortedAutomations}
+              loading={loadingList}
               url={settings.url}
               agentName={agentName}
               query={query}

@@ -987,6 +987,10 @@ s’applique.
   orbite et pastille.
 - **Dictée** — les six barres de `[data-dictation-wave]` suivent la voix par `scaleY`, 90 ms,
   `ease-pierre-out`. `prefers-reduced-motion` laisse le glyphe immobile.
+- **DirectoryListLoading** — chargement initial des listes Directory (Automatisations, Collectes,
+  Traitements de masse) : délai 150 ms avant affichage du `Spinner`, entrée `opacity` 150 ms
+  `ease-pierre-out` via `@starting-style`, sortie immédiate à l’arrivée des données, swap immédiat
+  sous `prefers-reduced-motion`.
 
 ### Reduced motion
 

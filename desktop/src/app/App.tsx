@@ -28,6 +28,7 @@ import { FindInPageBar } from '@/shared/components/find-in-page/FindInPageBar'
 import { TitleBar } from '@/shared/components/layout/TitleBar'
 import { toast, Toaster } from '@/shared/components/ui/toast'
 import { TooltipProvider } from '@/shared/components/ui/tooltip'
+import { authenticatedScopeKey } from '@/shared/lib/authenticated-scope'
 import {
   hydrateCustomizationFromServer,
   resetCustomization
@@ -63,11 +64,11 @@ interface AppContentProps {
   settings: Settings
   isLoggedIn: boolean
   user: UserPrincipal | null
+  userLogin: string
   agentName: string
-  onTabChange: (tab: Tab) => void
+  onLogin: (s: Settings, meta: { user: UserPrincipal }) => void
+  onLogout: () => Promise<void>
   setSettings: React.Dispatch<React.SetStateAction<Settings>>
-  setIsLoggedIn: React.Dispatch<React.SetStateAction<boolean>>
-  setAgentName: React.Dispatch<React.SetStateAction<string>>
   setUser: React.Dispatch<React.SetStateAction<UserPrincipal | null>>
 }
 
@@ -76,11 +77,11 @@ function AppContent({
   settings,
   isLoggedIn,
   user,
+  userLogin,
   agentName,
-  onTabChange,
+  onLogin,
+  onLogout,
   setSettings,
-  setIsLoggedIn,
-  setAgentName,
   setUser
 }: AppContentProps) {
   const { navigate } = useNavigationHistory()
@@ -106,64 +107,12 @@ function AppContent({
     if (setupRequest) handleTabChange('administration')
   }, [handleTabChange, setupRequest])
 
-  const handleLogin = useCallback(
-    (s: Settings, meta: { user: UserPrincipal }) => {
-      setSettings(s)
-      setUser(meta.user)
-      if (s.url) {
-        void hydrateCustomizationFromServer(s.url).then((name) => {
-          if (name) setAgentName(name)
-        })
-      }
-      // Main freezes the renderer, swaps UI via onAuthWindowLayoutSwap, then animates.
-      void (async () => {
-        await window.api?.setAuthWindowLayout?.({ loggedIn: true })
-        toast.add({ title: 'Connexion réussie', type: 'success' })
-      })()
-    },
-    [setAgentName, setSettings, setUser]
-  )
-
-  const endSession = useCallback(async () => {
-    setChatOpen(false)
-    resetCustomization()
-    setAgentName(DEFAULT_AGENT_NAME)
-    setUser(null)
-    await window.api?.logout()
-    await window.api?.setAuthWindowLayout?.({ loggedIn: false })
-  }, [setAgentName, setUser])
-
-  useEffect(() => {
-    return window.api?.onAuthWindowLayoutSwap?.(({ loggedIn }) => {
-      if (loggedIn) {
-        setIsLoggedIn(true)
-        onTabChange('home')
-        navigate({ tab: 'home' }, { replace: true })
-      } else {
-        setChatOpen(false)
-        resetCustomization()
-        clearRepaymentTimelineCache()
-        setAgentName(DEFAULT_AGENT_NAME)
-        setIsLoggedIn(false)
-        navigate({ tab: 'settings' }, { replace: true })
-      }
-      // Let React commit the swap while #root is still display:none, then ack.
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          window.api?.ackAuthWindowLayoutSwap?.()
-        })
-      })
-    })
-  }, [navigate, onTabChange, setAgentName, setIsLoggedIn])
-
   const handleSettingsChange = useCallback(
     (next: Settings) => {
       setSettings(next)
     },
     [setSettings]
   )
-
-  const userLogin = useMemo(() => (user?.email ?? '').trim().toLowerCase(), [user])
 
   useEffect(() => {
     if (!isLoggedIn || !settings.url) return
@@ -278,11 +227,11 @@ function AppContent({
             repaymentDeps={repaymentDeps}
             readerTarget={readerTarget}
             onTabChange={handleTabChange}
-            onLogin={handleLogin}
-            onCurrentUserPasswordChange={endSession}
+            onLogin={onLogin}
+            onCurrentUserPasswordChange={onLogout}
             onUserChange={setUser}
             onSettingsChange={setSettings}
-            onLogout={() => void endSession()}
+            onLogout={() => void onLogout()}
             user={user}
             mine={mine}
             delegated={delegated}
@@ -301,10 +250,76 @@ export function App() {
   const [agentName, setAgentName] = useState(DEFAULT_AGENT_NAME)
   const [user, setUser] = useState<UserPrincipal | null>(null)
 
+  const pendingLoginRef = useRef<{ settings: Settings; user: UserPrincipal } | null>(null)
+  const pendingLogoutRef = useRef(false)
+
   const onTabChange = useCallback((tab: Tab) => {
     setActiveTab(tab)
     writeStoredTab(tab)
   }, [])
+
+  const commitPendingLogin = useCallback(() => {
+    const pending = pendingLoginRef.current
+    if (!pending) return
+    pendingLoginRef.current = null
+    setSettings(pending.settings)
+    setUser(pending.user)
+    setIsLoggedIn(true)
+    onTabChange('home')
+  }, [onTabChange])
+
+  const handleLogin = useCallback(
+    (s: Settings, meta: { user: UserPrincipal }) => {
+      pendingLogoutRef.current = false
+      pendingLoginRef.current = { settings: s, user: meta.user }
+      if (s.url) {
+        void hydrateCustomizationFromServer(s.url).then((name) => {
+          if (name) setAgentName(name)
+        })
+      }
+      // Main freezes the renderer, swaps UI via onAuthWindowLayoutSwap, then animates.
+      void (async () => {
+        await window.api?.setAuthWindowLayout?.({ loggedIn: true })
+        commitPendingLogin()
+        toast.add({ title: 'Connexion réussie', type: 'success' })
+      })()
+    },
+    [commitPendingLogin]
+  )
+
+  const commitLogout = useCallback(() => {
+    pendingLogoutRef.current = false
+    pendingLoginRef.current = null
+    resetCustomization()
+    clearRepaymentTimelineCache()
+    setAgentName(DEFAULT_AGENT_NAME)
+    setUser(null)
+    setIsLoggedIn(false)
+    onTabChange('settings')
+  }, [onTabChange])
+
+  const endSession = useCallback(async () => {
+    pendingLogoutRef.current = true
+    await window.api?.logout()
+    await window.api?.setAuthWindowLayout?.({ loggedIn: false })
+    if (pendingLogoutRef.current) commitLogout()
+  }, [commitLogout])
+
+  useEffect(() => {
+    return window.api?.onAuthWindowLayoutSwap?.(({ loggedIn }) => {
+      if (loggedIn) {
+        commitPendingLogin()
+      } else if (pendingLogoutRef.current) {
+        commitLogout()
+      }
+      // Let React commit the swap while #root is still display:none, then ack.
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          window.api?.ackAuthWindowLayoutSwap?.()
+        })
+      })
+    })
+  }, [commitLogout, commitPendingLogin])
 
   useEffect(() => {
     let cancelled = false
@@ -332,31 +347,41 @@ export function App() {
     }
   }, [])
 
+  const userLogin = (user?.email ?? '').trim().toLowerCase()
+  const sessionScope =
+    isLoggedIn && user
+      ? (authenticatedScopeKey(settings.url, userLogin) ?? `user:${userLogin}`)
+      : 'guest'
+
   return (
     <ThemeProvider>
       <UiSettingsProvider>
         <AgentIdentityProvider name={agentName}>
-          <NavigationHistoryProvider activeTab={activeTab} onTabChange={onTabChange}>
-            <ActivityRailProvider>
-              <NavigationBootstrap activeTab={activeTab} />
-              <TooltipProvider>
-                <Toaster timeout={2500} />
-                <FindInPageBar />
+          <TooltipProvider>
+            <Toaster timeout={2500} />
+            <NavigationHistoryProvider
+              key={sessionScope}
+              activeTab={activeTab}
+              onTabChange={onTabChange}
+            >
+              <FindInPageBar />
+              <ActivityRailProvider>
+                <NavigationBootstrap activeTab={activeTab} />
                 <AppContent
                   activeTab={activeTab}
                   settings={settings}
                   isLoggedIn={isLoggedIn}
                   user={user}
+                  userLogin={userLogin}
                   agentName={agentName}
-                  onTabChange={onTabChange}
+                  onLogin={handleLogin}
+                  onLogout={endSession}
                   setSettings={setSettings}
-                  setIsLoggedIn={setIsLoggedIn}
-                  setAgentName={setAgentName}
                   setUser={setUser}
                 />
-              </TooltipProvider>
-            </ActivityRailProvider>
-          </NavigationHistoryProvider>
+              </ActivityRailProvider>
+            </NavigationHistoryProvider>
+          </TooltipProvider>
         </AgentIdentityProvider>
       </UiSettingsProvider>
     </ThemeProvider>

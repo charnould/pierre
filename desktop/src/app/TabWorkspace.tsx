@@ -88,7 +88,7 @@ export function TabWorkspace({
   onSettingsChange,
   onLogout
 }: Props) {
-  const visited = useVisitedTabs(activeTab, isLoggedIn)
+  const visited = useVisitedTabs(activeTab, isLoggedIn && user !== null)
   const promptIdRef = useRef(0)
   const [chatConfigId, setChatConfigId] = useState<string | null>(null)
   const [pendingChatPrompt, setPendingChatPrompt] = useState<PendingChatPrompt | null>(null)

@@ -25,7 +25,11 @@ import {
   intakeStatusVariant
 } from '@/features/intakes/lib/intake-ui'
 import { CollaboratorAccessAvatars } from '@/shared/components/CollaboratorAccessAvatars'
-import { DirectoryList, DirectoryRow } from '@/shared/components/DirectoryList'
+import {
+  DirectoryList,
+  DirectoryListLoading,
+  DirectoryRow
+} from '@/shared/components/DirectoryList'
 import { DirectoryListChrome } from '@/shared/components/DirectoryListChrome'
 import { Badge } from '@/shared/components/ui/badge'
 import { Button } from '@/shared/components/ui/button'
@@ -51,6 +55,7 @@ import type { IntakeRecord } from '@/shared/types/intakes'
 
 interface Props {
   intakes: IntakeRecord[]
+  loading?: boolean
   url: string | undefined
   userLogin: string
   isAdministrator: boolean
@@ -70,6 +75,7 @@ interface Props {
 
 export function IntakesList({
   intakes,
+  loading = false,
   url,
   userLogin,
   isAdministrator,
@@ -87,7 +93,7 @@ export function IntakesList({
   onAction
 }: Props) {
   useOrgUsers(url)
-  const countLabel = `${intakes.length} collecte${intakes.length === 1 ? '' : 's'}`
+  const countLabel = loading ? null : `${intakes.length} collecte${intakes.length === 1 ? '' : 's'}`
 
   return (
     <section className="bg-background flex w-full min-w-0 flex-col [&:first-child>header]:border-t-0">
@@ -104,7 +110,9 @@ export function IntakesList({
       />
 
       <div className="bg-background w-full min-w-0">
-        {intakes.length === 0 && normalizedQuery ? (
+        {loading ? (
+          <DirectoryListLoading />
+        ) : intakes.length === 0 && normalizedQuery ? (
           <Empty className="min-h-60">
             <EmptyHeader>
               <EmptyMedia variant="icon">
