@@ -2,23 +2,21 @@ import { existsSync, readdirSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { $ } from 'bun'
-
 import { promptById } from '../../shared/prompts'
 import { cleanupConversationWorkspace } from './ai-attachments'
-import { datastorePaths, resolvePathWithin, SMOLVM_BIN } from './paths'
+import { datastorePaths, resolvePathWithin } from './paths'
 import { PiRpcClient } from './pi-rpc'
 import {
   activateHotPoolVm,
   createPierreInstance,
-  destroyColdMachine,
   getConversationUploadsPath,
   getConversationWorkspacePath,
   getKnowledgePath,
   getWorkspacesPath,
+  listSmolvmMachines,
   type PierreInstance,
-  syncDirectoryToSlot,
-  withVmCreationSlot
+  removeSmolvmMachine,
+  syncDirectoryToSlot
 } from './smolvm'
 import { POOL_PREFIX, recyclePoolVm, refreshPoolProviders, takePoolVm } from './vm-pool'
 
@@ -39,7 +37,7 @@ type VmEntry = {
   piClient: PiRpcClient
   thinkingLevel: string
   recyclePoolVm: typeof recyclePoolVm
-  destroyColdMachine: typeof destroyColdMachine
+  destroyColdMachine: (name: string) => Promise<void>
   timer: ReturnType<typeof setTimeout> | null
   activeRequests: number
   pendingUiRequest: PendingUiRequest | null
@@ -72,7 +70,7 @@ const vmCapacityUsed = (): number =>
 
 export type AcquireVmDependencies = {
   createInstance: typeof createPierreInstance
-  destroyColdMachine: typeof destroyColdMachine
+  destroyColdMachine: (name: string) => Promise<void>
   activateHotPoolVm: typeof activateHotPoolVm
   takePoolVm: typeof takePoolVm
   recyclePoolVm: typeof recyclePoolVm
@@ -81,7 +79,7 @@ export type AcquireVmDependencies = {
 
 const defaultAcquireVmDependencies: AcquireVmDependencies = {
   createInstance: createPierreInstance,
-  destroyColdMachine,
+  destroyColdMachine: removeSmolvmMachine,
   activateHotPoolVm,
   takePoolVm,
   recyclePoolVm,
@@ -429,20 +427,9 @@ function cancelPendingUiRequestForEntry(entry: VmEntry): void {
  * or restart. Preserves `pierre-pool-*` VMs and `workspaces/_pool` for `initVmPool()` reuse.
  */
 export async function cleanupOrphanedVms(): Promise<void> {
-  let machines: { name: string }[] = []
-  try {
-    const raw = await $`${SMOLVM_BIN} machine ls --json`.json()
-    machines = Array.isArray(raw) ? raw : (raw?.machines ?? [])
-  } catch {
-    // Workspaces are still safe to clean before the server accepts requests.
-  }
-
-  for (const { name } of machines) {
-    if (typeof name !== 'string' || name.startsWith(POOL_PREFIX)) continue
-    await withVmCreationSlot(async () => {
-      await $`${SMOLVM_BIN} machine stop --name ${name}`.nothrow().quiet()
-      await $`${SMOLVM_BIN} machine delete --name ${name} -f`.nothrow().quiet()
-    }, 'low')
+  for (const { name } of await listSmolvmMachines()) {
+    if (name.startsWith(POOL_PREFIX)) continue
+    await removeSmolvmMachine(name)
     console.log(`[VM_REGISTRY] Deleted orphaned VM: ${name}`)
   }
 
