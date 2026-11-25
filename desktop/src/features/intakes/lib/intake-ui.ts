@@ -2,8 +2,11 @@ import { normalize_knowledge_name } from '@pierre/shared/knowledge'
 
 import {
   INTAKE_ALLOWED_MIMES,
+  INTAKE_DEFAULT_SESSION_MINUTES,
   INTAKE_MAX_FIELDS,
   INTAKE_MAX_FILE_BYTES,
+  INTAKE_MAX_SESSION_MINUTES,
+  INTAKE_MIN_SESSION_MINUTES,
   type IntakeConfig,
   type IntakeField,
   intakeFieldColumnName,
@@ -209,7 +212,8 @@ export function createEmptyIntakeConfig(): IntakeConfig {
       ]
     },
     access: {
-      passwords: []
+      passwords: [],
+      sessionMinutes: INTAKE_DEFAULT_SESSION_MINUTES
     },
     notifications: {
       frequency: 'immediate'
@@ -223,12 +227,27 @@ export function validateIntakeDraft(params: {
   entries: readonly DraftIntakeField[]
   isPublished: boolean
   lockedColumns: readonly string[]
+  passwords?: readonly string[]
+  sessionMinutes?: string
 }): string | null {
   if (!params.name.trim()) return 'Le nom de la collecte est obligatoire.'
   const normalizedTable = normalize_knowledge_name(params.tableName)
   if (!normalizedTable) return 'Le nom de table est obligatoire.'
   if (!params.isPublished && !validateIntakeTableName(params.tableName)) {
     return `Le nom de table « ${normalizedTable} » est réservé.`
+  }
+
+  if ((params.passwords?.length ?? 0) > 0 && params.sessionMinutes !== undefined) {
+    const raw = params.sessionMinutes.trim()
+    const minutes = Number(raw)
+    if (
+      !/^\d+$/.test(raw) ||
+      !Number.isInteger(minutes) ||
+      minutes < INTAKE_MIN_SESSION_MINUTES ||
+      minutes > INTAKE_MAX_SESSION_MINUTES
+    ) {
+      return `La durée de session doit être un nombre entier entre ${INTAKE_MIN_SESSION_MINUTES} et ${INTAKE_MAX_SESSION_MINUTES} minutes.`
+    }
   }
 
   if (params.entries.length === 0) {

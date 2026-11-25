@@ -13,7 +13,11 @@ import {
   FieldSet
 } from '@/shared/components/ui/field'
 import { Input } from '@/shared/components/ui/input'
-import type { IntakeNotificationSchedule } from '@/shared/types/intakes'
+import {
+  INTAKE_MAX_SESSION_MINUTES,
+  INTAKE_MIN_SESSION_MINUTES,
+  type IntakeNotificationSchedule
+} from '@/shared/types/intakes'
 
 interface Props {
   url: string | undefined
@@ -24,6 +28,8 @@ interface Props {
   onNotificationsChange: (notifications: IntakeNotificationSchedule) => void
   passwords: string[]
   onPasswordsChange: (passwords: string[]) => void
+  sessionMinutes: string
+  onSessionMinutesChange: (sessionMinutes: string) => void
 }
 
 export function IntakeAccessSection({
@@ -34,7 +40,9 @@ export function IntakeAccessSection({
   notifications,
   onNotificationsChange,
   passwords,
-  onPasswordsChange
+  onPasswordsChange,
+  sessionMinutes,
+  onSessionMinutesChange
 }: Props) {
   const [newPassword, setNewPassword] = useState('')
 
@@ -116,6 +124,24 @@ export function IntakeAccessSection({
             </FieldDescription>
           )}
         </Field>
+
+        {passwords.length > 0 ? (
+          <Field>
+            <FieldLabel htmlFor="intake-session-minutes">Durée de session (minutes)</FieldLabel>
+            <Input
+              id="intake-session-minutes"
+              type="number"
+              min={INTAKE_MIN_SESSION_MINUTES}
+              max={INTAKE_MAX_SESSION_MINUTES}
+              value={sessionMinutes}
+              onChange={(event) => onSessionMinutesChange(event.target.value)}
+            />
+            <FieldDescription>
+              Durée d’accès après saisie du mot de passe, renouvelée à chaque utilisation (1 à 1 440
+              min).
+            </FieldDescription>
+          </Field>
+        ) : null}
       </FieldGroup>
     </FieldSet>
   )

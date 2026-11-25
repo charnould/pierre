@@ -43,12 +43,13 @@ import { Input } from '@/shared/components/ui/input'
 import { Separator } from '@/shared/components/ui/separator'
 import { Textarea } from '@/shared/components/ui/textarea'
 import { requestSetup } from '@/shared/lib/open-setup'
-import type {
-  CreateIntakeBody,
-  IntakeConfig,
-  IntakeNotificationSchedule,
-  IntakeRecord,
-  PatchIntakeBody
+import {
+  type CreateIntakeBody,
+  INTAKE_DEFAULT_SESSION_MINUTES,
+  type IntakeConfig,
+  type IntakeNotificationSchedule,
+  type IntakeRecord,
+  type PatchIntakeBody
 } from '@/shared/types/intakes'
 
 export type SaveIntakePayload =
@@ -92,6 +93,9 @@ export function IntakeFormDialog({
   const [mentions, setMentions] = useState<string[]>(intake?.mentions ?? [])
   const [notice, setNotice] = useState(initialConfig.form.notice ?? '')
   const [passwords, setPasswords] = useState<string[]>(initialConfig.access.passwords)
+  const [sessionMinutes, setSessionMinutes] = useState(
+    String(initialConfig.access.sessionMinutes ?? INTAKE_DEFAULT_SESSION_MINUTES)
+  )
   const [notifications, setNotifications] = useState<IntakeNotificationSchedule>(
     initialConfig.notifications
   )
@@ -127,6 +131,7 @@ export function IntakeFormDialog({
   const cleanPasswords = passwords.map((password) => password.trim()).filter(Boolean)
 
   function buildConfig(): IntakeConfig {
+    const parsedMinutes = Number.parseInt(sessionMinutes.trim(), 10)
     return {
       form: {
         title: name.trim(),
@@ -135,7 +140,11 @@ export function IntakeFormDialog({
         fields: cleanIntakeFields(draftFields.map((entry) => entry.field))
       },
       access: {
-        passwords: cleanPasswords
+        passwords: cleanPasswords,
+        sessionMinutes:
+          cleanPasswords.length > 0 && Number.isFinite(parsedMinutes)
+            ? parsedMinutes
+            : INTAKE_DEFAULT_SESSION_MINUTES
       },
       notifications
     }
@@ -156,7 +165,9 @@ export function IntakeFormDialog({
       tableName,
       entries: draftFields,
       isPublished,
-      lockedColumns: intake?.lockedColumns ?? []
+      lockedColumns: intake?.lockedColumns ?? [],
+      passwords: cleanPasswords,
+      sessionMinutes
     })
     if (error) {
       setValidationError(error)
@@ -220,7 +231,11 @@ export function IntakeFormDialog({
           </div>
         </DialogHeader>
 
-        <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-5 py-1">
+        <form
+          noValidate
+          onSubmit={(event) => void handleSubmit(event)}
+          className="flex flex-col gap-5 py-1"
+        >
           <FieldSet>
             <FieldLegend>Identité</FieldLegend>
             <FieldGroup>
@@ -312,6 +327,8 @@ export function IntakeFormDialog({
             onNotificationsChange={setNotifications}
             passwords={passwords}
             onPasswordsChange={setPasswords}
+            sessionMinutes={sessionMinutes}
+            onSessionMinutesChange={setSessionMinutes}
           />
 
           <Separator />

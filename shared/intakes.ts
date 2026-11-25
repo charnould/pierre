@@ -11,6 +11,9 @@ export const INTAKE_LONG_TEXT_MAX = 10_000
 export const INTAKE_MAX_FILES_PER_FIELD = 10
 export const INTAKE_MAX_FILE_BYTES = 10 * 1024 * 1024
 export const INTAKE_MAX_TOTAL_BYTES = 25 * 1024 * 1024
+export const INTAKE_DEFAULT_SESSION_MINUTES = 15
+export const INTAKE_MIN_SESSION_MINUTES = 1
+export const INTAKE_MAX_SESSION_MINUTES = 1440
 export const INTAKE_MAX_LOGO_BYTES = 512 * 1024
 
 export const INTAKE_ALLOWED_MIMES = [
@@ -137,6 +140,7 @@ export type IntakeConfig = {
   }
   access: {
     passwords: string[]
+    sessionMinutes?: number
   }
   notifications: IntakeNotificationSchedule
 }
@@ -186,14 +190,34 @@ export type PatchIntakeBody = {
   logo?: string | null
 }
 
-export type IntakePublicBoot = {
-  organizationName: string
-  form: IntakeConfig['form']
-  hasPasswords: boolean
+type IntakePublicBootBase = {
+  title: string
+  logoUrl: string | null
   actionUrl: string
+  unlockUrl: string
+}
+
+export type IntakeUnlockedPayload = {
+  form: IntakeConfig['form']
   speechUrl: string | null
   initialSubmissionId: string
 }
+
+export type IntakePublicBoot =
+  | (IntakePublicBootBase & { locked: true })
+  | (IntakePublicBootBase & { locked: false } & IntakeUnlockedPayload)
+
+type IntakePublicErrorEnvelope = {
+  error: {
+    code: string
+    message: string
+    fields?: Record<string, string>
+  }
+}
+
+export type IntakeUnlockResponse = { data: IntakeUnlockedPayload } | IntakePublicErrorEnvelope
+
+export type IntakeSubmitResponse = { data: { id: string } } | IntakePublicErrorEnvelope
 
 export function validateTransparentPng(
   bytes: Uint8Array

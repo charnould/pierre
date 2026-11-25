@@ -6,23 +6,36 @@ import { htmlPage } from './document'
 
 export function intakePage(params: {
   organizationName: string
-  intake: Pick<IntakeRecord, 'config'>
+  intake: Pick<IntakeRecord, 'config' | 'logoVersion'>
   token: string
+  locked: boolean
   speechEnabled: boolean
   initialSubmissionId: string
 }) {
-  const { organizationName, intake, token, speechEnabled, initialSubmissionId } = params
-  const { form, access } = intake.config
+  const { organizationName, intake, token, locked, speechEnabled, initialSubmissionId } = params
+  const { form } = intake.config
   const actionUrl = `/repondre/${encodeURIComponent(token)}`
+  const unlockUrl = `${actionUrl}/unlock`
+  const logoUrl = intake.logoVersion ? `${actionUrl}/logo?v=${intake.logoVersion}` : null
 
-  const boot: IntakePublicBoot = {
-    organizationName,
-    form,
-    hasPasswords: access.passwords.length > 0,
-    actionUrl,
-    speechUrl: speechEnabled ? `${actionUrl}/speech` : null,
-    initialSubmissionId
-  }
+  const boot: IntakePublicBoot = locked
+    ? {
+        title: form.title,
+        logoUrl,
+        actionUrl,
+        unlockUrl,
+        locked: true
+      }
+    : {
+        title: form.title,
+        logoUrl,
+        actionUrl,
+        unlockUrl,
+        locked: false,
+        form,
+        speechUrl: speechEnabled ? `${actionUrl}/speech` : null,
+        initialSubmissionId
+      }
   const bootJson = JSON.stringify(boot).replace(/</g, '\\u003c')
 
   return htmlPage({
