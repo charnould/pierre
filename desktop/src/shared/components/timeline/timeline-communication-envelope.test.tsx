@@ -1,57 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
+import { setupDesktopTestDom } from '@test/dom-harness'
 import type { ReactNode } from 'react'
 
 import type { Activity } from '@/shared/types/activities'
 
-let installedDom = false
-const originalGlobals = new Map<string, unknown>()
-
-beforeAll(() => {
-  const globals = globalThis as Record<string, unknown>
-  const existingWindow = globals.window as { setTimeout?: unknown; Element?: unknown } | undefined
-  const hasWorkingDom =
-    typeof globals.document !== 'undefined' &&
-    typeof existingWindow?.setTimeout === 'function' &&
-    typeof globals.Element === 'function'
-
-  if (!hasWorkingDom) {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-    for (const key of [
-      'document',
-      'window',
-      'HTMLElement',
-      'HTMLButtonElement',
-      'Element',
-      'Node',
-      'Event',
-      'KeyboardEvent',
-      'MouseEvent'
-    ]) {
-      originalGlobals.set(key, globals[key])
-    }
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.HTMLElement = dom.window.HTMLElement
-    globalThis.HTMLButtonElement = dom.window.HTMLButtonElement
-    globalThis.Element = dom.window.Element
-    globalThis.Node = dom.window.Node
-    globalThis.Event = dom.window.Event
-    globalThis.KeyboardEvent = dom.window.KeyboardEvent
-    globalThis.MouseEvent = dom.window.MouseEvent
-    installedDom = true
-  }
-})
-
-afterAll(() => {
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globals[key]
-    else globals[key] = value
-  }
-})
+setupDesktopTestDom()
 
 function activity(partial: Pick<Activity, 'type' | 'contenu'> & Partial<Activity>): Activity {
   return {

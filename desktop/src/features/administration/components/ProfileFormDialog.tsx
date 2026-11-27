@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { Button } from '@/shared/components/ui/button'
 import { Checkbox } from '@/shared/components/ui/checkbox'
 import {
@@ -62,8 +63,8 @@ export function ProfileFormDialog({ url, profile, catalogues, onClose, onSaved }
     setError('')
     const payload = { url, name: name.trim(), moduleIds, chatbotIds }
     const response = profile
-      ? await window.api?.patchAdminUserProfile({ ...payload, id: profile.id })
-      : await window.api?.createAdminUserProfile(payload)
+      ? await serverApi.patchAdminUserProfile({ ...payload, id: profile.id })
+      : await serverApi.createAdminUserProfile(payload)
     setSaving(false)
     if (!response) {
       setError('Impossible de joindre le serveur.')

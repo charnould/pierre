@@ -1,17 +1,11 @@
-import { ArrowLeft, Copy, RefreshCw, Send } from 'lucide-react'
+import { Copy, RefreshCw, Send } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { FileDrop } from '@/shared/components/FileDrop'
 import { SelectItems, type SelectOption } from '@/shared/components/SelectItems'
 import { Button } from '@/shared/components/ui/button'
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card'
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel
-} from '@/shared/components/ui/field'
+import { Field, FieldDescription, FieldLabel } from '@/shared/components/ui/field'
 import { Input } from '@/shared/components/ui/input'
 import {
   InputGroup,
@@ -27,9 +21,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/components/ui/
 import type { ActivityContext } from '@/shared/types/activities'
 
 import { followRcsTest } from '../lib/rcs-test'
+import {
+  AdminDocumentShell,
+  AdminRow,
+  AdminRows,
+  AdminSaveBar,
+  AdminSection
+} from './AdminDocumentLayout'
 import { StoredMark } from './StoredMark'
 
 type LlmType = 'anthropic' | 'openai' | 'openai-compatible'
+type SectionKey = 'organism' | 'ai' | 'rcs' | 'email' | 'maileva'
 
 const ANTHROPIC_URL = 'https://api.anthropic.com'
 const OPENAI_URL = 'https://api.openai.com/v1'
@@ -45,13 +47,71 @@ const TYPES: SelectOption<LlmType>[] = [
   }
 ]
 
+const RCS_TEST_TEXT = 'Avez-vous bien reçu ce RCS ?'
+const RCS_SEND_CONTEXTS = ['tickets', 'repayment', 'automations', 'bulk'] as const
+const EMAIL_FIELDS = ['logo_inline_cid', 'message'] as const
+
+type ProvidersView = {
+  ai: { configured: boolean; type: string; baseUrl: string; model: string; effort: string }
+  rcs: { configured: boolean; from: string; secret: string }
+  email: { configured: boolean; domain: string; account: string }
+  maileva: {
+    configured: boolean
+    clientId: string
+    username: string
+    senderId: string
+    address: string
+    target: '' | 'sandbox' | 'production'
+    postalReady: boolean
+    electronicReady: boolean
+  }
+  webhooks: { rcs: string; email: string }
+}
+
+type ProvidersForm = {
+  orgName: string
+  timezone: string
+  llmType: LlmType
+  llmBaseUrl: string
+  llmModel: string
+  llmEffort: string
+  llmApiKey: string
+  rcsToken: string
+  rcsFrom: string
+  rcsSecret: string
+  emailDomain: string
+  emailToken: string
+  emailAccount: string
+  emailSecret: string
+  emailHtml: string
+  mailevaClientId: string
+  mailevaUsername: string
+  mailevaClientSecret: string
+  mailevaPassword: string
+  mailevaSenderId: string
+  mailevaTotp: string
+  mailevaName: string
+  mailevaStreet: string
+  mailevaPostal: string
+  mailevaCity: string
+}
+
+type StringFormKey = Exclude<keyof ProvidersForm, 'llmType'>
+
+type MarkedRowSpec = {
+  key: StringFormKey
+  idSuffix: string
+  title: string
+  description?: ReactNode
+  secret?: boolean
+  maxLength?: number
+  marked: (form: ProvidersForm, view: ProvidersView | null) => boolean
+}
+
 function proposeSecret(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
-
-const RCS_TEST_TEXT = 'Avez-vous bien reçu ce RCS ?'
-const RCS_SEND_CONTEXTS = ['tickets', 'repayment', 'automations', 'bulk'] as const
 
 function rcsSendContext(moduleIds: readonly string[]): ActivityContext | null {
   return RCS_SEND_CONTEXTS.find((id) => moduleIds.includes(id)) ?? null
@@ -75,98 +135,9 @@ function isPng(file: File): boolean {
   return file.type === 'image/png' || file.name.toLowerCase().endsWith('.png')
 }
 
-const EMAIL_FIELDS = ['logo_inline_cid', 'message'] as const
-
-type ProvidersView = {
-  ai: { configured: boolean; type: string; baseUrl: string; model: string; effort: string }
-  rcs: { configured: boolean; from: string; secret: string }
-  email: { configured: boolean; domain: string; account: string }
-  maileva: {
-    configured: boolean
-    clientId: string
-    username: string
-    senderId: string
-    address: string
-    target: '' | 'sandbox' | 'production'
-    postalReady: boolean
-    electronicReady: boolean
-  }
-  webhooks: { rcs: string; email: string }
-}
-
-function desktopApi() {
-  if (typeof window === 'undefined') return undefined
-  return window.api
-}
-
-function Section({
-  id,
-  title,
-  mark,
-  pending = false,
-  children
-}: {
-  id: string
-  title: string
-  mark?: string
-  pending?: boolean
-  children: ReactNode
-}) {
-  const status = mark ? (
-    <StoredMark name={mark} />
-  ) : pending ? (
-    <StoredMark stored={false} name="À paramétrer" />
-  ) : null
-  return (
-    <section aria-labelledby={id}>
-      <Card>
-        <CardHeader>
-          <CardTitle id={id}>{title}</CardTitle>
-          {status ? <CardAction>{status}</CardAction> : null}
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-col gap-6">{children}</div>
-        </CardContent>
-      </Card>
-    </section>
-  )
-}
-
-function Rows({ children }: { children: ReactNode }) {
-  return <FieldGroup variant="rows">{children}</FieldGroup>
-}
-
-function Row({
-  title,
-  description,
-  htmlFor,
-  children
-}: {
-  title: string
-  description?: ReactNode
-  htmlFor?: string
-  children: ReactNode
-}) {
-  return (
-    <Field orientation="horizontal">
-      <FieldContent>
-        <FieldLabel htmlFor={htmlFor}>{title}</FieldLabel>
-        {description ? <FieldDescription>{description}</FieldDescription> : null}
-      </FieldContent>
-      {children}
-    </Field>
-  )
-}
-
-function senderAddress(address: string): {
-  name: string
-  street: string
-  postal: string
-  city: string
-} {
+function senderAddress(address: string) {
   const lines = address.split('\n')
-  const cityLine = (lines[5] ?? '').trim()
-  const match = /^(\d{5})\s+(.+)$/.exec(cityLine)
+  const match = /^(\d{5})\s+(.+)$/.exec((lines[5] ?? '').trim())
   return {
     name: (lines[1] ?? '').trim(),
     street: (lines[3] ?? '').trim(),
@@ -194,7 +165,7 @@ function CopyField({
   description?: string
 }) {
   return (
-    <Row title={label} description={description}>
+    <AdminRow title={label} description={description}>
       <InputGroup>
         <InputGroupInput mono readOnly value={value} aria-label={label} />
         <InputGroupAddon align="inline-end">
@@ -209,7 +180,7 @@ function CopyField({
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
-    </Row>
+    </AdminRow>
   )
 }
 
@@ -250,6 +221,237 @@ function MarkedInput({
   )
 }
 
+const LLM_PRICING_DESCRIPTION = (
+  <>
+    Nom exact du modèle de langage qui sera utilisé à travers l'ensemble de l'application. Exemples
+    et tarifications de modèles :{' '}
+    <a
+      href="https://platform.claude.com/docs/en/about-claude/pricing"
+      target="_blank"
+      rel="noreferrer"
+    >
+      Anthropic
+    </a>
+    {', '}
+    <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">
+      OpenAI
+    </a>
+    {', '}
+    <a href="https://docs.mistral.ai/inference/pricing" target="_blank" rel="noreferrer">
+      Mistral
+    </a>
+    .
+  </>
+)
+
+const AI_ROWS: readonly MarkedRowSpec[] = [
+  {
+    key: 'llmModel',
+    idSuffix: 'model',
+    title: 'Modèle de langage',
+    description: LLM_PRICING_DESCRIPTION,
+    marked: (f, v) => saved(f.llmModel, v?.ai.model)
+  },
+  {
+    key: 'llmEffort',
+    idSuffix: 'effort',
+    title: 'Effort de raisonnement',
+    description:
+      "Combien de temps le modèle de langage réfléchit-il avant de répondre à une question. Un effort de raisonnement plus important consomme davantage de tokens. Tous les modèles n’acceptent pas tous les niveaux. Se référer à la documentation de votre fournisseur d'inférence.",
+    marked: (f, v) => saved(f.llmEffort, v?.ai.effort)
+  },
+  {
+    key: 'llmBaseUrl',
+    idSuffix: 'url',
+    title: 'Adresse de l’API',
+    description:
+      "Point d’accès du fournisseur d'inférence. Pour Anthropic et OpenAI la complétion est automatique. Pour un autre fournsseur, se référer à sa documentation.",
+    marked: (f, v) => saved(f.llmBaseUrl, v?.ai.baseUrl)
+  },
+  {
+    key: 'llmApiKey',
+    idSuffix: 'key',
+    title: 'Clé de l’API',
+    description:
+      "Obtenir une clé d'API auprès de votre fournisseur d'inférence. Ne pas divulguer cette clé. Un champ vide conserve la clé déjà enregistrée.",
+    secret: true,
+    marked: (f, v) =>
+      v?.ai.configured === true &&
+      v.ai.type === f.llmType &&
+      v.ai.baseUrl === f.llmBaseUrl &&
+      f.llmApiKey === ''
+  }
+]
+
+const RCS_ROWS: readonly MarkedRowSpec[] = [
+  {
+    key: 'rcsFrom',
+    idSuffix: 'rcs-from',
+    title: 'Expéditeur RCS/SMS',
+    description:
+      "Nom de l'expéditeurqui s'affichera dans vos RCS/SMS adreessés aux locataires et candidats. Il s'agit du nom de votre organisme déclaré chez CM.com, pas celui de l’agent.",
+    marked: (f, v) => saved(f.rcsFrom, v?.rcs.from)
+  },
+  {
+    key: 'rcsToken',
+    idSuffix: 'rcs-token',
+    title: 'Product token',
+    description:
+      "Identifiant disponible sous ce nom de « product token » dans l'interface d'administration de CM.com. Un champ vide conserve le token déjà enregistré.",
+    secret: true,
+    marked: (f, v) => v?.rcs.configured === true && f.rcsToken === ''
+  }
+]
+
+const EMAIL_IDENTITY_ROWS: readonly MarkedRowSpec[] = [
+  {
+    key: 'emailDomain',
+    idSuffix: 'email-domain',
+    title: 'Domaine d’envoi',
+    description: 'Domaine des adresses depuis lesquelles partent les e-mails.',
+    marked: (f, v) => saved(f.emailDomain, v?.email.domain)
+  },
+  {
+    key: 'emailAccount',
+    idSuffix: 'email-account',
+    title: 'Compte CM.com',
+    description: 'Compte e-mail ouvert chez CM.com. L’identifiant est un UUID.',
+    marked: (f, v) => saved(f.emailAccount, v?.email.account)
+  }
+]
+
+const EMAIL_SECRET_ROWS: readonly MarkedRowSpec[] = [
+  {
+    key: 'emailToken',
+    idSuffix: 'email-token',
+    title: 'Jeton produit',
+    description:
+      'Jeton remis par CM.com pour le canal e-mail. Un champ vide conserve le jeton déjà enregistré.',
+    secret: true,
+    marked: (f, v) => v?.email.configured === true && f.emailToken === ''
+  },
+  {
+    key: 'emailSecret',
+    idSuffix: 'email-secret',
+    title: 'Secret du webhook',
+    description:
+      'Secret fourni par CM.com, pour vérifier que l’appel vient bien de chez eux. Un champ vide conserve le secret déjà enregistré.',
+    secret: true,
+    marked: (f, v) => v?.email.configured === true && f.emailSecret === ''
+  }
+]
+
+const MAILEVA_ROWS: readonly MarkedRowSpec[] = [
+  {
+    key: 'mailevaClientId',
+    idSuffix: 'maileva-client',
+    title: 'Client ID',
+    description: 'Identifiant de l’application fourni par Maileva.',
+    marked: (f, v) => saved(f.mailevaClientId, v?.maileva.clientId)
+  },
+  {
+    key: 'mailevaClientSecret',
+    idSuffix: 'maileva-secret',
+    title: 'Client Secret',
+    description: 'Secret de l’application. Un champ vide conserve le secret du même compte.',
+    secret: true,
+    marked: (f, v) => v?.maileva.configured === true && f.mailevaClientSecret === ''
+  },
+  {
+    key: 'mailevaUsername',
+    idSuffix: 'maileva-user',
+    title: 'Username',
+    description: 'S’il commence par sandbox., Pierre sélectionne la sandbox. Sinon, la production.',
+    marked: (f, v) => saved(f.mailevaUsername, v?.maileva.username)
+  },
+  {
+    key: 'mailevaPassword',
+    idSuffix: 'maileva-password',
+    title: 'Password',
+    description:
+      'Mot de passe du Username, distinct du Client Secret. Un champ vide conserve celui du même compte.',
+    secret: true,
+    marked: (f, v) => v?.maileva.configured === true && f.mailevaPassword === ''
+  },
+  {
+    key: 'mailevaName',
+    idSuffix: 'maileva-name',
+    title: 'Nom / Société',
+    description: '38 caractères maximum.',
+    maxLength: 38,
+    marked: (f, v) => saved(f.mailevaName, senderAddress(v?.maileva.address ?? '').name)
+  },
+  {
+    key: 'mailevaStreet',
+    idSuffix: 'maileva-street',
+    title: 'Adresse',
+    description: 'Facultative. 38 caractères maximum.',
+    maxLength: 38,
+    marked: (f, v) => saved(f.mailevaStreet, senderAddress(v?.maileva.address ?? '').street)
+  },
+  {
+    key: 'mailevaPostal',
+    idSuffix: 'maileva-postal',
+    title: 'Code postal',
+    maxLength: 5,
+    marked: (f, v) => saved(f.mailevaPostal, senderAddress(v?.maileva.address ?? '').postal)
+  },
+  {
+    key: 'mailevaCity',
+    idSuffix: 'maileva-city',
+    title: 'Ville',
+    maxLength: 32,
+    marked: (f, v) => saved(f.mailevaCity, senderAddress(v?.maileva.address ?? '').city)
+  },
+  {
+    key: 'mailevaSenderId',
+    idSuffix: 'maileva-sender',
+    title: 'Sender ID',
+    description:
+      'UUID renvoyé à la création de l’expéditeur. Inutile pour le courrier et le LRAR. Requis pour l’ERE et la LREQ.',
+    marked: (f, v) => saved(f.mailevaSenderId, v?.maileva.senderId)
+  },
+  {
+    key: 'mailevaTotp',
+    idSuffix: 'maileva-totp',
+    title: 'Clé OTP',
+    description:
+      'Clé Base32 permanente reçue de Maileva, pas le code à 6 chiffres. Utile seulement pour la LREQ. Un champ vide conserve la clé du même compte.',
+    secret: true,
+    marked: (f, v) => v?.maileva.electronicReady === true && f.mailevaTotp === ''
+  }
+]
+
+function initialForm(): ProvidersForm {
+  return {
+    orgName: 'PIERRE',
+    timezone: 'Europe/Paris',
+    llmType: 'anthropic',
+    llmBaseUrl: ANTHROPIC_URL,
+    llmModel: SUGGESTED_MODEL,
+    llmEffort: SUGGESTED_EFFORT,
+    llmApiKey: '',
+    rcsToken: '',
+    rcsFrom: '',
+    rcsSecret: proposeSecret(),
+    emailDomain: '',
+    emailToken: '',
+    emailAccount: '',
+    emailSecret: '',
+    emailHtml: '',
+    mailevaClientId: '',
+    mailevaUsername: '',
+    mailevaClientSecret: '',
+    mailevaPassword: '',
+    mailevaSenderId: '',
+    mailevaTotp: '',
+    mailevaName: '',
+    mailevaStreet: '',
+    mailevaPostal: '',
+    mailevaCity: ''
+  }
+}
+
 export function ProvidersPanel({
   url,
   moduleIds,
@@ -261,31 +463,7 @@ export function ProvidersPanel({
 }) {
   const fieldId = useId()
   const [view, setView] = useState<ProvidersView | null>(null)
-  const [orgName, setOrgName] = useState('PIERRE')
-  const [timezone, setTimezone] = useState('Europe/Paris')
-  const [llmType, setLlmType] = useState<LlmType>('anthropic')
-  const [llmBaseUrl, setLlmBaseUrl] = useState(ANTHROPIC_URL)
-  const [llmModel, setLlmModel] = useState(SUGGESTED_MODEL)
-  const [llmEffort, setLlmEffort] = useState(SUGGESTED_EFFORT)
-  const [llmApiKey, setLlmApiKey] = useState('')
-  const [rcsToken, setRcsToken] = useState('')
-  const [rcsFrom, setRcsFrom] = useState('')
-  const [rcsSecret, setRcsSecret] = useState(proposeSecret)
-  const [emailDomain, setEmailDomain] = useState('')
-  const [emailToken, setEmailToken] = useState('')
-  const [emailAccount, setEmailAccount] = useState('')
-  const [emailSecret, setEmailSecret] = useState('')
-  const [mailevaClientId, setMailevaClientId] = useState('')
-  const [mailevaUsername, setMailevaUsername] = useState('')
-  const [mailevaClientSecret, setMailevaClientSecret] = useState('')
-  const [mailevaPassword, setMailevaPassword] = useState('')
-  const [mailevaSenderId, setMailevaSenderId] = useState('')
-  const [mailevaTotp, setMailevaTotp] = useState('')
-  const [mailevaName, setMailevaName] = useState('')
-  const [mailevaStreet, setMailevaStreet] = useState('')
-  const [mailevaPostal, setMailevaPostal] = useState('')
-  const [mailevaCity, setMailevaCity] = useState('')
-  const [emailHtml, setEmailHtml] = useState('')
+  const [form, setForm] = useState<ProvidersForm>(initialForm)
   const [logoStored, setLogoStored] = useState(false)
   const [logoUrl, setLogoUrl] = useState<string | null>(null)
   const [sendingTest, setSendingTest] = useState(false)
@@ -294,7 +472,7 @@ export function ProvidersPanel({
   const [rcsTestStatus, setRcsTestStatus] = useState('')
   const rcsPoll = useRef(0)
   const [pending, setPending] = useState(false)
-  const [status, setStatus] = useState({
+  const [status, setStatus] = useState<Record<SectionKey, string>>({
     organism: 'Aucune modification',
     ai: 'Aucune modification',
     rcs: 'Aucune modification',
@@ -302,50 +480,72 @@ export function ProvidersPanel({
     maileva: 'Aucune modification'
   })
 
+  function setSectionStatus(target: SectionKey, message: string) {
+    setStatus((current) => ({ ...current, [target]: message }))
+  }
+
+  function touch(target: SectionKey) {
+    setSectionStatus(target, 'Modifications à enregistrer')
+  }
+
+  function updateField<K extends keyof ProvidersForm>(
+    key: K,
+    value: ProvidersForm[K],
+    target: SectionKey
+  ) {
+    setForm((current) => ({ ...current, [key]: value }))
+    touch(target)
+  }
+
   function applyView(next: ProvidersView) {
     const type = isLlmType(next.ai.type) ? next.ai.type : 'anthropic'
-    setView(next)
-    setLlmType(type)
-    setLlmBaseUrl(next.ai.baseUrl || defaultUrl(type))
-    setLlmModel(next.ai.model || SUGGESTED_MODEL)
-    setLlmEffort(next.ai.effort || SUGGESTED_EFFORT)
-    setRcsFrom(next.rcs.from)
-    setRcsSecret((current) => next.rcs.secret || current)
-    setEmailDomain(next.email.domain)
-    setEmailAccount(next.email.account)
-    setMailevaClientId(next.maileva.clientId)
-    setMailevaUsername(next.maileva.username)
-    setMailevaSenderId(next.maileva.senderId)
     const address = senderAddress(next.maileva.address)
-    setMailevaName(address.name)
-    setMailevaStreet(address.street)
-    setMailevaPostal(address.postal)
-    setMailevaCity(address.city)
+    setView(next)
+    setForm((current) => ({
+      ...current,
+      llmType: type,
+      llmBaseUrl: next.ai.baseUrl || defaultUrl(type),
+      llmModel: next.ai.model || SUGGESTED_MODEL,
+      llmEffort: next.ai.effort || SUGGESTED_EFFORT,
+      rcsFrom: next.rcs.from,
+      rcsSecret: next.rcs.secret || current.rcsSecret,
+      emailDomain: next.email.domain,
+      emailAccount: next.email.account,
+      mailevaClientId: next.maileva.clientId,
+      mailevaUsername: next.maileva.username,
+      mailevaSenderId: next.maileva.senderId,
+      mailevaName: address.name,
+      mailevaStreet: address.street,
+      mailevaPostal: address.postal,
+      mailevaCity: address.city
+    }))
   }
 
   useEffect(() => {
     let cancelled = false
     void (async () => {
       const [providers, setup] = await Promise.all([
-        desktopApi()?.getAdminProviders?.({ url }),
-        desktopApi()?.getAdminSetup?.({ url })
+        serverApi.getAdminProviders({ url }),
+        serverApi.getAdminSetup({ url })
       ])
       if (cancelled) return
       if (providers?.data) applyView(providers.data)
       if (setup) {
-        setEmailHtml(setup.texts['email/html'] ?? '')
         setLogoStored(setup.binaries.includes('email/logo.png'))
-      }
-      const raw = setup?.texts?.global
-      if (!raw) return
-      try {
-        const parsed = JSON.parse(raw) as { name?: unknown; timezone?: unknown }
-        if (typeof parsed.name === 'string' && parsed.name.trim()) setOrgName(parsed.name)
-        if (typeof parsed.timezone === 'string' && parsed.timezone.trim()) {
-          setTimezone(parsed.timezone)
+        const updates: Partial<ProvidersForm> = { emailHtml: setup.texts['email/html'] ?? '' }
+        const raw = setup.texts?.global
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw) as { name?: unknown; timezone?: unknown }
+            if (typeof parsed.name === 'string' && parsed.name.trim()) updates.orgName = parsed.name
+            if (typeof parsed.timezone === 'string' && parsed.timezone.trim()) {
+              updates.timezone = parsed.timezone
+            }
+          } catch {
+            // Keep default organism values when global setup JSON is malformed.
+          }
         }
-      } catch {
-        return
+        setForm((current) => ({ ...current, ...updates }))
       }
     })()
     return () => {
@@ -354,7 +554,7 @@ export function ProvidersPanel({
   }, [url])
 
   useEffect(() => {
-    const read = desktopApi()?.getSetupFile
+    const read = serverApi.getSetupFile
     if (!logoStored || !read) return
     let active = true
     let objectUrl: string | null = null
@@ -369,200 +569,163 @@ export function ProvidersPanel({
     }
   }, [logoStored, url])
 
-  function touch(target: keyof typeof status) {
-    setStatus((current) => ({ ...current, [target]: 'Modifications à enregistrer' }))
-  }
-
-  function applyType(next: LlmType) {
-    setLlmType(next)
-    setLlmBaseUrl(defaultUrl(next))
-    touch('ai')
-  }
+  useEffect(
+    () => () => {
+      rcsPoll.current += 1
+    },
+    []
+  )
 
   async function reload() {
-    const fresh = await desktopApi()?.getAdminProviders?.({ url })
+    const fresh = await serverApi.getAdminProviders({ url })
     if (fresh?.data) applyView(fresh.data)
   }
 
-  async function saveOrganism() {
+  async function runSave(
+    target: SectionKey,
+    work: () => Promise<{ error?: string; clear?: Partial<ProvidersForm>; message?: string }>,
+    reloadAfter = true
+  ) {
     setPending(true)
-    const setup = await desktopApi()?.putAdminSetup?.({
-      url,
-      id: 'global',
-      body: JSON.stringify({ name: orgName.trim(), timezone: timezone.trim() })
-    })
-    setPending(false)
-    if (!setup || setup.error) {
-      setStatus((current) => ({
-        ...current,
-        organism: setup?.error?.message ?? 'Enregistrement impossible'
-      }))
+    const outcome = await work()
+    if (outcome.error) {
+      setPending(false)
+      setSectionStatus(target, outcome.error)
       return
     }
-    setStatus((current) => ({ ...current, organism: 'Enregistré' }))
+    if (outcome.clear) setForm((current) => ({ ...current, ...outcome.clear }))
+    if (reloadAfter) await reload()
+    setPending(false)
+    setSectionStatus(target, outcome.message ?? 'Enregistré')
     toast.add({ title: 'Enregistré', type: 'success' })
+  }
+
+  async function saveOrganism() {
+    await runSave(
+      'organism',
+      async () => {
+        const res = await serverApi.putAdminSetup({
+          url,
+          id: 'global',
+          body: JSON.stringify({ name: form.orgName.trim(), timezone: form.timezone.trim() })
+        })
+        return !res || res.error
+          ? { error: res?.error?.message ?? 'Enregistrement impossible' }
+          : {}
+      },
+      false
+    )
   }
 
   async function saveAi() {
-    setPending(true)
-    const ai = await desktopApi()?.putAdminProviders?.({
-      url,
-      body: { group: 'ai', llmType, llmBaseUrl, llmApiKey, llmModel, llmEffort }
+    await runSave('ai', async () => {
+      const res = await serverApi.putAdminProviders({
+        url,
+        body: {
+          group: 'ai',
+          llmType: form.llmType,
+          llmBaseUrl: form.llmBaseUrl,
+          llmApiKey: form.llmApiKey,
+          llmModel: form.llmModel,
+          llmEffort: form.llmEffort
+        }
+      })
+      return !res || res.error
+        ? { error: res?.error?.message ?? 'Enregistrement impossible' }
+        : { clear: { llmApiKey: '' } }
     })
-    if (!ai || ai.error) {
-      setPending(false)
-      setStatus((current) => ({
-        ...current,
-        ai: ai?.error?.message ?? 'Enregistrement impossible'
-      }))
-      return
-    }
-    setLlmApiKey('')
-    await reload()
-    setPending(false)
-    setStatus((current) => ({ ...current, ai: 'Enregistré' }))
-    toast.add({ title: 'Enregistré', type: 'success' })
   }
 
   async function saveRcs() {
-    setPending(true)
-    const rcs = await desktopApi()?.putAdminProviders?.({
-      url,
-      body: { group: 'rcs', rcsToken, rcsFrom, rcsSecret }
+    await runSave('rcs', async () => {
+      const res = await serverApi.putAdminProviders({
+        url,
+        body: {
+          group: 'rcs',
+          rcsToken: form.rcsToken,
+          rcsFrom: form.rcsFrom,
+          rcsSecret: form.rcsSecret
+        }
+      })
+      if (!res || res.error) return { error: res?.error?.message ?? 'Enregistrement impossible' }
+      return {
+        clear: {
+          rcsToken: '',
+          ...(res.data?.rcsSecret ? { rcsSecret: res.data.rcsSecret } : {})
+        }
+      }
     })
-    if (!rcs || rcs.error) {
-      setPending(false)
-      setStatus((current) => ({
-        ...current,
-        rcs: rcs?.error?.message ?? 'Enregistrement impossible'
-      }))
-      return
-    }
-    if (rcs.data?.rcsSecret) setRcsSecret(rcs.data.rcsSecret)
-    setRcsToken('')
-    await reload()
-    setPending(false)
-    setStatus((current) => ({ ...current, rcs: 'Enregistré' }))
-    toast.add({ title: 'Enregistré', type: 'success' })
   }
 
   async function saveEmail() {
-    setPending(true)
-    const html = await desktopApi()?.putAdminSetup?.({
-      url,
-      id: 'email/html',
-      body: emailHtml
-    })
-    if (!html || html.error) {
-      setPending(false)
-      setStatus((current) => ({
-        ...current,
-        email: html?.error?.message ?? 'Enregistrement impossible'
-      }))
-      return
-    }
-    if (emailDomain && emailAccount && (view?.email.configured || (emailToken && emailSecret))) {
-      const email = await desktopApi()?.putAdminProviders?.({
-        url,
-        body: { group: 'email', emailDomain, emailToken, emailAccount, emailSecret }
-      })
-      if (!email || email.error) {
-        setPending(false)
-        setStatus((current) => ({
-          ...current,
-          email: email?.error?.message ?? 'Enregistrement impossible'
-        }))
-        return
+    await runSave('email', async () => {
+      const html = await serverApi.putAdminSetup({ url, id: 'email/html', body: form.emailHtml })
+      if (!html || html.error) return { error: html?.error?.message ?? 'Enregistrement impossible' }
+      if (
+        form.emailDomain &&
+        form.emailAccount &&
+        (view?.email.configured || (form.emailToken && form.emailSecret))
+      ) {
+        const email = await serverApi.putAdminProviders({
+          url,
+          body: {
+            group: 'email',
+            emailDomain: form.emailDomain,
+            emailToken: form.emailToken,
+            emailAccount: form.emailAccount,
+            emailSecret: form.emailSecret
+          }
+        })
+        if (!email || email.error) {
+          return { error: email?.error?.message ?? 'Enregistrement impossible' }
+        }
+        return { clear: { emailToken: '', emailSecret: '' } }
       }
-      setEmailToken('')
-      setEmailSecret('')
-    }
-    await reload()
-    setPending(false)
-    setStatus((current) => ({ ...current, email: 'Enregistré' }))
-    toast.add({ title: 'Enregistré', type: 'success' })
+      return {}
+    })
   }
 
   async function saveMaileva() {
-    const name = mailevaName.trim()
-    const street = mailevaStreet.trim()
-    const postal = mailevaPostal.trim()
-    const city = mailevaCity.trim()
+    const name = form.mailevaName.trim()
+    const street = form.mailevaStreet.trim()
+    const postal = form.mailevaPostal.trim()
+    const city = form.mailevaCity.trim()
     const locality = `${postal} ${city}`.trim()
     if ((name || street || postal || city) && (!name || !/^\d{5}$/.test(postal) || !city)) {
-      setStatus((current) => ({
-        ...current,
-        maileva: 'L’adresse exige un nom, un code postal et une ville.'
-      }))
+      setSectionStatus('maileva', 'L’adresse exige un nom, un code postal et une ville.')
       return
     }
     if (locality.length > 38) {
-      setStatus((current) => ({
-        ...current,
-        maileva: 'Le code postal et la ville font 38 caractères maximum.'
-      }))
+      setSectionStatus('maileva', 'Le code postal et la ville font 38 caractères maximum.')
       return
     }
-    setPending(true)
-    const maileva = await desktopApi()?.putAdminProviders?.({
-      url,
-      body: {
-        group: 'maileva',
-        clientId: mailevaClientId,
-        username: mailevaUsername,
-        clientSecret: mailevaClientSecret,
-        password: mailevaPassword,
-        senderId: mailevaSenderId,
-        totpSecret: mailevaTotp,
-        address: name || street || locality ? `${name}\n${street}\n${locality}` : ''
+    await runSave('maileva', async () => {
+      const res = await serverApi.putAdminProviders({
+        url,
+        body: {
+          group: 'maileva',
+          clientId: form.mailevaClientId,
+          username: form.mailevaUsername,
+          clientSecret: form.mailevaClientSecret,
+          password: form.mailevaPassword,
+          senderId: form.mailevaSenderId,
+          totpSecret: form.mailevaTotp,
+          address: name || street || locality ? `${name}\n${street}\n${locality}` : ''
+        }
+      })
+      if (!res || res.error) return { error: res?.error?.message ?? 'Enregistrement impossible' }
+      return {
+        clear: { mailevaClientSecret: '', mailevaPassword: '', mailevaTotp: '' },
+        message: res.data?.warning ?? 'Enregistré'
       }
     })
-    if (!maileva || maileva.error) {
-      setPending(false)
-      setStatus((current) => ({
-        ...current,
-        maileva: maileva?.error?.message ?? 'Enregistrement impossible'
-      }))
-      return
-    }
-    setMailevaClientSecret('')
-    setMailevaPassword('')
-    setMailevaTotp('')
-    await reload()
-    setPending(false)
-    setStatus((current) => ({
-      ...current,
-      maileva: maileva.data?.warning ?? 'Enregistré'
-    }))
-    toast.add({ title: 'Enregistré', type: 'success' })
-  }
-
-  function saveBar(target: keyof typeof status, onSave: () => void) {
-    return (
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={pending || view === null}
-          onClick={onSave}
-        >
-          Enregistrer
-        </Button>
-        <p className="text-muted-foreground text-xs leading-4" aria-live="polite">
-          {status[target]}
-        </p>
-      </div>
-    )
   }
 
   async function uploadLogo(file: File) {
     const bytes = new Uint8Array(await file.arrayBuffer())
-    const response = await desktopApi()?.putAdminSetup?.({ url, id: 'email/logo.png', bytes })
+    const response = await serverApi.putAdminSetup({ url, id: 'email/logo.png', bytes })
     if (!response?.data) {
-      setStatus((current) => ({
-        ...current,
-        email: response?.error?.message ?? 'Téléversement refusé'
-      }))
+      setSectionStatus('email', response?.error?.message ?? 'Téléversement refusé')
       return
     }
     setLogoStored(true)
@@ -573,13 +736,6 @@ export function ProvidersPanel({
     toast.add({ title: 'Téléversé', type: 'success' })
   }
 
-  useEffect(
-    () => () => {
-      rcsPoll.current += 1
-    },
-    []
-  )
-
   async function sendRcsTest() {
     const contexte = rcsSendContext(moduleIds)
     if (!contexte) return
@@ -587,7 +743,7 @@ export function ProvidersPanel({
     const ref = `rcs-test-${crypto.randomUUID()}`
     setSendingRcsTest(true)
     setRcsTestStatus('')
-    const response = await desktopApi()?.sendCommunication?.({
+    const response = await serverApi.sendCommunication({
       url,
       idempotencyKey: crypto.randomUUID(),
       channel: 'rcs',
@@ -627,666 +783,351 @@ export function ProvidersPanel({
 
   async function sendTestEmail() {
     setSendingTest(true)
-    const response = await desktopApi()?.postEmailTest?.({ url })
+    const response = await serverApi.postEmailTest({ url })
     setSendingTest(false)
     if (!response || response.error) {
-      setStatus((current) => ({
-        ...current,
-        email: response?.error?.message ?? 'Envoi impossible'
-      }))
+      setSectionStatus('email', response?.error?.message ?? 'Envoi impossible')
       return
     }
     toast.add({ title: 'Email de test envoyé', type: 'success' })
   }
 
+  function renderMarkedRows(rows: readonly MarkedRowSpec[], target: SectionKey) {
+    return rows.map((row) => (
+      <AdminRow
+        key={row.key}
+        title={row.title}
+        description={row.description}
+        htmlFor={`${fieldId}-${row.idSuffix}`}
+      >
+        <MarkedInput
+          id={`${fieldId}-${row.idSuffix}`}
+          value={form[row.key]}
+          secret={row.secret}
+          maxLength={row.maxLength}
+          marked={row.marked(form, view)}
+          onChange={(value) => updateField(row.key, value, target)}
+        />
+      </AdminRow>
+    ))
+  }
+
   const emailTestReady =
-    EMAIL_FIELDS.every((field) => emailHtml.includes(`{{ ${field} }}`)) && logoStored
+    EMAIL_FIELDS.every((field) => form.emailHtml.includes(`{{ ${field} }}`)) && logoStored
 
   return (
-    <main className="bg-background min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-8">
-      <div className="max-w-document mx-auto flex w-full flex-col gap-4">
-        <div className="flex items-center gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            aria-label="Retour"
-            onClick={onBack}
+    <AdminDocumentShell title="Paramètres généraux + Services" onBack={onBack}>
+      <AdminSection id="organisme" title="Organisme" spaced>
+        <AdminRows>
+          <AdminRow
+            title="Nom de l’agent"
+            description={
+              <>
+                Nom de l'agent à travers l'ensemble de l’application. On sollicite son intervention
+                ou son aide dans un dossier, ou sur un sujet, en saisissant{' '}
+                <Kbd>@{form.orgName.trim() || 'nom'}</Kbd> dans l'interface.
+              </>
+            }
+            htmlFor={`${fieldId}-name`}
           >
-            <ArrowLeft />
-          </Button>
-          <h1 className="font-serif text-4xl leading-tight font-normal">
-            Paramètres généraux + Services
-          </h1>
-        </div>
-        <Section id="organisme" title="Organisme">
-          <Rows>
-            <Row
-              title="Nom de l’agent"
-              description={
-                <>
-                  Nom de l'agent à travers l'ensemble de l’application. On sollicite son
-                  intervention ou son aide dans un dossier, ou sur un sujet, en saisissant{' '}
-                  <Kbd>@{orgName.trim() || 'nom'}</Kbd> dans l'interface.
-                </>
-              }
-              htmlFor={`${fieldId}-name`}
-            >
-              <Input
-                id={`${fieldId}-name`}
-                mono
-                value={orgName}
-                spellCheck={false}
-                onChange={(event) => {
-                  setOrgName(event.target.value)
-                  touch('organism')
-                }}
-              />
-            </Row>
-            <Row
-              title="Fuseau horaire"
-              description={
-                <>
-                  Fuseau horaire utilisé à travers l'ensemble de l’instance. Indiquer{' '}
-                  <Kbd>Europe/Paris</Kbd> pour la métropole. Consulter{' '}
-                  <a
-                    href="https://en.wikipedia.org/wiki/List_of_tz_database_time_zones"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    la liste complète
-                  </a>{' '}
-                  pour d'autres localisations.
-                </>
-              }
-              htmlFor={`${fieldId}-zone`}
-            >
-              <Input
-                id={`${fieldId}-zone`}
-                mono
-                value={timezone}
-                spellCheck={false}
-                onChange={(event) => {
-                  setTimezone(event.target.value)
-                  touch('organism')
-                }}
-              />
-            </Row>
-          </Rows>
-          {saveBar('organism', () => void saveOrganism())}
-        </Section>
-
-        <Section id="langage" title="Intelligence artificielle (LLM)">
-          <Rows>
-            <Row
-              title="Type d'API utilisée"
-              description="Quel est le format de l'API utilisée par votre fournisseur d'inférence : Anthropic, OpenAI, ou OpenAI-compatible (par exemple Mistral ou Azure) ?"
-              htmlFor={`${fieldId}-kind`}
-            >
-              <Select
-                items={TYPES}
-                value={llmType}
-                onValueChange={(next) => {
-                  if (next && isLlmType(next)) applyType(next)
-                }}
-              >
-                <SelectTrigger id={`${fieldId}-kind`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItems items={TYPES} />
-                </SelectContent>
-              </Select>
-            </Row>
-            <Row
-              title="Modèle de langage"
-              description={
-                <>
-                  Nom exact du modèle de langage qui sera utilisé à travers l'ensemble de
-                  l'application. Exemples et tarifications de modèles :{' '}
-                  <a
-                    href="https://platform.claude.com/docs/en/about-claude/pricing"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Anthropic
-                  </a>
-                  {', '}
-                  <a
-                    href="https://developers.openai.com/api/docs/pricing"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    OpenAI
-                  </a>
-                  {', '}
-                  <a
-                    href="https://docs.mistral.ai/inference/pricing"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Mistral
-                  </a>
-                  .
-                </>
-              }
-              htmlFor={`${fieldId}-model`}
-            >
-              <MarkedInput
-                id={`${fieldId}-model`}
-                value={llmModel}
-                marked={saved(llmModel, view?.ai.model)}
-                onChange={(value) => {
-                  setLlmModel(value)
-                  touch('ai')
-                }}
-              />
-            </Row>
-            <Row
-              title="Effort de raisonnement"
-              description="Combien de temps le modèle de langage réfléchit-il avant de répondre à une question. Un effort de raisonnement plus important consomme davantage de tokens. Tous les modèles n’acceptent pas tous les niveaux. Se référer à la documentation de votre fournisseur d'inférence."
-              htmlFor={`${fieldId}-effort`}
-            >
-              <MarkedInput
-                id={`${fieldId}-effort`}
-                value={llmEffort}
-                marked={saved(llmEffort, view?.ai.effort)}
-                onChange={(value) => {
-                  setLlmEffort(value)
-                  touch('ai')
-                }}
-              />
-            </Row>
-            <Row
-              title="Adresse de l’API"
-              description="Point d’accès du fournisseur d'inférence. Pour Anthropic et OpenAI la complétion est automatique. Pour un autre fournsseur, se référer à sa documentation."
-              htmlFor={`${fieldId}-url`}
-            >
-              <MarkedInput
-                id={`${fieldId}-url`}
-                value={llmBaseUrl}
-                marked={saved(llmBaseUrl, view?.ai.baseUrl)}
-                onChange={(value) => {
-                  setLlmBaseUrl(value)
-                  touch('ai')
-                }}
-              />
-            </Row>
-            <Row
-              title="Clé de l’API"
-              description="Obtenir une clé d'API auprès de votre fournisseur d'inférence. Ne pas divulguer cette clé. Un champ vide conserve la clé déjà enregistrée."
-              htmlFor={`${fieldId}-key`}
-            >
-              <MarkedInput
-                id={`${fieldId}-key`}
-                value={llmApiKey}
-                secret
-                marked={
-                  view?.ai.configured === true &&
-                  view.ai.type === llmType &&
-                  view.ai.baseUrl === llmBaseUrl &&
-                  llmApiKey === ''
-                }
-                onChange={(value) => {
-                  setLlmApiKey(value)
-                  touch('ai')
-                }}
-              />
-            </Row>
-          </Rows>
-          {saveBar('ai', () => void saveAi())}
-        </Section>
-
-        <Section
-          id="rcs"
-          title="RCS/SMS (via CM.com)"
-          mark={view?.rcs.configured ? 'RCS paramétré' : undefined}
-          pending={view != null}
-        >
-          <Rows>
-            <Row
-              title="Expéditeur RCS/SMS"
-              description="Nom de l'expéditeurqui s'affichera dans vos RCS/SMS adreessés aux locataires et candidats. Il s'agit du nom de votre organisme déclaré chez CM.com, pas celui de l’agent."
-              htmlFor={`${fieldId}-rcs-from`}
-            >
-              <MarkedInput
-                id={`${fieldId}-rcs-from`}
-                value={rcsFrom}
-                marked={saved(rcsFrom, view?.rcs.from)}
-                onChange={(value) => {
-                  setRcsFrom(value)
-                  touch('rcs')
-                }}
-              />
-            </Row>
-            <Row
-              title="Product token"
-              description="Identifiant disponible sous ce nom de « product token » dans l'interface d'administration de CM.com. Un champ vide conserve le token déjà enregistré."
-              htmlFor={`${fieldId}-rcs-token`}
-            >
-              <MarkedInput
-                id={`${fieldId}-rcs-token`}
-                value={rcsToken}
-                secret
-                marked={view?.rcs.configured === true && rcsToken === ''}
-                onChange={(value) => {
-                  setRcsToken(value)
-                  touch('rcs')
-                }}
-              />
-            </Row>
-            <CopyField
-              label="Webhook RCS"
-              description="Adresse que CM.com appelle quand un message RCS arrive. À coller dans leur console."
-              value={view?.webhooks.rcs ?? ''}
+            <Input
+              id={`${fieldId}-name`}
+              mono
+              value={form.orgName}
+              spellCheck={false}
+              onChange={(event) => updateField('orgName', event.target.value, 'organism')}
             />
-            <Row
-              title="Secret à recopier dans CM.com"
-              description="Affiché une seule fois. À recopier dans CM.com pour qu’il signe ses appels."
+          </AdminRow>
+          <AdminRow
+            title="Fuseau horaire"
+            description={
+              <>
+                Fuseau horaire utilisé à travers l'ensemble de l’instance. Indiquer{' '}
+                <Kbd>Europe/Paris</Kbd> pour la métropole. Consulter{' '}
+                <a
+                  href="https://en.wikipedia.org/wiki/List_of_tz_database_time_zones"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  la liste complète
+                </a>{' '}
+                pour d'autres localisations.
+              </>
+            }
+            htmlFor={`${fieldId}-zone`}
+          >
+            <Input
+              id={`${fieldId}-zone`}
+              mono
+              value={form.timezone}
+              spellCheck={false}
+              onChange={(event) => updateField('timezone', event.target.value, 'organism')}
+            />
+          </AdminRow>
+        </AdminRows>
+        <AdminSaveBar
+          disabled={pending || view === null}
+          status={status.organism}
+          onSave={() => void saveOrganism()}
+        />
+      </AdminSection>
+
+      <AdminSection id="langage" title="Intelligence artificielle (LLM)" spaced>
+        <AdminRows>
+          <AdminRow
+            title="Type d'API utilisée"
+            description="Quel est le format de l'API utilisée par votre fournisseur d'inférence : Anthropic, OpenAI, ou OpenAI-compatible (par exemple Mistral ou Azure) ?"
+            htmlFor={`${fieldId}-kind`}
+          >
+            <Select
+              items={TYPES}
+              value={form.llmType}
+              onValueChange={(next) => {
+                if (!next || !isLlmType(next)) return
+                setForm((current) => ({
+                  ...current,
+                  llmType: next,
+                  llmBaseUrl: defaultUrl(next)
+                }))
+                touch('ai')
+              }}
             >
+              <SelectTrigger id={`${fieldId}-kind`} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItems items={TYPES} />
+              </SelectContent>
+            </Select>
+          </AdminRow>
+          {renderMarkedRows(AI_ROWS, 'ai')}
+        </AdminRows>
+        <AdminSaveBar
+          disabled={pending || view === null}
+          status={status.ai}
+          onSave={() => void saveAi()}
+        />
+      </AdminSection>
+
+      <AdminSection
+        id="rcs"
+        title="RCS/SMS (via CM.com)"
+        mark={view?.rcs.configured ? 'RCS paramétré' : undefined}
+        pending={view != null}
+        spaced
+      >
+        <AdminRows>
+          {renderMarkedRows(RCS_ROWS, 'rcs')}
+          <CopyField
+            label="Webhook RCS"
+            description="Adresse que CM.com appelle quand un message RCS arrive. À coller dans leur console."
+            value={view?.webhooks.rcs ?? ''}
+          />
+          <AdminRow
+            title="Secret à recopier dans CM.com"
+            description="Affiché une seule fois. À recopier dans CM.com pour qu’il signe ses appels."
+          >
+            <InputGroup>
+              <InputGroupInput
+                mono
+                readOnly
+                value={form.rcsSecret}
+                aria-label="Secret à recopier dans CM.com"
+              />
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  type="button"
+                  size="icon-xs"
+                  aria-label="Copier Secret à recopier dans CM.com"
+                  disabled={!form.rcsSecret}
+                  onClick={() => void copy(form.rcsSecret)}
+                >
+                  <Copy />
+                </InputGroupButton>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <InputGroupButton
+                        type="button"
+                        size="icon-xs"
+                        aria-label="Nouveau secret"
+                        disabled={pending}
+                        onClick={() => updateField('rcsSecret', proposeSecret(), 'rcs')}
+                      />
+                    }
+                  >
+                    <RefreshCw />
+                  </TooltipTrigger>
+                  <TooltipContent>Nouveau secret</TooltipContent>
+                </Tooltip>
+              </InputGroupAddon>
+            </InputGroup>
+          </AdminRow>
+          <AdminRow
+            title="Test d'envoi RCS/SMS"
+            description="Adresse un RCS/SMS au numéro de téléphone spécifié."
+            htmlFor={`${fieldId}-rcs-test`}
+          >
+            <div className="flex flex-col gap-2">
               <InputGroup>
                 <InputGroupInput
-                  mono
-                  readOnly
-                  value={rcsSecret}
-                  aria-label="Secret à recopier dans CM.com"
+                  id={`${fieldId}-rcs-test`}
+                  value={rcsTestPhone}
+                  spellCheck={false}
+                  onChange={(event) => setRcsTestPhone(event.target.value)}
                 />
                 <InputGroupAddon align="inline-end">
-                  <InputGroupButton
-                    type="button"
-                    size="icon-xs"
-                    aria-label="Copier Secret à recopier dans CM.com"
-                    disabled={!rcsSecret}
-                    onClick={() => void copy(rcsSecret)}
-                  >
-                    <Copy />
-                  </InputGroupButton>
                   <Tooltip>
                     <TooltipTrigger
                       render={
                         <InputGroupButton
                           type="button"
                           size="icon-xs"
-                          aria-label="Nouveau secret"
-                          disabled={pending}
-                          onClick={() => {
-                            setRcsSecret(proposeSecret())
-                            touch('rcs')
-                          }}
+                          aria-label="Envoyer"
+                          disabled={
+                            !view?.rcs.configured ||
+                            !rcsSendContext(moduleIds) ||
+                            !rcsTestPhone.trim() ||
+                            sendingRcsTest ||
+                            pending
+                          }
+                          onClick={() => void sendRcsTest()}
                         />
                       }
                     >
-                      <RefreshCw />
+                      <Send />
                     </TooltipTrigger>
-                    <TooltipContent>Nouveau secret</TooltipContent>
+                    <TooltipContent>Envoyer</TooltipContent>
                   </Tooltip>
                 </InputGroupAddon>
               </InputGroup>
-            </Row>
-            <Row
-              title="Test d'envoi RCS/SMS"
-              description="Adresse un RCS/SMS au numéro de téléphone spécifié."
-              htmlFor={`${fieldId}-rcs-test`}
-            >
-              <div className="flex flex-col gap-2">
-                <InputGroup>
-                  <InputGroupInput
-                    id={`${fieldId}-rcs-test`}
-                    value={rcsTestPhone}
-                    spellCheck={false}
-                    onChange={(event) => setRcsTestPhone(event.target.value)}
-                  />
-                  <InputGroupAddon align="inline-end">
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <InputGroupButton
-                            type="button"
-                            size="icon-xs"
-                            aria-label="Envoyer"
-                            disabled={
-                              !view?.rcs.configured ||
-                              !rcsSendContext(moduleIds) ||
-                              !rcsTestPhone.trim() ||
-                              sendingRcsTest ||
-                              pending
-                            }
-                            onClick={() => void sendRcsTest()}
-                          />
-                        }
-                      >
-                        <Send />
-                      </TooltipTrigger>
-                      <TooltipContent>Envoyer</TooltipContent>
-                    </Tooltip>
-                  </InputGroupAddon>
-                </InputGroup>
-                {rcsTestStatus ? (
-                  <p className="text-muted-foreground text-xs leading-4" aria-live="polite">
-                    {rcsTestStatus}
-                  </p>
-                ) : null}
-              </div>
-            </Row>
-          </Rows>
-          {saveBar('rcs', () => void saveRcs())}
-        </Section>
+              {rcsTestStatus ? (
+                <p className="text-muted-foreground text-xs leading-4" aria-live="polite">
+                  {rcsTestStatus}
+                </p>
+              ) : null}
+            </div>
+          </AdminRow>
+        </AdminRows>
+        <AdminSaveBar
+          disabled={pending || view === null}
+          status={status.rcs}
+          onSave={() => void saveRcs()}
+        />
+      </AdminSection>
 
-        <Section id="email" title="Email">
-          <Rows>
-            <Row
-              title="Domaine d’envoi"
-              description="Domaine des adresses depuis lesquelles partent les e-mails."
-              htmlFor={`${fieldId}-email-domain`}
-            >
-              <MarkedInput
-                id={`${fieldId}-email-domain`}
-                value={emailDomain}
-                marked={saved(emailDomain, view?.email.domain)}
-                onChange={(value) => {
-                  setEmailDomain(value)
-                  touch('email')
-                }}
-              />
-            </Row>
-            <Row
-              title="Compte CM.com"
-              description="Compte e-mail ouvert chez CM.com. L’identifiant est un UUID."
-              htmlFor={`${fieldId}-email-account`}
-            >
-              <MarkedInput
-                id={`${fieldId}-email-account`}
-                value={emailAccount}
-                marked={saved(emailAccount, view?.email.account)}
-                onChange={(value) => {
-                  setEmailAccount(value)
-                  touch('email')
-                }}
-              />
-            </Row>
-            <CopyField
-              label="Webhook email"
-              description="Adresse que CM.com appelle quand un e-mail arrive. À coller dans leur console."
-              value={view?.webhooks.email ?? ''}
-            />
-            <Row
-              title="Jeton produit"
-              description="Jeton remis par CM.com pour le canal e-mail. Un champ vide conserve le jeton déjà enregistré."
-              htmlFor={`${fieldId}-email-token`}
-            >
-              <MarkedInput
-                id={`${fieldId}-email-token`}
-                value={emailToken}
-                secret
-                marked={view?.email.configured === true && emailToken === ''}
-                onChange={(value) => {
-                  setEmailToken(value)
-                  touch('email')
-                }}
-              />
-            </Row>
-            <Row
-              title="Secret du webhook"
-              description="Secret fourni par CM.com, pour vérifier que l’appel vient bien de chez eux. Un champ vide conserve le secret déjà enregistré."
-              htmlFor={`${fieldId}-email-secret`}
-            >
-              <MarkedInput
-                id={`${fieldId}-email-secret`}
-                value={emailSecret}
-                secret
-                marked={view?.email.configured === true && emailSecret === ''}
-                onChange={(value) => {
-                  setEmailSecret(value)
-                  touch('email')
-                }}
-              />
-            </Row>
-            <Row
-              title="Logo"
-              description="Image de l’organisme dans les e-mails. PNG transparent, bord à bord."
-              htmlFor={`${fieldId}-logo`}
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                {logoUrl ? (
-                  <img
-                    src={logoUrl}
-                    alt="Logo enregistré"
-                    className="border-input bg-background h-8 w-auto max-w-48 shrink-0 rounded-md border object-contain p-0.5"
-                  />
-                ) : null}
-                <FileDrop
-                  id={`${fieldId}-logo`}
-                  className="min-w-0 flex-1"
-                  accept=".png"
-                  placeholder="Déposer le PNG"
-                  onFiles={(files) => {
-                    const file = files[0]
-                    if (!file) return
-                    if (!isPng(file)) {
-                      toast.add({ title: 'Le logo doit être un PNG', type: 'error' })
-                      return
-                    }
-                    void uploadLogo(file)
-                  }}
+      <AdminSection id="email" title="Email" spaced>
+        <AdminRows>
+          {renderMarkedRows(EMAIL_IDENTITY_ROWS, 'email')}
+          <CopyField
+            label="Webhook email"
+            description="Adresse que CM.com appelle quand un e-mail arrive. À coller dans leur console."
+            value={view?.webhooks.email ?? ''}
+          />
+          {renderMarkedRows(EMAIL_SECRET_ROWS, 'email')}
+          <AdminRow
+            title="Logo"
+            description="Image de l’organisme dans les e-mails. PNG transparent, bord à bord."
+            htmlFor={`${fieldId}-logo`}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              {logoUrl ? (
+                <img
+                  src={logoUrl}
+                  alt="Logo enregistré"
+                  className="border-input bg-background h-8 w-auto max-w-48 shrink-0 rounded-md border object-contain p-0.5"
                 />
-              </div>
-            </Row>
-            <Field>
-              <FieldLabel htmlFor={`${fieldId}-email-html`}>Gabarit</FieldLabel>
-              <FieldDescription>
-                Mise en page des e-mails. {'{{ logo_inline_cid }}'} et {'{{ message }}'} restent :
-                le premier place le logo, le second le texte envoyé.
-              </FieldDescription>
-              <Textarea
-                id={`${fieldId}-email-html`}
-                value={emailHtml}
-                spellCheck={false}
-                mono
-                className="max-h-96"
-                onChange={(event) => {
-                  setEmailHtml(event.target.value)
-                  touch('email')
+              ) : null}
+              <FileDrop
+                id={`${fieldId}-logo`}
+                className="min-w-0 flex-1"
+                accept=".png"
+                placeholder="Déposer le PNG"
+                onFiles={(files) => {
+                  const file = files[0]
+                  if (!file) return
+                  if (!isPng(file)) {
+                    toast.add({ title: 'Le logo doit être un PNG', type: 'error' })
+                    return
+                  }
+                  void uploadLogo(file)
                 }}
               />
-            </Field>
-            <Row
-              title="E-mail de test"
-              description="Envoie le gabarit et le logo déjà enregistrés, pour vérifier la mise en page."
+            </div>
+          </AdminRow>
+          <Field>
+            <FieldLabel htmlFor={`${fieldId}-email-html`}>Gabarit</FieldLabel>
+            <FieldDescription>
+              Mise en page des e-mails. {'{{ logo_inline_cid }}'} et {'{{ message }}'} restent : le
+              premier place le logo, le second le texte envoyé.
+            </FieldDescription>
+            <Textarea
+              id={`${fieldId}-email-html`}
+              value={form.emailHtml}
+              spellCheck={false}
+              mono
+              className="max-h-96"
+              onChange={(event) => updateField('emailHtml', event.target.value, 'email')}
+            />
+          </Field>
+          <AdminRow
+            title="E-mail de test"
+            description="Envoie le gabarit et le logo déjà enregistrés, pour vérifier la mise en page."
+          >
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!emailTestReady || sendingTest || pending}
+              onClick={() => void sendTestEmail()}
             >
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!emailTestReady || sendingTest || pending}
-                onClick={() => void sendTestEmail()}
-              >
-                Envoyer
-              </Button>
-            </Row>
-          </Rows>
-          {saveBar('email', () => void saveEmail())}
-        </Section>
+              Envoyer
+            </Button>
+          </AdminRow>
+        </AdminRows>
+        <AdminSaveBar
+          disabled={pending || view === null}
+          status={status.email}
+          onSave={() => void saveEmail()}
+        />
+      </AdminSection>
 
-        <Section
-          id="courrier"
-          title="Courrier (via La Poste)"
-          mark={view?.maileva.configured ? 'Identifiants Maileva enregistrés' : undefined}
-          pending={view != null}
-        >
-          <Rows>
-            <Row
-              title="Environnement détecté"
-              description="Déduit du Username. Un Username qui commence par sandbox. sélectionne la sandbox."
-            >
-              <Input
-                mono
-                readOnly
-                value={
-                  mailevaUsername.trim().toLowerCase().startsWith('sandbox.')
-                    ? 'Sandbox'
-                    : mailevaUsername.trim()
-                      ? 'Production'
-                      : ''
-                }
-                aria-label="Environnement détecté"
-              />
-            </Row>
-            <Row
-              title="Client ID"
-              description="Identifiant de l’application fourni par Maileva."
-              htmlFor={`${fieldId}-maileva-client`}
-            >
-              <MarkedInput
-                id={`${fieldId}-maileva-client`}
-                value={mailevaClientId}
-                marked={saved(mailevaClientId, view?.maileva.clientId)}
-                onChange={(value) => {
-                  setMailevaClientId(value)
-                  touch('maileva')
-                }}
-              />
-            </Row>
-            <Row
-              title="Client Secret"
-              description="Secret de l’application. Un champ vide conserve le secret du même compte."
-              htmlFor={`${fieldId}-maileva-secret`}
-            >
-              <MarkedInput
-                id={`${fieldId}-maileva-secret`}
-                value={mailevaClientSecret}
-                secret
-                marked={view?.maileva.configured === true && mailevaClientSecret === ''}
-                onChange={(value) => {
-                  setMailevaClientSecret(value)
-                  touch('maileva')
-                }}
-              />
-            </Row>
-            <Row
-              title="Username"
-              description="S’il commence par sandbox., Pierre sélectionne la sandbox. Sinon, la production."
-              htmlFor={`${fieldId}-maileva-user`}
-            >
-              <MarkedInput
-                id={`${fieldId}-maileva-user`}
-                value={mailevaUsername}
-                marked={saved(mailevaUsername, view?.maileva.username)}
-                onChange={(value) => {
-                  setMailevaUsername(value)
-                  touch('maileva')
-                }}
-              />
-            </Row>
-            <Row
-              title="Password"
-              description="Mot de passe du Username, distinct du Client Secret. Un champ vide conserve celui du même compte."
-              htmlFor={`${fieldId}-maileva-password`}
-            >
-              <MarkedInput
-                id={`${fieldId}-maileva-password`}
-                value={mailevaPassword}
-                secret
-                marked={view?.maileva.configured === true && mailevaPassword === ''}
-                onChange={(value) => {
-                  setMailevaPassword(value)
-                  touch('maileva')
-                }}
-              />
-            </Row>
-            <Row
-              title="Nom / Société"
-              description="38 caractères maximum."
-              htmlFor={`${fieldId}-maileva-name`}
-            >
-              <MarkedInput
-                id={`${fieldId}-maileva-name`}
-                value={mailevaName}
-                maxLength={38}
-                marked={saved(mailevaName, senderAddress(view?.maileva.address ?? '').name)}
-                onChange={(value) => {
-                  setMailevaName(value)
-                  touch('maileva')
-                }}
-              />
-            </Row>
-            <Row
-              title="Adresse"
-              description="Facultative. 38 caractères maximum."
-              htmlFor={`${fieldId}-maileva-street`}
-            >
-              <MarkedInput
-                id={`${fieldId}-maileva-street`}
-                value={mailevaStreet}
-                maxLength={38}
-                marked={saved(mailevaStreet, senderAddress(view?.maileva.address ?? '').street)}
-                onChange={(value) => {
-                  setMailevaStreet(value)
-                  touch('maileva')
-                }}
-              />
-            </Row>
-            <Row title="Code postal" htmlFor={`${fieldId}-maileva-postal`}>
-              <MarkedInput
-                id={`${fieldId}-maileva-postal`}
-                value={mailevaPostal}
-                maxLength={5}
-                marked={saved(mailevaPostal, senderAddress(view?.maileva.address ?? '').postal)}
-                onChange={(value) => {
-                  setMailevaPostal(value)
-                  touch('maileva')
-                }}
-              />
-            </Row>
-            <Row title="Ville" htmlFor={`${fieldId}-maileva-city`}>
-              <MarkedInput
-                id={`${fieldId}-maileva-city`}
-                value={mailevaCity}
-                maxLength={32}
-                marked={saved(mailevaCity, senderAddress(view?.maileva.address ?? '').city)}
-                onChange={(value) => {
-                  setMailevaCity(value)
-                  touch('maileva')
-                }}
-              />
-            </Row>
-            <Row
-              title="Sender ID"
-              description="UUID renvoyé à la création de l’expéditeur. Inutile pour le courrier et le LRAR. Requis pour l’ERE et la LREQ."
-              htmlFor={`${fieldId}-maileva-sender`}
-            >
-              <MarkedInput
-                id={`${fieldId}-maileva-sender`}
-                value={mailevaSenderId}
-                marked={saved(mailevaSenderId, view?.maileva.senderId)}
-                onChange={(value) => {
-                  setMailevaSenderId(value)
-                  touch('maileva')
-                }}
-              />
-            </Row>
-            <Row
-              title="Clé OTP"
-              description="Clé Base32 permanente reçue de Maileva, pas le code à 6 chiffres. Utile seulement pour la LREQ. Un champ vide conserve la clé du même compte."
-              htmlFor={`${fieldId}-maileva-totp`}
-            >
-              <MarkedInput
-                id={`${fieldId}-maileva-totp`}
-                value={mailevaTotp}
-                secret
-                marked={view?.maileva.electronicReady === true && mailevaTotp === ''}
-                onChange={(value) => {
-                  setMailevaTotp(value)
-                  touch('maileva')
-                }}
-              />
-            </Row>
-          </Rows>
-          {saveBar('maileva', () => void saveMaileva())}
-        </Section>
+      <AdminSection
+        id="courrier"
+        title="Courrier (via La Poste)"
+        mark={view?.maileva.configured ? 'Identifiants Maileva enregistrés' : undefined}
+        pending={view != null}
+        spaced
+      >
+        <AdminRows>
+          <AdminRow
+            title="Environnement détecté"
+            description="Déduit du Username. Un Username qui commence par sandbox. sélectionne la sandbox."
+          >
+            <Input
+              mono
+              readOnly
+              value={
+                form.mailevaUsername.trim().toLowerCase().startsWith('sandbox.')
+                  ? 'Sandbox'
+                  : form.mailevaUsername.trim()
+                    ? 'Production'
+                    : ''
+              }
+              aria-label="Environnement détecté"
+            />
+          </AdminRow>
+          {renderMarkedRows(MAILEVA_ROWS, 'maileva')}
+        </AdminRows>
+        <AdminSaveBar
+          disabled={pending || view === null}
+          status={status.maileva}
+          onSave={() => void saveMaileva()}
+        />
+      </AdminSection>
 
-        <Section id="signature" title="Signature électronique (via La Poste)">
-          <FieldDescription>Intégration en cours</FieldDescription>
-        </Section>
-      </div>
-    </main>
+      <AdminSection id="signature" title="Signature électronique (via La Poste)">
+        <FieldDescription>Intégration en cours</FieldDescription>
+      </AdminSection>
+    </AdminDocumentShell>
   )
 }

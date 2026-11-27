@@ -1,5 +1,5 @@
-const PHONE_COLUMNS = ['telephone_locataire', 'telephone', 'telephone_client'] as const
-const EMAIL_COLUMNS = ['email_locataire', 'email', 'email_client'] as const
+const PHONE_COLUMNS = ['telephone_locataire', 'telephone_candidat'] as const
+const EMAIL_COLUMNS = ['email_locataire', 'email_candidat'] as const
 const ADDRESS_COLUMNS = ['adresse'] as const
 
 export function contactColumnKind(column: string): 'email' | 'telephone' | 'address' | null {

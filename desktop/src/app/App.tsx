@@ -19,7 +19,11 @@ import { UiSettingsProvider, useResolvedUiSettings } from '@/contexts/UiSettings
 import { ActivityNotificationsTrigger } from '@/features/activity/components/ActivityNotificationsTrigger'
 import { ActivityTasksTrigger } from '@/features/activity/components/ActivityTasksTrigger'
 import { useActivityFeed } from '@/features/activity/hooks/useActivityFeed'
-import { ActivityRailProvider, useActivityRail } from '@/features/activity/lib/ActivityRailContext'
+import {
+  ActivityRailProvider,
+  useActivityRailActions,
+  useActivityRailPanel
+} from '@/features/activity/lib/ActivityRailContext'
 import { ChatWindowTrigger } from '@/features/chat/components/ChatWindowTrigger'
 import { VoiceDictationProvider } from '@/features/dictation/VoiceDictationContext'
 import { useHomeOpenActions } from '@/features/home/use-home-open-actions'
@@ -45,6 +49,7 @@ import { useAppEscapeHome } from '@/shared/lib/use-app-escape-home'
 import type { Settings } from '@/shared/types'
 import type { UserPrincipal } from '@/shared/types/users'
 
+import { AppUpdateScreen, useAppUpdateState } from './AppUpdateScreen'
 import { loadDesktopStartup } from './startup'
 import { TabWorkspace } from './TabWorkspace'
 
@@ -128,7 +133,8 @@ function AppContent({
   })
   const notifications = feed.notifications
   const repaymentDeps = useMemo(() => ({ notifications, userLogin }), [notifications, userLogin])
-  const { readerTarget, setOpen, tasksOpen } = useActivityRail()
+  const { setOpen } = useActivityRailActions()
+  const { readerTarget, tasksOpen } = useActivityRailPanel()
   const homeVisible = isLoggedIn && activeTab === 'home'
   const excerpts = resolveHomeSettings(useResolvedUiSettings())
   const {
@@ -174,6 +180,18 @@ function AppContent({
     navigate({ tab: 'home' })
   }, [handleTabChange, navigate])
 
+  const toggleChat = useCallback(() => setChatOpen((current) => !current), [])
+  const closeChat = useCallback(() => setChatOpen(false), [])
+  const handleLoadMoreMine = useCallback(() => {
+    void loadMoreMine()
+  }, [loadMoreMine])
+  const handleLoadMoreDelegated = useCallback(() => {
+    void loadMoreDelegated()
+  }, [loadMoreDelegated])
+  const handleLogout = useCallback(() => {
+    void onLogout()
+  }, [onLogout])
+
   useAppEscapeHome({ activeTab, isLoggedIn, onGoHome: goHome })
 
   return (
@@ -185,12 +203,7 @@ function AppContent({
           onTabChange={handleTabChange}
           notifications={<ActivityNotificationsTrigger unreadCount={feed.unreadCount} />}
           tasks={<ActivityTasksTrigger />}
-          chat={
-            <ChatWindowTrigger
-              open={chatOpen}
-              onToggle={() => setChatOpen((current) => !current)}
-            />
-          }
+          chat={<ChatWindowTrigger open={chatOpen} onToggle={toggleChat} />}
         />
         {user ? (
           <Suspense fallback={null}>
@@ -199,7 +212,7 @@ function AppContent({
               agentName={agentName}
               url={settings.url}
               chatbotIds={user.chatbotIds}
-              onClose={() => setChatOpen(false)}
+              onClose={closeChat}
             />
           </Suspense>
         ) : null}
@@ -211,8 +224,8 @@ function AppContent({
               delegated={delegated}
               hasMoreMine={hasMoreMine}
               hasMoreDelegated={hasMoreDelegated}
-              onLoadMoreMine={() => void loadMoreMine()}
-              onLoadMoreDelegated={() => void loadMoreDelegated()}
+              onLoadMoreMine={handleLoadMoreMine}
+              onLoadMoreDelegated={handleLoadMoreDelegated}
             />
           </Suspense>
         ) : null}
@@ -232,7 +245,7 @@ function AppContent({
             onCurrentUserPasswordChange={onLogout}
             onUserChange={setUser}
             onSettingsChange={setSettings}
-            onLogout={() => void onLogout()}
+            onLogout={handleLogout}
             user={user}
             mine={mine}
             delegated={delegated}
@@ -348,6 +361,21 @@ export function App() {
       cancelled = true
     }
   }, [])
+
+  const updateState = useAppUpdateState()
+
+  if (updateState.status !== 'idle') {
+    return (
+      <ThemeProvider>
+        <AppUpdateScreen
+          state={updateState}
+          onInstall={() => window.api?.installAppUpdate?.() ?? Promise.resolve(false)}
+          onRetry={() => void window.api?.checkForAppUpdates?.()}
+          onDismiss={() => void window.api?.dismissAppUpdateError?.()}
+        />
+      </ThemeProvider>
+    )
+  }
 
   const userLogin = (user?.email ?? '').trim().toLowerCase()
   const sessionScope =

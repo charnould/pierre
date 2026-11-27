@@ -1,4 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+  writeFileSync
+} from 'fs'
 import { dirname } from 'path'
 
 import {
@@ -79,26 +87,61 @@ function normalizeSettingsDocument(data: unknown): Record<string, unknown> {
   )
 }
 
-function readJsonFile(
+type CachedJsonFile = {
+  mtimeMs: number
+  size: number
+  raw: string
+  parsed: Record<string, unknown>
+}
+
+function readJsonFileCached(
   path: string,
-  fallback: Record<string, unknown> | null
-): Record<string, unknown> | null {
-  if (!existsSync(path)) return fallback
+  cache: { current: CachedJsonFile | null }
+): { raw: string; parsed: Record<string, unknown> } | null {
+  let stat
   try {
-    return JSON.parse(readFileSync(path, 'utf-8')) as Record<string, unknown>
+    stat = statSync(path)
+  } catch {
+    cache.current = null
+    return null
+  }
+  const hit = cache.current
+  if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) {
+    return { raw: hit.raw, parsed: hit.parsed }
+  }
+  try {
+    const raw = readFileSync(path, 'utf-8')
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    cache.current = { mtimeMs: stat.mtimeMs, size: stat.size, raw, parsed }
+    return { raw, parsed }
   } catch (error) {
+    cache.current = null
     logMainError(`read:${path}`, error)
-    return fallback
+    return null
   }
 }
 
 /** Creates a file-backed store with a single-writer queue for UI settings. */
 export function createSettingsStore(settingsPath: string, uiSettingsPath: string): SettingsStore {
   const uiWriteQueue = createWriteQueue()
+  const settingsCache: { current: CachedJsonFile | null } = { current: null }
+  const uiSettingsCache: { current: CachedJsonFile | null } = { current: null }
 
   const persistSettingsDocument = (document: unknown): void => {
     ensureParentDirectory(settingsPath)
-    writeFileSync(settingsPath, JSON.stringify(document, null, 2), { mode: 0o600 })
+    const raw = JSON.stringify(document, null, 2)
+    writeFileSync(settingsPath, raw, { mode: 0o600 })
+    try {
+      const stat = statSync(settingsPath)
+      settingsCache.current = {
+        mtimeMs: stat.mtimeMs,
+        size: stat.size,
+        raw,
+        parsed: isRecord(document) ? document : {}
+      }
+    } catch {
+      settingsCache.current = null
+    }
     try {
       // `mode` only applies when the file is created, so tighten pre-existing
       // ones too — this file used to be world-readable.
@@ -110,13 +153,26 @@ export function createSettingsStore(settingsPath: string, uiSettingsPath: string
     }
   }
 
-  const readUiSettingsRaw = (): Record<string, unknown> => readJsonFile(uiSettingsPath, {}) ?? {}
+  const readUiSettingsRaw = (): Record<string, unknown> =>
+    readJsonFileCached(uiSettingsPath, uiSettingsCache)?.parsed ?? {}
 
   /** Parses `data` and writes that document as the whole file (trailing newline). */
   const replaceUiSettingsFile = (data: unknown): UiSettings => {
     ensureParentDirectory(uiSettingsPath)
     const normalized = parseUiSettings(data)
-    writeFileSync(uiSettingsPath, formatUiSettingsFileContent(normalized))
+    const raw = formatUiSettingsFileContent(normalized)
+    writeFileSync(uiSettingsPath, raw)
+    try {
+      const stat = statSync(uiSettingsPath)
+      uiSettingsCache.current = {
+        mtimeMs: stat.mtimeMs,
+        size: stat.size,
+        raw,
+        parsed: normalized as unknown as Record<string, unknown>
+      }
+    } catch {
+      uiSettingsCache.current = null
+    }
     return resolveUiSettingsFromRaw(normalized)
   }
 
@@ -141,7 +197,9 @@ export function createSettingsStore(settingsPath: string, uiSettingsPath: string
 
   return {
     readSettings: () => {
-      const raw = readJsonFile(settingsPath, null)
+      const entry = readJsonFileCached(settingsPath, settingsCache)
+      if (!entry) return null
+      const raw = entry.parsed
       if (!isRecord(raw)) return raw
       const normalized = normalizeSettingsDocument(raw)
       if (JSON.stringify(normalized) !== JSON.stringify(raw)) persistSettingsDocument(normalized)
@@ -152,6 +210,8 @@ export function createSettingsStore(settingsPath: string, uiSettingsPath: string
 
     readUiSettingsRaw,
     readUiSettingsContent: () => {
+      const entry = readJsonFileCached(uiSettingsPath, uiSettingsCache)
+      if (entry) return entry.raw
       try {
         return readFileSync(uiSettingsPath, 'utf-8')
       } catch (error) {
@@ -164,6 +224,7 @@ export function createSettingsStore(settingsPath: string, uiSettingsPath: string
 
     resetUiSettingsSerialized: () =>
       uiWriteQueue.enqueue(() => {
+        uiSettingsCache.current = null
         if (existsSync(uiSettingsPath)) {
           unlinkSync(uiSettingsPath)
         }

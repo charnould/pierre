@@ -3,8 +3,8 @@ import { type FormEvent, useCallback, useEffect, useEffectEvent, useState } from
 
 import { IntakeLogo } from '@/shared/components/IntakeFormFields'
 import { Button } from '@/shared/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card'
 import { FieldDescription } from '@/shared/components/ui/field'
+import { Separator } from '@/shared/components/ui/separator'
 import { Spinner } from '@/shared/components/ui/spinner'
 import { scrollBehavior } from '@/shared/lib/prefers-reduced-motion'
 
@@ -49,12 +49,9 @@ function IntakeUnlockGate({
   return (
     <>
       <IntakeLogo src={logoUrl} />
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        <Card>
-          <CardContent>
-            <IntakePasswordField error={error ?? undefined} onClearError={() => setError(null)} />
-          </CardContent>
-        </Card>
+      {logoUrl ? <Separator /> : null}
+      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6">
+        <IntakePasswordField error={error ?? undefined} onClearError={() => setError(null)} />
         <div className="flex justify-end">
           <Button type="submit" disabled={unlocking} aria-busy={unlocking}>
             {unlocking ? <Spinner data-icon="inline-start" aria-hidden /> : null}
@@ -117,33 +114,30 @@ function IntakeConfirmation({
   return (
     <>
       <IntakeLogo src={logoUrl} />
-      <Card>
-        <CardHeader aria-live="polite">
-          <CardTitle>Réponse enregistrée</CardTitle>
+      {logoUrl ? <Separator /> : null}
+      <div className="flex flex-col gap-4">
+        <div aria-live="polite" className="flex flex-col gap-1">
+          <h2 className="font-heading text-lg leading-6 font-medium">Réponse enregistrée</h2>
           <FieldDescription>
             Merci, votre formulaire a bien été transmis. Vous pouvez fermer cette page ou revenir au
             formulaire.
           </FieldDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-col gap-4">
-            <p className="text-muted-foreground text-xs leading-4">
-              Référence de dépôt :{' '}
-              <code className="text-foreground font-mono text-sm font-medium tabular-nums">
-                {reference}
-              </code>
-            </p>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Button type="button" variant="outline" onClick={onReturn}>
-                Retour
-              </Button>
-              <span className="text-muted-foreground text-xs tabular-nums">
-                Retour automatique dans {secondsLeft} s
-              </span>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+        </div>
+        <p className="text-muted-foreground text-xs leading-4">
+          Référence de dépôt :{' '}
+          <code className="text-foreground font-mono text-sm font-medium tabular-nums">
+            {reference}
+          </code>
+        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button type="button" variant="outline" onClick={onReturn}>
+            Retour
+          </Button>
+          <span className="text-muted-foreground text-xs tabular-nums">
+            Retour automatique dans {secondsLeft} s
+          </span>
+        </div>
+      </div>
     </>
   )
 }
@@ -194,7 +188,7 @@ export function IntakeWebApp({ boot }: { boot: IntakePublicBoot }) {
   }, [])
 
   return (
-    <main className="mx-auto flex w-full max-w-lg flex-col gap-4 px-4 py-8">
+    <main className="mx-auto flex w-full max-w-lg flex-col gap-6 px-4 py-8">
       <h1 className="sr-only">{boot.title}</h1>
 
       {screen.phase === 'locked' ? (

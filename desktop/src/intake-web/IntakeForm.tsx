@@ -11,6 +11,7 @@ import { Button } from '@/shared/components/ui/button'
 import { Card, CardContent } from '@/shared/components/ui/card'
 import { FieldError, FieldLabel } from '@/shared/components/ui/field'
 import { Input } from '@/shared/components/ui/input'
+import { Separator } from '@/shared/components/ui/separator'
 import { Spinner } from '@/shared/components/ui/spinner'
 import { scrollBehavior } from '@/shared/lib/prefers-reduced-motion'
 
@@ -155,10 +156,12 @@ export function IntakeForm({
   }
 
   const bannerError = globalError ?? speechError
+  const hasHeader = Boolean(logoUrl || session.form.description?.trim())
 
   return (
     <>
       <IntakeFormHeader logoSrc={logoUrl} description={session.form.description} />
+      {hasHeader ? <Separator /> : null}
 
       <IntakeSpeechProvider
         speechUrl={session.speechUrl}
@@ -172,7 +175,7 @@ export function IntakeForm({
           encType="multipart/form-data"
           onSubmit={handleSubmit}
           noValidate
-          className="flex flex-col gap-4"
+          className="flex flex-col gap-6"
         >
           <div aria-hidden="true" className="sr-only">
             <FieldLabel htmlFor="intake-website">Site web</FieldLabel>
@@ -193,31 +196,27 @@ export function IntakeForm({
             </Card>
           ) : null}
 
-          <Card>
-            <CardContent>
-              <div className="flex flex-col gap-4">
-                {reauthRequired ? (
-                  <IntakePasswordField
-                    inputRef={passwordInputRef}
-                    error={fieldErrors._password}
-                    onClearError={() => clearFieldError('_password')}
-                    onUnlock={() => void handleInlineUnlock()}
-                    disabled={busy}
-                    unlocking={reauthenticating}
-                  />
-                ) : null}
+          <div className="flex flex-col gap-4">
+            {reauthRequired ? (
+              <IntakePasswordField
+                inputRef={passwordInputRef}
+                error={fieldErrors._password}
+                onClearError={() => clearFieldError('_password')}
+                onUnlock={() => void handleInlineUnlock()}
+                disabled={busy}
+                unlocking={reauthenticating}
+              />
+            ) : null}
 
-                <IntakeSectionCards
-                  sections={sections}
-                  layout="stacked"
-                  fieldErrors={fieldErrors}
-                  onClearError={clearFieldError}
-                />
+            <IntakeSectionCards
+              sections={sections}
+              layout="stacked"
+              fieldErrors={fieldErrors}
+              onClearError={clearFieldError}
+            />
 
-                {session.form.notice ? <IntakeNoticeCard notice={session.form.notice} /> : null}
-              </div>
-            </CardContent>
-          </Card>
+            {session.form.notice ? <IntakeNoticeCard notice={session.form.notice} /> : null}
+          </div>
 
           <div className="flex justify-end">
             <Button type="submit" disabled={busy} aria-busy={submitting}>

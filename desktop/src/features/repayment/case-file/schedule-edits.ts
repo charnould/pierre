@@ -34,7 +34,8 @@ export function applyInstallmentEdit(
   debt: number | null,
   previous: readonly Installment[],
   next: readonly Installment[],
-  today: Date
+  today: Date,
+  defaultDay: number
 ): Installment[] {
   if (next.length === 0) return []
   if (next.length !== previous.length) {
@@ -43,7 +44,7 @@ export function applyInstallmentEdit(
     const dates = scheduleDates(
       firstOfNextMonth(today),
       next.length,
-      kept ? Number(kept.slice(8, 10)) : 1
+      kept ? Number(kept.slice(8, 10)) : defaultDay
     )
     return next.map((_, index) => blankInstallment(dates[index] ?? null, amounts[index] ?? null))
   }
@@ -82,7 +83,12 @@ export function netRentAlert(
   )
 }
 
-export function createInitialSchedule(common: CommonData, count: number, today: Date): Schedule {
+export function createInitialSchedule(
+  common: CommonData,
+  count: number,
+  today: Date,
+  defaultDay: number
+): Schedule {
   const schedule = blankSchedule()
   const debt = amountToSettle(common, schedule)
   return {
@@ -92,7 +98,8 @@ export function createInitialSchedule(common: CommonData, count: number, today: 
       debt,
       [],
       Array.from({ length: count }, () => blankInstallment()),
-      today
+      today,
+      defaultDay
     ).map((row) => ({ ...row, ...installmentMetrics(common, row) }))
   }
 }
@@ -118,7 +125,8 @@ export function applyScheduleChange(
   common: CommonData,
   previous: Schedule,
   next: Schedule,
-  today: Date
+  today: Date,
+  defaultDay: number
 ): Schedule {
   const flagsChanged =
     next.traitement_montant_conteste !== previous.traitement_montant_conteste ||
@@ -130,7 +138,8 @@ export function applyScheduleChange(
         amountToSettle(common, next),
         previous.echeances,
         next.echeances,
-        today
+        today,
+        defaultDay
       )
     }
   }

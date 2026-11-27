@@ -1,5 +1,6 @@
 import type { RcsContenu } from '@pierre/shared/rcs-message'
 
+import { serverApi } from '@/shared/api'
 import type { Activity, CreateActivityBody } from '@/shared/types/activities'
 import type { RepaymentNotificationChannel } from '@/shared/types/notification-repayment'
 
@@ -14,9 +15,9 @@ export function repaymentFallbackDestinataire(
 ): string {
   const fallback =
     channel === 'email'
-      ? tenant['email_client']
+      ? tenant['email_locataire']
       : channel === 'rcs'
-        ? tenant['telephone_client']
+        ? tenant['telephone_locataire']
         : tenant['adresse']
   return typeof fallback === 'string' ? fallback.trim() : ''
 }
@@ -29,7 +30,7 @@ export async function sendRepaymentRcs(params: {
 }): Promise<RepaymentMessageResult> {
   const destinataire = params.destinataire.trim()
   if (!params.url || !destinataire) return { ok: false }
-  const response = await window.api?.sendCommunication?.({
+  const response = await serverApi.sendCommunication({
     url: params.url,
     idempotencyKey: crypto.randomUUID(),
     contexte: 'repayment',
@@ -57,7 +58,7 @@ export async function recordRepaymentEmail(params: {
   if (!params.url || !destinataire) return { ok: false }
   const action = params.action?.trim()
   const subject = params.subject?.trim()
-  const response = await window.api?.recordExternalCommunication?.({
+  const response = await serverApi.recordExternalCommunication({
     url: params.url,
     idempotencyKey: crypto.randomUUID(),
     contexte: 'repayment',

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
+import { mockServerApi } from '@test/dom-harness'
+
 import { resetCustomization } from '@/shared/lib/instance-customization'
 import type { UserPrincipal } from '@/shared/types/users'
 
@@ -37,17 +39,21 @@ describe('loadDesktopStartup', () => {
       value: storage
     })
     storage.removeItem('pierre:activeTab')
+    const restore = mockServerApi({ getSetup: async () => ({ data: { name: 'Hélios' } }) })
     window.api = {
       getSettings: async () => ({ url: 'https://pierre.test' }),
-      restoreSession: async () => ({ ok: true, user }),
-      getSetup: async () => ({ data: { name: 'Hélios' } })
+      restoreSession: async () => ({ ok: true, user })
     } as unknown as typeof window.api
 
-    await expect(loadDesktopStartup()).resolves.toMatchObject({
-      status: 'logged-in',
-      user,
-      tab: 'home'
-    })
+    try {
+      await expect(loadDesktopStartup()).resolves.toMatchObject({
+        status: 'logged-in',
+        user,
+        tab: 'home'
+      })
+    } finally {
+      restore()
+    }
   })
 
   test('lets a rejected settings read escape to the caller', async () => {

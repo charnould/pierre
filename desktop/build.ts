@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -179,8 +179,17 @@ export async function buildServerWeb(outdir: string) {
   return manifest
 }
 
+export async function buildReportAssets({ outdir }: Pick<BundleOptions, 'outdir'>) {
+  await rm(outdir, { recursive: true, force: true })
+  await mkdir(outdir, { recursive: true })
+  await cp(join(DESKTOP, 'src/assets/report'), outdir, { recursive: true })
+  const echartsDist = Bun.resolveSync('echarts/dist/echarts.min.js', DESKTOP)
+  await Bun.write(join(outdir, 'echarts.min.js'), Bun.file(echartsDist))
+}
+
 if (import.meta.main) {
   await buildMain({ outdir: join(DESKTOP, 'dist/main'), minify: true })
   await buildPreloads({ outdir: join(DESKTOP, 'dist/preload'), minify: true })
   await buildRenderer({ outdir: join(DESKTOP, 'dist/renderer'), minify: true })
+  await buildReportAssets({ outdir: join(DESKTOP, 'dist/report') })
 }

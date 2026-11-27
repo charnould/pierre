@@ -29,6 +29,7 @@ export const CUSTOMIZATION_FIXTURE: InstanceCustomization = {
     messages: [],
     schedule: {
       defaultInstallments: 6,
+      allowedDays: [1, 5, 9],
       maxEffortPercent: 35,
       minDailyRemainderEuros: 15,
       confirmAfterInstallments: {

@@ -2,7 +2,7 @@
 
 import { mergeProps } from '@base-ui/react/merge-props'
 import { useRender } from '@base-ui/react/use-render'
-import { createContext, useCallback, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useMemo, useState } from 'react'
 
 import { cn } from '@/shared/lib/utils'
 
@@ -65,8 +65,13 @@ function Timeline({
     children
   }
 
+  const contextValue = useMemo(
+    () => ({ activeStep: currentStep, setActiveStep }),
+    [currentStep, setActiveStep]
+  )
+
   return (
-    <TimelineContext.Provider value={{ activeStep: currentStep, setActiveStep }}>
+    <TimelineContext.Provider value={contextValue}>
       {useRender({
         defaultTagName: 'div',
         render,

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 
+import { mockServerApi } from '../../../test/dom-harness'
 import { bytesToDataUri } from '../lib/avatar/data-uri'
 import {
   applyLocalAvatar,
@@ -7,11 +8,13 @@ import {
   ensureUserAvatar,
   fetchOrgUsers,
   formatOrgCollaboratorLabel,
+  getOrgUsersListVersion,
   resolveOrgUser,
   resolveOrgUserByLoginOrEmail,
   resolveOrgUserDisplayName,
   resolveOrgUsersUrl,
-  resolveUserAvatar
+  resolveUserAvatar,
+  subscribeOrgUsersCache
 } from '../lib/org-users-cache'
 
 const PHOTO = 'data:image/webp;base64,QQ=='
@@ -35,33 +38,18 @@ const USERS = [
   }
 ]
 
-let didStubApi = false
-let createdWindow = false
-let apiBeforeStub: unknown
+let restoreApi: (() => void) | undefined
 
-function stubWindowApi(api: Record<string, unknown>) {
-  didStubApi = true
-  if (globalThis.window) {
-    apiBeforeStub = globalThis.window.api
-    globalThis.window.api = api as unknown as typeof window.api
-    return
-  }
-  createdWindow = true
-  globalThis.window = { api } as unknown as Window & typeof globalThis
+function stubWindowApi(api: Parameters<typeof mockServerApi>[0]) {
+  restoreApi?.()
+  restoreApi = mockServerApi(api)
 }
 
 afterEach(() => {
   clearOrgUsersCache()
   mock.restore()
-  if (!didStubApi) return
-  if (createdWindow) delete (globalThis as { window?: Window }).window
-  else if (globalThis.window) {
-    if (apiBeforeStub === undefined) delete (globalThis.window as { api?: unknown }).api
-    else globalThis.window.api = apiBeforeStub as unknown as typeof window.api
-  }
-  didStubApi = false
-  createdWindow = false
-  apiBeforeStub = undefined
+  restoreApi?.()
+  restoreApi = undefined
 })
 
 describe('org-users-cache', () => {
@@ -134,17 +122,33 @@ describe('org-users-cache', () => {
 
   test('resolveOrgUsersUrl préfère l’URL fournie', async () => {
     const getSettings = mock(() => Promise.resolve({ url: 'https://ignored.test' }))
-    stubWindowApi({ getSettings })
-
-    await expect(resolveOrgUsersUrl('https://explicit.test')).resolves.toBe('https://explicit.test')
-    expect(getSettings).not.toHaveBeenCalled()
+    const hadWindow = Boolean(globalThis.window)
+    const prevApi = globalThis.window?.api
+    if (hadWindow) globalThis.window.api = { getSettings } as unknown as typeof window.api
+    else globalThis.window = { api: { getSettings } } as unknown as Window & typeof globalThis
+    try {
+      await expect(resolveOrgUsersUrl('https://explicit.test')).resolves.toBe(
+        'https://explicit.test'
+      )
+      expect(getSettings).not.toHaveBeenCalled()
+    } finally {
+      if (hadWindow) globalThis.window.api = prevApi as typeof window.api
+      else delete (globalThis as { window?: Window }).window
+    }
   })
 
   test('resolveOrgUsersUrl lit getSettings en fallback', async () => {
     const getSettings = mock(() => Promise.resolve({ url: 'https://from-settings.test' }))
-    stubWindowApi({ getSettings })
-
-    await expect(resolveOrgUsersUrl(undefined)).resolves.toBe('https://from-settings.test')
+    const hadWindow = Boolean(globalThis.window)
+    const prevApi = globalThis.window?.api
+    if (hadWindow) globalThis.window.api = { getSettings } as unknown as typeof window.api
+    else globalThis.window = { api: { getSettings } } as unknown as Window & typeof globalThis
+    try {
+      await expect(resolveOrgUsersUrl(undefined)).resolves.toBe('https://from-settings.test')
+    } finally {
+      if (hadWindow) globalThis.window.api = prevApi as typeof window.api
+      else delete (globalThis as { window?: Window }).window
+    }
   })
 
   test('formatOrgCollaboratorLabel : displayName custom → login → email brut', async () => {
@@ -326,5 +330,31 @@ describe('org-users-cache', () => {
     applyLocalAvatar('cdubois', PHOTO)
     applyLocalAvatar('cdubois', undefined, 'Camille')
     expect(resolveUserAvatar('cdubois')).toBe(PHOTO)
+  })
+
+  test('cache hit sur la même URL ne ré-indexe ni ne notifie, et le chargement photo ne bump pas usersListVersion', async () => {
+    const getUsers = mock(() => Promise.resolve({ data: USERS }))
+    const getAvatar = mock(() => Promise.resolve(new Uint8Array([1, 2, 3]).buffer))
+    stubWindowApi({ getUsers, getAvatar })
+
+    await fetchOrgUsers('https://pierre.test')
+    const listVersionAfterFetch = getOrgUsersListVersion()
+
+    let notifications = 0
+    const unsubscribe = subscribeOrgUsersCache(() => {
+      notifications += 1
+    })
+    try {
+      await fetchOrgUsers('https://pierre.test')
+      expect(notifications).toBe(0)
+      expect(getOrgUsersListVersion()).toBe(listVersionAfterFetch)
+
+      ensureUserAvatar('cdubois@exemple.fr')
+      await Promise.resolve()
+      expect(notifications).toBe(1)
+      expect(getOrgUsersListVersion()).toBe(listVersionAfterFetch)
+    } finally {
+      unsubscribe()
+    }
   })
 })

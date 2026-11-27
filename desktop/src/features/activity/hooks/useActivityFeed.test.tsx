@@ -2,57 +2,32 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 
-import { JSDOM } from 'jsdom'
+import { installDesktopTestDom, mockServerApi } from '@test/dom-harness'
 
 import { clearUpdatesCache } from '@/features/updates/lib/github-updates'
-import type { ActivityListItem, GetActivitiesParams } from '@/shared/types/activities'
+import type {
+  ActivityListItem,
+  GetActivitiesParams,
+  GetActivityFeedSyncParams
+} from '@/shared/types/activities'
 import type { Settings } from '@/shared/types/settings'
 
 import { useActivityFeed } from './useActivityFeed'
 
-const DOM_GLOBALS = ['document', 'window', 'HTMLElement', 'getComputedStyle'] as const
-
-let savedGlobals: Partial<Record<(typeof DOM_GLOBALS)[number], unknown>> | null = null
+let restoreDom: (() => void) | undefined
 let savedApi: unknown
 let savedApiOwner: { api?: unknown } | undefined
 
 beforeAll(() => {
-  const globals = globalThis as Record<string, unknown>
-  // Other suites leave behind a bare `{ api }` stub in place of `window`, which
-  // has no `addEventListener` for the updates feed to attach its focus listener
-  // to. Only reuse an existing DOM if it is a real one.
-  const existing = globals.window as { addEventListener?: unknown } | undefined
-  const hasWorkingDom =
-    typeof globals.document !== 'undefined' && typeof existing?.addEventListener === 'function'
-
-  if (!hasWorkingDom) {
-    savedGlobals = {}
-    for (const key of DOM_GLOBALS) savedGlobals[key] = globals[key]
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-    globals.document = dom.window.document
-    globals.window = dom.window
-    globals.HTMLElement = dom.window.HTMLElement
-    globals.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-  }
-
-  savedApiOwner = globals.window as { api?: unknown }
+  restoreDom = installDesktopTestDom()
+  savedApiOwner = globalThis.window as unknown as { api?: unknown }
   savedApi = savedApiOwner.api
-  // `act` refuses to flush updates unless the environment opts in.
-  ;(globals as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
 
-// Other suites in this process assert on `document` being absent, and read the
-// updates index through the cache this one fills, so put everything back.
 afterAll(() => {
   clearUpdatesCache()
   if (savedApiOwner) savedApiOwner.api = savedApi
-  if (!savedGlobals) return
-  const globals = globalThis as Record<string, unknown>
-  for (const key of DOM_GLOBALS) {
-    if (savedGlobals[key] === undefined) delete globals[key]
-    else globals[key] = savedGlobals[key]
-  }
-  savedGlobals = null
+  restoreDom?.()
 })
 
 function activityRow(id: number, read: boolean): ActivityListItem {
@@ -88,18 +63,36 @@ async function renderFeed(
     settings?: Partial<Settings>
   } = {}
 ) {
+  clearUpdatesCache()
   const { act, useState } = await import('react')
   const { createRoot } = await import('react-dom/client')
 
   const state = {
     rows: [activityRow(1, false), activityRow(2, false)],
+    syncCalls: 0,
+    syncRequests: [] as GetActivityFeedSyncParams[],
     getActivitiesCalls: 0,
     activityRequests: [] as GetActivitiesParams[],
     patchedIds: [] as number[],
     savedSettings: [] as Settings[]
   }
 
-  window.api = {
+  const restoreServerApi = mockServerApi({
+    syncActivityFeed: async (params: GetActivityFeedSyncParams) => {
+      state.syncCalls += 1
+      state.syncRequests.push(params)
+      return {
+        notModified: false,
+        etag: `"v${state.syncCalls}"`,
+        data: {
+          notifications: state.rows.slice(0, params.inboxLimit).map((row) => ({ ...row })),
+          authored:
+            params.auteurs.length > 0
+              ? state.rows.slice(0, params.authoredLimit).map((row) => ({ ...row }))
+              : []
+        }
+      }
+    },
     getActivities: async (params: GetActivitiesParams) => {
       state.getActivitiesCalls += 1
       state.activityRequests.push(params)
@@ -112,10 +105,14 @@ async function renderFeed(
     },
     patchActivity: async ({ id }: { id: number }) => {
       state.patchedIds.push(id)
-      return { ok: true }
-    },
+      return { ok: true } as never
+    }
+  })
+
+  window.api = {
     saveSettings: async (next: Settings) => {
       state.savedSettings.push(next)
+      return true
     },
     // Keeps the changelog feed off the network.
     fetchUrl: async () => JSON.stringify([{ folder: 'changelog', entries: options.updates ?? [] }])
@@ -166,6 +163,7 @@ async function renderFeed(
       })
     },
     cleanup: async () => {
+      restoreServerApi()
       await act(async () => {
         root.unmount()
       })
@@ -175,10 +173,11 @@ async function renderFeed(
 }
 
 describe('useActivityFeed owns the only notification store', () => {
-  test('fetches the activity list once per mount, not once per consumer', async () => {
+  test('fetches the activity feed in one sync call per mount, not once per consumer', async () => {
     const harness = await renderFeed()
 
-    expect(harness.state.getActivitiesCalls).toBe(1)
+    expect(harness.state.syncCalls).toBe(1)
+    expect(harness.state.getActivitiesCalls).toBe(0)
 
     await harness.cleanup()
   })
@@ -237,11 +236,13 @@ describe('useActivityFeed owns the only notification store', () => {
       }
     })
 
-    expect(harness.state.activityRequests).toContainEqual({
+    expect(harness.state.syncRequests).toContainEqual({
       url: 'https://pierre.test',
       auteurs: ['user:alice@pierre.test', 'user:bob@pierre.test'],
-      limit: 50,
-      offset: 0
+      unreadOnly: true,
+      inboxLimit: 50,
+      authoredLimit: 50,
+      etag: undefined
     })
     const items = harness.last().items
     expect(items.filter((item) => item.source === 'mention')).toHaveLength(2)
@@ -369,12 +370,13 @@ describe('inbox paging and the Lues toggle', () => {
   test('loads the unread inbox in pages of 50', async () => {
     const harness = await renderFeed()
 
-    expect(harness.state.activityRequests[0]).toEqual({
+    expect(harness.state.syncRequests[0]).toEqual({
       url: 'https://pierre.test',
-      inbox: true,
+      auteurs: [],
       unreadOnly: true,
-      limit: 50,
-      offset: 0
+      inboxLimit: 50,
+      authoredLimit: 50,
+      etag: undefined
     })
     expect(harness.last().showRead).toBe(false)
     expect(harness.last().hasMoreNotifications).toBe(false)
@@ -390,12 +392,13 @@ describe('inbox paging and the Lues toggle', () => {
     })
 
     expect(harness.last().showRead).toBe(true)
-    expect(harness.state.activityRequests).toContainEqual({
+    expect(harness.state.syncRequests).toContainEqual({
       url: 'https://pierre.test',
-      inbox: true,
+      auteurs: [],
       unreadOnly: false,
-      limit: 50,
-      offset: 0
+      inboxLimit: 50,
+      authoredLimit: 50,
+      etag: undefined
     })
 
     await harness.cleanup()

@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 
 import { useWorkflowGeneration } from '@/features/workflow/hooks/useWorkflowGeneration'
+import { serverApi } from '@/shared/api'
 import type { CreateActivityBody } from '@/shared/types/activities'
 
 import type { TenantRepaymentRow } from '../lib/classify-tenants'
@@ -107,9 +108,9 @@ async function writeRepaymentActivity(
   url: string | undefined,
   activity: CreateActivityBody
 ): Promise<boolean> {
-  if (!url || !window.api?.createActivity) return false
+  if (!url || !serverApi.createActivity) return false
   try {
-    return (await window.api.createActivity({ url, ...activity })) != null
+    return (await serverApi.createActivity({ url, ...activity })) != null
   } catch {
     return false
   }

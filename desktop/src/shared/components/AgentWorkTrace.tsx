@@ -51,6 +51,93 @@ export type AgentToolPart = {
 
 export type AgentWorkPart = AgentThinkingPart | AgentToolPart
 
+const StaticMarkdownBlock = memo(function StaticMarkdownBlock({ content }: { content: string }) {
+  return (
+    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+      {content}
+    </ReactMarkdown>
+  )
+})
+
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/
+const CONTINUATION_LINE_RE = /^(?: {2,}|\t|[-*+] |\d+[.)] |>|\|)/
+
+/**
+ * Splits streaming markdown into finalized top-level blocks + active tail so
+ * finished blocks parse once (O(L) total instead of O(L^2) across streaming frames).
+ */
+export function splitStreamingMarkdownBlocks(source: string): {
+  committed: string[]
+  tail: string
+  tailOffset: number
+} {
+  // Reference link definitions resolve document-wide; keep single-block if present.
+  if (source.includes(']: ')) {
+    return { committed: [], tail: source, tailOffset: 0 }
+  }
+
+  const committed: string[] = []
+  let blockStart = 0
+  let lastContentEnd = 0
+  let pos = 0
+  let fenceChar = ''
+  let fenceLen = 0
+  let blankLineStart = -1
+
+  while (pos < source.length) {
+    const nl = source.indexOf('\n', pos)
+    const lineEnd = nl === -1 ? source.length : nl
+    const rawLine =
+      lineEnd > pos && source.charCodeAt(lineEnd - 1) === 13
+        ? source.slice(pos, lineEnd - 1)
+        : source.slice(pos, lineEnd)
+    const nextPos = nl === -1 ? source.length : nl + 1
+
+    const fenceMatch = FENCE_RE.exec(rawLine)
+    if (fenceMatch) {
+      const marker = fenceMatch[1]!
+      if (!fenceChar) {
+        if (blankLineStart !== -1) {
+          committed.push(source.slice(blockStart, lastContentEnd))
+          blockStart = pos
+          blankLineStart = -1
+        }
+        fenceChar = marker[0]!
+        fenceLen = marker.length
+      } else if (
+        marker[0] === fenceChar &&
+        marker.length >= fenceLen &&
+        rawLine.slice(fenceMatch[0].length).trim() === ''
+      ) {
+        fenceChar = ''
+        fenceLen = 0
+      }
+      lastContentEnd = lineEnd
+    } else if (!fenceChar) {
+      if (rawLine.trim() === '') {
+        if (blankLineStart === -1 && pos > blockStart) {
+          blankLineStart = pos
+        }
+      } else {
+        if (blankLineStart !== -1) {
+          if (!CONTINUATION_LINE_RE.test(rawLine)) {
+            committed.push(source.slice(blockStart, lastContentEnd))
+            blockStart = pos
+          }
+          blankLineStart = -1
+        }
+        lastContentEnd = lineEnd
+      }
+    } else {
+      lastContentEnd = lineEnd
+    }
+
+    pos = nextPos
+  }
+
+  return { committed, tail: source.slice(blockStart), tailOffset: blockStart }
+}
+
 export const GeneratedMarkdown = memo(
   function GeneratedMarkdown({
     children,
@@ -69,28 +156,44 @@ export const GeneratedMarkdown = memo(
     const committedLength = useRef(0)
     // oxlint-disable-next-line react/refs -- the previous paint frontier selects only new words
     const previousLength = committedLength.current
-    const rehypePlugins = animated ? [createStreamingWordsPlugin(previousLength)] : undefined
     useLayoutEffect(() => {
       committedLength.current = children.length
     }, [children])
 
     if (!children.trim()) return null
+
+    const wrapperClass = cn(
+      'typeset min-w-0',
+      reasoning ? 'typeset-reasoning' : 'typeset-docs',
+      muted && 'text-muted-foreground',
+      className
+    )
+
+    if (!animated) {
+      return (
+        <div className={wrapperClass}>
+          <StaticMarkdownBlock content={children} />
+        </div>
+      )
+    }
+
+    const { committed, tail, tailOffset } = splitStreamingMarkdownBlocks(children)
+    const tailPlugins = [createStreamingWordsPlugin(Math.max(0, previousLength - tailOffset))]
+
     return (
-      <div
-        className={cn(
-          'typeset min-w-0',
-          reasoning ? 'typeset-reasoning' : 'typeset-docs',
-          muted && 'text-muted-foreground',
-          className
-        )}
-      >
-        <ReactMarkdown
-          remarkPlugins={REMARK_PLUGINS}
-          rehypePlugins={rehypePlugins}
-          components={MARKDOWN_COMPONENTS}
-        >
-          {children}
-        </ReactMarkdown>
+      <div className={wrapperClass}>
+        {committed.map((block, index) => (
+          <StaticMarkdownBlock key={index} content={block} />
+        ))}
+        {tail ? (
+          <ReactMarkdown
+            remarkPlugins={REMARK_PLUGINS}
+            rehypePlugins={tailPlugins}
+            components={MARKDOWN_COMPONENTS}
+          >
+            {tail}
+          </ReactMarkdown>
+        ) : null}
       </div>
     )
   },

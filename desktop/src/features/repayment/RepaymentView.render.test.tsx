@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
+import { mockServerApi } from '@test/dom-harness'
 import { loadCustomizationFixture } from '@test/instance-customization-fixture'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -42,6 +43,7 @@ describe('RepaymentView', () => {
         messages: [CAF_MESSAGE],
         schedule: {
           defaultInstallments: 6,
+          allowedDays: [1, 5, 9],
           maxEffortPercent: 35,
           minDailyRemainderEuros: 15,
           confirmAfterInstallments: {
@@ -51,16 +53,23 @@ describe('RepaymentView', () => {
         documentTags: { diagnostic: null, plan: null, protocole: null }
       }
     })
-    const previous = window.api
-    window.api = {
+    const restoreApi = mockServerApi({
       getLedger: async () => ({
         data: [],
-        meta: { columns: [], snapshot_date: '', gestionnaire_assignable: false }
+        meta: {
+          total: 0,
+          limit: 50,
+          offset: 0,
+          default_sort: 'id_locataire',
+          columns: [],
+          snapshot_date: '',
+          gestionnaire_assignable: false
+        }
       }),
       getDatastoreTables: async () => ({
-        data: { tables: [{ name: 'comptes_locataires', exists: true }] }
+        data: { tables: [{ name: 'comptes', exists: true }] }
       })
-    } as unknown as typeof window.api
+    })
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
@@ -87,7 +96,7 @@ describe('RepaymentView', () => {
     } finally {
       await act(async () => root.unmount())
       host.remove()
-      window.api = previous
+      restoreApi()
     }
   })
 
@@ -102,6 +111,7 @@ describe('RepaymentView', () => {
         messages: [],
         schedule: {
           defaultInstallments: 6,
+          allowedDays: [1, 5, 9],
           maxEffortPercent: 35,
           minDailyRemainderEuros: 15,
           confirmAfterInstallments: {}
@@ -109,13 +119,16 @@ describe('RepaymentView', () => {
         documentTags: { diagnostic: null, plan: null, protocole: null }
       }
     })
-    const previous = window.api
-    window.api = {
+    const restoreApi = mockServerApi({
       getLedger: async () => ({
         data: [
           { id_locataire: 'LOC-9', id_client: 'CLI-9', solde_locataire: 300, statut: 'client' }
         ],
         meta: {
+          total: 1,
+          limit: 50,
+          offset: 0,
+          default_sort: 'id_locataire',
           columns: [
             { name: 'id_locataire', type: 'TEXT' },
             { name: 'id_client', type: 'TEXT' },
@@ -126,9 +139,9 @@ describe('RepaymentView', () => {
         }
       }),
       getDatastoreTables: async () => ({
-        data: { tables: [{ name: 'comptes_locataires', exists: false }] }
+        data: { tables: [{ name: 'comptes', exists: false }] }
       })
-    } as unknown as typeof window.api
+    })
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
@@ -156,7 +169,7 @@ describe('RepaymentView', () => {
     } finally {
       await act(async () => root.unmount())
       host.remove()
-      window.api = previous
+      restoreApi()
     }
   })
 })

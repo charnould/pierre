@@ -44,19 +44,21 @@ export function useUpdatesNotification({
   }, [])
 
   useEffect(() => {
-    void fetchUpdatesIndex({ force: true })
+    void fetchUpdatesIndex()
       .then(setEntries)
       .catch(() => setEntries([]))
   }, [])
 
   useEffect(() => {
     function handleFocus() {
-      void refresh()
+      void fetchUpdatesIndex()
+        .then(setEntries)
+        .catch(() => setEntries([]))
     }
 
     window.addEventListener('focus', handleFocus)
     return () => window.removeEventListener('focus', handleFocus)
-  }, [refresh])
+  }, [])
 
   const markSeen = useCallback(async () => {
     const nextReadSlugs = markScopeRead(entries, notifyScope, settings.updatesReadSlugs)

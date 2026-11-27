@@ -10,6 +10,7 @@ import {
   matchesBulkOperationSearch,
   sortBulkOperations
 } from '@/features/bulk/lib/sort-bulk-operations'
+import { serverApi } from '@/shared/api'
 import { ModuleGate } from '@/shared/components/ModuleGate'
 import { Spinner } from '@/shared/components/ui/spinner'
 import { authenticatedScopeKey } from '@/shared/lib/authenticated-scope'
@@ -50,8 +51,8 @@ export function BulkOperationsView({ hidden, settings, userLogin, notifications 
     scopeKey: authenticatedScopeKey(settings.url, userLogin),
     enabled: !hidden && !editingBulkOperation && !showingBulkReports,
     fetcher: async () => {
-      if (!settings.url || !window.api?.getBulkOperations) return null
-      const res = await window.api.getBulkOperations({ url: settings.url })
+      if (!settings.url || !serverApi.getBulkOperations) return null
+      const res = await serverApi.getBulkOperations({ url: settings.url })
       return res ? [...new Map(res.data.map((row) => [row.id, row])).values()] : null
     }
   })
@@ -93,7 +94,7 @@ export function BulkOperationsView({ hidden, settings, userLogin, notifications 
     setSelectedBulkOperation(null)
     setLoadingBulkOperation(true)
     const request = ++detailRequest.current
-    const response = await window.api?.getBulkOperation({
+    const response = await serverApi.getBulkOperation({
       url: settings.url ?? '',
       id: row.id
     })

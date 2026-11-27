@@ -5,7 +5,7 @@ import {
   IntakeExportZipButton,
   IntakeReaderBody
 } from '@/features/activity/components/IntakeReaderView'
-import { useActivityRail } from '@/features/activity/lib/ActivityRailContext'
+import { useActivityRailActions } from '@/features/activity/lib/ActivityRailContext'
 import type { ReaderTarget } from '@/features/activity/lib/reader-target'
 import { UpdateArticleBody } from '@/features/updates/components/UpdateArticleBody'
 import { UpdatesEntryMeta } from '@/features/updates/components/UpdatesEntryMeta'
@@ -57,7 +57,7 @@ function ReaderShell({
 }
 
 export function ActivityReaderView({ target, url }: Props) {
-  const { closeReader } = useActivityRail()
+  const { closeReader } = useActivityRailActions()
 
   useEffect(() => {
     if (target.kind !== 'automation') return

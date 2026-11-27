@@ -4,14 +4,17 @@ import type { NotificationsApi } from '@/features/activity/hooks/use-notificatio
 import type { ActivityFeedApi } from '@/features/activity/hooks/useActivityFeed'
 import type { ReaderTarget } from '@/features/activity/lib/reader-target'
 import type { PendingChatPrompt } from '@/features/chat/DesktopChatBody'
-import { HomeView } from '@/features/home'
 import { PLACEHOLDER_TABS, PlaceholderFeatureView } from '@/features/placeholder'
-import { SettingsView } from '@/features/settings'
 import type { ActionActivity } from '@/shared/lib/activities/action-activity'
 import type { Tab } from '@/shared/lib/tabs'
 import { useVisitedTabs } from '@/shared/lib/use-visited-tabs'
 import type { Settings } from '@/shared/types'
 import type { UserPrincipal } from '@/shared/types/users'
+
+const HomeView = lazy(() => import('@/features/home').then((m) => ({ default: m.HomeView })))
+const SettingsView = lazy(() =>
+  import('@/features/settings').then((m) => ({ default: m.SettingsView }))
+)
 
 const ActivityReaderOverlay = lazy(() =>
   import('@/features/activity/components/ActivityReaderOverlay').then((module) => ({
@@ -108,39 +111,39 @@ export function TabWorkspace({
 
   return (
     <>
-      {visited.has('home') && user ? (
-        <HomeView
-          hidden={activeTab !== 'home'}
-          onNavigate={onTabChange}
-          onSubmitPrompt={handleSubmitHomePrompt}
-          url={settings.url}
-          configId={chatConfigId}
-          onConfigId={setChatConfigId}
-          agentName={agentName}
-          user={user}
-          feed={feed}
-          mine={mine}
-          delegated={delegated}
-          refresh={refreshOpenActions}
-        />
-      ) : null}
-
-      {!isLoggedIn || activeTab === 'settings' ? (
-        <SettingsView
-          hidden={activeTab !== 'settings'}
-          settings={settings}
-          isLoggedIn={isLoggedIn}
-          user={user}
-          agentName={agentName}
-          onHome={() => onTabChange('home')}
-          onLogin={onLogin}
-          onUserChange={onUserChange}
-          onSettingsChange={onSettingsChange}
-          onLogout={onLogout}
-        />
-      ) : null}
-
       <Suspense fallback={<LazyTabFallback />}>
+        {visited.has('home') && user ? (
+          <HomeView
+            hidden={activeTab !== 'home'}
+            onNavigate={onTabChange}
+            onSubmitPrompt={handleSubmitHomePrompt}
+            url={settings.url}
+            configId={chatConfigId}
+            onConfigId={setChatConfigId}
+            agentName={agentName}
+            user={user}
+            feed={feed}
+            mine={mine}
+            delegated={delegated}
+            refresh={refreshOpenActions}
+          />
+        ) : null}
+
+        {!isLoggedIn || activeTab === 'settings' ? (
+          <SettingsView
+            hidden={activeTab !== 'settings'}
+            settings={settings}
+            isLoggedIn={isLoggedIn}
+            user={user}
+            agentName={agentName}
+            onHome={() => onTabChange('home')}
+            onLogin={onLogin}
+            onUserChange={onUserChange}
+            onSettingsChange={onSettingsChange}
+            onLogout={onLogout}
+          />
+        ) : null}
+
         {visited.has('chat') ? (
           <ChatView
             hidden={activeTab !== 'chat'}

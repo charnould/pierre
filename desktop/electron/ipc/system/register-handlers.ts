@@ -5,7 +5,6 @@ import { fileURLToPath } from 'url'
 import { classifyLaunchTarget } from '@pierre/shared/external-application'
 import {
   app,
-  autoUpdater,
   type BrowserWindow as BW,
   BrowserWindow,
   clipboard,
@@ -20,7 +19,7 @@ import {
   LOGIN_WINDOW_BOUNDS
 } from '../../../src/shared/lib/ui-settings/schema'
 import { attachWindowGuards } from '../../lib/window-guards'
-import { triggerAppUpdateCheck } from '../../services/app-update'
+import type { AppUpdater } from '../../services/app-update'
 import { logMainError } from '../../services/logging'
 import type { SettingsStore } from '../../services/settings-store'
 import {
@@ -43,12 +42,13 @@ type SystemHandlersContext = {
   getWindow: () => BW | null
   getStore: () => SettingsStore | null
   getWindowStateHandle: () => WindowStateHandle | null
+  getAppUpdater: () => AppUpdater | null
 }
 
 function reportShellPath(): string {
   return app.isPackaged
     ? join(process.resourcesPath, 'report/shell.html')
-    : join(__dirname, '../../src/assets/report/shell.html')
+    : join(__dirname, '../report/shell.html')
 }
 
 const AUTH_UI_SWAP_ACK_MS = 250
@@ -144,9 +144,22 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
 
   ipcMain.handle(IpcChannel.system.getAppVersion, () => app.getVersion())
 
-  ipcMain.handle(IpcChannel.system.checkForAppUpdates, () =>
-    triggerAppUpdateCheck(process.platform, app.isPackaged, () => autoUpdater.checkForUpdates())
+  ipcMain.handle(
+    IpcChannel.system.checkForAppUpdates,
+    () => ctx.getAppUpdater()?.checkForUpdates() ?? false
   )
+
+  ipcMain.handle(
+    IpcChannel.system.getAppUpdateState,
+    () => ctx.getAppUpdater()?.getState() ?? { status: 'idle' }
+  )
+
+  ipcMain.handle(
+    IpcChannel.system.dismissAppUpdateError,
+    () => ctx.getAppUpdater()?.dismissError() ?? false
+  )
+
+  ipcMain.handle(IpcChannel.system.installAppUpdate, () => ctx.getAppUpdater()?.install() ?? false)
 
   ipcMain.handle(
     IpcChannel.system.findInPage,

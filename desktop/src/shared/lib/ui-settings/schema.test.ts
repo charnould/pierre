@@ -24,38 +24,32 @@ import {
 } from './schema'
 
 describe('parseUiSettings', () => {
-  it('returns empty object for invalid input', () => {
-    expect(parseUiSettings(null)).toEqual({})
-    expect(parseUiSettings('nope')).toEqual({})
-  })
-
-  it('drops unknown top-level keys', () => {
-    expect(parseUiSettings({ sidebar: { collapsed: true }, tickets: {} })).toEqual({})
-    expect(
-      parseUiSettings({
+  it.each<[string, unknown, Record<string, unknown>]>([
+    ['null input', null, {}],
+    ['string input', 'nope', {}],
+    ['unknown top-level key with empty tickets', { sidebar: { collapsed: true }, tickets: {} }, {}],
+    [
+      'unknown top-level key alongside valid tickets',
+      {
         markdown: { panelSplit: { listPercent: 36 } },
         tickets: { table: { columnOrder: ['id_reclamation'] } }
-      })
-    ).toEqual({
-      tickets: { table: { columnOrder: ['id_reclamation'] } }
-    })
-  })
-
-  it('drops unknown nested keys and retired table fields', () => {
-    expect(
-      parseUiSettings({
+      },
+      { tickets: { table: { columnOrder: ['id_reclamation'] } } }
+    ],
+    [
+      'unknown nested keys and retired table fields',
+      {
         tickets: { table: { columnOrder: ['motif'], pageSize: 50, legacyKey: 'drop-me' } },
         workflow: { ticketsOutputSplit: { contextePercent: 30 }, extra: true }
-      })
-    ).toEqual({
-      tickets: { table: { columnOrder: ['motif'] } },
-      workflow: { ticketsOutputSplit: { contextePercent: 30 } }
-    })
-  })
-
-  it('normalizes tickets.table.columnValues', () => {
-    expect(
-      parseUiSettings({
+      },
+      {
+        tickets: { table: { columnOrder: ['motif'] } },
+        workflow: { ticketsOutputSplit: { contextePercent: 30 } }
+      }
+    ],
+    [
+      'tickets.table.columnValues',
+      {
         tickets: {
           table: {
             columnValues: {
@@ -66,154 +60,95 @@ describe('parseUiSettings', () => {
             }
           }
         }
-      })
-    ).toEqual({
-      tickets: {
-        table: {
-          columnValues: {
-            degre_urgence: {
-              urgent: { bgColor: '#FF0033', textColor: '#991B1B' }
-            }
-          }
-        }
-      }
-    })
-  })
-
-  it('normalizes workflow.ticketsOutputSplit', () => {
-    expect(
-      parseUiSettings({
-        workflow: { ticketsOutputSplit: { extra: true } }
-      })
-    ).toEqual({})
-    expect(
-      parseUiSettings({
-        workflow: {
-          ticketsOutputSplit: { contextePercent: 30, extra: true }
-        }
-      })
-    ).toEqual({
-      workflow: { ticketsOutputSplit: { contextePercent: 30 } }
-    })
-  })
-
-  it('normalizes workflow.aboutOutputSplit', () => {
-    expect(
-      parseUiSettings({
-        workflow: { aboutOutputSplit: { contextePercent: 10 } }
-      })
-    ).toEqual({})
-    expect(
-      parseUiSettings({
-        workflow: {
-          aboutOutputSplit: { contextePercent: 35, extra: true }
-        }
-      })
-    ).toEqual({
-      workflow: { aboutOutputSplit: { contextePercent: 35 } }
-    })
-  })
-
-  it('normalizes tickets.table.columnLabels', () => {
-    expect(
-      parseUiSettings({
+      },
+      {
         tickets: {
           table: {
-            columnLabels: {
-              id_reclamation: "N° d'affaire",
-              ignored: 42
+            columnValues: {
+              degre_urgence: { urgent: { bgColor: '#FF0033', textColor: '#991B1B' } }
             }
           }
         }
-      })
-    ).toEqual({
-      tickets: {
-        table: {
-          columnLabels: {
-            id_reclamation: "N° d'affaire"
-          }
+      }
+    ],
+    [
+      'workflow.ticketsOutputSplit invalid-only',
+      { workflow: { ticketsOutputSplit: { extra: true } } },
+      {}
+    ],
+    [
+      'workflow.ticketsOutputSplit valid',
+      { workflow: { ticketsOutputSplit: { contextePercent: 30, extra: true } } },
+      { workflow: { ticketsOutputSplit: { contextePercent: 30 } } }
+    ],
+    [
+      'workflow.aboutOutputSplit out of range',
+      { workflow: { aboutOutputSplit: { contextePercent: 10 } } },
+      {}
+    ],
+    [
+      'workflow.aboutOutputSplit valid',
+      { workflow: { aboutOutputSplit: { contextePercent: 35, extra: true } } },
+      { workflow: { aboutOutputSplit: { contextePercent: 35 } } }
+    ],
+    [
+      'tickets.table.columnLabels',
+      { tickets: { table: { columnLabels: { id_reclamation: "N° d'affaire", ignored: 42 } } } },
+      { tickets: { table: { columnLabels: { id_reclamation: "N° d'affaire" } } } }
+    ],
+    [
+      'window bounds clamped to minimum',
+      { window: { width: 200, height: 300, x: 10.5, y: -5, extra: true } },
+      {
+        window: {
+          width: SESSION_WINDOW_MIN_SIZE.width,
+          height: SESSION_WINDOW_MIN_SIZE.height,
+          x: 11,
+          y: -5
         }
       }
-    })
-  })
-
-  it('normalizes window bounds and clamps undersized dimensions', () => {
-    expect(
-      parseUiSettings({
-        window: { width: 200, height: 300, x: 10.5, y: -5, extra: true }
-      })
-    ).toEqual({
-      window: {
-        width: SESSION_WINDOW_MIN_SIZE.width,
-        height: SESSION_WINDOW_MIN_SIZE.height,
-        x: 11,
-        y: -5
-      }
-    })
-  })
-
-  it('drops invalid window values', () => {
-    expect(parseUiSettings({ window: { width: 'wide', height: null } })).toEqual({})
-  })
-
-  it('clamps the mascot size to the slider range', () => {
-    expect(parseUiSettings({ mascot: { size: 500 } })).toEqual({
-      mascot: { size: MASCOT_SIZE_RANGE.max }
-    })
-    expect(parseUiSettings({ mascot: { size: 10 } })).toEqual({
-      mascot: { size: MASCOT_SIZE_RANGE.min }
-    })
-  })
-
-  it('drops an invalid mascot shape and keeps a free hex colour', () => {
-    expect(parseUiSettings({ mascot: { shape: 'star', color: '#ff00ff' } })).toEqual({
-      mascot: { color: '#ff00ff' }
-    })
-  })
-
-  it('drops an invalid mascot colour', () => {
-    expect(parseUiSettings({ mascot: { color: 'magenta' } })).toEqual({})
-  })
-
-  it('drops a retired mascot shape and keeps a free hex colour', () => {
-    expect(parseUiSettings({ mascot: { shape: 'blob', color: '#5b8c5a' } })).toEqual({
-      mascot: { color: '#5b8c5a' }
-    })
-  })
-
-  it('keeps a known mascot shape, body colour, and badge colour', () => {
-    expect(
-      parseUiSettings({
-        mascot: { shape: 'goutte', color: '#5b8c5a', badgeColor: '#2496e8' }
-      })
-    ).toEqual({
-      mascot: { shape: 'goutte', color: '#5b8c5a', badgeColor: '#2496e8' }
-    })
+    ],
+    ['invalid window values', { window: { width: 'wide', height: null } }, {}],
+    [
+      'mascot size clamped to max',
+      { mascot: { size: 500 } },
+      { mascot: { size: MASCOT_SIZE_RANGE.max } }
+    ],
+    [
+      'mascot size clamped to min',
+      { mascot: { size: 10 } },
+      { mascot: { size: MASCOT_SIZE_RANGE.min } }
+    ],
+    [
+      'invalid mascot shape with valid hex colour',
+      { mascot: { shape: 'star', color: '#ff00ff' } },
+      { mascot: { color: '#ff00ff' } }
+    ],
+    ['invalid mascot colour', { mascot: { color: 'magenta' } }, {}],
+    [
+      'retired mascot shape with valid hex colour',
+      { mascot: { shape: 'blob', color: '#5b8c5a' } },
+      { mascot: { color: '#5b8c5a' } }
+    ],
+    [
+      'known mascot shape, body colour, and badge colour',
+      { mascot: { shape: 'goutte', color: '#5b8c5a', badgeColor: '#2496e8' } },
+      { mascot: { shape: 'goutte', color: '#5b8c5a', badgeColor: '#2496e8' } }
+    ],
+    ['valid home excerpt section', { home: { mine: 8, extra: true } }, { home: { mine: 8 } }],
+    [
+      'home excerpts clamped to 2–20',
+      { home: { notifications: 4, mine: 30, delegated: 10.4, activities: 0 } },
+      { home: { notifications: 4, mine: 20, delegated: 10, activities: 2 } }
+    ],
+    ['invalid home section', { home: { notifications: 'many' } }, {}]
+  ])('normalizes %s', (_label, input, expected) => {
+    expect(parseUiSettings(input)).toEqual(expected)
   })
 
   it('round-trips the typed example document', () => {
     const parsed = JSON.parse(UI_SETTINGS_EXAMPLE) as Record<string, unknown>
     expect(parseUiSettings(parsed)).toEqual(parsed)
-  })
-
-  it('keeps a valid home excerpt section', () => {
-    expect(parseUiSettings({ home: { mine: 8, extra: true } })).toEqual({
-      home: { mine: 8 }
-    })
-  })
-
-  it('clamps home excerpts to 2–20', () => {
-    expect(
-      parseUiSettings({
-        home: { notifications: 4, mine: 30, delegated: 10.4, activities: 0 }
-      })
-    ).toEqual({
-      home: { notifications: 4, mine: 20, delegated: 10, activities: 2 }
-    })
-  })
-
-  it('drops an invalid home section', () => {
-    expect(parseUiSettings({ home: { notifications: 'many' } })).toEqual({})
   })
 })
 

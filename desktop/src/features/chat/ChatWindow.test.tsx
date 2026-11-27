@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 
+import { installDesktopTestDom } from '@test/dom-harness'
 import { loadCustomizationFixture } from '@test/instance-customization-fixture'
-import { JSDOM } from 'jsdom'
 import { forwardRef, useImperativeHandle } from 'react'
 
 import { resetCustomization } from '@/shared/lib/instance-customization'
@@ -10,6 +10,7 @@ import type { ChatBoot } from '@/shared/types'
 const releases: Array<{ url: string; convId: string }> = []
 let realChatPanel: Record<string, unknown>
 let realReleaseConversationVm: Record<string, unknown>
+let restoreDom: (() => void) | undefined
 
 const boot: ChatBoot = {
   convId: '00000000-0000-4000-8000-000000000001',
@@ -23,9 +24,6 @@ const boot: ChatBoot = {
   attachments: false,
   embed: false
 }
-
-let installedDom = false
-const originalGlobals = new Map<string, unknown>()
 
 beforeAll(async () => {
   realChatPanel = { ...(await import('@/features/chat/ChatPanel')) }
@@ -48,55 +46,13 @@ beforeAll(async () => {
       releases.push({ url, convId })
     }
   }))
-  const globals = globalThis as Record<string, unknown>
-  if (typeof globals.document === 'undefined') {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', {
-      url: 'http://localhost/'
-    })
-    for (const key of [
-      'document',
-      'window',
-      'navigator',
-      'HTMLElement',
-      'Element',
-      'Node',
-      'Event',
-      'KeyboardEvent',
-      'MouseEvent',
-      'MutationObserver',
-      'getComputedStyle',
-      'requestAnimationFrame',
-      'cancelAnimationFrame'
-    ]) {
-      originalGlobals.set(key, globals[key])
-    }
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.navigator = dom.window.navigator
-    globalThis.HTMLElement = dom.window.HTMLElement
-    globalThis.Element = dom.window.Element
-    globalThis.Node = dom.window.Node
-    globalThis.Event = dom.window.Event
-    globalThis.KeyboardEvent = dom.window.KeyboardEvent
-    globalThis.MouseEvent = dom.window.MouseEvent
-    globalThis.MutationObserver = dom.window.MutationObserver
-    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-    globalThis.requestAnimationFrame = (callback) => window.setTimeout(callback, 0)
-    globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id)
-    installedDom = true
-  }
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  restoreDom = installDesktopTestDom()
 })
 
 afterAll(() => {
   mock.module('@/features/chat/ChatPanel', () => realChatPanel)
   mock.module('@/shared/lib/release-conversation-vm', () => realReleaseConversationVm)
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globals[key]
-    else globals[key] = value
-  }
+  restoreDom?.()
 })
 
 beforeEach(() => {

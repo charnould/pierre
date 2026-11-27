@@ -58,6 +58,7 @@ import { ScheduleSection } from './schedule-section'
 import { caseFileFromTenant, tenantFromCaseFile } from './tenant-case-file'
 
 import './case-file.css'
+import { serverApi } from '@/shared/api'
 
 const EXPORT_DOCUMENTS = [
   { id: 'diagnostic', label: 'Diagnostic' },
@@ -107,8 +108,9 @@ export function CaseFileScreen({
   >(null)
   const [focusTarget, setFocusTarget] = useState<string | null>(null)
   const common = caseFile.donnees_communes
-  const documentTags = repaymentSetup().documentTags
-  const stage = defaultPhase(repaymentSetup().phases)
+  const { documentTags, phases, schedule: scheduleConfig } = repaymentSetup()
+  const stage = defaultPhase(phases)
+  const defaultScheduleDay = Math.min(...scheduleConfig.allowedDays)
   const chronologyRows = documentChronologyRows(sortChronology(chronology))
   const missingFor = (kind: (typeof EXPORT_DOCUMENTS)[number]['id']) => {
     const tags = documentTags[kind]
@@ -207,7 +209,8 @@ export function CaseFileScreen({
           current.donnees_communes,
           current.echeancier ?? next,
           next,
-          new Date()
+          new Date(),
+          defaultScheduleDay
         )
       })
     )
@@ -223,7 +226,12 @@ export function CaseFileScreen({
     const restored =
       scheduleDraft ??
       caseFile.echeancier ??
-      createInitialSchedule(common, repaymentSetup().schedule.defaultInstallments, new Date())
+      createInitialSchedule(
+        common,
+        scheduleConfig.defaultInstallments,
+        new Date(),
+        defaultScheduleDay
+      )
     setCaseFile(refreshCaseFile({ ...caseFile, echeancier: restored }))
   }
 
@@ -278,7 +286,7 @@ export function CaseFileScreen({
     try {
       let activityId = existingActivityId
       if (existingActivityId) {
-        const response = await window.api?.patchActivity({
+        const response = await serverApi.patchActivity({
           url,
           id: existingActivityId,
           patch: {
@@ -293,7 +301,7 @@ export function CaseFileScreen({
           return
         }
       } else {
-        const response = await window.api?.createActivity({
+        const response = await serverApi.createActivity({
           url,
           contexte: 'repayment',
           ref: tenantId,
@@ -349,7 +357,7 @@ export function CaseFileScreen({
     kind: (typeof EXPORT_DOCUMENTS)[number]['id'],
     format: 'docx' | 'pdf'
   ) => {
-    if (!url || !window.api?.exportRepaymentDocument) {
+    if (!url || !serverApi.exportRepaymentDocument) {
       toast.add({ title: 'Export impossible', type: 'error' })
       return
     }
@@ -360,7 +368,7 @@ export function CaseFileScreen({
       setInspectedDocument(kind)
       return
     }
-    const result = await window.api.exportRepaymentDocument({
+    const result = await serverApi.exportRepaymentDocument({
       url,
       document: kind,
       format,

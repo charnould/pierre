@@ -7,8 +7,8 @@ const tenant = {
   id_locataire: 'LOC-1',
   id_client: 'CLI-1',
   solde_locataire: 120,
-  email_client: 'locataire@example.org',
-  telephone_client: '0601020304'
+  email_locataire: 'locataire@example.org',
+  telephone_locataire: '0601020304'
 } satisfies TenantRepaymentRow
 
 describe('repayment message resolution', () => {

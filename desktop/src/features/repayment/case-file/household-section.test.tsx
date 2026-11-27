@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import {
   blankAdult,
@@ -6,6 +6,7 @@ import {
   type CommonData,
   emptyRepaymentCaseFile
 } from '@pierre/shared/repayment-case-file'
+import { setupDesktopTestDom } from '@test/dom-harness'
 import { JSDOM } from 'jsdom'
 import { act, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -16,56 +17,7 @@ import { TooltipProvider } from '@/shared/components/ui/tooltip'
 import { HouseholdSection, patchAdult } from './household-section'
 import { normalizeCaseFile } from './normalize-case-file'
 
-let installedDom = false
-const originalGlobals = new Map<string, unknown>()
-
-beforeAll(() => {
-  if (typeof globalThis.document !== 'undefined') return
-  const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-  const globals = globalThis as Record<string, unknown>
-  const win = dom.window as unknown as Record<string, unknown>
-  for (const key of [
-    'document',
-    'window',
-    'HTMLElement',
-    'HTMLButtonElement',
-    'HTMLInputElement',
-    'Element',
-    'Node',
-    'Event',
-    'InputEvent',
-    'MouseEvent',
-    'KeyboardEvent',
-    'MutationObserver',
-    'getComputedStyle'
-  ]) {
-    originalGlobals.set(key, globals[key])
-    globals[key] =
-      key === 'document'
-        ? dom.window.document
-        : key === 'getComputedStyle'
-          ? dom.window.getComputedStyle.bind(dom.window)
-          : win[key]
-  }
-  globalThis.requestAnimationFrame = (callback) => window.setTimeout(callback, 0)
-  globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id)
-  globalThis.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  }
-  installedDom = true
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-})
-
-afterAll(() => {
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globals[key]
-    else globals[key] = value
-  }
-})
+setupDesktopTestDom()
 
 describe('HouseholdSection', () => {
   test('affiche un adulte ou un enfant par ligne de table', () => {

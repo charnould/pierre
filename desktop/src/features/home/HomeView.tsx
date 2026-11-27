@@ -14,7 +14,11 @@ import { useResolvedUiSettings } from '@/contexts/UiSettingsContext'
 import { ActivityNotificationRow } from '@/features/activity/components/ActivityNotificationRow'
 import { selectAuthoredActivityItems } from '@/features/activity/components/ActivityScopeControls'
 import type { ActivityFeedApi } from '@/features/activity/hooks/useActivityFeed'
-import { useActivityRail } from '@/features/activity/lib/ActivityRailContext'
+import {
+  useActivityRailActions,
+  useActivityRailContextTarget,
+  useActivityRailPanel
+} from '@/features/activity/lib/ActivityRailContext'
 import type { ActivityNotificationItem } from '@/features/activity/lib/notification-types'
 import { activityToTarget } from '@/features/activity/lib/notification-types'
 import { openActivityNotification } from '@/features/activity/lib/open-notification'
@@ -171,8 +175,9 @@ export function HomeView({
   delegated,
   refresh
 }: Props) {
-  const { openRail, openTasksRail, openContextTarget, openReader, contextTarget, tasksOpen } =
-    useActivityRail()
+  const { openRail, openTasksRail, openContextTarget, openReader } = useActivityRailActions()
+  const { contextTarget } = useActivityRailContextTarget()
+  const { tasksOpen } = useActivityRailPanel()
   const greetingIdentity = useRef({ agentName, preferredName: user.preferredName })
   const [invite, setInvite] = useState(() => ({
     greeting: pickOne(homeGreetings(agentName, user.preferredName)),

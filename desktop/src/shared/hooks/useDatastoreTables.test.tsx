@@ -1,33 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
-
 import type { DatastoreTableStatus } from '@/shared/types/datastore-tables'
 
+import { installDesktopTestDom, mockServerApi } from '../../../test/dom-harness'
 import { useDatastoreTables } from './useDatastoreTables'
 
-let installedDom = false
-
+let cleanupDom: () => void
 beforeAll(() => {
-  if (typeof globalThis.document === 'undefined') {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.HTMLElement = dom.window.HTMLElement
-    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-    installedDom = true
-  }
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  cleanupDom = installDesktopTestDom()
 })
-
-afterAll(() => {
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  delete globals.document
-  delete globals.window
-  delete globals.HTMLElement
-  delete globals.getComputedStyle
-})
+afterAll(() => cleanupDom())
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -39,12 +21,12 @@ describe('useDatastoreTables', () => {
     const { createRoot } = await import('react-dom/client')
 
     let calls = 0
-    window.api = {
+    const restore = mockServerApi({
       getDatastoreTables: async () => {
         calls += 1
         return { data: { tables: TABLES } }
       }
-    } as unknown as typeof window.api
+    })
 
     function Harness({ hidden }: { hidden: boolean }) {
       useDatastoreTables('https://pierre.test', !hidden)
@@ -55,25 +37,29 @@ describe('useDatastoreTables', () => {
     document.body.append(container)
     const root = createRoot(container)
 
-    await act(async () => {
-      root.render(<Harness hidden />)
-    })
-    await act(async () => {
-      await sleep(0)
-    })
-    expect(calls).toBe(0)
+    try {
+      await act(async () => {
+        root.render(<Harness hidden />)
+      })
+      await act(async () => {
+        await sleep(0)
+      })
+      expect(calls).toBe(0)
 
-    await act(async () => {
-      root.render(<Harness hidden={false} />)
-    })
-    await act(async () => {
-      await sleep(0)
-    })
-    expect(calls).toBe(1)
+      await act(async () => {
+        root.render(<Harness hidden={false} />)
+      })
+      await act(async () => {
+        await sleep(0)
+      })
+      expect(calls).toBe(1)
 
-    await act(async () => {
-      root.unmount()
-    })
-    container.remove()
+      await act(async () => {
+        root.unmount()
+      })
+      container.remove()
+    } finally {
+      restore()
+    }
   })
 })

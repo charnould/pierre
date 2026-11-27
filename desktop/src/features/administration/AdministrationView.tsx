@@ -1,6 +1,7 @@
 import { ArrowLeft } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { Button } from '@/shared/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card'
 import {
@@ -177,7 +178,7 @@ export function AdministrationView({
   useEffect(() => {
     if (current !== null || !url) return
     let cancelled = false
-    void (window.api?.getAdminSetup?.({ url }) ?? Promise.resolve(null)).then((response) => {
+    void (serverApi.getAdminSetup({ url }) ?? Promise.resolve(null)).then((response) => {
       if (!cancelled && response) setReady(response.ready)
     })
     return () => {

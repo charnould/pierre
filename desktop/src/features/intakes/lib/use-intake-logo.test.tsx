@@ -3,6 +3,7 @@ import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
+import { mockServerApi } from '../../../../test/dom-harness'
 import { clearIntakeLogoCache, useIntakeLogo } from './use-intake-logo'
 
 function deferred<T>() {
@@ -30,7 +31,7 @@ function Harness({
 
 let container: HTMLDivElement | null = null
 let root: Root | null = null
-const originalApi = window.api
+let restoreApi: (() => void) | undefined
 
 function mount(element: React.ReactNode) {
   container = document.createElement('div')
@@ -52,7 +53,8 @@ afterEach(() => {
   container?.remove()
   container = null
   clearIntakeLogoCache()
-  window.api = originalApi
+  restoreApi?.()
+  restoreApi = undefined
 })
 
 describe('useIntakeLogo', () => {
@@ -64,7 +66,7 @@ describe('useIntakeLogo', () => {
       calls += 1
       return calls === 1 ? first.promise : second.promise
     })
-    window.api = { getIntakeLogo } as unknown as typeof window.api
+    restoreApi = mockServerApi({ getIntakeLogo })
 
     const host = mount(
       <>

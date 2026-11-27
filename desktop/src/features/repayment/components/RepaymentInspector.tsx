@@ -21,6 +21,7 @@ import {
   sendRepaymentNote
 } from '@/features/repayment/lib/send-repayment-message'
 import { useRepaymentColumnValues } from '@/features/repayment/lib/use-repayment-table-preferences'
+import { serverApi } from '@/shared/api'
 import type { Activity } from '@/shared/types/activities'
 
 import type { ChronologyEntry } from '../lib/case-file-chronology'
@@ -43,8 +44,8 @@ async function resolveIdClient(
   idClient: string | null | undefined
 ): Promise<string> {
   if (idClient) return idClient
-  if (!url || !window.api?.getActivities) return ''
-  const res = await window.api.getActivities({ url, contexte: 'repayment', ref: tenantId })
+  if (!url || !serverApi.getActivities) return ''
+  const res = await serverApi.getActivities({ url, contexte: 'repayment', ref: tenantId })
   const fromRow = res?.data?.find((row) => row.id_client)?.id_client
   return fromRow ?? ''
 }
@@ -101,10 +102,10 @@ export function RepaymentInspector({
   }, [url, tenantId, idClient, targetKey])
 
   useEffect(() => {
-    if (!url || !window.api?.getLedger || !tenantId.trim()) return
+    if (!url || !serverApi.getLedger || !tenantId.trim()) return
 
     let cancelled = false
-    void window.api
+    void serverApi
       .getLedger({ url, limit: 1, filters: { id_locataire: [tenantId.trim()] } })
       .then((res) => {
         if (cancelled) return

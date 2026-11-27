@@ -1,70 +1,21 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
 import type { IntakeConfig, IntakePublicBoot } from '@pierre/shared/intakes'
-import { JSDOM } from 'jsdom'
+import { installDesktopTestDom } from '@test/dom-harness'
 
-let installedDom = false
-const originalGlobals = new Map<string, unknown>()
+let restoreDom: (() => void) | undefined
 let originalFormData: typeof globalThis.FormData | undefined
 
 beforeAll(() => {
   originalFormData = globalThis.FormData
-  if (typeof globalThis.document !== 'undefined') {
-    const winFormData = (window as unknown as { FormData?: typeof globalThis.FormData }).FormData
-    if (winFormData) globalThis.FormData = winFormData
-    return
-  }
-
-  const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-  const globals = globalThis as Record<string, unknown>
-  for (const key of [
-    'document',
-    'window',
-    'HTMLElement',
-    'HTMLInputElement',
-    'Element',
-    'Node',
-    'Event',
-    'InputEvent',
-    'MouseEvent',
-    'MutationObserver',
-    'getComputedStyle',
-    'requestAnimationFrame',
-    'cancelAnimationFrame',
-    'navigator'
-  ]) {
-    originalGlobals.set(key, globals[key])
-  }
-
-  globalThis.document = dom.window.document
-  globalThis.window = dom.window as unknown as Window & typeof globalThis
-  globalThis.HTMLElement = dom.window.HTMLElement
-  globalThis.HTMLInputElement = dom.window.HTMLInputElement
-  globalThis.Element = dom.window.Element
-  globalThis.Node = dom.window.Node
-  globalThis.Event = dom.window.Event
-  globalThis.InputEvent = dom.window.InputEvent
-  globalThis.MouseEvent = dom.window.MouseEvent
-  globalThis.MutationObserver = dom.window.MutationObserver
-  globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-  globalThis.requestAnimationFrame = (callback) => window.setTimeout(callback, 0)
-  globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id)
-  globalThis.navigator = dom.window.navigator
-  globalThis.FormData = dom.window.FormData as unknown as typeof globalThis.FormData
-  installedDom = true
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  restoreDom = installDesktopTestDom()
+  const winFormData = (window as unknown as { FormData?: typeof globalThis.FormData }).FormData
+  if (winFormData) globalThis.FormData = winFormData
 })
 
 afterAll(() => {
-  if (originalFormData !== undefined) {
-    globalThis.FormData = originalFormData
-  }
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globals[key]
-    else globals[key] = value
-  }
+  if (originalFormData !== undefined) globalThis.FormData = originalFormData
+  restoreDom?.()
 })
 
 const sampleForm: IntakeConfig['form'] = {
@@ -147,13 +98,19 @@ describe('IntakeWebApp', () => {
 
     const logo = host.querySelector<HTMLImageElement>('img')
     expect(logo?.getAttribute('src')).toBe(unlockedBoot.logoUrl)
-    expect(logo?.className.split(/\s+/)).toContain('h-16')
+    expect(logo?.className.split(/\s+/)).toContain('h-10')
+
+    const header = host.querySelector('header')
+    const headerClasses = header?.className.split(/\s+/) ?? []
+    expect(headerClasses).toEqual(expect.arrayContaining(['flex', 'flex-col', 'gap-4']))
 
     const headerDescription = host.querySelector('header p')
     expect(headerDescription?.textContent).toBe(sampleForm.description)
     expect(headerDescription?.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(['font-serif', 'text-base', 'leading-6', 'text-foreground'])
+      expect.arrayContaining(['font-serif', 'text-base', 'leading-6', 'text-muted-foreground'])
     )
+
+    expect(host.querySelector('[data-slot="separator"]')).not.toBeNull()
 
     const text = host.textContent ?? ''
     expect(text).not.toContain('PIERRE')
@@ -163,8 +120,7 @@ describe('IntakeWebApp', () => {
 
     const form = host.querySelector('form')
     const cards = [...(form?.querySelectorAll('[data-slot="card"]') ?? [])]
-    expect(cards).toHaveLength(1)
-    const card = cards[0]
+    expect(cards).toHaveLength(0)
 
     const submit = host.querySelector('button[type="submit"]')
     const descriptions = [...host.querySelectorAll('[data-slot="field-description"]')]
@@ -172,8 +128,8 @@ describe('IntakeWebApp', () => {
     const help = descriptions.find((el) => el.textContent === 'Nom de la personne.')
     expect(submit).toBeTruthy()
     expect(notice).toBeTruthy()
-    expect(card?.contains(notice ?? null)).toBe(true)
-    expect(card?.contains(submit ?? null)).toBe(false)
+    expect(form?.contains(notice ?? null)).toBe(true)
+    expect(form?.contains(submit ?? null)).toBe(true)
     expect(notice?.className.split(/\s+/)).toEqual(
       expect.arrayContaining(['font-serif', '[font-size:12px]', 'leading-4'])
     )
@@ -340,15 +296,14 @@ describe('IntakeWebApp', () => {
       })
       await flush()
 
-      // Confirmation screen keeps logo, scopes aria-live="polite" to CardHeader (outside ticking countdown), shows reference, Retour button & 5 s countdown
+      // Confirmation screen keeps logo and separator, scopes aria-live="polite" outside ticking countdown, shows reference, Retour button & 5 s countdown
       expect(host.querySelector('img')?.getAttribute('src')).toBe(unlockedBoot.logoUrl)
-      const liveHeader = host.querySelector('[data-slot="card-header"][aria-live="polite"]')
-      expect(liveHeader).not.toBeNull()
-      expect(liveHeader?.textContent).not.toContain('Retour automatique')
-      expect(host.querySelector('[data-slot="card"][aria-live]')).toBeNull()
-      expect(host.querySelector('[data-slot="card-title"]')?.textContent).toBe(
-        'Réponse enregistrée'
-      )
+      expect(host.querySelector('[data-slot="separator"]')).not.toBeNull()
+      expect(host.querySelector('[data-slot="card"]')).toBeNull()
+      const liveRegion = host.querySelector('[aria-live="polite"]')
+      expect(liveRegion).not.toBeNull()
+      expect(liveRegion?.textContent).not.toContain('Retour automatique')
+      expect(liveRegion?.querySelector('h2')?.textContent).toBe('Réponse enregistrée')
       expect(host.textContent).toContain('submission-1')
       expect(host.textContent).toContain('Retour automatique dans 5 s')
       const backButton = [...host.querySelectorAll('button')].find(

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import type { RcsContenu } from '@pierre/shared/rcs-message'
 
+import { mockServerApi } from '../../../../test/dom-harness'
 import {
   recordRepaymentEmail,
   repaymentFallbackDestinataire,
@@ -16,8 +17,8 @@ const rcs: RcsContenu = {
 }
 
 const tenant = {
-  email_client: 'loc@exemple.fr',
-  telephone_client: '+33600000000',
+  email_locataire: 'loc@exemple.fr',
+  telephone_locataire: '+33600000000',
   adresse: '1 rue Test'
 }
 
@@ -33,15 +34,12 @@ describe('repaymentFallbackDestinataire', () => {
 describe('sendRepaymentRcs', () => {
   test('sends the compose payload plus action, without a subject', async () => {
     let sent: unknown
-    const previous = globalThis.window
-    globalThis.window = {
-      api: {
-        sendCommunication: async (payload: unknown) => {
-          sent = payload
-          return { data: { id: 1 } }
-        }
+    const restore = mockServerApi({
+      sendCommunication: async (payload) => {
+        sent = payload
+        return { data: { id: 1 } } as never
       }
-    } as unknown as Window & typeof globalThis
+    })
     try {
       await expect(
         sendRepaymentRcs({
@@ -65,20 +63,18 @@ describe('sendRepaymentRcs', () => {
       })
       expect((sent as { contenu: Record<string, unknown> }).contenu).not.toHaveProperty('subject')
     } finally {
-      globalThis.window = previous
+      restore()
     }
   })
 
   test('preserves a structured provider failure and its persisted activity', async () => {
-    const previous = globalThis.window
-    globalThis.window = {
-      api: {
-        sendCommunication: async () => ({
+    const restore = mockServerApi({
+      sendCommunication: async () =>
+        ({
           error: { code: 'cm_rejected', message: 'Message rejeté par le prestataire' },
           data: { id: 7, type: 'communication.failed' }
-        })
-      }
-    } as unknown as Window & typeof globalThis
+        }) as never
+    })
     try {
       await expect(
         sendRepaymentRcs({
@@ -93,15 +89,12 @@ describe('sendRepaymentRcs', () => {
         activity: { id: 7, type: 'communication.failed' }
       })
     } finally {
-      globalThis.window = previous
+      restore()
     }
   })
 
   test('keeps transport failures distinct from server errors', async () => {
-    const previous = globalThis.window
-    globalThis.window = {
-      api: { sendCommunication: async () => null }
-    } as unknown as Window & typeof globalThis
+    const restore = mockServerApi({ sendCommunication: async () => null })
     try {
       await expect(
         sendRepaymentRcs({
@@ -112,21 +105,18 @@ describe('sendRepaymentRcs', () => {
         })
       ).resolves.toEqual({ ok: false })
     } finally {
-      globalThis.window = previous
+      restore()
     }
   })
 
   test('refuses outbound send without destinataire', async () => {
     let calls = 0
-    const previous = globalThis.window
-    globalThis.window = {
-      api: {
-        sendCommunication: async () => {
-          calls += 1
-          return { data: { id: 1 } }
-        }
+    const restore = mockServerApi({
+      sendCommunication: async () => {
+        calls += 1
+        return { data: { id: 1 } } as never
       }
-    } as unknown as Window & typeof globalThis
+    })
     try {
       await expect(
         sendRepaymentRcs({
@@ -138,7 +128,7 @@ describe('sendRepaymentRcs', () => {
       ).resolves.toEqual({ ok: false })
       expect(calls).toBe(0)
     } finally {
-      globalThis.window = previous
+      restore()
     }
   })
 })
@@ -146,18 +136,15 @@ describe('sendRepaymentRcs', () => {
 describe('recordRepaymentEmail', () => {
   test('records an externally sent email without calling sendCommunication', async () => {
     let recorded: unknown
-    const previous = globalThis.window
-    globalThis.window = {
-      api: {
-        recordExternalCommunication: async (payload: unknown) => {
-          recorded = payload
-          return { data: { id: 1 } }
-        },
-        sendCommunication: async () => {
-          throw new Error('must not send')
-        }
+    const restore = mockServerApi({
+      recordExternalCommunication: async (payload) => {
+        recorded = payload
+        return { data: { id: 1 } } as never
+      },
+      sendCommunication: async () => {
+        throw new Error('must not send')
       }
-    } as unknown as Window & typeof globalThis
+    })
     try {
       await expect(
         recordRepaymentEmail({
@@ -174,28 +161,21 @@ describe('recordRepaymentEmail', () => {
         contexte: 'repayment',
         ref: 'LOC-1',
         destinataire: 'loc@exemple.fr',
-        contenu: {
-          action: 'relance',
-          subject: 'Impayé',
-          body: 'Relance'
-        }
+        contenu: { action: 'relance', subject: 'Impayé', body: 'Relance' }
       })
     } finally {
-      globalThis.window = previous
+      restore()
     }
   })
 
   test('refuses journal without destinataire', async () => {
     let calls = 0
-    const previous = globalThis.window
-    globalThis.window = {
-      api: {
-        recordExternalCommunication: async () => {
-          calls += 1
-          return { data: { id: 1 } }
-        }
+    const restore = mockServerApi({
+      recordExternalCommunication: async () => {
+        calls += 1
+        return { data: { id: 1 } } as never
       }
-    } as unknown as Window & typeof globalThis
+    })
     try {
       await expect(
         recordRepaymentEmail({
@@ -208,7 +188,7 @@ describe('recordRepaymentEmail', () => {
       ).resolves.toEqual({ ok: false })
       expect(calls).toBe(0)
     } finally {
-      globalThis.window = previous
+      restore()
     }
   })
 })

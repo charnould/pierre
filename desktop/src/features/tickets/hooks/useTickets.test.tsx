@@ -1,36 +1,26 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-
-import { JSDOM } from 'jsdom'
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
 
 import type { ColumnFilters } from '@/shared/lib/ui-settings/tickets-table'
 import type { TicketsListResponse } from '@/shared/types'
 import type { TicketsQueryParams } from '@/shared/types/tickets'
 
+import { installDesktopTestDom, mockServerApi } from '../../../../test/dom-harness'
 import { useTickets } from './useTickets'
 
-let installedDom = false
+let cleanupDom: () => void
+let restoreApi: (() => void) | undefined
 
 beforeAll(() => {
-  if (typeof globalThis.document === 'undefined') {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.HTMLElement = dom.window.HTMLElement
-    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-    installedDom = true
-  }
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  cleanupDom = installDesktopTestDom()
 })
 
-// Other suites in this process assert on `document` being absent, so put the
-// globals back the way they were.
+afterEach(() => {
+  restoreApi?.()
+  restoreApi = undefined
+})
+
 afterAll(() => {
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  delete globals.document
-  delete globals.window
-  delete globals.HTMLElement
-  delete globals.getComputedStyle
+  cleanupDom()
 })
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -56,14 +46,15 @@ type TicketsApi = ReturnType<typeof useTickets>
  */
 function installOutOfOrderApi(delays: number[], markers: string[]) {
   let call = 0
-  window.api = {
+  restoreApi?.()
+  restoreApi = mockServerApi({
     getTickets: async () => {
       const index = call
       call += 1
       await sleep(delays[index] ?? 0)
       return response(markers[index] ?? 'unknown')
     }
-  } as unknown as typeof window.api
+  })
   return () => call
 }
 
@@ -119,7 +110,8 @@ describe('useTickets out-of-order responses', () => {
     const { createRoot } = await import('react-dom/client')
     const offsets: number[] = []
     let shrunk = false
-    window.api = {
+    restoreApi?.()
+    restoreApi = mockServerApi({
       getTickets: async (params: TicketsQueryParams) => {
         offsets.push(params.offset ?? 0)
         return {
@@ -133,7 +125,7 @@ describe('useTickets out-of-order responses', () => {
           }
         }
       }
-    } as unknown as typeof window.api
+    })
 
     let latest: TicketsApi | null = null
     function Harness({ refreshNonce }: { refreshNonce: number }) {

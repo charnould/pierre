@@ -1,5 +1,9 @@
 /** Single registry for Electron IPC channel names (wire protocol). */
 export const IpcChannel = {
+  http: {
+    request: 'http-request',
+    downloadBinary: 'http-download-binary'
+  },
   settings: {
     get: 'get-settings',
     save: 'save-settings'
@@ -26,104 +30,15 @@ export const IpcChannel = {
     cancel: 'cancel-stream',
     releaseConversationVm: 'release-conversation-vm'
   },
-  tickets: {
-    list: 'get-tickets',
-    meta: 'get-tickets-meta',
-    facets: 'get-ticket-facets',
-    getDraft: 'get-ticket-draft'
-  },
-  ledger: {
-    list: 'get-ledger',
-    meta: 'get-ledger-meta',
-    repaymentTimeline: 'get-repayment-timeline',
-    exportRepaymentDocument: 'export-repayment-document'
-  },
-  datastore: {
-    tables: 'get-datastore-tables'
-  },
-  setup: {
-    get: 'get-setup',
-    file: 'get-setup-file',
-    adminGet: 'get-admin-setup',
-    adminPut: 'put-admin-setup',
-    providersGet: 'get-admin-providers',
-    providersPut: 'put-admin-providers',
-    adminDelete: 'delete-admin-chatbot',
-    emailTest: 'post-email-test',
-    verifyRepaymentMessage: 'verify-repayment-message'
-  },
-  admin: {
-    conversations: 'get-admin-conversations',
-    conversation: 'get-admin-conversation',
-    review: 'put-admin-conversation-review',
-    llmUsage: 'get-admin-llm-usage',
-    llmRuns: 'get-admin-llm-runs',
-    llmRun: 'get-admin-llm-run'
-  },
   users: {
-    list: 'get-users',
-    adminList: 'get-admin-users',
-    adminCreate: 'create-admin-user',
-    adminPatch: 'patch-admin-user',
-    adminDelete: 'delete-admin-user',
     adminImportCsv: 'import-admin-users-csv',
-    adminCreateProfile: 'create-admin-user-profile',
-    adminPatchProfile: 'patch-admin-user-profile',
-    adminDeleteProfile: 'delete-admin-user-profile',
-    patchPreferences: 'patch-my-preferences',
-    getAvatar: 'get-avatar',
     uploadAvatar: 'upload-avatar',
     pickAvatar: 'pick-avatar'
   },
   knowledge: {
-    get: 'get-admin-knowledge',
     pick: 'pick-knowledge-files',
     inspect: 'inspect-knowledge-workbook',
-    upload: 'upload-knowledge-files',
-    patch: 'patch-knowledge-source',
-    delete: 'delete-knowledge-source',
-    builds: 'get-knowledge-builds',
-    rebuild: 'rebuild-knowledge'
-  },
-  activities: {
-    list: 'get-activities',
-    syncFeed: 'sync-activity-feed',
-    create: 'create-activity',
-    recordExternalCommunication: 'record-external-communication',
-    sendCommunication: 'send-communication',
-    patch: 'patch-activity',
-    delete: 'delete-activity'
-  },
-  automations: {
-    list: 'get-automations',
-    create: 'create-automation',
-    patch: 'patch-automation',
-    delete: 'delete-automation',
-    run: 'run-automation',
-    stopRun: 'stop-automation-run',
-    pin: 'pin-automation',
-    unpin: 'unpin-automation'
-  },
-  intakes: {
-    list: 'get-intakes',
-    create: 'create-intake',
-    patch: 'patch-intake',
-    delete: 'delete-intake',
-    action: 'run-intake-action',
-    getLogo: 'get-intake-logo',
-    exportZip: 'export-intake-zip',
-    downloadFile: 'download-intake-file'
-  },
-  bulkOperations: {
-    list: 'get-bulk-operations',
-    get: 'get-bulk-operation',
-    create: 'create-bulk-operation',
-    patch: 'patch-bulk-operation',
-    delete: 'delete-bulk-operation',
-    execute: 'execute-bulk-operation',
-    reports: 'get-bulk-operation-reports',
-    previewQuery: 'preview-bulk-operation-query',
-    previewMessage: 'preview-bulk-operation-message'
+    upload: 'upload-knowledge-files'
   },
   dictation: {
     transcribe: 'transcribe-dictation',
@@ -142,6 +57,9 @@ export const IpcChannel = {
     fetchUrl: 'fetch-url',
     getAppVersion: 'get-app-version',
     checkForAppUpdates: 'check-for-app-updates',
+    getAppUpdateState: 'get-app-update-state',
+    dismissAppUpdateError: 'dismiss-app-update-error',
+    installAppUpdate: 'install-app-update',
     findInPage: 'find-in-page',
     stopFindInPage: 'stop-find-in-page'
   },
@@ -176,3 +94,6 @@ export const FoundInPageEvent = 'found-in-page'
 
 /** Main → renderer: swap login/session UI while the window shell is frozen. */
 export const AuthWindowLayoutSwapEvent = 'auth-window-layout-swap'
+
+/** Main → main renderer: forced app update lifecycle state. */
+export const AppUpdateStateEvent = 'app-update:state'

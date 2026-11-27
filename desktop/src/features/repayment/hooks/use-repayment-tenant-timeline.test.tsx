@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
+import { installDesktopTestDom, mockServerApi } from '@test/dom-harness'
 
 import type { Activity } from '@/shared/types/activities'
 import type { LedgerMovementRow } from '@/shared/types/ledger'
@@ -8,35 +8,19 @@ import type { LedgerMovementRow } from '@/shared/types/ledger'
 import { invalidateRepaymentTimelineCache } from '../lib/repayment-timeline-cache'
 import { useRepaymentTenantTimeline } from './use-repayment-tenant-timeline'
 
-let installedDom = false
+let cleanupDom: () => void
+let restoreApi: (() => void) | undefined
 
 beforeAll(() => {
-  const globals = globalThis as Record<string, unknown>
-  const existingWindow = globals.window as { setTimeout?: unknown } | undefined
-  const hasWorkingDom =
-    typeof globals.document !== 'undefined' && typeof existingWindow?.setTimeout === 'function'
-
-  if (!hasWorkingDom) {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.HTMLElement = dom.window.HTMLElement
-    globalThis.Element = dom.window.Element
-    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-    installedDom = true
-  }
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  cleanupDom = installDesktopTestDom()
 })
 
-afterAll(() => {
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  delete globals.document
-  delete globals.window
-  delete globals.HTMLElement
-  delete globals.Element
-  delete globals.getComputedStyle
+afterEach(() => {
+  restoreApi?.()
+  restoreApi = undefined
 })
+
+afterAll(() => cleanupDom())
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -63,9 +47,9 @@ describe('useRepaymentTenantTimeline', () => {
       deferred<ReturnType<typeof timelineResponse>>()
     ]
     let requestIndex = 0
-    window.api = {
+    restoreApi = mockServerApi({
       getRepaymentTimeline: () => requests[requestIndex++]!.promise
-    } as unknown as typeof window.api
+    })
 
     const renders: ReturnType<typeof useRepaymentTenantTimeline>[] = []
     function Harness() {
@@ -150,9 +134,9 @@ describe('useRepaymentTenantTimeline', () => {
     })
 
     const pending = deferred<ReturnType<typeof timelineResponse>>()
-    window.api = {
+    restoreApi = mockServerApi({
       getRepaymentTimeline: () => pending.promise
-    } as unknown as typeof window.api
+    })
 
     const renders: ReturnType<typeof useRepaymentTenantTimeline>[] = []
     function Harness() {
@@ -222,12 +206,12 @@ describe('useRepaymentTenantTimeline', () => {
       notificationsError: false,
       openActionsError: false
     })
-    window.api = {
+    restoreApi = mockServerApi({
       getRepaymentTimeline: async () => ({
         data: { movements: [], notifications: [note], openActionEvents: [] },
         errors: { movements: false, notifications: false, openActions: false }
       })
-    } as unknown as typeof window.api
+    })
 
     const renders: ReturnType<typeof useRepaymentTenantTimeline>[] = []
     function Harness() {

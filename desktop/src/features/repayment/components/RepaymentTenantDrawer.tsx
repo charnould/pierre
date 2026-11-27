@@ -1,8 +1,7 @@
 import { rcs_compose_payload } from '@pierre/shared/rcs-message'
-import { X } from 'lucide-react'
-import type { MouseEvent } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { InspectorDrawerShell } from '@/shared/components/inspector/inspector-drawer-shell'
 import { InspectorSplit } from '@/shared/components/inspector/inspector-split'
 import { InspectorTimelineSkeleton } from '@/shared/components/inspector/inspector-timeline-skeleton'
 import { OpenActionsCard } from '@/shared/components/inspector/open-actions-card'
@@ -16,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/shared/components/ui/dialog'
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/shared/components/ui/drawer'
+import { Drawer, DrawerContent } from '@/shared/components/ui/drawer'
 import { toast } from '@/shared/components/ui/toast'
 import { useScrollToTopOnOpen } from '@/shared/hooks/use-scroll-to-top-on-open'
 import { listOpenActions } from '@/shared/lib/activities/action-activity'
@@ -550,13 +549,6 @@ export function RepaymentTenantDrawer({
     },
     [notifications, onEditCaseFile, tenant]
   )
-  const handleClose = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
-      event.stopPropagation()
-      onOpenChange(false)
-    },
-    [onOpenChange]
-  )
 
   const scrollToTopRef = useScrollToTopOnOpen(
     open && tenant != null,
@@ -628,27 +620,6 @@ export function RepaymentTenantDrawer({
   }
 
   const drawerTitle = `${tenant.id_client} · ${tenant.id_locataire}`
-
-  const drawerHeader = (
-    <DrawerHeader variant="chrome" className="justify-between">
-      <div className="min-w-0 flex-1">
-        <DrawerTitle variant="inspector-id" title={drawerTitle}>
-          {drawerTitle}
-        </DrawerTitle>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="no-drag"
-        aria-label="Fermer le dossier"
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={handleClose}
-      >
-        <X aria-hidden />
-      </Button>
-    </DrawerHeader>
-  )
 
   const emailConfirmDialog = (
     <Dialog
@@ -845,32 +816,20 @@ export function RepaymentTenantDrawer({
     </Dialog>
   )
 
-  if (embedded) {
-    return (
-      <>
-        {drawerHeader}
-        {drawerBody}
-        {emailConfirmDialog}
-        {deleteNoteDialog}
-      </>
-    )
-  }
-
   return (
-    <>
-      <Drawer
-        open={open}
-        onOpenChange={onOpenChange}
-        onOpenChangeComplete={handleDrawerOpenChangeComplete}
-        swipeDirection="right"
-      >
-        <DrawerContent variant="inspector">
-          {drawerHeader}
-          {drawerBody}
-        </DrawerContent>
-      </Drawer>
-      {emailConfirmDialog}
-      {deleteNoteDialog}
-    </>
+    <InspectorDrawerShell
+      title={drawerTitle}
+      open={open}
+      embedded={embedded}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={handleDrawerOpenChangeComplete}
+      body={drawerBody}
+      dialogs={
+        <>
+          {emailConfirmDialog}
+          {deleteNoteDialog}
+        </>
+      }
+    />
   )
 }

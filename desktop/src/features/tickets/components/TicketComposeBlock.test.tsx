@@ -1,90 +1,15 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { beforeEach, describe, expect, mock, test } from 'bun:test'
 
 import { empty_rcs_compose } from '@pierre/shared/rcs-message'
+import { setupDesktopTestDom } from '@test/dom-harness'
 import { loadCustomizationFixture } from '@test/instance-customization-fixture'
-import { JSDOM } from 'jsdom'
 
 import { UiSettingsProvider } from '@/contexts/UiSettingsContext'
 
 import type { TicketComposeMode } from '../lib/use-tickets-view-data'
 import type { TicketAiGenerationProps } from './TicketComposeBlock'
 
-let installedDom = false
-const originalGlobals = new Map<string, unknown>()
-
-beforeAll(() => {
-  const globals = globalThis as Record<string, unknown>
-  const existingWindow = globals.window as { setTimeout?: unknown; Element?: unknown } | undefined
-  const hasWorkingDom =
-    typeof globals.document !== 'undefined' &&
-    typeof existingWindow?.setTimeout === 'function' &&
-    typeof globals.Element === 'function'
-
-  if (!hasWorkingDom) {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-    for (const key of [
-      'document',
-      'window',
-      'HTMLElement',
-      'HTMLInputElement',
-      'HTMLButtonElement',
-      'HTMLTextAreaElement',
-      'Element',
-      'Node',
-      'Event',
-      'InputEvent',
-      'MouseEvent',
-      'KeyboardEvent',
-      'MutationObserver',
-      'getComputedStyle',
-      'requestAnimationFrame',
-      'cancelAnimationFrame'
-    ]) {
-      originalGlobals.set(key, globals[key])
-    }
-
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.HTMLElement = dom.window.HTMLElement
-    globalThis.HTMLInputElement = dom.window.HTMLInputElement
-    globalThis.HTMLButtonElement = dom.window.HTMLButtonElement
-    globalThis.HTMLTextAreaElement = dom.window.HTMLTextAreaElement
-    globalThis.Element = dom.window.Element
-    globalThis.Node = dom.window.Node
-    globalThis.Event = dom.window.Event
-    globalThis.InputEvent = dom.window.InputEvent
-    globalThis.MouseEvent = dom.window.MouseEvent
-    globalThis.KeyboardEvent = dom.window.KeyboardEvent
-    globalThis.MutationObserver = dom.window.MutationObserver
-    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-    globalThis.requestAnimationFrame = (callback) => window.setTimeout(callback, 0)
-    globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id)
-    installedDom = true
-  }
-  if (typeof globalThis.ResizeObserver !== 'function') {
-    originalGlobals.set('ResizeObserver', (globalThis as Record<string, unknown>).ResizeObserver)
-    globalThis.ResizeObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    }
-  }
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-})
-
-afterAll(() => {
-  const globals = globalThis as Record<string, unknown>
-  if (!installedDom) {
-    const observer = originalGlobals.get('ResizeObserver')
-    if (observer === undefined) delete globals.ResizeObserver
-    else if (originalGlobals.has('ResizeObserver')) globals.ResizeObserver = observer
-    return
-  }
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globals[key]
-    else globals[key] = value
-  }
-})
+setupDesktopTestDom()
 
 function nativeInput(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
   const proto = Object.getPrototypeOf(element) as { value?: PropertyDescriptor }

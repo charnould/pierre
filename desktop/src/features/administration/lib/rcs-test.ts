@@ -1,3 +1,4 @@
+import { serverApi } from '@/shared/api'
 import type { ActivityContext, ActivityListItem } from '@/shared/types/activities'
 
 function channelLine(items: ActivityListItem[], channel: 'rcs' | 'sms'): string | null {
@@ -39,7 +40,7 @@ export async function followRcsTest(params: {
   for (let attempt = 0; attempt < 60; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 2000))
     if (!params.isCurrent()) return
-    const listed = await window.api?.getActivities?.({
+    const listed = await serverApi.getActivities({
       url: params.url,
       contexte: params.contexte,
       ref: params.ref,

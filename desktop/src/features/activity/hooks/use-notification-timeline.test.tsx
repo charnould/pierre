@@ -1,31 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
+import { installDesktopTestDom, mockServerApi } from '@test/dom-harness'
 
 import type { Activity } from '@/shared/types/activities'
 
 import { useNotificationTimeline } from './use-notification-timeline'
 
-let installedDom = false
-
+let cleanupDom: () => void
 beforeAll(() => {
-  if (typeof globalThis.document === 'undefined') {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.HTMLElement = dom.window.HTMLElement
-    installedDom = true
-  }
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  cleanupDom = installDesktopTestDom()
 })
-
-afterAll(() => {
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  delete globals.document
-  delete globals.window
-  delete globals.HTMLElement
-})
+afterAll(() => cleanupDom())
 
 function activity(id: number): Activity {
   return {
@@ -48,9 +33,7 @@ describe('useNotificationTimeline', () => {
     const { act } = await import('react')
     const { createRoot } = await import('react-dom/client')
     let payload: { data: Activity[] } | null = { data: [activity(1)] }
-    window.api = {
-      getActivities: async () => payload
-    } as unknown as typeof window.api
+    const restore = mockServerApi({ getActivities: async () => payload as never })
 
     const renders: ReturnType<typeof useNotificationTimeline>[] = []
     function Harness() {
@@ -60,20 +43,24 @@ describe('useNotificationTimeline', () => {
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
-    await act(async () => {
-      root.render(<Harness />)
-    })
-    expect(renders.at(-1)!.rows).toEqual([activity(1)])
+    try {
+      await act(async () => {
+        root.render(<Harness />)
+      })
+      expect(renders.at(-1)!.rows).toEqual([activity(1)])
 
-    payload = null
-    await act(async () => {
-      await renders.at(-1)!.refresh()
-    })
-    expect(renders.at(-1)!.rows).toEqual([activity(1)])
+      payload = null
+      await act(async () => {
+        await renders.at(-1)!.refresh()
+      })
+      expect(renders.at(-1)!.rows).toEqual([activity(1)])
 
-    await act(async () => {
-      root.unmount()
-    })
-    container.remove()
+      await act(async () => {
+        root.unmount()
+      })
+      container.remove()
+    } finally {
+      restore()
+    }
   })
 })

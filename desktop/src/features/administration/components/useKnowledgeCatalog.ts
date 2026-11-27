@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { toast } from '@/shared/components/ui/toast'
 import { warnRenderer } from '@/shared/lib/renderer-log'
 import type { KnowledgeData, KnowledgeSource } from '@/shared/types/knowledge'
@@ -32,9 +33,7 @@ export function useKnowledgeCatalog(url: string) {
   const seenBuild = useRef<{ id?: string; status?: string }>({})
   const pollInFlight = useRef(false)
 
-  const applyResponse = (
-    response: Awaited<ReturnType<NonNullable<typeof window.api>['getAdminKnowledge']>>
-  ) => {
+  const applyResponse = (response: Awaited<ReturnType<typeof serverApi.getAdminKnowledge>>) => {
     if (!response) {
       setLoadError('Impossible de joindre le serveur.')
       return
@@ -51,12 +50,12 @@ export function useKnowledgeCatalog(url: string) {
   }
 
   const load = useCallback(async () => {
-    applyResponse(await window.api?.getAdminKnowledge({ url }))
+    applyResponse(await serverApi.getAdminKnowledge({ url }))
   }, [url])
 
   useEffect(() => {
     let cancelled = false
-    void (window.api?.getAdminKnowledge({ url }) ?? Promise.resolve(null)).then((response) => {
+    void (serverApi.getAdminKnowledge({ url }) ?? Promise.resolve(null)).then((response) => {
       if (cancelled) return
       // Remote catalog snapshot — this effect is the sync boundary.
       // oxlint-disable-next-line react/set-state-in-effect
@@ -68,14 +67,14 @@ export function useKnowledgeCatalog(url: string) {
   }, [url])
 
   useEffect(() => {
+    if (buildStatus !== 'queued' && buildStatus !== 'running') return
     let cancelled = false
-    const delay = buildStatus === 'queued' || buildStatus === 'running' ? 1_500 : 30_000
     const timer = window.setInterval(() => {
       if (pollInFlight.current) return
       pollInFlight.current = true
       void (async () => {
         try {
-          const response = await window.api?.getKnowledgeBuilds({ url })
+          const response = await serverApi.getKnowledgeBuilds({ url })
           if (cancelled || !response || 'error' in response) return
           const lastBuild = response.data.builds[0] ?? null
           if (
@@ -91,7 +90,7 @@ export function useKnowledgeCatalog(url: string) {
           pollInFlight.current = false
         }
       })()
-    }, delay)
+    }, 1_500)
     return () => {
       cancelled = true
       window.clearInterval(timer)
@@ -235,7 +234,7 @@ export function useKnowledgeCatalog(url: string) {
   }
 
   const rebuild = async () => {
-    const response = await window.api?.rebuildKnowledge({ url })
+    const response = await serverApi.rebuildKnowledge({ url })
     if (!response) return
     if ('error' in response) {
       toast.add({ title: response.error.message, type: 'error' })
@@ -245,7 +244,7 @@ export function useKnowledgeCatalog(url: string) {
   }
 
   const unassign = async (source: KnowledgeSource) => {
-    const response = await window.api?.patchKnowledgeSource({
+    const response = await serverApi.patchKnowledgeSource({
       url,
       id: source.id,
       title: source.title,
@@ -267,7 +266,7 @@ export function useKnowledgeCatalog(url: string) {
   }
 
   const removeSource = async (source: KnowledgeSource): Promise<boolean> => {
-    const deleted = await window.api?.deleteKnowledgeSource({ url, id: source.id })
+    const deleted = await serverApi.deleteKnowledgeSource({ url, id: source.id })
     if (!deleted) {
       toast.add({ title: 'Impossible de supprimer la source.', type: 'error' })
       return false

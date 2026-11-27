@@ -58,7 +58,7 @@ export function resolveRepaymentBucket(stored: string | undefined): RepaymentBuc
   return resolveRepaymentPhase(stored, repaymentBucketIds())
 }
 
-/** Locataire parti : `statut` ledger dérivé (`ex-client` si absent de lots_locatifs). */
+/** Locataire parti : `statut` ledger dérivé (`ex-client` si absent de `patrimoine.id_locataire`). */
 export function isDepartedTenantRow(row: Record<string, unknown>): boolean {
   return row['statut'] === 'ex-client'
 }

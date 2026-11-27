@@ -25,7 +25,7 @@ export function RepaymentMissingTableEmpty({ className, onCreateCaseFile }: Prop
           <PiggyBank />
         </EmptyMedia>
         <EmptyTitle size="sm">
-          <Kbd>core.comptes_locataires.csv</Kbd> n’est pas disponible.
+          <Kbd>core.comptes.csv</Kbd> n’est pas disponible.
         </EmptyTitle>
         <EmptyDescription>
           Les écritures comptables ne sont pas disponibles. Les dossiers peuvent tout de même être

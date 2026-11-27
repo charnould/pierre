@@ -139,13 +139,13 @@ export const TenantSnapshotCard = memo(function TenantSnapshotCard({
       </SnapshotFact>
 
       <SnapshotFact label="Courriel">
-        <ContactValue kind="email" value={tenant.email_client} status={tenant.email_status} />
+        <ContactValue kind="email" value={tenant.email_locataire} status={tenant.email_status} />
       </SnapshotFact>
 
       <SnapshotFact label="Téléphone">
         <ContactValue
           kind="telephone"
-          value={tenant.telephone_client}
+          value={tenant.telephone_locataire}
           status={tenant.telephone_status}
         />
       </SnapshotFact>

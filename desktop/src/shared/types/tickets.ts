@@ -42,5 +42,3 @@ export type TicketsListResponse = {
     default_sort: string
   }
 }
-
-export type TicketsMetaResponse = Pick<TicketsListResponse, 'meta'>

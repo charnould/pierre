@@ -9,6 +9,7 @@ import {
   type ActivityNotificationItem,
   mapActivityRow
 } from '@/features/activity/lib/notification-types'
+import { serverApi } from '@/shared/api'
 import { toast } from '@/shared/components/ui/toast'
 import { warnRenderer } from '@/shared/lib/renderer-log'
 import type {
@@ -52,7 +53,7 @@ export function useNotifications(
   const unreadOnlyRef = useRef(unreadOnly)
 
   const refresh = useCallback(async () => {
-    if (!enabled || !url || !window.api?.getActivities) {
+    if (!enabled || !url || !serverApi.getActivities) {
       setRows([])
       setHasMore(false)
       return
@@ -69,7 +70,7 @@ export function useNotifications(
     const limit = refreshWindowLimit(rowsRef.current.length)
     if (initial) setLoading(true)
     try {
-      const res = await window.api.getActivities({
+      const res = await serverApi.getActivities({
         url,
         inbox: true,
         unreadOnly,
@@ -91,7 +92,7 @@ export function useNotifications(
     if (
       !enabled ||
       !url ||
-      !window.api?.getActivities ||
+      !serverApi.getActivities ||
       !hasMoreRef.current ||
       loadingMoreRef.current
     ) {
@@ -101,7 +102,7 @@ export function useNotifications(
     const offset = rowsRef.current.length
     loadingMoreRef.current = true
     try {
-      const res = await window.api.getActivities({
+      const res = await serverApi.getActivities({
         url,
         inbox: true,
         unreadOnly,
@@ -113,34 +114,6 @@ export function useNotifications(
       setHasMore(pageIsFull(res.data.length, ACTIVITY_PAGE_SIZE))
     } finally {
       loadingMoreRef.current = false
-    }
-  }, [enabled, unreadOnly, url])
-
-  useEffect(() => {
-    if (!enabled || !url || !window.api?.getActivities) return
-    const generation = ++requestGeneration.current
-    const limit = refreshWindowLimit(rowsRef.current.length)
-    void window.api
-      .getActivities({
-        url,
-        inbox: true,
-        unreadOnly,
-        limit,
-        offset: 0
-      })
-      .then((res) => {
-        if (!res || generation !== requestGeneration.current) return
-        setRows(res.data)
-        setHasMore(pageIsFull(res.data.length, limit))
-        setLoading(false)
-      })
-      .catch((error) => {
-        if (generation !== requestGeneration.current) return
-        warnRenderer('useNotifications.load', error)
-        setLoading(false)
-      })
-    return () => {
-      requestGeneration.current += 1
     }
   }, [enabled, unreadOnly, url])
 
@@ -167,8 +140,8 @@ export function useNotifications(
 
   const createActivity = useCallback(
     async (body: CreateActivityBody) => {
-      if (!url || !window.api?.createActivity) return null
-      const res = await window.api.createActivity({ url, ...body })
+      if (!url || !serverApi.createActivity) return null
+      const res = await serverApi.createActivity({ url, ...body })
       if (!res) {
         toast.add({ title: 'Activité non enregistrée', type: 'error' })
         return null
@@ -183,8 +156,8 @@ export function useNotifications(
 
   const patchMention = useCallback(
     async (row: ActivityListItem, patch: { lu?: boolean }, options?: { refresh?: boolean }) => {
-      if (!url || !window.api?.patchActivity || !mentionOf(row.mentions, destinataire)) return null
-      const res = await window.api.patchActivity({
+      if (!url || !serverApi.patchActivity || !mentionOf(row.mentions, destinataire)) return null
+      const res = await serverApi.patchActivity({
         url,
         id: row.id,
         patch: { operation: 'set_mention', ...patch }
@@ -221,11 +194,11 @@ export function useNotifications(
 
   const toggleBoost = useCallback(
     async (id: number, emoji: ActivityBoostEmoji) => {
-      if (!url || !window.api?.patchActivity) return null
+      if (!url || !serverApi.patchActivity) return null
       const row = rows.find((entry) => entry.id === id)
       const current = row?.reaction ?? null
       const nextEmoji = current === emoji ? null : emoji
-      const res = await window.api.patchActivity({
+      const res = await serverApi.patchActivity({
         url,
         id,
         patch: { operation: 'set_boost', emoji: nextEmoji }

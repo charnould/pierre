@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/compo
 import { clearOrgUsersCache } from '@/shared/lib/org-users-cache'
 import type { OrgUser } from '@/shared/types/users'
 
+import { mockServerApi } from '../../../test/dom-harness'
 import { CollaboratorsCombobox, normalizeCollaboratorSelection } from './CollaboratorsCombobox'
 
 const ORG_USERS: OrgUser[] = [
@@ -64,10 +65,13 @@ async function flush() {
   })
 }
 
+let restoreApi: (() => void) | undefined
+
 afterEach(() => {
   clearOrgUsersCache()
   document.body.replaceChildren()
-  delete (window as { api?: unknown }).api
+  restoreApi?.()
+  restoreApi = undefined
 })
 
 describe('normalizeCollaboratorSelection', () => {
@@ -97,9 +101,9 @@ describe('normalizeCollaboratorSelection', () => {
 
 describe('CollaboratorsCombobox inside Dialog', () => {
   it('opens the user list above the dialog layer, excludes the owner, and selects a user', async () => {
-    ;(window as { api?: unknown }).api = {
+    restoreApi = mockServerApi({
       getUsers: mock(() => Promise.resolve({ data: ORG_USERS }))
-    }
+    })
     const onChange = mock(() => {})
 
     const host = document.createElement('div')

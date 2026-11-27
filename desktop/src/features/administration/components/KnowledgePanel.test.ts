@@ -85,7 +85,7 @@ describe('knowledge item buckets', () => {
     const buckets = buildKnowledgeBuckets(
       [core, intake, ordinary, csv],
       [
-        { table: 'lots_locatifs', filename: 'core.lots_locatifs.csv', label: 'Patrimoine' },
+        { table: 'patrimoine', filename: 'core.patrimoine.csv', label: 'Patrimoine' },
         {
           table: 'reclamations',
           filename: 'core.reclamations.csv',
@@ -100,7 +100,7 @@ describe('knowledge item buckets', () => {
         item?.originalName ?? null
       ])
     ).toEqual([
-      ['lots_locatifs', null],
+      ['patrimoine', null],
       ['reclamations', 'core.reclamations.csv']
     ])
     expect(buckets.intakes.map((item) => [item.title, item.originalName])).toEqual([

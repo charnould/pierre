@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { ActivityBoostEmoji } from '@/features/activity/lib/activity-boosts'
+import { serverApi } from '@/shared/api'
 import { toast } from '@/shared/components/ui/toast'
 import { type ActionDraft, buildActionActivity } from '@/shared/lib/activities/action-activity'
 import { parseEmlFile } from '@/shared/lib/activities/parse-eml'
@@ -96,11 +97,11 @@ export function useRepaymentTenantActions(params: {
 
   const handleEditNote = useCallback(
     async (id: number, contenu: string): Promise<boolean> => {
-      if (!url || !window.api?.patchActivity) {
+      if (!url || !serverApi.patchActivity) {
         toast.add({ title: "La note n'a pas pu être modifiée", type: 'error' })
         return false
       }
-      const response = await window.api.patchActivity({
+      const response = await serverApi.patchActivity({
         url,
         id,
         patch: {
@@ -128,7 +129,7 @@ export function useRepaymentTenantActions(params: {
   )
 
   const handleConfirmDeleteNote = useCallback(async () => {
-    if (!url || !deleteTarget || !window.api?.deleteActivity) {
+    if (!url || !deleteTarget || !serverApi.deleteActivity) {
       toast.add({ title: "L'activité n'a pas pu être supprimée", type: 'error' })
       return
     }
@@ -136,7 +137,7 @@ export function useRepaymentTenantActions(params: {
     const target = deleteTarget
     setDeletingNote(true)
     try {
-      const response = await window.api.deleteActivity({ url, id: target.activityId })
+      const response = await serverApi.deleteActivity({ url, id: target.activityId })
       if (!response) {
         toast.add({ title: "L'activité n'a pas pu être supprimée", type: 'error' })
         return
@@ -152,11 +153,11 @@ export function useRepaymentTenantActions(params: {
 
   const handleBoost = useCallback(
     async (id: number, emoji: ActivityBoostEmoji | null) => {
-      if (!url || !window.api?.patchActivity) {
+      if (!url || !serverApi.patchActivity) {
         toast.add({ title: 'Impossible d’enregistrer le boost', type: 'error' })
         return
       }
-      const response = await window.api.patchActivity({
+      const response = await serverApi.patchActivity({
         url,
         id,
         patch: { operation: 'set_boost', emoji }
@@ -172,10 +173,10 @@ export function useRepaymentTenantActions(params: {
 
   const handleSubmitAction = useCallback(
     async (draft: ActionDraft): Promise<boolean> => {
-      if (!url || !tenant || !window.api?.createActivity) return false
+      if (!url || !tenant || !serverApi.createActivity) return false
       const result = await runSubmission('action', async (isCurrent) => {
         const activity = buildActionActivity('repayment', tenant.id_locataire, draft)
-        const response = await window.api.createActivity({ url, ...activity })
+        const response = await serverApi.createActivity({ url, ...activity })
         if (!response?.data?.id) return false
         await afterSuccessfulWrite(isCurrent)
         if (!isCurrent()) return true
@@ -192,9 +193,9 @@ export function useRepaymentTenantActions(params: {
 
   const patchAction = useCallback(
     (id: number, operation: 'complete_action' | 'ignore_action', detail: string) => {
-      if (!url || !tenant || !window.api?.patchActivity) return
+      if (!url || !tenant || !serverApi.patchActivity) return
       void runSubmission('action', async (isCurrent) => {
-        const response = await window.api.patchActivity({
+        const response = await serverApi.patchActivity({
           url,
           id,
           patch:
@@ -223,9 +224,9 @@ export function useRepaymentTenantActions(params: {
 
   const handleReopenAction = useCallback(
     (id: number, assigneA: string, dateEcheance: string) => {
-      if (!url || !tenant || !window.api?.patchActivity) return
+      if (!url || !tenant || !serverApi.patchActivity) return
       void runSubmission('action', async (isCurrent) => {
-        const response = await window.api.patchActivity({
+        const response = await serverApi.patchActivity({
           url,
           id,
           patch: {
@@ -246,7 +247,7 @@ export function useRepaymentTenantActions(params: {
 
   const handleImportEml = useCallback(
     (file: File) => {
-      if (!url || !tenant || !window.api?.recordExternalCommunication) return
+      if (!url || !tenant || !serverApi.recordExternalCommunication) return
       void runSubmission('eml', async (isCurrent) => {
         const parsed = await parseEmlFile(file)
         const subject = parsed?.subject.trim() ?? ''
@@ -257,7 +258,7 @@ export function useRepaymentTenantActions(params: {
         }
         const to = parsed.to.trim()
         const sender = parsed.from.trim()
-        const response = await window.api.recordExternalCommunication({
+        const response = await serverApi.recordExternalCommunication({
           url,
           idempotencyKey: crypto.randomUUID(),
           channel: 'email',
@@ -286,9 +287,9 @@ export function useRepaymentTenantActions(params: {
       id: number,
       values: { action: string; assigneA: string; dateEcheance: string; note: string }
     ) => {
-      if (!url || !tenant || !window.api?.patchActivity) return
+      if (!url || !tenant || !serverApi.patchActivity) return
       void runSubmission('action', async (isCurrent) => {
-        const response = await window.api.patchActivity({
+        const response = await serverApi.patchActivity({
           url,
           id,
           patch: {

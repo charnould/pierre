@@ -1,6 +1,5 @@
 import { rcs_compose_payload, type RcsContenu } from '@pierre/shared/rcs-message'
-import { X } from 'lucide-react'
-import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useNotificationTimeline } from '@/features/activity/hooks/use-notification-timeline'
 import { useTicketOutboundState } from '@/features/tickets/hooks/use-ticket-outbound-state'
@@ -18,13 +17,13 @@ import {
   generateDocxFilename,
   generateDocxFromTemplate
 } from '@/features/workflow/lib/generate-docx'
+import { serverApi } from '@/shared/api'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
+import { InspectorDrawerShell } from '@/shared/components/inspector/inspector-drawer-shell'
 import { InspectorSplit } from '@/shared/components/inspector/inspector-split'
 import { InspectorTimelineSkeleton } from '@/shared/components/inspector/inspector-timeline-skeleton'
 import { OpenActionsCard } from '@/shared/components/inspector/open-actions-card'
 import { ContextTimeline } from '@/shared/components/timeline/context-timeline'
-import { Button } from '@/shared/components/ui/button'
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/shared/components/ui/drawer'
 import { toast } from '@/shared/components/ui/toast'
 import { useCaseActivityActions } from '@/shared/hooks/use-case-activity-actions'
 import { useScrollToTopOnOpen } from '@/shared/hooks/use-scroll-to-top-on-open'
@@ -270,8 +269,8 @@ export function TicketReclamationDrawer({
     const idSkill = 'replies'
     const channel = initialComposeMode === 'letter' ? 'letter' : 'email'
 
-    void window.api
-      ?.getTicketDraft({ url, id_reclamation: idReclamation, id_skill: idSkill })
+    void serverApi
+      .getTicketDraft({ url, id_reclamation: idReclamation, id_skill: idSkill })
       .then((res) => {
         const raw = res?.data
         const draft = Array.isArray(raw)
@@ -341,7 +340,7 @@ export function TicketReclamationDrawer({
     )
   ) => {
     return runTicketSubmission(async () => {
-      if (!url || !window.api?.sendCommunication) {
+      if (!url || !serverApi.sendCommunication) {
         toast.add({ title: 'Coordonnée du destinataire indisponible', type: 'error' })
         return false
       }
@@ -350,7 +349,7 @@ export function TicketReclamationDrawer({
         return false
       }
       const { idempotencyKey, ...body } = params
-      const response = await window.api.sendCommunication({
+      const response = await serverApi.sendCommunication({
         url,
         idempotencyKey: idempotencyKey ?? crypto.randomUUID(),
         contexte: 'tickets',
@@ -382,8 +381,8 @@ export function TicketReclamationDrawer({
     message: string
   ) => {
     return runTicketSubmission(async () => {
-      if (!url || !window.api?.recordExternalCommunication) return false
-      const response = await window.api.recordExternalCommunication({
+      if (!url || !serverApi.recordExternalCommunication) return false
+      const response = await serverApi.recordExternalCommunication({
         url,
         idempotencyKey: crypto.randomUUID(),
         channel: 'email',
@@ -667,7 +666,7 @@ export function TicketReclamationDrawer({
               }}
               onLetterSend={() => {
                 const trimmed = letterBody.trim()
-                const readFile = window.api?.getSetupFile
+                const readFile = serverApi.getSetupFile
                 if (!trimmed || !ticket || !url || !readFile) return
                 const address = postalAddress(ticket, destinataireAddress)
                 if (!address) {
@@ -751,87 +750,48 @@ export function TicketReclamationDrawer({
     />
   )
 
-  const handleClose = (event: MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation()
-    onOpenChange(false)
-  }
-  const drawerHeader = (
-    <DrawerHeader variant="chrome" className="justify-between">
-      <div className="min-w-0 flex-1">
-        <DrawerTitle variant="inspector-id" title={idReclamation}>
-          {idReclamation}
-        </DrawerTitle>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="no-drag"
-        aria-label="Fermer le dossier"
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={handleClose}
-      >
-        <X aria-hidden />
-      </Button>
-    </DrawerHeader>
-  )
-  const deleteDialog = (
-    <ConfirmDialog
-      open={deleteActivityId != null}
-      title="Supprimer définitivement"
-      description="Cette action est irréversible. Tout le fil disparaîtra de l’historique."
-      confirmLabel="Supprimer"
-      confirmVariant="destructive"
-      onCancel={() => setDeleteActivityId(null)}
-      onConfirm={() => {
-        if (deleteActivityId == null) return
-        void caseActions.deleteActivity(deleteActivityId).then((ok) => {
-          if (ok) setDeleteActivityId(null)
-        })
-      }}
-    />
-  )
-  const externalApplicationDialog = (
-    <ConfirmDialog
-      open={externalConfirmation != null}
-      title="Avez-vous envoyé cette réponse ?"
-      description={
-        externalConfirmation?.subject
-          ? `Objet : ${externalConfirmation.subject}`
-          : 'Confirmez l’envoi pour l’enregistrer dans l’historique du dossier.'
-      }
-      confirmLabel="Oui, enregistrer"
-      cancelLabel="Non"
-      onCancel={() => setExternalConfirmation(null)}
-      onConfirm={() => {
-        if (!externalConfirmation) return
-        const { applicationName, subject, message, destinataire } = externalConfirmation
-        void recordExternalAndRefresh(applicationName, destinataire, subject, message)
-      }}
-    />
-  )
-
-  if (embedded) {
-    return (
-      <>
-        {drawerHeader}
-        {drawerBody}
-        {externalApplicationDialog}
-        {deleteDialog}
-      </>
-    )
-  }
-
   return (
-    <>
-      <Drawer open={open} onOpenChange={onOpenChange} swipeDirection="right">
-        <DrawerContent variant="inspector">
-          {drawerHeader}
-          {drawerBody}
-        </DrawerContent>
-      </Drawer>
-      {externalApplicationDialog}
-      {deleteDialog}
-    </>
+    <InspectorDrawerShell
+      title={idReclamation}
+      open={open}
+      embedded={embedded}
+      onOpenChange={onOpenChange}
+      body={drawerBody}
+      dialogs={
+        <>
+          <ConfirmDialog
+            open={externalConfirmation != null}
+            title="Avez-vous envoyé cette réponse ?"
+            description={
+              externalConfirmation?.subject
+                ? `Objet : ${externalConfirmation.subject}`
+                : 'Confirmez l’envoi pour l’enregistrer dans l’historique du dossier.'
+            }
+            confirmLabel="Oui, enregistrer"
+            cancelLabel="Non"
+            onCancel={() => setExternalConfirmation(null)}
+            onConfirm={() => {
+              if (!externalConfirmation) return
+              const { applicationName, subject, message, destinataire } = externalConfirmation
+              void recordExternalAndRefresh(applicationName, destinataire, subject, message)
+            }}
+          />
+          <ConfirmDialog
+            open={deleteActivityId != null}
+            title="Supprimer définitivement"
+            description="Cette action est irréversible. Tout le fil disparaîtra de l’historique."
+            confirmLabel="Supprimer"
+            confirmVariant="destructive"
+            onCancel={() => setDeleteActivityId(null)}
+            onConfirm={() => {
+              if (deleteActivityId == null) return
+              void caseActions.deleteActivity(deleteActivityId).then((ok) => {
+                if (ok) setDeleteActivityId(null)
+              })
+            }}
+          />
+        </>
+      }
+    />
   )
 }

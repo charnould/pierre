@@ -3,6 +3,7 @@ import { normalize_knowledge_name } from '@pierre/shared/knowledge'
 import { type BusinessModuleId, knowledgePublishModules } from '@pierre/shared/modules'
 import { useId, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { Button } from '@/shared/components/ui/button'
 import { Checkbox } from '@/shared/components/ui/checkbox'
 import {
@@ -68,7 +69,7 @@ export function KnowledgeSourceDialog({ url, source, profiles, onClose, onSaved 
   async function save() {
     setSaving(true)
     setError('')
-    const response = await window.api?.patchKnowledgeSource({
+    const response = await serverApi.patchKnowledgeSource({
       url,
       id: source.id,
       title: encyclopediaTitleForSave(title, source),

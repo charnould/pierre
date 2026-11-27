@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import type { Activity, ActivityContext } from '@/shared/types/activities'
 
 type TimelineState = {
@@ -28,7 +29,7 @@ export function useNotificationTimeline(
   const refresh = useCallback(async () => {
     const requestId = ++requestIdRef.current
 
-    if (!requestKey || !url || !type || !ref || !window.api?.getActivities) {
+    if (!requestKey || !url || !type || !ref || !serverApi.getActivities) {
       setState({ key: null, rows: [], status: 'idle' })
       return
     }
@@ -40,7 +41,7 @@ export function useNotificationTimeline(
     )
 
     try {
-      const res = await window.api.getActivities({ url, contexte: type, ref })
+      const res = await serverApi.getActivities({ url, contexte: type, ref })
       if (requestId !== requestIdRef.current) return
       setState((current) => ({
         key: requestKey,
@@ -59,10 +60,10 @@ export function useNotificationTimeline(
   }, [ref, requestKey, type, url])
 
   useEffect(() => {
-    if (!requestKey || !url || !type || !ref || !window.api?.getActivities) return
+    if (!requestKey || !url || !type || !ref || !serverApi.getActivities) return
     const requestId = ++requestIdRef.current
     const capturedKey = requestKey
-    void window.api.getActivities({ url, contexte: type, ref }).then((res) => {
+    void serverApi.getActivities({ url, contexte: type, ref }).then((res) => {
       if (requestId !== requestIdRef.current) return
       setState({
         key: capturedKey,

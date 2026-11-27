@@ -1,6 +1,7 @@
 import { ArrowLeft, CircleAlert, MessagesSquare } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { GeneratedMarkdown } from '@/shared/components/AgentWorkTrace'
 import { DirectoryList, DirectoryRow } from '@/shared/components/DirectoryList'
 import { SelectItems, type SelectOption } from '@/shared/components/SelectItems'
@@ -82,7 +83,7 @@ function ConversationList({
 
   const load = useCallback(
     async (offset: number) => {
-      const response = await window.api?.getAdminConversations({
+      const response = await serverApi.getAdminConversations({
         url,
         q,
         reviewStatus:
@@ -285,7 +286,7 @@ function Qualification({
   async function save() {
     setSaving(true)
     setSaved('')
-    const response = await window.api?.saveAdminConversationReview({
+    const response = await serverApi.saveAdminConversationReview({
       url,
       convId: conversation.convId,
       expectedUpdatedAt: review?.updatedAt ?? null,
@@ -302,7 +303,7 @@ function Qualification({
     if ('error' in response) {
       toast.add({ title: response.error.message, type: 'error' })
       if (response.error.code === 'review_conflict') {
-        const fresh = await window.api?.getAdminConversation({ url, convId: conversation.convId })
+        const fresh = await serverApi.getAdminConversation({ url, convId: conversation.convId })
         if (fresh && !('error' in fresh)) onChange(fresh.data)
       }
       return
@@ -433,7 +434,7 @@ export function ConversationsPanel({
   useEffect(() => {
     if (!conversationId) return
     let active = true
-    void window.api?.getAdminConversation({ url, convId: conversationId }).then((response) => {
+    void serverApi.getAdminConversation({ url, convId: conversationId }).then((response) => {
       if (!active) return
       if (!response || 'error' in response) {
         setError({

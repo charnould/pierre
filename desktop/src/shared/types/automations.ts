@@ -15,8 +15,6 @@ import type {
 } from '@pierre/shared/automations'
 
 export type AutomationsListResponse = { data: AutomationRecord[] }
-export type AutomationResponse = { data: AutomationRecord }
-export type DeleteAutomationResponse = { data: { deleted: true } }
 
 export type ListAutomationsParams = { url: string }
 export type CreateAutomationPayload = { url: string } & CreateAutomationBody

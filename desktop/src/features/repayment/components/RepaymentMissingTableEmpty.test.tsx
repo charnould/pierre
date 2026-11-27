@@ -8,6 +8,6 @@ describe('RepaymentMissingTableEmpty', () => {
   test('propose de créer un plan', () => {
     const html = renderToStaticMarkup(<RepaymentMissingTableEmpty onCreateCaseFile={() => {}} />)
     expect(html).toContain('Créer un dossier')
-    expect(html).toContain('core.comptes_locataires.csv')
+    expect(html).toContain('core.comptes.csv')
   })
 })

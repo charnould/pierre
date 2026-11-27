@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, mock } from 'bun:test'
 
 import { clearOrgUsersCache, fetchOrgUsers } from '@/shared/lib/org-users-cache'
 
+import { mockServerApi } from '../../../../test/dom-harness'
 import { activityRowContextLabel, activitySenderLabel } from './notification-labels'
 
 describe('activitySenderLabel', () => {
@@ -21,24 +22,22 @@ describe('activitySenderLabel', () => {
   })
 
   it('prefers a custom org displayName', async () => {
-    const previous = globalThis.window
-    globalThis.window = {
-      api: {
-        getUsers: mock(() =>
-          Promise.resolve({
-            data: [
-              {
-                login: 'cdubois',
-                email: 'cdubois@exemple.fr',
-                hasAvatar: false,
-                avatarBytes: 0,
-                displayName: 'Camille Dubois'
-              }
-            ]
-          })
-        )
-      }
-    } as unknown as Window & typeof globalThis
+    const restore = mockServerApi({
+      getUsers: mock(() =>
+        Promise.resolve({
+          data: [
+            {
+              login: 'cdubois',
+              email: 'cdubois@exemple.fr',
+              hasAvatar: false,
+              avatarBytes: 0,
+              avatarVersion: 0,
+              displayName: 'Camille Dubois'
+            }
+          ]
+        })
+      )
+    })
     try {
       await fetchOrgUsers('https://pierre.test')
       expect(activitySenderLabel({ type: 'tickets', sender: 'cdubois@exemple.fr' })).toBe(
@@ -46,8 +45,7 @@ describe('activitySenderLabel', () => {
       )
       expect(activitySenderLabel({ type: 'tickets', sender: 'cdubois' })).toBe('Camille Dubois')
     } finally {
-      if (previous) globalThis.window = previous
-      else delete (globalThis as { window?: Window }).window
+      restore()
     }
   })
 })

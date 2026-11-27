@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
+import { afterEach, beforeAll, describe, expect, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
+import { setupDesktopTestDom } from '@test/dom-harness'
 import { useState } from 'react'
 
 import { AgentIdentityProvider } from '@/contexts/AgentIdentityContext'
@@ -9,90 +9,16 @@ import { MentionText } from '@/shared/components/inspector/mention-text'
 import { MentionTextarea } from '@/shared/components/inspector/mention-textarea'
 import { clearOrgUsersCache } from '@/shared/lib/org-users-cache'
 
-let installedDom = false
-let installedResizeObserver = false
-const originalGlobals = new Map<string, unknown>()
-
+setupDesktopTestDom()
 beforeAll(() => {
-  const globals = globalThis as Record<string, unknown>
-  const currentWindow = globals.window as
-    { setTimeout?: unknown; Element?: unknown; HTMLElement?: unknown } | undefined
-  const documentWindow =
-    typeof globals.document === 'undefined'
-      ? undefined
-      : (globalThis.document.defaultView as
-          { Element?: unknown; HTMLElement?: unknown } | undefined)
-  const hasWorkingDom =
-    typeof globals.document !== 'undefined' &&
-    typeof currentWindow?.setTimeout === 'function' &&
-    typeof currentWindow.Element === 'function' &&
-    typeof currentWindow.HTMLElement === 'function' &&
-    typeof documentWindow?.Element === 'function' &&
-    typeof documentWindow.HTMLElement === 'function'
-
-  if (!hasWorkingDom) {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', {
-      url: 'https://pierre.test'
-    })
-    for (const key of [
-      'document',
-      'window',
-      'HTMLElement',
-      'HTMLTextAreaElement',
-      'Element',
-      'Node',
-      'Event',
-      'MouseEvent',
-      'KeyboardEvent',
-      'MutationObserver',
-      'getComputedStyle'
-    ]) {
-      originalGlobals.set(key, globals[key])
-    }
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.HTMLElement = dom.window.HTMLElement
-    globalThis.HTMLTextAreaElement = dom.window.HTMLTextAreaElement
-    globalThis.Element = dom.window.Element
-    globalThis.Node = dom.window.Node
-    globalThis.Event = dom.window.Event
-    globalThis.MouseEvent = dom.window.MouseEvent
-    globalThis.KeyboardEvent = dom.window.KeyboardEvent
-    globalThis.MutationObserver = dom.window.MutationObserver
-    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-    installedDom = true
-  }
   if (!globalThis.HTMLElement.prototype.scrollIntoView) {
     globalThis.HTMLElement.prototype.scrollIntoView = () => {}
   }
-  if (typeof globalThis.ResizeObserver === 'undefined') {
-    globalThis.ResizeObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    }
-    installedResizeObserver = true
-  }
-  globalThis.requestAnimationFrame = (callback) => window.setTimeout(callback, 0)
-  globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id)
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
 
 afterEach(() => {
   clearOrgUsersCache()
   document.body.replaceChildren()
-})
-
-afterAll(() => {
-  if (installedResizeObserver) {
-    delete (globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver
-  }
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globals[key]
-    else globals[key] = value
-  }
 })
 
 function Harness() {

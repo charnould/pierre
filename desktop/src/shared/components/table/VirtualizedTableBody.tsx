@@ -97,12 +97,18 @@ export function VirtualizedTableBody<Row>({
     ro.observe(tbody)
     ro.observe(scrollEl)
     const section = tbody.closest('section')
-    if (section) ro.observe(section)
-    scrollEl.addEventListener('scroll', schedule, { passive: true })
+    if (section) {
+      ro.observe(section)
+      if (section.parentElement && section.parentElement !== scrollEl) {
+        ro.observe(section.parentElement)
+      }
+    }
+    if (scrollEl.firstElementChild && scrollEl.firstElementChild !== section?.parentElement) {
+      ro.observe(scrollEl.firstElementChild)
+    }
     return () => {
       if (frame) cancelAnimationFrame(frame)
       ro.disconnect()
-      scrollEl.removeEventListener('scroll', schedule)
     }
   }, [tbodyEl, rows.length, scrollRef])
 

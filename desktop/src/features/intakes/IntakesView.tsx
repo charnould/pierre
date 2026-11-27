@@ -17,6 +17,7 @@ import {
   intakePublicUrl,
   type IntakeSortKey
 } from '@/features/intakes/lib/intake-ui'
+import { serverApi } from '@/shared/api'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { toast } from '@/shared/components/ui/toast'
 import { authenticatedScopeKey } from '@/shared/lib/authenticated-scope'
@@ -54,7 +55,7 @@ type IntakeActionSpec = {
 }
 
 const lifecycleInvoke = (action: IntakeLifecycleAction) => (url: string, id: string) =>
-  window.api?.runIntakeAction({ url, id, action })
+  serverApi.runIntakeAction({ url, id, action })
 
 const INTAKE_ACTIONS: Record<IntakeMenuAction, IntakeActionSpec> = {
   publish: {
@@ -106,7 +107,7 @@ const INTAKE_ACTIONS: Record<IntakeMenuAction, IntakeActionSpec> = {
   delete: {
     fallbackError: 'Suppression impossible',
     successMessage: 'Collecte supprimée',
-    invoke: (url, id) => window.api?.deleteIntake({ url, id }),
+    invoke: (url, id) => serverApi.deleteIntake({ url, id }),
     confirm: {
       title: 'Supprimer la collecte ?',
       describe: (name) =>
@@ -118,7 +119,7 @@ const INTAKE_ACTIONS: Record<IntakeMenuAction, IntakeActionSpec> = {
 }
 
 async function fetchIntakes(url: string): Promise<IntakeRecord[] | null> {
-  return (await window.api?.getIntakes({ url }))?.data ?? null
+  return (await serverApi.getIntakes({ url }))?.data ?? null
 }
 
 export function IntakesView({
@@ -194,7 +195,7 @@ export function IntakesView({
       if (payload.mode === 'patch' && selectedIntake) {
         const intakeId = selectedIntake.id
         await runIntakeMutation(
-          () => window.api?.patchIntake({ url, id: intakeId, patch: payload.body }),
+          () => serverApi.patchIntake({ url, id: intakeId, patch: payload.body }),
           'Enregistrement impossible',
           'Collecte mise à jour',
           closeDialog
@@ -204,7 +205,7 @@ export function IntakesView({
 
       if (payload.mode === 'create') {
         await runIntakeMutation(
-          () => window.api?.createIntake({ url, ...payload.body }),
+          () => serverApi.createIntake({ url, ...payload.body }),
           'Création impossible',
           'Collecte créée',
           closeDialog

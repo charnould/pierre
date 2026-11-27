@@ -11,8 +11,11 @@ import {
   updatesIndexUrl
 } from './updates-urls'
 
+const UPDATES_INDEX_TTL_MS = 15 * 60_000
+
 const indexCache = {
   value: null as UpdateEntry[] | null,
+  fetchedAt: 0,
   promise: null as Promise<UpdateEntry[]> | null
 }
 const markdownCache = new Map<string, string>()
@@ -59,6 +62,7 @@ export function parseUpdatesToc(raw: unknown): ParsedUpdatesToc {
 
 export function clearUpdatesCache(): void {
   indexCache.value = null
+  indexCache.fetchedAt = 0
   indexCache.promise = null
   markdownCache.clear()
   resetChangelogFolder()
@@ -82,7 +86,13 @@ async function fetchText(url: string): Promise<string> {
 }
 
 export async function fetchUpdatesIndex(options?: { force?: boolean }): Promise<UpdateEntry[]> {
-  if (!options?.force && indexCache.value) return indexCache.value
+  if (
+    !options?.force &&
+    indexCache.value &&
+    Date.now() - indexCache.fetchedAt < UPDATES_INDEX_TTL_MS
+  ) {
+    return indexCache.value
+  }
   if (!options?.force && indexCache.promise) return indexCache.promise
 
   indexCache.promise = (async () => {
@@ -90,6 +100,7 @@ export async function fetchUpdatesIndex(options?: { force?: boolean }): Promise<
     const parsed = parseUpdatesToc(JSON.parse(text) as unknown)
     setChangelogFolder(parsed.folder ?? UPDATES_CHANGELOG_FOLDER)
     indexCache.value = parsed.entries
+    indexCache.fetchedAt = Date.now()
     return parsed.entries
   })()
 
