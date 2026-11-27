@@ -2,46 +2,53 @@
 
 # Socle normatif
 
-Le **socle normatif partagé** est l’ensemble des colonnes **communes et obligatoires** répétées dans chaque export des cinq fichiers-sources. C’est ce socle qui rend les jointures inter-fichiers prévisibles pour l’agent, tout en permettant des agrégations sans jointure excessive.
+Le **socle normatif** regroupe les colonnes communes répétées sur les six fichiers pour assurer des jointures prévisibles et des agrégations directes (par bâtiment, site, agence, direction ou commune).
 
-Ce chapitre décrit le **catalogue** de ces colonnes partagées.
+## A. Socle patrimonial et temporel (11 colonnes)
 
-## Snapshot temporel
+Ces 11 colonnes figurent obligatoirement dans **chacun des 6 fichiers** `core.*.csv`. Laisser vide (`null`) tout niveau absent de votre organigramme.
 
-| Colonne           | Rôle ou définition                                                         | Cardinalité |
-| ----------------- | -------------------------------------------------------------------------- | ----------- |
-| `date_extraction` | Date de l’export ; même valeur sur toutes les lignes d’un export quotidien | N/A         |
+| Colonne           | Type   | Nullable | Définition                                                                                                                        |
+| ----------------- | ------ | :------: | --------------------------------------------------------------------------------------------------------------------------------- |
+| `date_extraction` | `TEXT` |   Non    | Date ISO civile (`YYYY-MM-DD`) de l’export ; identique sur toutes les lignes et synchronisée entre les 6 fichiers                 |
+| `id_lot`          | `TEXT` |  Oui\*   | Unité de gestion la plus fine. **Nullable uniquement sur parties communes** (`reclamations`, `travaux`) ; **`NOT NULL` ailleurs** |
+| `id_etage`        | `TEXT` |   Oui    | Niveau dans le bâtiment                                                                                                           |
+| `id_entree`       | `TEXT` |   Oui    | Cage d’escalier, hall                                                                                                             |
+| `id_batiment`     | `TEXT` |   Oui    | Immeuble, résidence                                                                                                               |
+| `id_site`         | `TEXT` |   Oui    | Ensemble immobilier, groupe de résidences                                                                                         |
+| `id_secteur`      | `TEXT` |   Oui    | Secteur ou premier niveau organisationnel                                                                                         |
+| `id_agence`       | `TEXT` |   Oui    | Agence ou niveau intermédiaire                                                                                                    |
+| `id_direction`    | `TEXT` |   Oui    | Direction territoriale (ou équivalent)                                                                                            |
+| `id_organisation` | `TEXT` |   Oui    | Organisation, société, filiale                                                                                                    |
+| `code_insee`      | `TEXT` |   Non    | Code officiel géographique INSEE de la commune sur 5 car. (ex. `01053`, `2A004`, `31555`, `75101` ou `75056`)                     |
 
-**Modèle snapshot** — Chaque export est une **photographie complète** datée par `date_extraction`.
+### Pourquoi `code_insee` (et où sont `code_postal` et `id_rpls`) ?
 
-## Hiérarchie spatiale et organisationnelle
+Un code postal couvre souvent plusieurs communes aux zonages différents (ex. `01000` couvre Bourg-en-Bresse en `B1` et Saint-Denis-lès-Bourg en `B2`), et une grande commune couvre plusieurs codes postaux. Tous les ERP HLM disposent nativement du `code_insee` (obligatoire RPLS / OPS).
 
-Le patrimoine se décline en clefs `id_*` hiérarchiques, **répétées sur chaque export** (dénormalisées) — chaque fichier porte l'intégralité de la hiérarchie. Valeur `null` si un niveau n'existe pas dans l'organigramme du bailleur.
-
-| Clef              | Rôle ou définition                                                 | Cardinalité                             |
-| ----------------- | ------------------------------------------------------------------ | --------------------------------------- |
-| `id_rpls`         | Identifiant RPLS du logement lorsque applicable (`null` hors RPLS) | —                                       |
-| `id_lot`          | Unité de gestion la plus fine (logement, garage, commerce…)        | —                                       |
-| `id_etage`        | Niveau dans le bâtiment                                            | 1 Étage → N Lots                        |
-| `id_entree`       | Cage d’escalier, hall                                              | 1 Entrée → N Étages                     |
-| `id_batiment`     | Immeuble, résidence                                                | 1 Bâtiment → N Entrées                  |
-| `id_site`         | Ensemble immobilier, groupe de résidences                          | 1 Site → N Bâtiments                    |
-| `id_secteur`      | Secteur ou premier niveau organisationnel                          | 1 Secteur → N Sites                     |
-| `id_agence`       | Agence ou niveau intermédiaire                                     | 1 Agence → N Secteurs                   |
-| `id_direction`    | Direction territoriale (ou équivalent)                             | 1 Direction → N Agences                 |
-| `id_organisation` | Organisation, société, filiale, le plus agrégé                     | 1 Organisation → N Directions           |
-| `code_postal`     | Code postal du lot (**pas** le code INSEE)                         | 1 `code_postal` → N entités précédentes |
+`code_postal` (acheminement postal) et `id_rpls` (attribut `1:1` du logement) vivent uniquement dans [`core.patrimoine.csv`](./03-patrimoine.md).
 
 > [!NOTE]
-> **Remarque spécifique à PIERRE** — Lorsque les exports alimentent PIERRE, ne **JAMAIS** exposer le code INSEE, la commune, l'EPCI, le département, la région, les zonages ABC et 123 et les coordonnées GPS. Dès qu'une colonne `code_postal` est présente, PIERRE importe automatiquement ces notions. Les ajouter dans l'export créerait une redondance avec des valeurs possiblement incohérentes. **Hors PIERRE**, les bailleurs sont libres d'ajouter toutes données/colonnes de localisation supplémentaires.
+> **Enrichissement automatique dans PIERRE** — À partir de `code_insee`, PIERRE enrichit automatiquement `nom_commune`, `nom_epci`, `code_departement`, `nom_departement`, `nom_region`, `zonage_abc`, `zonage_123`, `est_zone_tendue` et `est_frr_zrr` (arrondissements PLM **et** communes mères `75056`, `69123`, `13055` inclus). Ne pas dupliquer ces colonnes dans les CSV destinés à PIERRE.
 
-## Entités locatives
+### Règles de cohérence
 
-Au sommet de la hiérarchie : les clés qui portent l'état actuel du locataire et du client.
+- **Hiérarchie identique inter-fichiers** : un même `id_lot` porte la même hiérarchie (`id_etage`..`id_organisation`, `code_insee`) dans les 6 fichiers à `date_extraction`.
+- **Libellés lisibles** : si vos `id_*` sont numériques, vous pouvez ajouter librement `nom_batiment`, `nom_site`, `nom_agence`… selon les [conventions](./01-conventions.md).
+- **Lots vendus ou démolis** : `core.patrimoine.csv` ne contient que le patrimoine **en gestion**. Les 5 autres fichiers peuvent référencer un ancien `id_lot` sorti du parc.
 
-| Clé            | Rôle ou définition                                                          | Cardinalité                 |
-| -------------- | --------------------------------------------------------------------------- | --------------------------- |
-| `id_locataire` | Dossier de facturation du locataire **en place** ; `null` si lot vacant     | —                           |
-| `id_client`    | Identifiant unique de la personne physique ou morale ; `null` si lot vacant | 1 Client → N `id_locataire` |
+## B. Clés de liaison locative (`id_locataire`, `id_client`)
 
-<div style="display: flex; justify-content: space-between; margin-top:50px"><p>←<a href="./01-conventions.md">Convention</a></p><p><a href="./03-lots-locatifs.md">core.lots_locatifs.csv</a>→</p></div>
+- **`id_locataire`** = un **bail / dossier locataire** (PK de [`core.baux.csv`](./04-baux.md)).
+- **`id_client`** = la **personne physique ou morale** (`1 id_client → N id_locataire`).
+
+| Fichier                                         | `id_locataire`      | `id_client`           | Rôle                                                                           |
+| ----------------------------------------------- | ------------------- | --------------------- | ------------------------------------------------------------------------------ |
+| [`core.patrimoine.csv`](./03-patrimoine.md)     | Présent (nullable)  | Absent _(via `baux`)_ | Bail **physiquement en place** à `date_extraction` (`null` = vacant)           |
+| [`core.baux.csv`](./04-baux.md)                 | **PK (`NOT NULL`)** | **`NOT NULL`**        | Le bail et son titulaire principal                                             |
+| [`core.comptes.csv`](./05-comptes.md)           | **`NOT NULL`**      | **`NOT NULL`**        | Le bail et la personne facturés (actif ou parti)                               |
+| [`core.reclamations.csv`](./06-reclamations.md) | Présent (nullable)  | Présent (nullable)    | Bail et personne concernés (`null` si parties communes ou hors client)         |
+| [`core.candidatures.csv`](./07-candidatures.md) | Absent              | Absent                | Fichier autonome rattaché au patrimoine par `id_lot`                           |
+| [`core.travaux.csv`](./08-travaux.md)           | Présent (nullable)  | Absent _(via `baux`)_ | Bail associé au bon (sortant en relocation, occupant en courant, `null` en PC) |
+
+<div style="display: flex; justify-content: space-between; margin-top:50px"><p>← <a href="./01-conventions.md">Conventions</a></p><p><a href="./03-patrimoine.md">core.patrimoine.csv</a> →</p></div>

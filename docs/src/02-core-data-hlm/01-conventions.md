@@ -2,98 +2,78 @@
 
 # Conventions
 
-Ce chapitre définit les **conventions transverses applicables à tous les fichiers** : format, dates, nommage, colonnes libres. Elles garantissent que chaque export est exploitable par n'importe quel agent, sans ambiguïté ni perte d'information.
+Règles transverses applicables aux six fichiers `core.*.csv`. Le référentiel est agnostique au canal de transmission (SFTP, dépôt manuel, API, stockage objet…).
 
-## Transmission des fichiers
+## Format des fichiers
 
-Le référentiel est **agnostique au canal** de transmission : il décrit le contenu des exports, pas la façon de les acheminer.
+| Règle            | Détail                                                         |
+| ---------------- | -------------------------------------------------------------- |
+| Format           | `csv`, encodage `UTF-8` (avec ou sans BOM)                     |
+| Séparateur       | point-virgule (`;`)                                            |
+| En-tête et ordre | ligne d’en-tête obligatoire ; ordre des colonnes libre         |
+| Nommage          | `core.<nom_logique>.csv` (noms réservés)                       |
+| Valeur absente   | cellule vide (interprétée comme `null`) sur colonnes nullables |
 
-## Format d’entrée
+## Identifiants en texte (zéros en tête)
 
-Chaque export doit respecter les règles ci-dessous.
+Tous les identifiants et codes (`id_*`, `code_insee`, `code_postal`, `siren_prestataire`, `numero_allocataire_caf`, `numero_demande_sne`) sont des **chaînes de caractères (`TEXT`)**.
 
-| Règle            | Détail                                                                      |
-| ---------------- | --------------------------------------------------------------------------- |
-| Format accepté   | `csv`                                                                       |
-| Encodage         | `UTF-8` (avec ou sans BOM)                                                  |
-| Séparateur       | point-virgule (`;`) — convention française                                  |
-| Structure        | une ligne = une entité ; **ligne d’en-tête obligatoire** (noms de colonnes) |     |
-| Nom des fichiers | `core.<nom_logique>.csv` (noms réservés)                                    |
+- Conserver strictement les zéros en tête (`01053` ≠ `1053`, `004128` ≠ `4128`).
+- Ne pas ouvrir et réenregistrer un CSV dans Excel sans précaution (Excel supprime les zéros en tête et altère les dates).
 
-## Format des dates
+## Dates et horodatages (ISO 8601)
 
-Toute colonne de type `date` doit être au format **ISO 8601** : `YYYY-MM-DDTHH:MM:SS` — ex. `2026-06-15T14:30:00` (la partie `T…` est optionnelle : `YYYY-MM-DD` suffit si l'horaire n'est pas pertinent). Pour matérialiser un mois seulement : `YYYY-MM`.
+Toutes les dates sont en heure locale du bailleur (sans fuseau horaire) :
 
-Ce format est optimal : non ambigu, naturellement triable par ordre chronologique, simple à manipuler par les logiciels et directement exploitable par les agents. Aucune information de fuseau horaire n'est stockée ; l'heure est toujours interprétée en heure locale du bailleur.
-
-## Format des nombres
-
-Les décimales sont marquées par le point (`.`). Exemple : `345.75`.
-
-## Format des numéros de téléphone
-
-Privilégier systématiquement un **téléphone mobile**.
-
-La forme **E.164** est attendue (ex : `+33611563959`). Les formes utilisant les séparateurs usuels (ex : `06.11.56.39.59`) sont tolérées. Toute autre forme est considérée comme invalide.
+| Type            | Format                | Exemple               | Usage                                                                               |
+| --------------- | --------------------- | --------------------- | ----------------------------------------------------------------------------------- |
+| **Date civile** | `YYYY-MM-DD`          | `2026-06-15`          | Toutes les dates sans horaire (`date_extraction`, `date_exigibilite`, baux…)        |
+| **Horodatage**  | `YYYY-MM-DDTHH:MM:SS` | `2026-06-15T14:30:00` | Événements horodatés (`reclamations.cree_le`, `cloture_le`, `dernier_evenement_le`) |
+| **Mois**        | `YYYY-MM`             | `2026-06`             | Mois locatif (`comptes.mois_concerne`)                                              |
 
 > [!NOTE]
-> **Remarque spécifique à PIERRE** : PIERRE normalise systématiquement en E.164 à l'import les numéros de téléphone.
+> Sur une colonne horodatée (`YYYY-MM-DDTHH:MM:SS`), filtrer en SQL avec `date(col) <= '2026-05-31'` ou `col < '2026-06-01'` (car `'2026-05-31T14:30:00' <= '2026-05-31'` est faux). Les dates civiles doivent rester strictement en `YYYY-MM-DD`.
 
-## Hiérarchie
+## Nombres et montants
 
-Seules les colonnes dont le nom se termine par `_hierarchie` portent une hiérarchie. Toute autre colonne reste un texte ordinaire.
+- Décimales marquées par le **point (`.`)**, sans espace de millier ni symbole `€` : `345.75`.
+- Unité explicite dans le nom (`_en_m2`, `_en_euros`), ainsi que la base fiscale ou de charges lorsqu’ambiguë (`loyer_mensuel_hors_charges_en_euros`, `charges_mensuelles_en_euros`, `montant_ht_en_euros`, `montant_en_euros` TTC).
 
-Dans une colonne `*_hierarchie`, la cellule contient un chemin. Les segments vont du plus général au plus précis. Ils sont séparés par un espace, puis `>`, puis un espace.
+## Booléens (`est_*`)
+
+Toute colonne booléenne (normative ou libre) est préfixée par `est_` (`est_en_qpv`, `est_annule`, `est_pmr`…) et prend uniquement **`oui`**, **`non`** ou cellule vide (`null`). Jamais `0`/`1`, `O`/`N` ni `true`/`false`.
+
+## Listes multi-valeurs dans une cellule
+
+**Un seul séparateur normatif partout : `|`** (espace, barre verticale, espace).
+
+- Cotitulaires (`nom_locataire`) : `Becquerel Henri | Curie Marie`
+- Locataires liés (`ids_locataires_concernes`) : `LOC-210482 | LOC-210484`
+- Motifs de refus (`motifs_refus`) : `loyer | configuration`
+- Prestations (`prestations`) : `Dépose mitigeur, joint et flexible | Peinture plafond séjour`
+
+Ce séparateur évite toute collision avec le `;` du CSV comme avec les virgules du français.
+
+## Téléphones et emails
+
+- **Téléphones** : privilégier un mobile au format **E.164** (`+33611563959`). Les formes usuelles (`06.11.56.39.59`) sont tolérées. _(PIERRE normalise automatiquement en E.164 à l’import.)_
+- **Emails** : toujours en **minuscules**. L’email professionnel est l’identifiant stable des collaborateurs.
+
+## Hiérarchies (`*_hierarchie`)
+
+Seules les colonnes se terminant par `_hierarchie` portent un chemin hiérarchique, du plus général au plus précis, séparé par `>` (espace, `>`, espace) :
 
 ```text
-technique > plomberie > fuite_de_lavabo
-
 direction_relation_client > service_proximite > agence_sud
 ```
 
-- Le premier segment est la racine. Le dernier est le plus précis.
-- Un seul segment s'écrit sans séparateur. Une cellule vide vaut `null`.
-- Un niveau absent est omis. Dans ces colonnes, `>` signifie « ancêtre de », pas nécessairement « parent direct de ».
-- La séquence espace, `>`, espace ne peut pas figurer à l'intérieur d'un segment de ces colonnes. Un chemin qui commence par elle, qui finit par elle ou qui la répète est invalide.
+- Segments en minuscules, sans accent, espaces remplacés par `_` (la ponctuation métier reste : `r+1`).
+- Un seul segment s’écrit sans séparateur ; cellule vide = `null` ; un niveau absent est omis.
 
-Chaque segment s'écrit de préférence en minuscules, sans accent, avec ses espaces remplacés par `_`. La ponctuation métier reste : `r+1` ne devient pas `r_1`.
+## Nommage, nullabilité et colonnes libres
 
-> [!NOTE]
-> **Remarque spécifique à PIERRE** — À l'import, PIERRE ne canonise et ne contrôle ce séparateur que dans les colonnes `*_hierarchie`. Un chemin invalide y est refusé. Les autres colonnes sont importées telles quelles.
+- **`id_*`** = clé informatique stable (`TEXT`) ; **`nom_*`** = libellé lisible ; **`*_le`** = jalon événementiel (`cree_le`, `cloture_le`, `caleol_le`…).
+- **Présence obligatoire, zéro alias** : toute colonne normative doit figurer dans l’en-tête avec son nom exact. Aucune colonne en doublon ni redondante avec le socle (ex. pas de colonne `vacant` quand `patrimoine.id_locataire IS NULL` porte déjà la vacance).
+- **Colonnes libres** : noms auto-explicites en `snake_case` sans accent, avec unité (`_en_m2`, `_en_euros`), préfixe `est_` (`oui`/`non`) pour les booléens, suffixe `_hierarchie` pour les arborescences, et valeurs discrètes lisibles (`individuel`/`collectif` plutôt que `I`/`C`).
 
-## L'email professionnel comme identifiant stable des collaborateurs
-
-Pour les affectations de collaborateurs (chargé de gestion, responsable de site…), utiliser l'email professionnel **en lowercase** : c'est un identifiant normalisé et stable pour les jointures inter-fichiers. Pensez à uniformiser les noms de colonnes entre les fichiers.
-
-## Conventions `id_` et `nom_`
-
-Pour une même entité, le référentiel distingue deux types de colonnes :
-
-- **`id_XYZ`** (ex : `id_batiment` = `BAT-5385-01`) — identifiant **informatique stable** pour écrire du SQL, croiser les fichiers et garantir des jointures stables dans le temps. Ne sert généralement pas d’étiquette affichée. Le préfixe `id_` est réservé aux clés de jointures.
-- **`nom_XYZ`** (ex : `nom_batiment` = `Henri Becquerel`) — **pendant lisible** de `id_XYZ` pour l’humain et l’agent IA : libellé métier, nom d’agence, nom de site…
-
-## Colonnes requises et définitions canoniques
-
-- **Présence obligatoire** : toute colonne normative doit **figurer dans l'export** avec le **nom exact** indiqué (entête présente).
-- **Valeur nullable** : quand un champ n'est pas applicable, la cellule peut rester vide (interprétée comme `null`) — la présence de l'entête n'impose pas de remplissage.
-- **Ordre libre** : l'ordre des colonnes n'a aucune importance.
-
-## Unicité et redondance
-
-1. **Noms de colonnes uniques** — aucun nom de colonne en doublon dans un même fichier.
-2. **Pas de doublons de concepts** — ne pas recréer une notion déjà couverte par le socle normatif partagé (ex. ne pas ajouter `agence` quand `id_agence` existe déjà, ajouter éventuellement `nom_agence`).
-3. **Ne pas redonder le nom du fichier dans les noms de colonne** — si une colonne est spécifique à `comptes_locataires`, ne pas la préfixer avec `comptes_` (ex. `categorie` suffit, pas `categorie_comptes`). **Exception** : préfixe utile pour lever une ambiguïté réelle (`date_exigibilite` vs `date_extraction`).
-
-## Colonnes libres
-
-Chaque bailleur peut enrichir ses exports avec des colonnes additionnelles — c'est **l'extensibilité intra-fichier**. Ces colonnes libres restent soumises aux règles ci-dessous :
-
-- Le nom de la colonne doit **impérativement** être explicite (ex. `sm2` est incompréhensible ; `surface_en_m2` est auto-explicatif).
-- Respecter les règles d’unicité et redondance.
-- Une colonne libre hiérarchique se termine par `_hierarchie` et suit la section [Hiérarchie](#hiérarchie).
-- Le nom de la colonne doit contenir l’unité de mesure (ex. `surface_en_m2`, `loyer_en_euros`).
-- Les valeurs booléennes ou discrètes doivent être explicites (ex. préférer `oui`/`non` à `o`/`n`, `individuel`/`collectif` à `I`/`C`).
-- Les noms de colonnes sont en `snake_case` sans accent (ex : `mon_nom_de_colonne`).
-- Utiliser le point (`.`) pour les décimales : `345.75`
-
-<div style="display: flex; justify-content: space-between; margin-top:50px"><p>←<a href="index.md"> Introduction</a></p><p><a href="02-socle.md">Socle</a>→</p></div>
+<div style="display: flex; justify-content: space-between; margin-top:50px"><p>← <a href="./index.md">Introduction</a></p><p><a href="./02-socle.md">Socle normatif</a> →</p></div>

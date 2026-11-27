@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>core.comptes_locataires.csv · PIERRE</title>
+    <title>core.comptes.csv · PIERRE</title>
     <link rel="icon" href="../../assets/favicon.ico" />
     <link
       rel="stylesheet"
@@ -406,345 +406,362 @@ green     #859900
   </head>
   <body>
     <article class="article">
-      <h5 id="pierreindexmd--core-data-hlmindexmd--compteslocataires">
+      <h5 id="pierreindexmd--core-data-hlmindexmd--comptes">
         <a href="../../index.html">PIERRE</a> ∕
-        <a href="../../02-core-data-hlm/index.html">CORE DATA HLM</a> ∕ COMPTES_LOCATAIRES
+        <a href="../../02-core-data-hlm/index.html">CORE DATA HLM</a> ∕ COMPTES
       </h5>
-      <h1 id="corecompteslocatairescsv">core.comptes_locataires.csv</h1>
+      <h1 id="corecomptescsv">core.comptes.csv</h1>
       <blockquote class="alert">
         <p><strong>Note</strong></p>
-        <p>v1.0.0-beta (2026-11-01)</p>
+        <p>v1.0.0-beta2</p>
       </blockquote>
       <h2 id="objectif">Objectif</h2>
       <p>
-        Exposer le <strong>compte locataire sous forme de lignes</strong> : chaque ligne est une
-        écriture comptable qui augmente ou diminue la dette du locataire envers le bailleur — appel
-        de loyer, encaissement, aide CAF, régularisation de charges, frais de relance, travaux
-        récupérables, rejet de prélèvement, annulation comptable, etc.
+        Exposer le <strong>compte courant locataire (compte 411) par écritures</strong> afin de
+        reconstituer exactement le solde exigible et le solde comptable par simple somme — jamais de
+        colonne <code>solde</code> pré-calculée.
       </p>
-      <p>
-        L’objectif-métier est de <strong>reconstituer le solde</strong> (« combien le locataire
-        doit-il ? », « d’où vient cette dette ? », « lui doit-on de l’argent ? »)
-        <strong>sans export séparé de balance</strong> :
-        <strong>le solde est la somme des mouvements, pas une colonne pré-calculée</strong>.
-      </p>
-      <p>
-        Le fichier ne se limite <strong>pas</strong> aux quittances émises : il couvre tout ce qui
-        impacte le compte locataire en gestion locative et recouvrement.
-      </p>
-      <p>Le fichier doit être nommé <code>core.comptes_locataires.csv</code>.</p>
-      <h2 id="nature-du-fichier--compte-locataire-par-mouvement">
-        Nature du fichier : compte locataire par mouvement
-      </h2>
-      <p>
-        Une ligne = une <strong>écriture comptable</strong> (mouvement financier). Chaque export est
-        une photographie datée par <code>date_extraction</code> portant l'<strong
-          >historique cumulé</strong
-        >
-        des mouvements du périmètre — pas seulement les opérations du jour.
-      </p>
-      <p>
-        Le solde se <strong>reconstitue par somme</strong> : il n'existe pas de colonne pré-calculée
-        <code>solde</code>. Ce modèle garantit que chaque affectation, rejet, régularisation se
-        retrouve expliqué dans les données.
-      </p>
-      <p>
-        <strong>Fraîcheur des données</strong> : un <strong>export quotidien</strong> (voire matin
-        et soir) est recommandée pour que les encaissements, rejets et nouveaux appels reflètent la
-        réalité du recouvrement.
-      </p>
-      <p><strong>Périmètre recommandé</strong> :</p>
       <ul>
         <li>
-          <strong>Locataires en place</strong> — historique financier complet nécessaire pour
-          expliquer le solde courant.
+          <strong>Clé primaire</strong> : <strong><code>id_ecriture</code></strong> (<code
+            >NOT NULL</code
+          >, unique) — <code>1 ligne = 1 écriture comptable du compte 411</code>.
         </li>
         <li>
-          <strong>Locataires partis avec dette</strong> — conservation obligatoire tant qu’un solde
-          débiteur subsiste.
+          <strong>Périmètre</strong> : historique cumulé des locataires en place et des
+          ex-locataires partis avec dette. Si l’historique intégral n’est pas exportable, insérer
+          <strong>au plus 1 ligne <code>solde_initial</code> par <code>id_locataire</code></strong
+          >, datée strictement avant les écritures détaillées.
         </li>
         <li>
-          <strong>Historique suffisant</strong> — le fichier doit permettre de recalculer le solde
-          par somme des mouvements. Si l’historique intégral n’est pas disponible côté SI, un
-          mouvement d’initialisation explicite (ex. <code>categorie</code> =
-          <code>solde_initial</code>) doit porter le solde de départ.
+          <strong>Fraîcheur recommandée</strong> : <strong>export quotidien</strong> (voire matin et
+          soir).
+        </li>
+        <li>
+          <strong
+            >Indissociable de
+            <a href="../../02-core-data-hlm/04-baux.html"><code>core.baux.csv</code></a></strong
+          >
+          : 100 % des <code>id_locataire</code> présents ici doivent exister dans
+          <code>core.baux.csv</code> avec le même <code>id_client</code> (aucune coordonnée ni
+          adresse n’est répétée dans ce fichier).
         </li>
       </ul>
       <blockquote class="alert">
-        <p><strong>Note</strong></p>
+        <p><strong>Important</strong></p>
         <p>
-          <strong>Reconstruction intégrale à l’import PIERRE</strong> — Ce fichier n’est
-          <strong>pas</strong> historisé. À chaque import, PIERRE
-          <strong>remplace l’ensemble</strong> des mouvements précédemment chargés. Chaque export
-          doit donc contenir l’<strong>historique complet</strong> du périmètre.
+          <strong>Compte 411 uniquement — jamais le compte 165</strong> — Pour
+          <code>depot_de_garantie</code>, n’exporter que les mouvements passés sur le compte courant
+          locataire (appel initial <code>&gt; 0</code>, restitution ou compensation sur solde de
+          tout compte en sortie <code>&lt; 0</code>), <strong>jamais</strong> le solde créditeur
+          consigné en compte <code>165</code> en cours de bail (qui masquerait un mois d’impayé sur
+          tout le parc).
         </p>
       </blockquote>
-      <h2 id="entité-logique-et-convention-de-signe">Entité logique et convention de signe</h2>
-      <p>
-        Une ligne augmente ou diminue la <strong>dette du locataire envers le bailleur</strong> :
-      </p>
+      <h2 id="convention-de-signe">Convention de signe</h2>
       <ul>
         <li>
           <code>montant_en_euros &gt; 0</code> → <strong>augmente la dette</strong> (appel de loyer,
-          rejet de prélèvement, frais).
+          charges, SLS, frais, rejet bancaire, remboursement d’un trop-perçu).
         </li>
         <li>
-          <code>montant_en_euros &lt; 0</code> → <strong>diminue la dette</strong> (paiement,
-          remboursement, aide CAF).
-        </li>
-      </ul>
-      <p><strong>Sens du solde</strong> (verrouillé) :</p>
-      <ul>
-        <li>Solde <strong>&gt; 0</strong> = <strong>dû au bailleur</strong> (impayé)</li>
-        <li>Solde <strong>&lt; 0</strong> = <strong>crédit locataire</strong> (trop-perçu)</li>
-        <li>Solde <strong>= 0</strong> = compte équilibré</li>
-      </ul>
-      <h2 id="dossier-locataire-et-personne-client">Dossier locataire et personne (client)</h2>
-      <p>Dans le langage-métier d’un ERP locatif :</p>
-      <ul>
-        <li>
-          <strong><code>id_locataire</code></strong> = un <strong>dossier locataire</strong> (un
-          bail, une occupation comptable, un compte locataire dans le SI).
+          <code>montant_en_euros &lt; 0</code> → <strong>diminue la dette</strong> (encaissement,
+          CAF/APL, RLS, avoir, restitution de dépôt de garantie en sortie).
         </li>
         <li>
-          <strong><code>id_client</code></strong> = la <strong>personne</strong> ; une même personne
-          peut cumuler plusieurs <code>id_locataire</code> (successions de baux, plusieurs
-          logements).
+          <strong>Solde <code>&gt; 0</code></strong> = impayé dû au bailleur ;
+          <strong>Solde <code>&lt; 0</code></strong> = crédit locataire (trop-perçu) ;
+          <strong>Solde <code>= 0</code></strong> = équilibré.
         </li>
       </ul>
-      <p>
-        <strong>Règle spécifique à ce fichier</strong> —
-        <strong
-          >tout mouvement porte obligatoirement <code>id_locataire</code> ET
-          <code>id_client</code> renseignés</strong
-        >
-        : un mouvement financier est toujours rattaché à un (ex-)locataire identifié. Sans ces clés,
-        la ligne est inexploitable.
-      </p>
       <h2 id="colonnes-normatives">Colonnes normatives</h2>
       <p>
-        <code>core.comptes_locataires.csv</code> reprend l’intégralité du
-        <a href="../../02-core-data-hlm/02-socle.html">socle normatif partagé</a> et y ajoute les
-        colonnes spécifiques ci-dessous.
-      </p>
-      <p>
-        Toutes doivent figurer dans l’export ; leurs valeurs peuvent être <code>null</code> lorsque
-        le champ n’est pas applicable —
-        <strong
-          >exception : <code>id_locataire</code> et <code>id_client</code> sont obligatoirement
-          renseignés</strong
-        >.
+        En plus des 11 colonnes du
+        <a href="../../02-core-data-hlm/02-socle.html#a-socle-patrimonial-et-temporel-11-colonnes"
+          >socle patrimonial</a
+        >
+        (<code>id_lot</code> <code>NOT NULL</code>), ajouter les
+        <strong>8 colonnes</strong> ci-dessous :
       </p>
       <div class="typeset-scroll">
         <table>
           <thead>
             <tr>
               <th>Champ</th>
-              <th>Définition canonique</th>
+              <th>Type</th>
+              <th align="center">Nullable</th>
+              <th>Définition</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><code>id_travaux</code></td>
+              <td><code>id_ecriture</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Jointure <strong>optionnelle</strong> vers
-                <a href="../../02-core-data-hlm/07-travaux.html"><code>core.travaux</code></a> pour
-                un mouvement récupérable (réparation locative, etc.) ; <code>null</code> si non
-                applicable
+                <strong>Clé primaire</strong> : identifiant unique et stable de l’écriture dans le
+                SI (ex. <code>ECR-2026-00981245</code>, ou <code>piece-ligne</code>).
+              </td>
+            </tr>
+            <tr>
+              <td><code>id_locataire</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
+              <td>
+                Clé vers
+                <a href="../../02-core-data-hlm/04-baux.html"><code>core.baux.csv</code></a> : bail
+                / dossier locataire facturé (actif ou parti).
+              </td>
+            </tr>
+            <tr>
+              <td><code>id_client</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
+              <td>
+                Identifiant de la personne physique ou morale facturée (identique à
+                <code>baux.id_client</code>).
+              </td>
+            </tr>
+            <tr>
+              <td><code>id_travaux</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Jointure optionnelle vers
+                <a href="../../02-core-data-hlm/08-travaux.html"><code>core.travaux.csv</code></a>
+                (réparation locative récupérable).
               </td>
             </tr>
             <tr>
               <td><code>mois_concerne</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                <strong>Mois locatif</strong> concerné par le mouvement, au format
-                <strong><code>YYYY-MM</code></strong> (ex. <code>2026-06</code> pour le loyer de
-                juin) ; <code>null</code> si le mouvement n’est pas imputé à un mois précis (frais
-                ponctuels, rejet…)
+                Mois locatif au format <code>YYYY-MM</code> (ex. <code>2026-06</code>) ;
+                <code>null</code> si mouvement non imputé à un mois précis (frais, rejet…).
               </td>
             </tr>
             <tr>
               <td><code>date_exigibilite</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                <strong>Date d'exigibilité</strong> au grand livre. Horodatage
-                <strong><code>YYYY-MM-DDTHH:MM:SS</code> recommandé</strong> pour ordonner les
-                mouvements d’une même journée ; à défaut <code>YYYY-MM-DD</code>. Doit être la
-                <strong>date d'exigibilité</strong> pour savoir précisément quand la balance devient
-                négative et que celle-ci devient exigible. L'objectif : pouvoir identifier en «
-                temps réel » les situations d'impayés.
+                Date ISO <strong>civile stricte (<code>YYYY-MM-DD</code>)</strong> d’exigibilité au
+                grand livre — <strong>référence unique du solde exigible</strong>.
               </td>
             </tr>
             <tr>
               <td><code>montant_en_euros</code></td>
+              <td><code>REAL</code></td>
+              <td align="center">Non</td>
               <td>
-                Montant <strong>signé en euros</strong> : positif si la dette augmente, négatif si
-                elle diminue. Décimales avec point.
+                Montant signé <strong>TTC</strong> en euros (décimale <code>.</code>) :
+                <code>&gt; 0</code> augmente la dette, <code>&lt; 0</code> la diminue.
               </td>
             </tr>
             <tr>
               <td><code>categorie</code></td>
-              <td>Nature métier du mouvement (voir la proposition de nomenclature ci-dessous)</td>
-            </tr>
-            <tr>
-              <td><code>email_client</code></td>
-              <td>Courriel du client (ex. <code>henri.becquerel@gmail.com</code>)</td>
-            </tr>
-            <tr>
-              <td><code>telephone_client</code></td>
-              <td>Téléphone du client, de préférence mobile (ex. <code>+33611563959</code>)</td>
-            </tr>
-            <tr>
-              <td><code>adresse</code></td>
-              <td><code>20, rue des Pyramides</code></td>
-            </tr>
-            <tr>
-              <td><code>nom_client</code></td>
-              <td><code>Becquerel</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
+              <td>Nature métier du mouvement (extensible ; codes canoniques ci-dessous).</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <blockquote class="alert">
-        <p><strong>Note</strong></p>
-        <p>
-          La notion de <em>client partis</em> est déduite en croisant
-          <code>core.comptes_locataires</code> et <code>core.lots_locatifs</code>.
-        </p>
-      </blockquote>
-      <h2 id="exemple-de-nomenclature-pour-categorie">
-        Exemple de nomenclature pour <code>categorie</code>
-      </h2>
-      <p>
-        La colonne <code>categorie</code> doit rester lisible par un humain et exploitable par un
-        Agent. Le SI n’a pas toujours le détail d’imputation d’un encaissement : dans ce cas,
-        <code>encaissement_locataire</code> est la valeur de repli honnête — sans inventer une
-        ventilation fictive.
-      </p>
+      <h2 id="codes-canoniques-pour-categorie">Codes canoniques pour <code>categorie</code></h2>
       <div class="typeset-scroll">
         <table>
           <thead>
             <tr>
-              <th>Exemple</th>
+              <th>Catégorie</th>
+              <th align="center">Signe usuel</th>
               <th>Usage</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td><code>loyer_principal</code></td>
-              <td>Appel de loyer principal</td>
+              <td align="center"><code>+</code></td>
+              <td>Appel de loyer principal du logement (hors annexes)</td>
+            </tr>
+            <tr>
+              <td><code>loyer_annexe</code></td>
+              <td align="center"><code>+</code></td>
+              <td>Appel de loyer d’annexe (garage, parking, box, cave)</td>
             </tr>
             <tr>
               <td><code>charges</code></td>
-              <td>Appel de charges ou provision de charges</td>
+              <td align="center"><code>+</code></td>
+              <td>Appel ou provisions mensuelles de charges récupérables</td>
             </tr>
             <tr>
               <td><code>regularisation_charges</code></td>
+              <td align="center"><code>+</code> / <code>-</code></td>
               <td>
-                Régularisation de charges : <code>+</code> si complément dû, <code>-</code> si
-                trop-perçu rendu au locataire
+                Régularisation de charges (<code>+</code> complément dû, <code>-</code> trop-perçu)
               </td>
             </tr>
             <tr>
+              <td><code>sls</code></td>
+              <td align="center"><code>+</code></td>
+              <td>Supplément de Loyer de Solidarité</td>
+            </tr>
+            <tr>
+              <td><code>rls</code></td>
+              <td align="center"><code>-</code></td>
+              <td>Réduction de Loyer de Solidarité</td>
+            </tr>
+            <tr>
+              <td><code>caf_apl</code></td>
+              <td align="center"><code>-</code></td>
+              <td>
+                Versement tiers payeur CAF / MSA / APL (<strong
+                  >seule preuve fiable de perception d’APL</strong
+                >, pas un mode de paiement)
+              </td>
+            </tr>
+            <tr>
+              <td><code>depot_de_garantie</code></td>
+              <td align="center"><code>+</code> / <code>-</code></td>
+              <td>
+                Compte 411 uniquement : appel initial (<code>+</code>) ou restitution/compensation
+                en sortie (<code>-</code>)
+              </td>
+            </tr>
+            <tr>
+              <td><code>assurance_pour_compte</code></td>
+              <td align="center"><code>+</code></td>
+              <td>Prime d’assurance souscrite d’office par le bailleur</td>
+            </tr>
+            <tr>
               <td><code>apurement</code></td>
-              <td>Échéance d’un plan d’apurement appelée au locataire</td>
+              <td align="center"><code>+</code> / <code>-</code></td>
+              <td>Échéance ou mouvement lié à un plan d’apurement</td>
             </tr>
             <tr>
               <td><code>frais</code></td>
+              <td align="center"><code>+</code></td>
               <td>
-                Frais <strong>administratifs ou contentieux</strong> : relance, commandement de
-                payer, dossier contentieux
+                Frais administratifs ou contentieux (relance, commandement de payer, commissaire de
+                justice)
               </td>
             </tr>
             <tr>
               <td><code>travaux</code></td>
+              <td align="center"><code>+</code></td>
               <td>
-                <strong>Réparations locatives</strong> récupérables auprès du locataire (remise en
-                état, dégradations)
+                Réparations locatives récupérables (relier à <code>id_travaux</code> si disponible)
               </td>
             </tr>
             <tr>
               <td><code>materiel</code></td>
-              <td>
-                Fourniture ou mise à disposition de <strong>matériel</strong> récupérable (badges,
-                télécommandes, clés)
-              </td>
-            </tr>
-            <tr>
-              <td><code>caf_apl</code></td>
-              <td>
-                Aide ou versement <strong>tiers payeur</strong> diminuant la dette locataire ; c’est
-                une <strong>catégorie</strong>, pas un <code>mode_de_paiement</code>
-              </td>
+              <td align="center"><code>+</code></td>
+              <td>Matériel récupérable (badges, clés, télécommandes)</td>
             </tr>
             <tr>
               <td><code>encaissement_locataire</code></td>
+              <td align="center"><code>-</code></td>
               <td>
-                Paiement du locataire lorsque le SI ne sait pas l’imputer à une rubrique précise
+                Paiement du locataire (valeur de repli lorsque le SI ne ventile pas par rubrique)
               </td>
             </tr>
             <tr>
               <td><code>remboursement_locataire</code></td>
+              <td align="center"><code>+</code></td>
               <td>
-                Somme remboursée au locataire (trop-perçu) : réduit un solde créditeur, donc
-                mouvement <strong>positif</strong>
+                Remboursement d’un trop-perçu au locataire (réduit un solde créditeur → positif)
               </td>
             </tr>
             <tr>
               <td><code>rejet_paiement</code></td>
+              <td align="center"><code>+</code></td>
               <td>
-                <strong>Rejet bancaire</strong> d’un encaissement déjà comptabilisé (prélèvement
-                rejeté, chèque impayé) : ré-augmente la dette
+                Rejet bancaire d’un encaissement déjà comptabilisé (prélèvement rejeté, chèque
+                impayé)
               </td>
             </tr>
             <tr>
               <td><code>annulation</code></td>
-              <td>
-                <strong>Contrepassation comptable</strong> d’un mouvement antérieur erroné : signe
-                <strong>opposé</strong> au mouvement d’origine
-              </td>
+              <td align="center"><code>+</code> / <code>-</code></td>
+              <td>Contrepassation d’une écriture antérieure erronée (signe opposé)</td>
             </tr>
             <tr>
               <td><code>solde_initial</code></td>
-              <td>Mouvement d’initialisation lorsque l’historique complet n’est pas disponible</td>
+              <td align="center"><code>+</code> / <code>-</code></td>
+              <td>
+                Reprise unique de solde si l’historique intégral n’est pas exporté (au plus 1 par
+                <code>id_locataire</code>)
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <h2 id="règles-de-reconstitution-du-solde">Règles de reconstitution du solde</h2>
+      <h2 id="contrôle-de-solde-dsi">Contrôle de solde (DSI)</h2>
       <p>
-        Le fichier est correctement réalisé si le
-        <strong>solde affiché en gestion locative est exactement la somme des lignes</strong>.
+        Un quittancement émis en fin de mois pour le 1er ou le 5 du mois suivant porte
+        <code>date_exigibilite &gt; date_extraction</code>. Le référentiel distingue donc deux
+        soldes (toujours arrondis avec <code>ROUND(..., 2)</code> contre les résidus flottants SQL)
+        :
       </p>
-      <p><strong>Vérification SQL</strong> — pour un dossier <code>id_locataire</code> :</p>
-      <pre><code class="language-sql">select
-  id_locataire,
-  sum(montant_en_euros) as solde_locataire
-from comptes_locataires
-group by id_locataire;
-</code></pre>
-      <p>
-        <strong>Si la somme ne reproduit pas le solde SI</strong> : l'export est incomplet
-        (historique tronqué, <code>solde_initial</code> manquant), mal signé ou erroné.
-      </p>
-      <h2 id="exemples-de-colonnes-libres">Exemples de colonnes libres</h2>
-      <blockquote>
-        <p>
-          Ces colonnes ne sont pas obligatoires, il s'agit de suggestions pour enrichir
-          <code>core.comptes_locataires.csv</code>.
-        </p>
-      </blockquote>
       <ul>
         <li>
-          <code>sous_categorie</code> : ex. <code>frais_relance</code>,
-          <code>commandement_payer</code>, <code>reparation_locative</code>
+          <strong>Solde exigible</strong> <em>(impayés, relances, ratio dette/loyer)</em> :
+          <code>date_exigibilite &lt;= date_extraction</code>
         </li>
         <li>
-          <code>mode_de_paiement</code> : ex. <code>virement</code>, <code>prelevement</code>,
-          <code>cheque</code>, <code>especes</code>
+          <strong>Solde comptable</strong> <em>(toutes écritures exportées)</em> : toutes lignes
+          confondues
+        </li>
+      </ul>
+      <pre><code class="language-sql">-- 1. Vérification des soldes par bail (doit recouper exactement l’ERP)
+SELECT
+  id_locataire,
+  ROUND(
+    SUM(CASE WHEN date_exigibilite &lt;= date_extraction THEN montant_en_euros ELSE 0 END),
+    2
+  ) AS solde_exigible_en_euros,
+  ROUND(SUM(montant_en_euros), 2) AS solde_comptable_en_euros
+FROM comptes
+GROUP BY id_locataire;
+
+-- 2. Rebouclage sur les ex-locataires partis avec dette exigible
+SELECT
+  c.id_locataire,
+  b.id_client,
+  b.nom_locataire,
+  b.fin_bail,
+  p.adresse AS adresse_ancien_lot,
+  ROUND(
+    SUM(CASE WHEN c.date_exigibilite &lt;= c.date_extraction THEN c.montant_en_euros ELSE 0 END),
+    2
+  ) AS solde_exigible_en_euros
+FROM comptes c
+JOIN baux b ON b.id_locataire = c.id_locataire
+LEFT JOIN patrimoine p ON p.id_lot = b.id_lot
+WHERE COALESCE(p.id_locataire, '') != b.id_locataire
+  AND b.debut_bail &lt;= b.date_extraction
+GROUP BY c.id_locataire
+HAVING solde_exigible_en_euros &gt; 0;
+</code></pre>
+      <h2 id="exemples-de-colonnes-libres">Exemples de colonnes libres</h2>
+      <ul>
+        <li>
+          <code>sous_categorie</code> : <code>frais_relance</code>, <code>commandement_payer</code>,
+          <code>reparation_locative</code>
+        </li>
+        <li>
+          <code>mode_de_paiement</code> : <code>prelevement</code>, <code>virement</code>,
+          <code>cheque</code>, <code>especes</code>, <code>carte</code>
+        </li>
+        <li><code>numero_piece</code> : numéro de pièce comptable ERP</li>
+        <li>
+          <code>date_comptable</code> : date ISO (<code>YYYY-MM-DD</code>) d’enregistrement
+          comptable si distincte de <code>date_exigibilite</code>
         </li>
       </ul>
       <div style="display: flex; justify-content: space-between; margin-top: 50px">
-        <p>←<a href="../../02-core-data-hlm/03-lots-locatifs.html">core.lots_locatifs.csv</a></p>
-        <p><a href="../../02-core-data-hlm/05-reclamations.html">core.reclamations.csv</a>→</p>
+        <p>← <a href="../../02-core-data-hlm/04-baux.html">core.baux.csv</a></p>
+        <p><a href="../../02-core-data-hlm/06-reclamations.html">core.reclamations.csv</a> →</p>
       </div>
     </article>
     <script src="https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist/medium-zoom.min.js"></script>

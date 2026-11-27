@@ -412,18 +412,10 @@ green     #859900
       </h5>
       <h1 id="conventions">Conventions</h1>
       <p>
-        Ce chapitre définit les
-        <strong>conventions transverses applicables à tous les fichiers</strong> : format, dates,
-        nommage, colonnes libres. Elles garantissent que chaque export est exploitable par n'importe
-        quel agent, sans ambiguïté ni perte d'information.
+        Règles transverses applicables aux six fichiers <code>core.*.csv</code>. Le référentiel est
+        agnostique au canal de transmission (SFTP, dépôt manuel, API, stockage objet…).
       </p>
-      <h2 id="transmission-des-fichiers">Transmission des fichiers</h2>
-      <p>
-        Le référentiel est <strong>agnostique au canal</strong> de transmission : il décrit le
-        contenu des exports, pas la façon de les acheminer.
-      </p>
-      <h2 id="format-dentrée">Format d’entrée</h2>
-      <p>Chaque export doit respecter les règles ci-dessous.</p>
+      <h2 id="format-des-fichiers">Format des fichiers</h2>
       <div class="typeset-scroll">
         <table>
           <thead>
@@ -434,196 +426,196 @@ green     #859900
           </thead>
           <tbody>
             <tr>
-              <td>Format accepté</td>
-              <td><code>csv</code></td>
-            </tr>
-            <tr>
-              <td>Encodage</td>
-              <td><code>UTF-8</code> (avec ou sans BOM)</td>
+              <td>Format</td>
+              <td><code>csv</code>, encodage <code>UTF-8</code> (avec ou sans BOM)</td>
             </tr>
             <tr>
               <td>Séparateur</td>
-              <td>point-virgule (<code>;</code>) — convention française</td>
+              <td>point-virgule (<code>;</code>)</td>
             </tr>
             <tr>
-              <td>Structure</td>
-              <td>
-                une ligne = une entité ; <strong>ligne d’en-tête obligatoire</strong> (noms de
-                colonnes)
-              </td>
+              <td>En-tête et ordre</td>
+              <td>ligne d’en-tête obligatoire ; ordre des colonnes libre</td>
             </tr>
             <tr>
-              <td>Nom des fichiers</td>
+              <td>Nommage</td>
               <td><code>core.&lt;nom_logique&gt;.csv</code> (noms réservés)</td>
+            </tr>
+            <tr>
+              <td>Valeur absente</td>
+              <td>cellule vide (interprétée comme <code>null</code>) sur colonnes nullables</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <h2 id="format-des-dates">Format des dates</h2>
+      <h2 id="identifiants-en-texte-zéros-en-tête">Identifiants en texte (zéros en tête)</h2>
       <p>
-        Toute colonne de type <code>date</code> doit être au format <strong>ISO 8601</strong> :
-        <code>YYYY-MM-DDTHH:MM:SS</code> — ex. <code>2026-06-15T14:30:00</code> (la partie
-        <code>T…</code> est optionnelle : <code>YYYY-MM-DD</code> suffit si l'horaire n'est pas
-        pertinent). Pour matérialiser un mois seulement : <code>YYYY-MM</code>.
+        Tous les identifiants et codes (<code>id_*</code>, <code>code_insee</code>,
+        <code>code_postal</code>, <code>siren_prestataire</code>,
+        <code>numero_allocataire_caf</code>, <code>numero_demande_sne</code>) sont des
+        <strong>chaînes de caractères (<code>TEXT</code>)</strong>.
       </p>
-      <p>
-        Ce format est optimal : non ambigu, naturellement triable par ordre chronologique, simple à
-        manipuler par les logiciels et directement exploitable par les agents. Aucune information de
-        fuseau horaire n'est stockée ; l'heure est toujours interprétée en heure locale du bailleur.
-      </p>
-      <h2 id="format-des-nombres">Format des nombres</h2>
-      <p>
-        Les décimales sont marquées par le point (<code>.</code>). Exemple : <code>345.75</code>.
-      </p>
-      <h2 id="format-des-numéros-de-téléphone">Format des numéros de téléphone</h2>
-      <p>Privilégier systématiquement un <strong>téléphone mobile</strong>.</p>
-      <p>
-        La forme <strong>E.164</strong> est attendue (ex : <code>+33611563959</code>). Les formes
-        utilisant les séparateurs usuels (ex : <code>06.11.56.39.59</code>) sont tolérées. Toute
-        autre forme est considérée comme invalide.
-      </p>
+      <ul>
+        <li>
+          Conserver strictement les zéros en tête (<code>01053</code> ≠ <code>1053</code>,
+          <code>004128</code> ≠ <code>4128</code>).
+        </li>
+        <li>
+          Ne pas ouvrir et réenregistrer un CSV dans Excel sans précaution (Excel supprime les zéros
+          en tête et altère les dates).
+        </li>
+      </ul>
+      <h2 id="dates-et-horodatages-iso-8601">Dates et horodatages (ISO 8601)</h2>
+      <p>Toutes les dates sont en heure locale du bailleur (sans fuseau horaire) :</p>
+      <div class="typeset-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Format</th>
+              <th>Exemple</th>
+              <th>Usage</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Date civile</strong></td>
+              <td><code>YYYY-MM-DD</code></td>
+              <td><code>2026-06-15</code></td>
+              <td>
+                Toutes les dates sans horaire (<code>date_extraction</code>,
+                <code>date_exigibilite</code>, baux…)
+              </td>
+            </tr>
+            <tr>
+              <td><strong>Horodatage</strong></td>
+              <td><code>YYYY-MM-DDTHH:MM:SS</code></td>
+              <td><code>2026-06-15T14:30:00</code></td>
+              <td>
+                Événements horodatés (<code>reclamations.cree_le</code>, <code>cloture_le</code>,
+                <code>dernier_evenement_le</code>)
+              </td>
+            </tr>
+            <tr>
+              <td><strong>Mois</strong></td>
+              <td><code>YYYY-MM</code></td>
+              <td><code>2026-06</code></td>
+              <td>Mois locatif (<code>comptes.mois_concerne</code>)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <blockquote class="alert">
         <p><strong>Note</strong></p>
         <p>
-          <strong>Remarque spécifique à PIERRE</strong> : PIERRE normalise systématiquement en E.164
-          à l'import les numéros de téléphone.
+          Sur une colonne horodatée (<code>YYYY-MM-DDTHH:MM:SS</code>), filtrer en SQL avec
+          <code>date(col) &lt;= '2026-05-31'</code> ou <code>col &lt; '2026-06-01'</code> (car
+          <code>'2026-05-31T14:30:00' &lt;= '2026-05-31'</code> est faux). Les dates civiles doivent
+          rester strictement en <code>YYYY-MM-DD</code>.
         </p>
       </blockquote>
-      <h2 id="hiérarchie">Hiérarchie</h2>
+      <h2 id="nombres-et-montants">Nombres et montants</h2>
+      <ul>
+        <li>
+          Décimales marquées par le <strong>point (<code>.</code>)</strong>, sans espace de millier
+          ni symbole <code>€</code> : <code>345.75</code>.
+        </li>
+        <li>
+          Unité explicite dans le nom (<code>_en_m2</code>, <code>_en_euros</code>), ainsi que la
+          base fiscale ou de charges lorsqu’ambiguë
+          (<code>loyer_mensuel_hors_charges_en_euros</code>,
+          <code>charges_mensuelles_en_euros</code>, <code>montant_ht_en_euros</code>,
+          <code>montant_en_euros</code> TTC).
+        </li>
+      </ul>
+      <h2 id="booléens-est">Booléens (<code>est_*</code>)</h2>
       <p>
-        Seules les colonnes dont le nom se termine par <code>_hierarchie</code> portent une
-        hiérarchie. Toute autre colonne reste un texte ordinaire.
+        Toute colonne booléenne (normative ou libre) est préfixée par
+        <code>est_</code> (<code>est_en_qpv</code>, <code>est_annule</code>, <code>est_pmr</code>…)
+        et prend uniquement <strong><code>oui</code></strong
+        >, <strong><code>non</code></strong> ou cellule vide (<code>null</code>). Jamais
+        <code>0</code>/<code>1</code>, <code>O</code>/<code>N</code> ni
+        <code>true</code>/<code>false</code>.
       </p>
+      <h2 id="listes-multi-valeurs-dans-une-cellule">Listes multi-valeurs dans une cellule</h2>
       <p>
-        Dans une colonne <code>*_hierarchie</code>, la cellule contient un chemin. Les segments vont
-        du plus général au plus précis. Ils sont séparés par un espace, puis <code>&gt;</code>, puis
-        un espace.
+        <strong>Un seul séparateur normatif partout : <code>|</code></strong> (espace, barre
+        verticale, espace).
       </p>
-      <pre><code class="language-text">technique &gt; plomberie &gt; fuite_de_lavabo
-
-direction_relation_client &gt; service_proximite &gt; agence_sud
+      <ul>
+        <li>
+          Cotitulaires (<code>nom_locataire</code>) : <code>Becquerel Henri | Curie Marie</code>
+        </li>
+        <li>
+          Locataires liés (<code>ids_locataires_concernes</code>) :
+          <code>LOC-210482 | LOC-210484</code>
+        </li>
+        <li>Motifs de refus (<code>motifs_refus</code>) : <code>loyer | configuration</code></li>
+        <li>
+          Prestations (<code>prestations</code>) :
+          <code>Dépose mitigeur, joint et flexible | Peinture plafond séjour</code>
+        </li>
+      </ul>
+      <p>
+        Ce séparateur évite toute collision avec le <code>;</code> du CSV comme avec les virgules du
+        français.
+      </p>
+      <h2 id="téléphones-et-emails">Téléphones et emails</h2>
+      <ul>
+        <li>
+          <strong>Téléphones</strong> : privilégier un mobile au format
+          <strong>E.164</strong> (<code>+33611563959</code>). Les formes usuelles
+          (<code>06.11.56.39.59</code>) sont tolérées.
+          <em>(PIERRE normalise automatiquement en E.164 à l’import.)</em>
+        </li>
+        <li>
+          <strong>Emails</strong> : toujours en <strong>minuscules</strong>. L’email professionnel
+          est l’identifiant stable des collaborateurs.
+        </li>
+      </ul>
+      <h2 id="hiérarchies-hierarchie">Hiérarchies (<code>*_hierarchie</code>)</h2>
+      <p>
+        Seules les colonnes se terminant par <code>_hierarchie</code> portent un chemin
+        hiérarchique, du plus général au plus précis, séparé par <code>&gt;</code> (espace,
+        <code>&gt;</code>, espace) :
+      </p>
+      <pre><code class="language-text">direction_relation_client &gt; service_proximite &gt; agence_sud
 </code></pre>
       <ul>
-        <li>Le premier segment est la racine. Le dernier est le plus précis.</li>
-        <li>Un seul segment s'écrit sans séparateur. Une cellule vide vaut <code>null</code>.</li>
         <li>
-          Un niveau absent est omis. Dans ces colonnes, <code>&gt;</code> signifie « ancêtre de »,
-          pas nécessairement « parent direct de ».
+          Segments en minuscules, sans accent, espaces remplacés par <code>_</code> (la ponctuation
+          métier reste : <code>r+1</code>).
         </li>
         <li>
-          La séquence espace, <code>&gt;</code>, espace ne peut pas figurer à l'intérieur d'un
-          segment de ces colonnes. Un chemin qui commence par elle, qui finit par elle ou qui la
-          répète est invalide.
+          Un seul segment s’écrit sans séparateur ; cellule vide = <code>null</code> ; un niveau
+          absent est omis.
         </li>
       </ul>
-      <p>
-        Chaque segment s'écrit de préférence en minuscules, sans accent, avec ses espaces remplacés
-        par <code>_</code>. La ponctuation métier reste : <code>r+1</code> ne devient pas
-        <code>r_1</code>.
-      </p>
-      <blockquote class="alert">
-        <p><strong>Note</strong></p>
-        <p>
-          <strong>Remarque spécifique à PIERRE</strong> — À l'import, PIERRE ne canonise et ne
-          contrôle ce séparateur que dans les colonnes <code>*_hierarchie</code>. Un chemin invalide
-          y est refusé. Les autres colonnes sont importées telles quelles.
-        </p>
-      </blockquote>
-      <h2 id="lemail-professionnel-comme-identifiant-stable-des-collaborateurs">
-        L'email professionnel comme identifiant stable des collaborateurs
-      </h2>
-      <p>
-        Pour les affectations de collaborateurs (chargé de gestion, responsable de site…), utiliser
-        l'email professionnel <strong>en lowercase</strong> : c'est un identifiant normalisé et
-        stable pour les jointures inter-fichiers. Pensez à uniformiser les noms de colonnes entre
-        les fichiers.
-      </p>
-      <h2 id="conventions-id-et-nom">Conventions <code>id_</code> et <code>nom_</code></h2>
-      <p>Pour une même entité, le référentiel distingue deux types de colonnes :</p>
+      <h2 id="nommage-nullabilité-et-colonnes-libres">Nommage, nullabilité et colonnes libres</h2>
       <ul>
         <li>
-          <strong><code>id_XYZ</code></strong> (ex : <code>id_batiment</code> =
-          <code>BAT-5385-01</code>) — identifiant <strong>informatique stable</strong> pour écrire
-          du SQL, croiser les fichiers et garantir des jointures stables dans le temps. Ne sert
-          généralement pas d’étiquette affichée. Le préfixe <code>id_</code> est réservé aux clés de
-          jointures.
+          <strong><code>id_*</code></strong> = clé informatique stable (<code>TEXT</code>) ;
+          <strong><code>nom_*</code></strong> = libellé lisible ;
+          <strong><code>*_le</code></strong> = jalon événementiel (<code>cree_le</code>,
+          <code>cloture_le</code>, <code>caleol_le</code>…).
         </li>
         <li>
-          <strong><code>nom_XYZ</code></strong> (ex : <code>nom_batiment</code> =
-          <code>Henri Becquerel</code>) — <strong>pendant lisible</strong> de
-          <code>id_XYZ</code> pour l’humain et l’agent IA : libellé métier, nom d’agence, nom de
-          site…
-        </li>
-      </ul>
-      <h2 id="colonnes-requises-et-définitions-canoniques">
-        Colonnes requises et définitions canoniques
-      </h2>
-      <ul>
-        <li>
-          <strong>Présence obligatoire</strong> : toute colonne normative doit
-          <strong>figurer dans l'export</strong> avec le <strong>nom exact</strong> indiqué (entête
-          présente).
+          <strong>Présence obligatoire, zéro alias</strong> : toute colonne normative doit figurer
+          dans l’en-tête avec son nom exact. Aucune colonne en doublon ni redondante avec le socle
+          (ex. pas de colonne <code>vacant</code> quand
+          <code>patrimoine.id_locataire IS NULL</code> porte déjà la vacance).
         </li>
         <li>
-          <strong>Valeur nullable</strong> : quand un champ n'est pas applicable, la cellule peut
-          rester vide (interprétée comme <code>null</code>) — la présence de l'entête n'impose pas
-          de remplissage.
+          <strong>Colonnes libres</strong> : noms auto-explicites en <code>snake_case</code> sans
+          accent, avec unité (<code>_en_m2</code>, <code>_en_euros</code>), préfixe
+          <code>est_</code> (<code>oui</code>/<code>non</code>) pour les booléens, suffixe
+          <code>_hierarchie</code> pour les arborescences, et valeurs discrètes lisibles
+          (<code>individuel</code>/<code>collectif</code> plutôt que <code>I</code>/<code>C</code>).
         </li>
-        <li><strong>Ordre libre</strong> : l'ordre des colonnes n'a aucune importance.</li>
-      </ul>
-      <h2 id="unicité-et-redondance">Unicité et redondance</h2>
-      <ol>
-        <li>
-          <strong>Noms de colonnes uniques</strong> — aucun nom de colonne en doublon dans un même
-          fichier.
-        </li>
-        <li>
-          <strong>Pas de doublons de concepts</strong> — ne pas recréer une notion déjà couverte par
-          le socle normatif partagé (ex. ne pas ajouter <code>agence</code> quand
-          <code>id_agence</code> existe déjà, ajouter éventuellement <code>nom_agence</code>).
-        </li>
-        <li>
-          <strong>Ne pas redonder le nom du fichier dans les noms de colonne</strong> — si une
-          colonne est spécifique à <code>comptes_locataires</code>, ne pas la préfixer avec
-          <code>comptes_</code> (ex. <code>categorie</code> suffit, pas
-          <code>categorie_comptes</code>). <strong>Exception</strong> : préfixe utile pour lever une
-          ambiguïté réelle (<code>date_exigibilite</code> vs <code>date_extraction</code>).
-        </li>
-      </ol>
-      <h2 id="colonnes-libres">Colonnes libres</h2>
-      <p>
-        Chaque bailleur peut enrichir ses exports avec des colonnes additionnelles — c'est
-        <strong>l'extensibilité intra-fichier</strong>. Ces colonnes libres restent soumises aux
-        règles ci-dessous :
-      </p>
-      <ul>
-        <li>
-          Le nom de la colonne doit <strong>impérativement</strong> être explicite (ex.
-          <code>sm2</code> est incompréhensible ; <code>surface_en_m2</code> est auto-explicatif).
-        </li>
-        <li>Respecter les règles d’unicité et redondance.</li>
-        <li>
-          Une colonne libre hiérarchique se termine par <code>_hierarchie</code> et suit la section
-          <a href="#hi%C3%A9rarchie">Hiérarchie</a>.
-        </li>
-        <li>
-          Le nom de la colonne doit contenir l’unité de mesure (ex. <code>surface_en_m2</code>,
-          <code>loyer_en_euros</code>).
-        </li>
-        <li>
-          Les valeurs booléennes ou discrètes doivent être explicites (ex. préférer
-          <code>oui</code>/<code>non</code> à <code>o</code>/<code>n</code>,
-          <code>individuel</code>/<code>collectif</code> à <code>I</code>/<code>C</code>).
-        </li>
-        <li>
-          Les noms de colonnes sont en <code>snake_case</code> sans accent (ex :
-          <code>mon_nom_de_colonne</code>).
-        </li>
-        <li>Utiliser le point (<code>.</code>) pour les décimales : <code>345.75</code></li>
       </ul>
       <div style="display: flex; justify-content: space-between; margin-top: 50px">
-        <p>←<a href="../../02-core-data-hlm/index.html"> Introduction</a></p>
-        <p><a href="../../02-core-data-hlm/02-socle.html">Socle</a>→</p>
+        <p>← <a href="../../02-core-data-hlm/index.html">Introduction</a></p>
+        <p><a href="../../02-core-data-hlm/02-socle.html">Socle normatif</a> →</p>
       </div>
     </article>
     <script src="https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist/medium-zoom.min.js"></script>
