@@ -15,6 +15,7 @@ Le prompt système de l’agent n’est pas dans ce JSON. Il se dépose dans le 
   "senderEmail": "loyer@dribble.football",
   "schedule": {
     "defaultInstallments": 6,
+    "allowedDays": [1, 5, 9],
     "maxEffortPercent": 35,
     "minDailyRemainderEuros": 15,
     "confirmAfterInstallments": {
@@ -35,13 +36,14 @@ L’exemple complet livré avec PIERRE est [`repayment.json`](./repayment.json).
 | `batchActions` | oui                | Actes d’un envoi groupé           | Actions proposées dans Contacter par lots.                                                                         |
 | `tags`         | oui                | Étiquettes                        | Menu « Changer les tags ».                                                                                         |
 | `senderEmail`  | non                | Adresse du domaine d’envoi        | Expéditeur des e-mails du module. Absente, l’envoi d’e-mail est refusé.                                            |
-| `schedule`     | oui                | Nombres et confirmations          | Règles du prochain échéancier.                                                                                     |
+| `schedule`     | oui                | Nombres, jours et confirmations   | Règles du prochain échéancier.                                                                                     |
 
 `schedule` :
 
 | Clé                        | Effet                                                                                                                             |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `defaultInstallments`      | Nombre d’échéances proposé à l’ouverture. Entier de 1 à 36.                                                                       |
+| `allowedDays`              | Jours du mois autorisés pour les échéances. Entiers uniques de 1 à 31, au moins un. Un plan neuf commence au plus petit.          |
 | `maxEffortPercent`         | Taux d’effort plafond. `35` signifie 35 %.                                                                                        |
 | `minDailyRemainderEuros`   | Reste-à-vivre plancher, en euros par jour et par unité de consommation.                                                           |
 | `confirmAfterInstallments` | Objet, éventuellement vide. La clé est un nombre d’échéances, la valeur est la phrase à confirmer avant d’en ajouter une de plus. |
@@ -92,7 +94,7 @@ Les balises s’écrivent `{{NOM}}`. Une répétition s’ouvre par `{{#NOM}}` e
 | `DEBUT_BAIL`                                                                                                                                                    | Date de prise d’effet du bail.                                                                                                                                                                                                                                                                                    |
 | `CONTENTIEUX_ANTERIEUR`                                                                                                                                         | `Oui` ou `Non` : une procédure contentieuse a déjà concerné ce contrat.                                                                                                                                                                                                                                           |
 | `GARANT`, `GARANT_NOM`, `GARANT_COORDONNEES`                                                                                                                    | Présence d’un garant, puis son nom et ses coordonnées.                                                                                                                                                                                                                                                            |
-| `RETRAIT_DETTES`, `RETRAIT_DETTES_MONTANT`, `RETRAIT_DETTES_REGULARISATION`                                                                                     | Retrait de dettes sur le contrat précédent, son montant et sa régularisation.                                                                                                                                                                                                                                     |
+| `RETRAIT_DETTES`, `RETRAIT_DETTES_MONTANT`, `RETRAIT_DETTES_REGULARISATION`                                                                                     | Effacement de dettes sur le contrat précédent, son montant et sa régularisation.                                                                                                                                                                                                                                  |
 | `ANCIENNE_DETTE`                                                                                                                                                | Dette locative hors du solde courant.                                                                                                                                                                                                                                                                             |
 | `SOLDE_COMPTE`, `DETTE`, `DATE_ARRETE_COMPTE`                                                                                                                   | Solde signé, dette si le solde est positif, date d’arrêté.                                                                                                                                                                                                                                                        |
 | `STATUT_CONTESTATION`, `MONTANT_CONTESTE`                                                                                                                       | Contestation de la dette et montant contesté.                                                                                                                                                                                                                                                                     |

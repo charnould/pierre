@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>core.patrimoine.csv · PIERRE</title>
+    <link rel="icon" href="../../assets/favicon.ico" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Knewave&family=Merriweather:ital,wght@0,400;0,700;1,400&display=swap"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        background: #fff;
+      }
+      .article {
+        box-sizing: border-box;
+        max-width: 850px;
+        margin: 0;
+        padding: 2rem 2rem 3rem 4rem;
+        font-family: Merriweather, Georgia, serif;
+        font-size: 16px;
+        font-weight: 400;
+        line-height: 24px;
+        letter-spacing: 0;
+        color: rgb(17, 17, 17);
+        text-align: left;
+        -webkit-font-smoothing: antialiased;
+      }
+      @media (max-width: 39.99rem) {
+        .article {
+          padding: 1.25rem 1.25rem 2rem;
+        }
+      }
+      .article h1,
+      .article h2,
+      .article h3,
+      .article h4,
+      .article h5,
+      .article h6 {
+        font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+        font-weight: 700;
+        letter-spacing: 0;
+        color: rgb(17, 17, 17);
+        text-wrap: balance;
+        -webkit-font-smoothing: antialiased;
+      }
+      .article h1 {
+        font-size: 36px;
+        line-height: 40.32px;
+        margin: 0 0 16px;
+      }
+      .article h2 {
+        font-size: 24px;
+        line-height: 32px;
+        margin: 48px 0 16px;
+      }
+      .article h3 {
+        font-size: 20px;
+        line-height: 28px;
+        margin: 32px 0 12px;
+      }
+      .article h4 {
+        font-size: 16px;
+        line-height: 24px;
+        margin: 24px 0 8px;
+      }
+      .article h5 {
+        font-size: 14px;
+        line-height: 20px;
+        margin: 0 0 24px;
+      }
+      .article p {
+        margin: 0 0 16px;
+        text-wrap: pretty;
+      }
+      .article ul,
+      .article ol {
+        margin: 0 0 16px;
+        padding-inline-start: 1.5em;
+        text-wrap: pretty;
+      }
+      .article ul {
+        list-style-type: disc;
+      }
+      .article ol {
+        list-style-type: decimal;
+      }
+      .article li {
+        display: list-item;
+        margin: 0 0 8px;
+        padding-inline-start: 0.25em;
+      }
+      .article li:last-child {
+        margin-bottom: 0;
+      }
+      .article ul ul {
+        list-style-type: circle;
+        margin: 8px 0 0;
+      }
+      .article a,
+      .article a:visited {
+        color: #0000ee;
+        text-underline-offset: 0.15em;
+      }
+      .article a:hover {
+        text-decoration-thickness: 2px;
+      }
+      .article strong {
+        font-weight: 700;
+      }
+      .article pre:not(.cadre) {
+        padding: 1em;
+      }
+      .article pre[class*='language-'] {
+        margin: 0 0 16px;
+        border-radius: 0;
+      }
+      .article blockquote {
+        margin: 0 0 16px;
+      }
+      .article blockquote > p:last-child {
+        margin-bottom: 0;
+      }
+      .article :not(pre) > code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.875em;
+      }
+      .article .typeset-scroll {
+        max-width: 100%;
+        overflow-x: auto;
+        margin: 0 0 16px;
+      }
+      .article table {
+        width: 100%;
+        border-collapse: collapse;
+        font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+        font-size: 14px;
+        line-height: 20px;
+        text-wrap: balance;
+      }
+      .article th,
+      .article td {
+        text-align: left;
+        vertical-align: top;
+        padding: 10px 24px 10px 0;
+      }
+      .article th {
+        font-weight: 700;
+        padding-bottom: 8px;
+        border-bottom: 1px solid #d4d4d4;
+      }
+      .article td {
+        font-weight: 400;
+        border-bottom: 1px solid #ececec;
+      }
+      .article th:last-child,
+      .article td:last-child {
+        padding-right: 0;
+      }
+      .article :is(th, td) code {
+        font-size: 14px;
+        white-space: nowrap;
+      }
+      .article blockquote.alert {
+        margin: 0 0 16px;
+        padding: 2px 0 2px 16px;
+        border-left: 2px solid #111;
+      }
+      .article blockquote.alert > p:first-child {
+        margin: 0 0 4px;
+        font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 20px;
+      }
+      .article blockquote.alert > p:first-child strong {
+        font-weight: 700;
+      }
+      .article p:has(> .shot) {
+        --shot-gap: 0.5rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--shot-gap);
+        justify-content: flex-start;
+        width: min(calc(32rem * 3 + var(--shot-gap) * 2), calc(100vw - 4rem));
+        max-width: none;
+        margin-block-start: 30px;
+        margin-inline: 0;
+      }
+      @media (max-width: 39.99rem) {
+        .article p:has(> .shot) {
+          width: calc(100vw - 2.5rem);
+        }
+      }
+      .article .shot {
+        position: relative;
+        isolation: isolate;
+        overflow: visible;
+        flex: 0 1 100%;
+        width: 100%;
+        max-width: 100%;
+      }
+      @media (min-width: 40rem) {
+        .article .shot {
+          flex: 0 1 calc((100% - var(--shot-gap) * 2) / 3);
+          width: calc((100% - var(--shot-gap) * 2) / 3);
+          max-width: calc((100% - var(--shot-gap) * 2) / 3);
+        }
+        .article p:has(> .shot:only-child) .shot:has(img[data-zoomable]),
+        .article p:has(> .shot:nth-child(even):last-child) .shot:has(img[data-zoomable]) {
+          flex-basis: calc((100% - var(--shot-gap)) / 2);
+          width: calc((100% - var(--shot-gap)) / 2);
+          max-width: calc((100% - var(--shot-gap)) / 2);
+        }
+        .article p:has(> .shot) .shot:not(:has(img[data-zoomable])) {
+          flex-basis: 90%;
+          width: 90%;
+          max-width: 90%;
+        }
+      }
+      .article .shot img {
+        display: block;
+        width: 100%;
+        margin: 0;
+        transform: translateX(-4.01%);
+      }
+      .article .shot img[data-zoomable] {
+        cursor: zoom-in;
+      }
+
+      /*
+ Solarized Color Schemes originally by Ethan Schoonover
+ http://ethanschoonover.com/solarized
+
+ Ported for PrismJS by Hector Matos
+ Website: https://krakendev.io
+ Twitter Handle: https://twitter.com/allonsykraken)
+*/
+
+      /*
+SOLARIZED HEX
+--------- -------
+base03    #002b36
+base02    #073642
+base01    #586e75
+base00    #657b83
+base0     #839496
+base1     #93a1a1
+base2     #eee8d5
+base3     #fdf6e3
+yellow    #b58900
+orange    #cb4b16
+red       #dc322f
+magenta   #d33682
+violet    #6c71c4
+blue      #268bd2
+cyan      #2aa198
+green     #859900
+*/
+
+      code[class*='language-'],
+      pre[class*='language-'] {
+        color: #657b83; /* base00 */
+        font-family: Consolas, Monaco, 'Andale Mono', 'Ubuntu Mono', monospace;
+        font-size: 1em;
+        text-align: left;
+        white-space: pre;
+        word-spacing: normal;
+        word-break: normal;
+        word-wrap: normal;
+
+        line-height: 1.5;
+
+        -moz-tab-size: 4;
+        -o-tab-size: 4;
+        tab-size: 4;
+
+        -webkit-hyphens: none;
+        -moz-hyphens: none;
+        -ms-hyphens: none;
+        hyphens: none;
+      }
+
+      pre[class*='language-']::-moz-selection,
+      pre[class*='language-'] ::-moz-selection,
+      code[class*='language-']::-moz-selection,
+      code[class*='language-'] ::-moz-selection {
+        background: #073642; /* base02 */
+      }
+
+      pre[class*='language-']::selection,
+      pre[class*='language-'] ::selection,
+      code[class*='language-']::selection,
+      code[class*='language-'] ::selection {
+        background: #073642; /* base02 */
+      }
+
+      /* Code blocks */
+      pre[class*='language-'] {
+        padding: 1em;
+        margin: 0.5em 0;
+        overflow: auto;
+        border-radius: 0.3em;
+      }
+
+      :not(pre) > code[class*='language-'],
+      pre[class*='language-'] {
+        background-color: #fdf6e3; /* base3 */
+      }
+
+      /* Inline code */
+      :not(pre) > code[class*='language-'] {
+        padding: 0.1em;
+        border-radius: 0.3em;
+      }
+
+      .token.comment,
+      .token.prolog,
+      .token.doctype,
+      .token.cdata {
+        color: #93a1a1; /* base1 */
+      }
+
+      .token.punctuation {
+        color: #586e75; /* base01 */
+      }
+
+      .token.namespace {
+        opacity: 0.7;
+      }
+
+      .token.property,
+      .token.tag,
+      .token.boolean,
+      .token.number,
+      .token.constant,
+      .token.symbol,
+      .token.deleted {
+        color: #268bd2; /* blue */
+      }
+
+      .token.selector,
+      .token.attr-name,
+      .token.string,
+      .token.char,
+      .token.builtin,
+      .token.url,
+      .token.inserted {
+        color: #2aa198; /* cyan */
+      }
+
+      .token.entity {
+        color: #657b83; /* base00 */
+        background: #eee8d5; /* base2 */
+      }
+
+      .token.atrule,
+      .token.attr-value,
+      .token.keyword {
+        color: #859900; /* green */
+      }
+
+      .token.function,
+      .token.class-name {
+        color: #b58900; /* yellow */
+      }
+
+      .token.regex,
+      .token.important,
+      .token.variable {
+        color: #cb4b16; /* orange */
+      }
+
+      .token.important,
+      .token.bold {
+        font-weight: bold;
+      }
+      .token.italic {
+        font-style: italic;
+      }
+
+      .token.entity {
+        cursor: help;
+      }
+    </style>
+    <!-- Privacy-friendly analytics by Plausible -->
+    <script async src="https://plausible.io/js/pa-o5_AUM_xbrDaPb2gfgNFn.js"></script>
+    <script>
+      ;((window.plausible =
+        window.plausible ||
+        function () {
+          ;(plausible.q = plausible.q || []).push(arguments)
+        }),
+        (plausible.init =
+          plausible.init ||
+          function (i) {
+            plausible.o = i || {}
+          }))
+      plausible.init()
+    </script>
+  </head>
+  <body>
+    <article class="article">
+      <h5 id="pierreindexmd--core-data-hlmindexmd--patrimoine">
+        <a href="../../index.html">PIERRE</a> ∕
+        <a href="../../02-core-data-hlm/index.html">CORE DATA HLM</a> ∕ PATRIMOINE
+      </h5>
+      <h1 id="corepatrimoinecsv">core.patrimoine.csv</h1>
+      <blockquote class="alert">
+        <p><strong>Note</strong></p>
+        <p>v1.0.0-beta2</p>
+      </blockquote>
+      <h2 id="objectif">Objectif</h2>
+      <p>
+        Décrire le <strong>patrimoine physique actuellement en gestion</strong> (caractéristiques
+        techniques, champs RPLS, loyer hors charges et charges) et désigner, via
+        <code>id_locataire</code>, le bail <strong>physiquement en place</strong> à
+        <code>date_extraction</code>.
+      </p>
+      <ul>
+        <li>
+          <strong>Clé primaire</strong> : <strong><code>id_lot</code></strong> (<code>NOT NULL</code
+          >, unique) — <code>1 ligne = 1 lot physique</code>.
+        </li>
+        <li>
+          <strong>Périmètre</strong> : 100 % du patrimoine actuellement en gestion (les lots vendus
+          ou démolis sortent de ce fichier).
+        </li>
+        <li><strong>Fraîcheur recommandée</strong> : <strong>export quotidien</strong>.</li>
+      </ul>
+      <h2 id="colonnes-normatives">Colonnes normatives</h2>
+      <p>
+        En plus des 11 colonnes du
+        <a href="../../02-core-data-hlm/02-socle.html#a-socle-patrimonial-et-temporel-11-colonnes"
+          >socle patrimonial</a
+        >
+        (<code>id_lot</code> PK <code>NOT NULL</code>), ajouter les
+        <strong>15 colonnes</strong> ci-dessous :
+      </p>
+      <div class="typeset-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Champ</th>
+              <th>Type</th>
+              <th align="center">Nullable</th>
+              <th>Définition</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>id_locataire</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Clé vers
+                <a href="../../02-core-data-hlm/04-baux.html"><code>core.baux.csv</code></a> : bail
+                <strong>physiquement en place</strong> à <code>date_extraction</code>.
+                <strong><code>null</code> = lot physiquement vacant.</strong>
+              </td>
+            </tr>
+            <tr>
+              <td><code>id_rpls</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Identifiant RPLS du logement (<code>null</code> hors RPLS : garages, caves,
+                commerces, parc libre…).
+              </td>
+            </tr>
+            <tr>
+              <td><code>nature_du_lot</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
+              <td>
+                <code>logement</code>, <code>logement_foyer</code>, <code>garage</code>,
+                <code>parking</code>, <code>box</code>, <code>cave</code>, <code>commerce</code>,
+                <code>autre</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><code>statut_patrimonial</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Destination hors gestion courante : <code>null</code> (exploitation courante),
+                <code>a_vendre</code>, <code>a_demolir</code>, <code>a_livrer</code>,
+                <code>en_rehabilitation</code>, <code>hors_exploitation</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><code>adresse</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
+              <td>
+                Adresse postale hors commune et code postal (ex.
+                <code>20, rue des Pyramides</code>).
+              </td>
+            </tr>
+            <tr>
+              <td><code>code_postal</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
+              <td>
+                Code postal d’acheminement sur 5 car. (ex. <code>21000</code> — attribut postal,
+                jamais clé géographique).
+              </td>
+            </tr>
+            <tr>
+              <td><code>nombre_de_pieces</code></td>
+              <td><code>INTEGER</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Nombre de pièces principales (RPLS <code>NBPIECE</code>, ex. <code>3</code>) ;
+                renseigné pour <code>logement</code> et <code>logement_foyer</code>,
+                <code>null</code> hors logement.
+              </td>
+            </tr>
+            <tr>
+              <td><code>surface_en_m2</code></td>
+              <td><code>REAL</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Surface habitable (<code>SHAB</code>, RPLS <code>SURFHAB</code>) pour les logements
+                ; surface utile hors logement. Renseignée y compris si vacant.
+              </td>
+            </tr>
+            <tr>
+              <td><code>financement</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Financement principal (RPLS) : <code>plai</code>, <code>plus</code>,
+                <code>pls</code>, <code>pli</code>, <code>libre</code>, <code>autre</code> ;
+                <code>null</code> si non applicable.
+              </td>
+            </tr>
+            <tr>
+              <td><code>est_en_qpv</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Lot en Quartier Prioritaire de la Politique de la Ville : <code>oui</code> ou
+                <code>non</code> ; <code>null</code> si inconnu.
+              </td>
+            </tr>
+            <tr>
+              <td><code>classe_dpe</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Classe énergétique du DPE en vigueur : <code>A</code>, <code>B</code>,
+                <code>C</code>, <code>D</code>, <code>E</code>, <code>F</code>, <code>G</code> ;
+                <code>null</code> si non soumis ou indisponible.
+              </td>
+            </tr>
+            <tr>
+              <td><code>date_dpe</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Date ISO (<code>YYYY-MM-DD</code>) du DPE en vigueur (RPLS <code>DPE_DATE</code>) ;
+                détecte les DPE caducs (<code>&lt; 2021-07-01</code>) ou expirés (&gt; 10 ans).
+              </td>
+            </tr>
+            <tr>
+              <td><code>annee_construction</code></td>
+              <td><code>INTEGER</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Année de construction ou d’achèvement (RPLS <code>CONSTRUCT</code>, ex.
+                <code>1974</code>) ; utile pour amiante, plomb et ventes HLM.
+              </td>
+            </tr>
+            <tr>
+              <td><code>loyer_mensuel_hors_charges_en_euros</code></td>
+              <td><code>REAL</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Loyer principal mensuel <strong>hors charges</strong> (décimale <code>.</code>).
+                Renseigné <strong>y compris si vacant</strong> ; <code>null</code> si non tarifiable
+                (<code>a_livrer</code>, <code>hors_exploitation</code>).
+              </td>
+            </tr>
+            <tr>
+              <td><code>charges_mensuelles_en_euros</code></td>
+              <td><code>REAL</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Provisions mensuelles de charges récupérables (décimale <code>.</code>,
+                <code>0</code> si sans charges) ; renseigné <strong>y compris si vacant</strong>.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h2 id="points-dattention-à-lextraction">Points d’attention à l’extraction</h2>
+      <ul>
+        <li>
+          <strong>Ne jamais affecter un bail futur ici</strong> — tant que
+          <code>baux.debut_bail &gt; date_extraction</code>,
+          <code>patrimoine.id_locataire</code> reste sur le sortant (s’il habite encore le logement)
+          ou <code>null</code> (si le lot est déjà vide). Le futur bail vit dans
+          <a href="../../02-core-data-hlm/04-baux.html"><code>core.baux.csv</code></a
+          >.
+        </li>
+        <li>
+          <strong>Vacance et <code>statut_patrimonial</code> sont indépendants</strong> — seul
+          <code>id_locataire IS NULL</code> définit un lot vacant. Un lot <code>a_vendre</code> ou
+          <code>en_rehabilitation</code> occupé garde son <code>id_locataire</code>, tout comme un
+          occupant sans droit ni titre (OSDT) encore dans les lieux.
+        </li>
+        <li>
+          <strong><code>logement</code> vs <code>logement_foyer</code></strong> — utiliser
+          <code>logement_foyer</code> pour les logements-foyers, résidences sociales et résidences
+          étudiantes à redevance (exclus des campagnes SLS/OPS/assurances classiques). En colocation
+          à baux individuels, chaque chambre louable est un <code>id_lot</code> de nature
+          <code>logement</code>.
+        </li>
+        <li>
+          <strong>Multi-lots sur un même bail (logement + garage/cave)</strong> — tous les lots
+          loués par le même bail <code>LOC-500</code> portent
+          <code>id_locataire = LOC-500</code> dans <code>core.patrimoine.csv</code> (tandis que
+          <code>core.baux.csv</code> ne contient qu’une ligne sur le lot principal).
+        </li>
+        <li>
+          <strong>Loyer charges comprises</strong> =
+          <code>loyer_mensuel_hors_charges_en_euros + COALESCE(charges_mensuelles_en_euros, 0)</code
+          >. Pour le parc ancien pré-1977 (<code>financement = 'autre'</code>), ajouter la colonne
+          libre <code>est_conventionne_apl</code> (<code>oui</code>/<code>non</code>) si besoin pour
+          le SLS.
+        </li>
+      </ul>
+      <h2 id="exemples-de-colonnes-libres">Exemples de colonnes libres</h2>
+      <ul>
+        <li>
+          <strong>Adresse &amp; réglementaire</strong> : <code>complement_adresse</code> (porte,
+          appartement), <code>date_permis_construire</code> (critère légal exact amiante),
+          <code>est_conventionne_apl</code>, <code>est_en_copropriete</code>,
+          <code>est_en_zone_anru</code>, <code>date_livraison</code>
+        </li>
+        <li>
+          <strong>Descriptif &amp; énergie</strong> : <code>typologie</code> (<code>T3bis</code>,
+          <code>Duplex</code>), <code>surface_utile_en_m2</code>,
+          <code>surface_corrigee_en_m2</code>, <code>est_pmr</code>, <code>est_senior</code>,
+          <code>adaptation_handicap</code>,
+          <code>chauffage</code> (<code>collectif</code>/<code>individuel</code>),
+          <code>est_avec_ascenseur</code>, <code>classe_ges</code>
+        </li>
+        <li>
+          <strong>Équipe</strong> : <code>email_charge_gestion_locative</code>,
+          <code>email_charge_commercialisation</code>, <code>email_charge_proximite</code>
+        </li>
+      </ul>
+      <div style="display: flex; justify-content: space-between; margin-top: 50px">
+        <p>← <a href="../../02-core-data-hlm/02-socle.html">Socle normatif</a></p>
+        <p><a href="../../02-core-data-hlm/04-baux.html">core.baux.csv</a> →</p>
+      </div>
+    </article>
+    <script src="https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist/medium-zoom.min.js"></script>
+    <script>
+      mediumZoom('[data-zoomable]', { background: '#fff', margin: 24 })
+    </script>
+  </body>
+</html>

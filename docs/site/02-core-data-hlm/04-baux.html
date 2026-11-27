@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>core.travaux.csv · PIERRE</title>
+    <title>core.baux.csv · PIERRE</title>
     <link rel="icon" href="../../assets/favicon.ico" />
     <link
       rel="stylesheet"
@@ -406,210 +406,270 @@ green     #859900
   </head>
   <body>
     <article class="article">
-      <h5 id="pierreindexmd--core-data-hlmindexmd--travaux">
+      <h5 id="pierreindexmd--core-data-hlmindexmd--baux">
         <a href="../../index.html">PIERRE</a> ∕
-        <a href="../../02-core-data-hlm/index.html">CORE DATA HLM</a> ∕ TRAVAUX
+        <a href="../../02-core-data-hlm/index.html">CORE DATA HLM</a> ∕ BAUX
       </h5>
-      <h1 id="coretravauxcsv">core.travaux.csv</h1>
+      <h1 id="corebauxcsv">core.baux.csv</h1>
       <blockquote class="alert">
         <p><strong>Note</strong></p>
-        <p>work-in-progress(2026-11-01) — Réflexion en cours</p>
-      </blockquote>
-      <blockquote class="alert">
-        <p><strong>Note</strong></p>
-        <p>
-          Il faut disposer d'une date de fin « crédible » pour - par exemple - suivre la
-          satisfaction des locataires après les interventions des prestataires.
-        </p>
+        <p>v1.0.0-beta2</p>
       </blockquote>
       <h2 id="objectif">Objectif</h2>
       <p>
-        Lister <strong>100 % des bons de commande de travaux</strong> émis sur le
-        <strong>patrimoine actuellement en gestion</strong>, au niveau <strong>lot</strong>,
-        <strong>bâtiment</strong> ou <strong>site</strong> (parties communes, résidence). Cas
-        d'usage : pilotage vacance et relocation, suivi de l'entretien courant, recouvrement via
-        <code>id_travaux</code> dans
-        <a href="../../02-core-data-hlm/04-comptes-locataires.html"
-          ><code>core.comptes_locataires</code></a
-        >.
+        Pivot central du référentiel : exposer tous les
+        <strong>baux et dossiers locataires</strong> (identité, coordonnées et jalons contractuels
+        d’entrée et de sortie).
       </p>
-      <p>Le fichier est nommé <code>core.travaux.csv</code>.</p>
-      <h2 id="nature-du-fichier--historique-complet-de-bons-de-commande">
-        Nature du fichier : historique complet de bons de commande
-      </h2>
-      <p>
-        Chaque export est une photographie datée par <code>date_extraction</code> portant l'<strong
-          >historique complet</strong
-        >
-        des bons de commande du périmètre.
-      </p>
-      <p>
-        <strong>Fraîcheur des données</strong> : un <strong>export quotidien</strong> est
-        recommandée pour que l'avancement des chantiers et le pilotage des travaux de relocation
-        reflètent la réalité opérationnelle.
-      </p>
-      <p><strong>Périmètre recommandé</strong> :</p>
       <ul>
         <li>
-          <strong>Patrimoine actuellement en gestion</strong> : chaque bon porte les clés
-          patrimoniales du socle (<code>id_lot</code>, <code>id_site</code>, etc.) — immuables dans
-          le temps, jointure garantie.
+          <strong>Clé primaire</strong> : <strong><code>id_locataire</code></strong> (<code
+            >NOT NULL</code
+          >, unique) — <code>1 ligne = 1 bail / dossier locataire</code>.
         </li>
         <li>
-          <strong>Historique complet</strong> : tous les bons de commande non annulés du patrimoine
-          actuellement en gestion.
+          <strong>Périmètre</strong> :
+          <strong>100 % des baux contractualisés dans le SI</strong> (actifs, en préavis, OSDT,
+          futurs signés et terminés).
         </li>
-        <li>
-          <strong>Familles couvertes</strong> : entretien courant et relocation, distinguées par
-          <code>contexte</code> — à l'exclusion de la
-          <strong>réhabilitation globale de programme</strong>, qui relève d'une autre nature de
-          travaux.
-        </li>
+        <li><strong>Fraîcheur recommandée</strong> : <strong>export quotidien</strong>.</li>
       </ul>
-      <h2 id="entité-logique">Entité logique</h2>
-      <p>
-        Une ligne = un <strong>bon de commande</strong>, identifié de façon unique et stable par
-        <code>id_travaux</code>.
-      </p>
       <h2 id="colonnes-normatives">Colonnes normatives</h2>
       <p>
-        <code>core.travaux</code> reprend l'intégralité du
-        <a href="../../02-core-data-hlm/02-socle.html">socle normatif partagé</a> et y ajoute les
-        colonnes obligatoires ci-dessous. Toutes doivent figurer dans l'export ; leurs valeurs
-        peuvent être <code>null</code> lorsque le champ n'est pas applicable.
+        En plus des 11 colonnes du
+        <a href="../../02-core-data-hlm/02-socle.html#a-socle-patrimonial-et-temporel-11-colonnes"
+          >socle patrimonial</a
+        >
+        (<strong><code>id_lot</code> <code>NOT NULL</code> = lot principal du bail</strong>),
+        ajouter les <strong>16 colonnes</strong> ci-dessous :
       </p>
       <div class="typeset-scroll">
         <table>
           <thead>
             <tr>
               <th>Champ</th>
-              <th>Définition canonique</th>
+              <th>Type</th>
+              <th align="center">Nullable</th>
+              <th>Définition</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><code>id_travaux</code></td>
+              <td><code>id_locataire</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Identifiant unique et stable du bon de commande dans le SI bailleur (ex.
-                <code>34567</code>)
+                <strong>Clé primaire</strong> : identifiant unique et stable du bail / dossier
+                locataire.
               </td>
             </tr>
             <tr>
-              <td><code>id_reclamation</code></td>
+              <td><code>id_client</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Jointure <strong>optionnelle</strong> vers <code>core.reclamations</code> ;
-                <code>null</code> si non applicable
+                Identifiant de la personne physique ou morale titulaire principale (<code
+                  >1 id_client → N id_locataire</code
+                >).
               </td>
             </tr>
             <tr>
-              <td><code>contexte</code></td>
+              <td><code>id_candidature</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Famille métier du bon de commande. Trois valeurs sont autorisées :
-                <code>entretien_courant</code>, <code>relocation</code> et
-                <code>rehabilitation</code>
+                Clé optionnelle vers
+                <a href="../../02-core-data-hlm/07-candidatures.html"
+                  ><code>core.candidatures.csv</code></a
+                >
+                ayant abouti à ce bail ; <code>null</code> si indisponible.
               </td>
             </tr>
             <tr>
-              <td><code>type</code></td>
+              <td><code>type_titulaire</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Corps d'état ou nature commandée (ex. <code>PLO</code>, <code>AMI</code>,
-                <code>TCE</code>) ;
-                <strong>le diagnostic amiante doit impérativement valoir <code>AMI</code></strong>
+                <code>personne_physique</code> ou <code>personne_morale</code> (IML, association,
+                CCAS — exclut les personnes morales du SLS/OPS individuel).
               </td>
             </tr>
             <tr>
-              <td><code>montant_en_euros</code></td>
-              <td>Montant du bon de commande</td>
-            </tr>
-            <tr>
-              <td><code>prestataire</code></td>
-              <td>Raison sociale du prestataire (ex. <code>expertam</code>)</td>
-            </tr>
-            <tr>
-              <td><code>siren_prestataire</code></td>
-              <td>Numéro SIREN/SIRET du prestataire</td>
-            </tr>
-            <tr>
-              <td><code>cree_le</code></td>
+              <td><code>nom_locataire</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Date d'émission du bon de commande — correspond à la date à laquelle il a été
-                adressé au prestataire (ex. <code>2026-10-27</code>)
+                Nom et prénom du titulaire (ex. <code>Becquerel Henri</code>). Si cotitulaires,
+                séparer par <code>|</code> (<code>Becquerel Henri | Curie Marie</code>).
               </td>
             </tr>
             <tr>
-              <td><code>debut_theorique</code></td>
+              <td><code>email_locataire</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>Courriel principal en minuscules ; <code>null</code> si indisponible.</td>
+            </tr>
+            <tr>
+              <td><code>telephone_locataire</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Date inscrite sur le bon de commande à laquelle les travaux doivent théoriquement
-                débuter (ex. <code>2026-10-27</code>)
+                Téléphone mobile principal (E.164, ex. <code>+33611563959</code>) ;
+                <code>null</code> si indisponible.
               </td>
             </tr>
             <tr>
-              <td><code>fin_theorique</code></td>
+              <td><code>numero_allocataire_caf</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Date inscrite sur le bon de commande à laquelle les travaux doivent théoriquement se
-                terminer (ex. <code>2026-10-27</code>)
+                Numéro d’allocataire CAF ; <code>null</code> si absent ou inconnu.
+                <em>(Ne prouve pas la perception d’APL : voir <code>comptes</code>.)</em>
               </td>
             </tr>
             <tr>
-              <td><code>debut_reel</code></td>
+              <td><code>numero_demande_sne</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Date à laquelle les travaux ont réellement commencé ; <code>null</code> si non
-                fiable ou indisponible
+                Numéro unique d’enregistrement SNE (NUD/NUR) à l’origine du bail ;
+                <code>null</code> si indisponible.
               </td>
             </tr>
             <tr>
-              <td><code>fin_reelle</code></td>
+              <td><code>signature_bail</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Date à laquelle les travaux se sont réellement terminés ; <code>null</code> si non
-                fiable ou indisponible
+                Date ISO (<code>YYYY-MM-DD</code>) de signature du contrat de bail ;
+                <code>null</code> si inconnue.
               </td>
             </tr>
             <tr>
-              <td><code>prestations_realisees</code></td>
+              <td><code>debut_bail</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Liste textuelle des prestations attendues ; <code>null</code> si non disponible
+                Date ISO (<code>YYYY-MM-DD</code>) de prise d’effet du bail / début de quittancement
+                (peut être future si signé à l’avance).
+              </td>
+            </tr>
+            <tr>
+              <td><code>etat_des_lieux_entrant</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Date ISO (<code>YYYY-MM-DD</code>) prévue ou effective de l’état des lieux entrant.
+              </td>
+            </tr>
+            <tr>
+              <td><code>date_conge</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Date ISO (<code>YYYY-MM-DD</code>) de réception du congé ou notification de
+                résiliation ; <code>null</code> si aucun départ annoncé.
+              </td>
+            </tr>
+            <tr>
+              <td><code>pre_etat_des_lieux_sortant</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>Date ISO (<code>YYYY-MM-DD</code>) prévue ou effective de la visite-conseil.</td>
+            </tr>
+            <tr>
+              <td><code>etat_des_lieux_sortant</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Date ISO (<code>YYYY-MM-DD</code>) prévue ou effective de l’état des lieux sortant.
+              </td>
+            </tr>
+            <tr>
+              <td><code>fin_bail</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Date ISO (<code>YYYY-MM-DD</code>) de fin de bail / fin de quittancement (prévue si
+                préavis, effective si parti).
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <h2 id="règles-métier">Règles métier</h2>
-      <p><strong>Locataire associé au bon de commande</strong></p>
-      <p>
-        Dans <code>core.travaux</code>, <code>id_locataire</code> et
-        <code>id_client</code> désignent le locataire <strong>associé au bon</strong> (souvent le
-        locataire <strong>sortant</strong> pour <code>contexte = relocation</code>).
-      </p>
-      <p><strong>Travaux sur parties communes</strong></p>
-      <p>
-        Ils sont dérivés automatiquement lorsque <code>id_lot</code> et
-        <code>id_locataire</code> sont <code>null</code>.
-      </p>
-      <p><strong>Contexte et classification</strong></p>
+      <h2 id="points-dattention-à-lextraction">Points d’attention à l’extraction</h2>
       <ul>
-        <li><code>contexte = relocation</code> → bons liés à la remise en location</li>
         <li>
-          <code>contexte = entretien_courant</code> → interventions d'entretien courant sur le parc
+          <strong>Multi-lots (logement + garage/cave)</strong> — toujours
+          <strong>une seule ligne par <code>id_locataire</code></strong
+          >, avec <code>baux.id_lot</code> égal au <strong>lot principal</strong> (<code
+            >nature_du_lot = 'logement'</code
+          >
+          en priorité). Les annexes sont reliées via <code>core.patrimoine.csv</code>.
         </li>
-        <li>Ne pas mélanger avec réhabilitation globale (autre nature)</li>
+        <li>
+          <strong>Coexistence sortant + futur entrant</strong> — pendant un préavis, le bail sortant
+          et le futur bail signé (<code>debut_bail &gt; date_extraction</code>) coexistent sur le
+          même <code>id_lot</code>, sans jamais écraser le sortant.
+        </li>
+        <li>
+          <strong>Maintien dans les lieux (OSDT)</strong> — un bail résilié (<code
+            >fin_bail &lt; date_extraction</code
+          >) dont <code>patrimoine.id_locataire = baux.id_locataire</code> signale un occupant
+          encore physiquement présent.
+        </li>
+        <li>
+          <strong>Retrait de congé</strong> — si le locataire annule son congé,
+          <code>date_conge</code> et <code>fin_bail</code> repassent à <code>null</code>.
+        </li>
+        <li>
+          <strong>CAF ≠ APL</strong> — <code>numero_allocataire_caf</code> n’atteste pas le
+          versement d’une APL (seule une écriture récente <code>categorie = 'caf_apl'</code> dans
+          <code>core.comptes.csv</code> fait foi).
+        </li>
       </ul>
-      <p><strong>Prestations</strong></p>
-      <p>
-        <code>prestations_realisees</code> est un texte libre. Si plusieurs prestations, les
-        concaténer
-        <strong
-          >uniquement avec le caractère <code>U+2063</code> (INVISIBLE SEPARATOR) comme séparateur
-          normatif</strong
-        >
-        — un séparateur Unicode invisible qui évite toute collision avec le texte des prestations.
-      </p>
       <h2 id="exemples-de-colonnes-libres">Exemples de colonnes libres</h2>
-      <p>
-        Le bailleur est libre d'ajouter toutes autres colonnes pour ses besoins métier — ex. numéro
-        de chantier, code budget, codes analytiques, etc.
-      </p>
+      <ul>
+        <li>
+          <code>motif_fin_bail</code> : libellé ERP du motif de sortie (<code>Congé locataire</code
+          >, <code>Mutation interne</code>, <code>Transfert de bail</code>, <code>Décès</code>,
+          <code>Expulsion</code>, <code>Vente au locataire</code>…)
+        </li>
+        <li>
+          <code>fin_assurance</code> : date ISO (<code>YYYY-MM-DD</code>) d’expiration de
+          l’attestation d’assurance habitation connue dans le SI
+        </li>
+        <li>
+          <code>adresse_correspondance</code> : adresse de réexpédition d’un ex-locataire ou adresse
+          de tutelle/curatelle
+        </li>
+        <li>
+          <code>protection_juridique</code> : <code>tutelle</code>, <code>curatelle</code>,
+          <code>sauvegarde_justice</code>, <code>habilitation_familiale</code>
+        </li>
+        <li>
+          <code>stade_contentieux</code> : <code>amiable</code>, <code>commandement</code>,
+          <code>assignation</code>, <code>jugement</code>, <code>expulsion</code>,
+          <code>protocole_borloo</code>, <code>surendettement_bdf</code>
+        </li>
+        <li><code>est_assurance_pour_compte</code> : <code>oui</code> ou <code>non</code></li>
+        <li>
+          <code>email_cotitulaire</code>, <code>telephone_cotitulaire</code> : coordonnées dédiées
+          du cotitulaire si séparées dans l’ERP
+        </li>
+        <li><code>est_visite_conseil_refusee</code> : <code>oui</code> ou <code>non</code></li>
+        <li>
+          <code>date_enregistrement_conge</code> : date ISO (<code>YYYY-MM-DD</code>) de saisie du
+          congé dans l’ERP
+        </li>
+        <li>
+          <code>mode_de_paiement</code> : <code>prelevement</code>, <code>virement</code>,
+          <code>cheque</code>, <code>especes</code>, <code>carte</code>
+        </li>
+      </ul>
       <div style="display: flex; justify-content: space-between; margin-top: 50px">
-        <p>←<a href="../../02-core-data-hlm/05-reclamations.html">core.reclamations.csv</a></p>
+        <p>← <a href="../../02-core-data-hlm/03-patrimoine.html">core.patrimoine.csv</a></p>
+        <p><a href="../../02-core-data-hlm/05-comptes.html">core.comptes.csv</a> →</p>
       </div>
     </article>
     <script src="https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist/medium-zoom.min.js"></script>

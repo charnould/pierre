@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>core.reclamations.csv · PIERRE</title>
+    <title>core.candidatures.csv · PIERRE</title>
     <link rel="icon" href="../../assets/favicon.ico" />
     <link
       rel="stylesheet"
@@ -406,212 +406,259 @@ green     #859900
   </head>
   <body>
     <article class="article">
-      <h5 id="pierreindexmd--core-data-hlmindexmd--reclamations">
+      <h5 id="pierreindexmd--core-data-hlmindexmd--candidatures">
         <a href="../../index.html">PIERRE</a> ∕
-        <a href="../../02-core-data-hlm/index.html">CORE DATA HLM</a> ∕ RECLAMATIONS
+        <a href="../../02-core-data-hlm/index.html">CORE DATA HLM</a> ∕ CANDIDATURES
       </h5>
-      <h1 id="corereclamationscsv">core.reclamations.csv</h1>
+      <h1 id="corecandidaturescsv">core.candidatures.csv</h1>
       <blockquote class="alert">
         <p><strong>Note</strong></p>
-        <p>work-in-progress (2026-11-01) — Réflexion en cours</p>
+        <p>v1.0.0-beta2</p>
       </blockquote>
       <h2 id="objectif">Objectif</h2>
       <p>
-        Exposer <strong>toutes les affaires relation-client</strong> (réclamations, demandes,
-        tickets…) pour une <strong>vue intégrale</strong> de la relation locataire.
+        Exposer toutes les <strong>candidatures et propositions de logement</strong> émises sur le
+        patrimoine : gestion en flux par contingent, visites, refus, passage en CALEOL et pilotage
+        des rotations.
       </p>
-      <p>Le fichier est nommé <code>core.reclamations.csv</code>.</p>
-      <p><strong>Périmètre recommandé</strong> :</p>
       <ul>
         <li>
-          <strong>Historique complet</strong> : toutes les réclamations depuis l’origine, sur le
-          <strong>patrimoine actuellement en gestion</strong> — permet de reconstituer 100 % des
-          affaires d’un lot, <strong>quel que soit le locataire</strong> ayant occupé le lot.
+          <strong>Clé primaire</strong> : <strong><code>id_candidature</code></strong> (<code
+            >NOT NULL</code
+          >, unique) — <code>1 ligne = 1 proposition d’un demandeur sur un logement donné</code>.
         </li>
         <li>
-          <strong>Affaires orientées client</strong> : uniquement les dossiers adressés aux
-          locataires (ou candidats).
+          <strong>Périmètre</strong> : <strong>100 % des candidatures</strong> ayant eu lieu sur le
+          patrimoine en cours de gestion.
+        </li>
+        <li><strong>Fraîcheur recommandée</strong> : <strong>export quotidien</strong>.</li>
+        <li>
+          <strong>Autonome vis-à-vis de <code>core.baux.csv</code></strong> : aucune colonne
+          <code>id_locataire</code>, <code>id_client</code> ni <code>signature_bail</code> ici (dès
+          la signature du bail, la ligne correspondante est créée dans
+          <a href="../../02-core-data-hlm/04-baux.html"><code>core.baux.csv</code></a> avec
+          <code>id_candidature</code>).
         </li>
       </ul>
-      <p>
-        <strong>Fraîcheur des données</strong> : une <strong>mise à jour horaire</strong> de ce
-        fichier est recommandée — cas d’usage typique : routine de
-        <strong>pré-prise de poste d’astreinte</strong> (vue à jour des affaires en cours,
-        changements de statut, derniers événements).
-      </p>
-      <h2 id="entité-logique">Entité logique</h2>
-      <p>
-        Une ligne = une <strong>réclamation</strong> (affaire, dossier, ticket…), identifiée de
-        façon unique et stable par <code>id_reclamation</code>.
-      </p>
       <h2 id="colonnes-normatives">Colonnes normatives</h2>
       <p>
-        <code>core.reclamations.csv</code> reprend l’intégralité du
-        <a href="../../02-core-data-hlm/02-socle.html">socle normatif partagé</a> et y ajoute les
-        colonnes spécifiques ci-dessous. Toutes doivent figurer dans l’export ; leurs valeurs
-        peuvent être <code>null</code> lorsque le champ n’est pas applicable.
+        En plus des 11 colonnes du
+        <a href="../../02-core-data-hlm/02-socle.html#a-socle-patrimonial-et-temporel-11-colonnes"
+          >socle patrimonial</a
+        >
+        (<code>id_lot</code> <code>NOT NULL</code>), ajouter les
+        <strong>19 colonnes</strong> ci-dessous :
       </p>
       <div class="typeset-scroll">
         <table>
           <thead>
             <tr>
               <th>Champ</th>
-              <th>Historisation auto.</th>
-              <th>Définition canonique</th>
+              <th>Type</th>
+              <th align="center">Nullable</th>
+              <th>Définition</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><code>id_reclamation</code></td>
-              <td>non</td>
+              <td><code>id_candidature</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Identifiant unique et stable de l’affaire dans le SI bailleur (ex.
-                <code>677885</code>)
+                <strong>Clé primaire</strong> : identifiant unique et stable de la proposition sur
+                ce lot (ex. <code>PROP-2026-04128</code>).
               </td>
             </tr>
             <tr>
-              <td><code>message</code></td>
-              <td>non</td>
-              <td>Contenu intégral du message initial de l’affaire</td>
-            </tr>
-            <tr>
-              <td><code>ids_locataires_concernes</code></td>
-              <td>non</td>
+              <td><code>numero_demande_sne</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Liste des <code>id_locataire</code> ayant eu un lien avec l’affaire sur le lot,
-                séparés par des virgules (ex. <code>00021048207, 00021048412</code>) ;
-                <code>null</code> si non applicable
+                Numéro unique d’enregistrement SNE (NUD/NUR) du demandeur — relie les propositions
+                multiples d’un même ménage.
               </td>
             </tr>
             <tr>
-              <td><code>dernier_evenement_le</code></td>
-              <td>oui</td>
+              <td><code>contingent</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Date du dernier événement enregistré sur l’affaire ; idéalement une date ISO 8601
-                avec l'horaire précise
+                Contingent / réservataire : <code>prefecture</code>, <code>fonctionnaires</code>,
+                <code>action_logement</code>, <code>collectivite</code>, <code>bailleur</code>,
+                <code>autre</code> ; <code>null</code> si inconnu.
               </td>
             </tr>
             <tr>
-              <td><code>dernier_evenement_type</code></td>
-              <td>oui</td>
-              <td>Type du dernier événement (ex. <code>Pièce jointe</code>)</td>
+              <td><code>nom_candidat</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
+              <td>Nom et prénom du demandeur (ex. <code>Becquerel Henri</code>).</td>
             </tr>
             <tr>
-              <td><code>dernier_evenement_contenu</code></td>
-              <td>oui</td>
-              <td>Contenu ou extrait du dernier événement</td>
+              <td><code>email_candidat</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>Courriel du demandeur en minuscules ; <code>null</code> si indisponible.</td>
             </tr>
             <tr>
-              <td><code>email_collaborateur_en_charge</code></td>
-              <td>oui</td>
+              <td><code>telephone_candidat</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Collaborateur nominativement en charge : <strong>email professionnel</strong> en
-                minuscules (ex. <code>collaborateur@bailleur.fr</code>). Cellule vide si l'annuaire
-                n'en fournit pas. Cette adresse est la clé d'une notification ; la colonne ne
-                déclenche rien par elle-même.
+                Téléphone mobile du demandeur (E.164, ex. <code>+33621835027</code>) ;
+                <code>null</code> si indisponible.
               </td>
             </tr>
             <tr>
-              <td><code>unite_organisationnelle_en_charge_hierarchie</code></td>
-              <td>oui</td>
+              <td><code>cree_le</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Unités en charge, de la plus générale à la plus précise (ex.
-                <code>direction_relation_client &gt; service_proximite &gt; agence_5_mansart</code>)
+                Date ISO (<code>YYYY-MM-DD</code>) de création ou d’envoi de la proposition au
+                candidat.
+              </td>
+            </tr>
+            <tr>
+              <td><code>expire_le</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Date ISO (<code>YYYY-MM-DD</code>) limite de validité de la proposition ;
+                <code>null</code> si sans échéance.
+              </td>
+            </tr>
+            <tr>
+              <td><code>visite_programmee_le</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>Date ISO (<code>YYYY-MM-DD</code>) prévue pour la visite du logement.</td>
+            </tr>
+            <tr>
+              <td><code>visite_realisee_le</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>Date ISO (<code>YYYY-MM-DD</code>) effective de réalisation de la visite.</td>
+            </tr>
+            <tr>
+              <td><code>accepte_par_candidat_le</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>Date ISO (<code>YYYY-MM-DD</code>) d’acceptation du logement par le candidat.</td>
+            </tr>
+            <tr>
+              <td><code>refuse_par_candidat_le</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>Date ISO (<code>YYYY-MM-DD</code>) de refus ou de désistement du candidat.</td>
+            </tr>
+            <tr>
+              <td><code>motifs_refus</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Motif(s) structuré(s) du refus séparés par <code>|</code> (<code>loyer</code>,
+                <code>configuration</code>, <code>insecurite</code>, <code>sante</code>,
+                <code>scolarite</code>, <code>emploi</code>, <code>autre</code>).
+              </td>
+            </tr>
+            <tr>
+              <td><code>commentaire_refus</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>Commentaire libre précisant le refus ou le désistement.</td>
+            </tr>
+            <tr>
+              <td><code>inscrit_caleol_le</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Date ISO (<code>YYYY-MM-DD</code>) d’inscription du dossier à l’ordre du jour
+                CALEOL.
+              </td>
+            </tr>
+            <tr>
+              <td><code>caleol_le</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>Date ISO (<code>YYYY-MM-DD</code>) prévue ou tenue de la commission CALEOL.</td>
+            </tr>
+            <tr>
+              <td><code>rang_caleol</code></td>
+              <td><code>INTEGER</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Rang de classement prononcé par la CALEOL (<code>1</code>, <code>2</code>,
+                <code>3</code>…) ; <code>null</code> si non classé.
+              </td>
+            </tr>
+            <tr>
+              <td><code>accepte_caleol_le</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Date ISO (<code>YYYY-MM-DD</code>) d’attribution favorable prononcée par la CALEOL.
+              </td>
+            </tr>
+            <tr>
+              <td><code>rejete_caleol_le</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Date ISO (<code>YYYY-MM-DD</code>) de non-attribution ou de rejet par la CALEOL.
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <h2 id="historisation-par-pierre-réflexion-en-cours">
-        Historisation par PIERRE (réflexion en cours)
-      </h2>
-      <blockquote class="alert">
-        <p><strong>Note</strong></p>
-        <p>
-          <strong>Le problème</strong> : le SI bailleur ne livre qu'une photo instantanée (datée par
-          <code>date_extraction</code>), sans mémoire des changements opérationnels.
-        </p>
-        <p>
-          <strong>La solution PIERRE</strong> : à chaque import (idéalement horaire), PIERRE diffe
-          ligne à ligne (clé <code>id_reclamation</code>) l'export courant contre le précédent. Deux
-          régimes selon la colonne :
-        </p>
-        <ul>
-          <li>
-            <strong>colonnes historisées</strong> → toute variation de valeur devient un événement
-            de progression, empilé dans le temps pour reconstituer la trajectoire de l'affaire ;
-          </li>
-          <li>
-            <strong>colonnes non historisées</strong> → simple snapshot : seule la dernière valeur
-            connue est gardée, sans trace des changements passés.
-          </li>
-        </ul>
-        <p>
-          Les 5 colonnes historisées : <code>dernier_evenement_le</code>,
-          <code>dernier_evenement_type</code>, <code>dernier_evenement_contenu</code>,
-          <code>email_collaborateur_en_charge</code>,
-          <code>unite_organisationnelle_en_charge_hierarchie</code>.
-        </p>
-        <p>
-          <strong>Pourquoi c'est stratégique</strong> : ce mécanisme (automatique, sans action du
-          bailleur) rend ce fichier unique dans PIERRE et permet de constuire le « cycle de vie »
-          d'une réclamation.
-        </p>
-      </blockquote>
+      <h2 id="points-dattention-à-lextraction">Points d’attention à l’extraction</h2>
+      <ul>
+        <li>
+          <strong>Un ménage, plusieurs propositions</strong> — un même demandeur
+          (<code>numero_demande_sne</code>) peut apparaître sur plusieurs lignes s’il reçoit
+          plusieurs propositions sur différents logements.
+        </li>
+        <li>
+          <strong>Désistement post-CALEOL</strong> — une même ligne peut légitimement porter
+          <code>accepte_par_candidat_le</code> (ou <code>accepte_caleol_le</code>)
+          <strong>et</strong> <code>refuse_par_candidat_le</code> en cas de désistement ultérieur.
+          En revanche, <code>accepte_caleol_le</code> et <code>rejete_caleol_le</code> sont
+          mutuellement exclusifs.
+        </li>
+        <li>
+          <strong>Rangs multiples en CALEOL</strong> — lorsque les rangs <code>1</code>,
+          <code>2</code> et <code>3</code> portent tous <code>accepte_caleol_le</code> (sous réserve
+          de refus du précédent), renseigner <code>rang_caleol</code> permet d’identifier
+          l’attributaire actif sans ambiguïté.
+        </li>
+      </ul>
       <h2 id="exemples-de-colonnes-libres">Exemples de colonnes libres</h2>
-      <blockquote>
-        <p>
-          Ces colonnes ne sont pas obligatoires, il s'agit de suggestions pour enrichir
-          <code>core.reclamations.csv</code>.
-        </p>
-      </blockquote>
-      <p><strong>Taxonomie / Qualification</strong></p>
       <ul>
         <li>
-          <code>qualification_hierarchie</code> : Qualification de l'affaire, du plus général au
-          plus précis (ex. <code>technique &gt; plomberie &gt; fuite_de_lavabo</code>)
-        </li>
-      </ul>
-      <blockquote>
-        <p>
-          Lorsque vous utilisez PIERRE, nous ne recommandons pas d'ajouter ces notions de
-          <code>qualification</code>. En effet, PIERRE utilise
-          <a href="../../03-core-models-hlm/CARL.html">CARL</a> pour qualifier finement les
-          réclamations. Dans ce cas, <strong>aucune colonne</strong> ne peut être nommée
-          <code>domaine</code>, <code>sous_domaine</code>, <code>motif</code>,
-          <code>integrite_physique</code>, <code>lieu</code>,
-          <code>obligation_reglementaire</code> et <code>ton</code>.
-        </p>
-      </blockquote>
-      <p><strong>État et traitement</strong></p>
-      <ul>
-        <li>
-          <code>vu_par_bailleur</code> : L'affaire a-t-elle été vue par le bailleur ? (ex.
-          <code>oui</code>, <code>non</code>)
+          <code>email_collaborateur_createur</code> : email professionnel (minuscules) du
+          gestionnaire ayant créé la proposition
         </li>
         <li>
-          <code>cree_le</code> : Date et heure de création de l'affaire (ex.
-          <code>2026-06-15T14:30:00</code>)
+          <code>situation_familiale</code> : <code>seul</code>, <code>couple</code>,
+          <code>monoparental</code>, <code>famille</code>
+        </li>
+        <li><code>nombre_personnes_foyer</code>, <code>nombre_enfants</code> : entiers</li>
+        <li>
+          <code>revenus_mensuels_en_euros</code> : montant mensuel déclaré (décimale <code>.</code>)
         </li>
         <li>
-          <code>cloture_le</code> : Date et heure de clôture (ex. <code>2026-06-15T14:30:00</code>)
-          ; <code>null</code> si affaire ouverte
+          <code>priorite_attribution</code> : <code>dalo</code>, <code>accord_collectif</code>,
+          <code>relogement_anru</code>, <code>mutation</code>, <code>standard</code>
         </li>
         <li>
-          <code>canal_contact</code> : Canal d'origine (ex. <code>appel entrant</code>,
-          <code>courrier simple</code>, <code>agence virtuelle</code>)
+          <code>motif_priorite</code> : <code>mal_loge</code>, <code>suroccupation</code>,
+          <code>violences_conjugales</code>, <code>handicap</code>
         </li>
-      </ul>
-      <p><strong>Contexte spatial et métier</strong></p>
-      <ul>
-        <li>
-          <code>perimetre</code> : Portée spatiale de l'affaire (ex. <code>logement</code>,
-          <code>batiment</code>, <code>site</code>)
-        </li>
+        <li><code>est_mobilite_professionnelle</code> : <code>oui</code> ou <code>non</code></li>
+        <li><code>score_cotation</code> : score numérique issu de la grille de cotation</li>
       </ul>
       <div style="display: flex; justify-content: space-between; margin-top: 50px">
-        <p>←<a href="../../02-core-data-hlm/03-lots-locatifs.html">core.lots_locatifs.csv</a></p>
-        <p><a href="../../02-core-data-hlm/06-candidats.html">core.candidats.csv</a>→</p>
+        <p>← <a href="../../02-core-data-hlm/06-reclamations.html">core.reclamations.csv</a></p>
+        <p><a href="../../02-core-data-hlm/08-travaux.html">core.travaux.csv</a> →</p>
       </div>
     </article>
     <script src="https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist/medium-zoom.min.js"></script>

@@ -62,6 +62,7 @@
   "senderEmail": "loyer@dribble.football",
   "schedule": {
     "defaultInstallments": 6,
+    "allowedDays": [1, 5, 9],
     "maxEffortPercent": 35,
     "minDailyRemainderEuros": 15,
     "confirmAfterInstallments": {

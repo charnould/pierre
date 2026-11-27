@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>core.lots_locatifs.csv · PIERRE</title>
+    <title>core.travaux.csv · PIERRE</title>
     <link rel="icon" href="../../assets/favicon.ico" />
     <link
       rel="stylesheet"
@@ -406,219 +406,326 @@ green     #859900
   </head>
   <body>
     <article class="article">
-      <h5 id="pierreindexmd--core-data-hlmindexmd--lotslocatifs">
+      <h5 id="pierreindexmd--core-data-hlmindexmd--travaux">
         <a href="../../index.html">PIERRE</a> ∕
-        <a href="../../02-core-data-hlm/index.html">CORE DATA HLM</a> ∕ LOTS_LOCATIFS
+        <a href="../../02-core-data-hlm/index.html">CORE DATA HLM</a> ∕ TRAVAUX
       </h5>
-      <h1 id="corelotslocatifscsv">core.lots_locatifs.csv</h1>
+      <h1 id="coretravauxcsv">core.travaux.csv</h1>
       <blockquote class="alert">
         <p><strong>Note</strong></p>
-        <p>v1.0.0-beta (2026-11-01)</p>
+        <p>v1.0.0-beta2</p>
       </blockquote>
       <h2 id="objectif">Objectif</h2>
       <p>
-        Décrire le patrimoine locatif <strong>et</strong> l’état courant d’occupation de chaque lot
-        (vacance, assurance habitation, coordonnées du locataire en place) à l’instant T.
+        Lister <strong>100 % des bons de commande de travaux et diagnostics</strong> émis sur le
+        patrimoine actuellement en gestion (niveau lot, entrée, bâtiment ou site) : travaux de
+        relocation, entretien courant, diagnostics obligatoires, suivi prestataires et réparations
+        locatives récupérables via
+        <a href="../../02-core-data-hlm/05-comptes.html"><code>core.comptes.csv</code></a
+        >.
       </p>
-      <p>Le fichier doit être nommé <code>core.lots_locatifs.csv</code>.</p>
-      <h2 id="un-rôle-dual--patrimoine--occupation">Un rôle dual : patrimoine + occupation</h2>
-      <p>
-        <code>lots_locatifs</code> fusionne <strong>patrimoine + occupation</strong> en un seul
-        export : chaque lot porte ses caractéristiques statiques et son état dynamique, ce qui
-        élimine les jointures pour la plupart des cas d'usage.
-      </p>
-      <p>
-        <strong>Fraîcheur des données</strong> : un <strong>export quotidien</strong> de ce fichier
-        est recommandé pour que la vacance et les coordonnées du locataire reflètent la réalité
-        opérationnelle. Le champ <code>date_extraction</code> (socle partagé) ancre l'instant T de
-        cette photographie.
-      </p>
-      <h2 id="entité-logique">Entité logique</h2>
-      <p>
-        Une ligne = un <strong>lot</strong> (logement, garage, commerce…) — la granularité de
-        gestion locative.<br />
-        Le bailleur choisit son périmètre : tout le parc ou un sous-ensemble (par type,
-        localisation, statut, etc.).
-      </p>
+      <ul>
+        <li>
+          <strong>Clé primaire</strong> : <strong><code>id_travaux</code></strong> (<code
+            >NOT NULL</code
+          >, unique) — <code>1 ligne = 1 bon de commande</code>.
+        </li>
+        <li>
+          <strong>Périmètre</strong> : <strong>historique complet</strong> sur le patrimoine en
+          gestion, y compris les bons annulés (<code>est_annule = 'oui'</code>).
+        </li>
+        <li><strong>Fraîcheur recommandée</strong> : <strong>export quotidien</strong>.</li>
+      </ul>
       <h2 id="colonnes-normatives">Colonnes normatives</h2>
       <p>
-        <code>core.lots_locatifs.csv</code> reprend l'intégralité du
-        <strong>socle normatif partagé</strong> et y ajoute les colonnes obligatoires ci-dessous.
-        Toutes doivent figurer dans l'export ; leurs valeurs peuvent être <code>null</code> (ex. lot
-        vacant, RGPD, etc.).
+        En plus des 11 colonnes du
+        <a href="../../02-core-data-hlm/02-socle.html#a-socle-patrimonial-et-temporel-11-colonnes"
+          >socle patrimonial</a
+        >
+        (<code>id_lot</code> nullable pour les parties communes), ajouter les
+        <strong>17 colonnes</strong> ci-dessous :
       </p>
       <div class="typeset-scroll">
         <table>
           <thead>
             <tr>
               <th>Champ</th>
-              <th>Définition canonique</th>
+              <th>Type</th>
+              <th align="center">Nullable</th>
+              <th>Définition</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><code>statut</code></td>
+              <td><code>id_travaux</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Valeurs autorisées : <code>null</code>, <code>a_vendre</code>,
-                <code>a_demolir</code>, <code>a_livrer</code>
+                <strong>Clé primaire</strong> : identifiant unique et stable du bon de commande (ex.
+                <code>BDC-2026-34567</code>).
               </td>
             </tr>
             <tr>
-              <td><code>nom_locataire</code></td>
+              <td><code>id_locataire</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Nom du locataire en place (ex. <code>Becquerel</code>) ; <code>null</code> si vacant
+                Clé vers
+                <a href="../../02-core-data-hlm/04-baux.html"><code>core.baux.csv</code></a> : bail
+                sortant en <code>relocation</code>, occupant en <code>entretien_courant</code>,
+                <code>null</code> en parties communes.
               </td>
             </tr>
             <tr>
-              <td><code>email_locataire</code></td>
+              <td><code>id_reclamation</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Courriel du locataire en place (ex. <code>henri.becquerel@gmail.com</code>) ;
-                <code>null</code> si vacant
+                Jointure optionnelle vers
+                <a href="../../02-core-data-hlm/06-reclamations.html"
+                  ><code>core.reclamations.csv</code></a
+                >
+                (<code>entretien_courant</code>).
               </td>
             </tr>
             <tr>
-              <td><code>telephone_locataire</code></td>
+              <td><code>contexte</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Téléphone du locataire en place, de préférence mobile (ex.
-                <code>+33611563959</code>) ; <code>null</code> si vacant
+                Famille métier : <code>relocation</code>, <code>entretien_courant</code> ou
+                <code>rehabilitation</code>.
               </td>
             </tr>
             <tr>
-              <td><code>allocataire_caf</code></td>
-              <td>384838849030493 ou <code>null</code> ; <code>null</code> si vacant</td>
-            </tr>
-            <tr>
-              <td><code>demande_sne</code></td>
-              <td>939492939399 ou <code>null</code> ; <code>null</code> si vacant</td>
-            </tr>
-            <tr>
-              <td><code>adresse</code></td>
+              <td><code>est_annule</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Adresse du lot hors commune et code postal (ex. <code>20, rue des Pyramides</code>)
+                <code>oui</code> ou <code>non</code> (les bons annulés sont exclus des montants et
+                durées ; ne pas ajouter de colonne <code>statut</code> redondante).
               </td>
             </tr>
             <tr>
-              <td><code>debut_bail</code></td>
+              <td><code>code_corps_etat</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Date de début du quittancement (ex. <code>2026-12-12</code>) ; <code>null</code> si
-                vacant
+                Code corps d’état natif de l’ERP, format libre (numérique <code>04</code>, code
+                court <code>PLO</code>, <code>CREP</code> ou libellé <code>PLOMBERIE</code>). Voir
+                codes recommandés ci-dessous.
               </td>
             </tr>
             <tr>
-              <td><code>etat_des_lieux_entrant</code></td>
+              <td><code>libelle_corps_etat</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Date de l'état des lieux entrant du locataire (ex. <code>2026-12-12</code>) ;
-                <code>null</code> si vacant
+                Intitulé humain complet du corps d’état (ex. <code>Diagnostic amiante</code>,
+                <code>Plomberie et sanitaires</code>).
               </td>
             </tr>
             <tr>
-              <td><code>pre_etat_des_lieux_sortant</code></td>
+              <td><code>montant_ht_en_euros</code></td>
+              <td><code>REAL</code></td>
+              <td align="center">Oui</td>
               <td>
-                Date de la visite-conseil du locataire (ex. <code>2026-12-12</code>) ;
-                <code>null</code> si vacant
+                Montant <strong>HT</strong> en euros (décimale <code>.</code>,
+                <code>&gt;= 0</code> ; <code>0</code> valide sur marché forfaitaire ou GPA) ;
+                <code>null</code> si non chiffré.
               </td>
             </tr>
             <tr>
-              <td><code>etat_des_lieux_sortant</code></td>
+              <td><code>nom_prestataire</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>Raison sociale du prestataire (ex. <code>Expertam</code>).</td>
+            </tr>
+            <tr>
+              <td><code>siren_prestataire</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Date de l'état des lieux sortant du locataire (ex. <code>2026-12-12</code>) ;
-                <code>null</code> si vacant
+                Numéro SIREN (9 chiffres) ou SIRET (14 chiffres), conservé en texte (zéros en tête
+                préservés).
               </td>
             </tr>
             <tr>
-              <td><code>fin_bail</code></td>
+              <td><code>cree_le</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Non</td>
               <td>
-                Date de fin du quittancement (ex. <code>2026-12-12</code>) ; <code>null</code> si
-                vacant
+                Date ISO (<code>YYYY-MM-DD</code>) d’émission ou d’envoi du bon au prestataire.
               </td>
             </tr>
             <tr>
-              <td><code>surface_en_m2</code></td>
-              <td>Surface du lot en m² ; renseignée pour tous les lots (y compris vacants)</td>
+              <td><code>debut_theorique</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Date ISO (<code>YYYY-MM-DD</code>) prévisionnelle de démarrage inscrite sur le bon.
+              </td>
             </tr>
             <tr>
-              <td><code>loyer_mensuel_avec_charges_en_euros</code></td>
+              <td><code>fin_theorique</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>Date ISO (<code>YYYY-MM-DD</code>) prévisionnelle de fin inscrite sur le bon.</td>
+            </tr>
+            <tr>
+              <td><code>debut_reel</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>Date ISO (<code>YYYY-MM-DD</code>) réelle de démarrage sur site.</td>
+            </tr>
+            <tr>
+              <td><code>fin_reelle</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
               <td>
-                Loyer mensuel en vigueur avec charges en euros ; renseigné pour tous les lots (y
-                compris vacants)
+                Date ISO (<code>YYYY-MM-DD</code>) réelle d’achèvement / réception sur site (<strong
+                  >jamais</strong
+                >
+                la date de facturation) ; <code>null</code> si non fiable.
+              </td>
+            </tr>
+            <tr>
+              <td><code>appreciation_prestataire</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Évaluation qualité : <code>satisfaisant</code>, <code>moyen</code>,
+                <code>insatisfaisant</code> ; <code>null</code> si non évalué.
+              </td>
+            </tr>
+            <tr>
+              <td><code>prestations</code></td>
+              <td><code>TEXT</code></td>
+              <td align="center">Oui</td>
+              <td>
+                Postes commandés ou réalisés ; si plusieurs postes, les séparer par
+                <code>|</code> (espace, barre verticale, espace).
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <h2 id="règles-doccupation-et-vacance">Règles d’occupation et vacance</h2>
-      <p><strong>Définition de la vacance</strong></p>
+      <h2 id="codes-recommandés-pour-les-diagnostics-et-nuisibles">
+        Codes recommandés pour les diagnostics et nuisibles
+      </h2>
       <p>
-        Seul <code>id_locataire</code> et <code>id_client</code> font foi (<code>null</code> ou
-        vide). Ne pas créer de colonne redondante du type <code>est_loue</code> ou
-        <code>vacant</code> : c'est une redondance qui risque de confondre un agent IA.
+        <strong>Aucun trigramme n’est obligatoire</strong> : conservez tels quels les codes de votre
+        ERP (codes numériques <code>04</code>, acronymes <code>PLO</code>, <code>PLB</code>,
+        <code>CREP</code>, libellés <code>PLOMBERIE</code>…) sans table de transcodage côté DSI, en
+        renseignant <code>libelle_corps_etat</code> pour l’intitulé humain.
       </p>
-      <p><strong>Conséquences (champs null lors de vacance)</strong></p>
       <p>
-        Lot vacant : les colonnes suivantes doivent être <code>null</code> : <code>id_client</code>,
-        <code>id_locataire</code>, <code>nom_locataire</code>, <code>email_locataire</code>,
-        <code>telephone_locataire</code>, <code>allocataire_caf</code>, <code>demande_sne</code>,
-        <code>debut_bail</code>, <code>etat_des_lieux_entrant</code>,
-        <code>pre_etat_des_lieux_sortant</code>, <code>etat_des_lieux_sortant</code>,
-        <code>fin_bail</code> (ou plus généralement, toute colonne pour laquelle les données sont
-        obsolètes ou inapplicables).
+        Si votre export peut directement émettre ces <strong>7 codes conventionnels</strong>, ils
+        sont reconnus nativement sans paramétrage supplémentaire pour les contrôles réglementaires
+        et sanitaires ; sinon (ou en cas de collision, ex. <code>PLB</code> utilisé pour la
+        plomberie et <code>CREP</code> pour le plomb), la correspondance se règle simplement côté
+        PIERRE :
       </p>
-      <p><strong>Exception (caractéristiques du lot restent renseignées)</strong></p>
-      <p>
-        <code>surface_en_m2</code> et <code>loyer_mensuel_avec_charges_en_euros</code> restent
-        renseignés même si le lot est vacant : ce sont les propriétés du lot lui-même, pas de
-        l'occupant actuel.
-      </p>
-      <p><strong>Précision</strong></p>
-      <p>
-        Il est entendu que si le bailleur a signé un bail avec un candidat qui prend effet dans le
-        futur (ex : dans quelques jours), alors la ligne doit contenir les identifiants de ce
-        nouveau locataire et indiquer notamment dans <code>debut_bail</code> la date de prise
-        d'effet du bail dans le futur.
-      </p>
-      <h2 id="exemples-de-colonnes-libres">Exemples de colonnes libres</h2>
-      <blockquote>
-        <p>
-          Ces colonnes ne sont pas obligatoires, il s'agit de suggestions pour enrichir
-          <code>core.lots_locatifs.csv</code>.
-        </p>
-      </blockquote>
-      <p><strong>Gestion patrimoniale</strong></p>
+      <div class="typeset-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Intervention / diagnostic</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>AMI</code></td>
+              <td>Repérage / diagnostic amiante avant travaux (immeubles avant 1997)</td>
+            </tr>
+            <tr>
+              <td><code>PLB</code></td>
+              <td>Diagnostic plomb / CREP (immeubles avant 1949)</td>
+            </tr>
+            <tr>
+              <td><code>DPE</code></td>
+              <td>Diagnostic de performance énergétique</td>
+            </tr>
+            <tr>
+              <td><code>DEL</code></td>
+              <td>
+                Diagnostic électricité (&gt; 15 ans — distinct des travaux d’électricité
+                <code>ELE</code>)
+              </td>
+            </tr>
+            <tr>
+              <td><code>DGZ</code></td>
+              <td>
+                Diagnostic gaz (&gt; 15 ans — distinct des travaux chauffage/gaz
+                <code>CHAU</code>/<code>GAZ</code>)
+              </td>
+            </tr>
+            <tr>
+              <td><code>DDT</code></td>
+              <td>
+                Pack diagnostics regroupés sur un même bon de commande (détail dans
+                <code>prestations</code> via <code>|</code>)
+              </td>
+            </tr>
+            <tr>
+              <td><code>NUI</code></td>
+              <td>Traitement anti-nuisibles (punaises de lit, blattes, rongeurs)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h2 id="points-dattention-à-lextraction">Points d’attention à l’extraction</h2>
       <ul>
-        <li><code>nature_du_lot</code> : logement, commerce, garage</li>
-        <li><code>typologie</code> : T1, T2, T3, T3bis</li>
-        <li><code>financement</code> : PLAI, PLUS, PLS, Libre</li>
         <li>
-          <code>adaptation_handicap</code> : logement labellisable HSS, logement labellisé HSS
+          <strong>Fiabilité de <code>fin_reelle</code></strong> — ne renseigner
+          <code>fin_reelle</code> que si elle correspond à la
+          <strong>date réelle de réception ou fin sur site</strong>, jamais à la date de
+          facturation. En cas de doute, laisser <code>null</code>.
         </li>
-        <li><code>chauffage</code> : collectif, individuel</li>
-        <li><code>ascenseur</code> : oui, non</li>
-        <li><code>prestataire_de_chauffage</code> : Iserba, X, Y</li>
+        <li>
+          <strong>Parties communes</strong> — détectées automatiquement lorsque
+          <code>id_lot IS NULL</code> (localisation portée par <code>id_entree</code>,
+          <code>id_batiment</code> et/ou <code>id_site</code>).
+        </li>
+        <li>
+          <strong>Prestations multiples</strong> — séparer chaque poste par <code>|</code> (ex.
+          <code
+            >Dépose mitigeur, joint et flexible | Peinture plafond séjour | Remplacement cylindre
+            serrure</code
+          >).
+        </li>
       </ul>
-      <p><strong>Gestion locative</strong></p>
+      <h2 id="exemples-de-colonnes-libres">Exemples de colonnes libres</h2>
       <ul>
-        <li><code>charge_gestion_locative</code> : email du chargé de gestion locative</li>
-        <li><code>charge_de_commercialisation</code> : email du chargé de commercialisation</li>
-        <li><code>charge_de_proximite</code> : email du chargé de proximité</li>
-        <li><code>prise_en_gestion</code> : date (ex. <code>1984-12-12</code>)</li>
-      </ul>
-      <p><strong>Caractéristiques énergétiques et environnementales</strong></p>
-      <ul>
-        <li><code>classe_consommation_energetique</code> : A, B, C, D, E, F</li>
-        <li><code>classe_emission_gaz</code> : A, B, C, D, E, F</li>
-      </ul>
-      <p><strong>Localisation et zones</strong></p>
-      <ul>
-        <li><code>quartier_prioritaire_de_la_ville_(QPV)</code> : oui, non</li>
-        <li><code>zone_anru</code> : oui, non</li>
-        <li><code>incivilite</code> : oui, non</li>
+        <li>
+          <code>email_collaborateur_createur</code> : email professionnel (minuscules) du
+          collaborateur ayant émis le bon
+        </li>
+        <li>
+          <code>urgence</code> : <code>critique</code>, <code>haute</code>, <code>normale</code>,
+          <code>planifiee</code>
+        </li>
+        <li>
+          <code>imputation</code> : <code>bailleur</code>, <code>locataire</code>,
+          <code>assurance</code>, <code>garantie_parfait_achevement</code>
+        </li>
+        <li>
+          <code>reference_marche</code>, <code>numero_chantier</code> : références marché/BPU ou
+          chantier multi-bons
+        </li>
+        <li>
+          <code>date_facturation</code> : date ISO (<code>YYYY-MM-DD</code>) de facturation
+          (distincte de <code>fin_reelle</code>)
+        </li>
+        <li>
+          <code>categorie_hierarchie</code> : classification technique hiérarchique (règle
+          <code>&gt;</code>)
+        </li>
       </ul>
       <div style="display: flex; justify-content: space-between; margin-top: 50px">
-        <p>←<a href="../../02-core-data-hlm/02-socle.html">Socle</a></p>
-        <p>
-          <a href="../../02-core-data-hlm/04-comptes-locataires.html">core.comptes_locataires.csv</a
-          >→
-        </p>
+        <p>← <a href="../../02-core-data-hlm/07-candidatures.html">core.candidatures.csv</a></p>
+        <p>&nbsp;</p>
       </div>
     </article>
     <script src="https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist/medium-zoom.min.js"></script>
