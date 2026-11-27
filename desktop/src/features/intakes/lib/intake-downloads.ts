@@ -1,3 +1,4 @@
+import { serverApi } from '@/shared/api'
 import { toast } from '@/shared/components/ui/toast'
 import type { DownloadIntakeFilePayload, ExportIntakeZipPayload } from '@/shared/types/intakes'
 import type { BinaryDownloadResult } from '@/shared/types/ipc'
@@ -22,7 +23,7 @@ async function runIntakeDownload(
 
 export function exportIntakeZipWithToast(params: ExportIntakeZipPayload): Promise<void> {
   return runIntakeDownload(
-    () => window.api?.exportIntakeZip(params),
+    () => serverApi.exportIntakeZip(params),
     'Impossible d’exporter l’archive ZIP.',
     'Archive ZIP enregistrée'
   )
@@ -30,7 +31,7 @@ export function exportIntakeZipWithToast(params: ExportIntakeZipPayload): Promis
 
 export function downloadIntakeFileWithToast(params: DownloadIntakeFilePayload): Promise<void> {
   return runIntakeDownload(
-    () => window.api?.downloadIntakeFile(params),
+    () => serverApi.downloadIntakeFile(params),
     'Impossible de télécharger le fichier.',
     'Fichier enregistré'
   )

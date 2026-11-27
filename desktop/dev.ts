@@ -2,7 +2,7 @@ import { watch } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { buildMain, buildPreloads } from './build'
+import { buildMain, buildPreloads, buildReportAssets } from './build'
 import { DEV_ASSETS } from './build-plugin'
 import index from './index.html'
 import mascot from './mascot.html'
@@ -28,6 +28,7 @@ export async function startRenderer(port = 0) {
 async function rebuildMain() {
   await buildMain({ outdir: join(DESKTOP, 'dist/main') })
   await buildPreloads({ outdir: join(DESKTOP, 'dist/preload') })
+  await buildReportAssets({ outdir: join(DESKTOP, 'dist/report') })
 }
 
 function watchSources(onChange: () => void) {

@@ -5,6 +5,7 @@ import {
   generateDocxFilename,
   generateDocxFromTemplate
 } from '@/features/workflow/lib/generate-docx'
+import { serverApi } from '@/shared/api'
 
 /**
  * Clipboard copy + Word export for workflow panels.
@@ -28,12 +29,12 @@ export function useWorkflowExport(url: string | undefined) {
       skillId: string,
       fields: { subject?: string; adresse?: string; codePostal?: string; ville?: string } = {}
     ): Promise<boolean> => {
-      if (!url || !window.api?.getSetupFile) return false
+      if (!url || !serverApi.getSetupFile) return false
       if (!skillHasDocxTemplate(skillId)) {
         console.error(`[export] No DOCX template for skill: ${skillId}`)
         return false
       }
-      const buf = await window.api.getSetupFile({ url, id: 'tickets/letter.docx' })
+      const buf = await serverApi.getSetupFile({ url, id: 'tickets/letter.docx' })
       if (!buf) {
         console.error(`[export] Failed to load template: ${skillId}`)
         return false

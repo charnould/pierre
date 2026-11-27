@@ -27,6 +27,7 @@ import {
 } from './repayment-table-columns'
 
 const STORAGE_KEY = 'pierre.repayment-table-prefs'
+const STORAGE_VERSION = 10 as const
 
 type TableLayoutPrefs = {
   columnOrder: RepaymentColumnId[]
@@ -41,7 +42,7 @@ type BucketTablePrefs = {
 }
 
 type StoredPrefs = {
-  version: 10
+  version: typeof STORAGE_VERSION
   columnValues?: ColumnValuesConfig
   buckets?: Partial<Record<RepaymentBucketId, BucketTablePrefs>>
 }
@@ -49,15 +50,18 @@ type StoredPrefs = {
 export type ColumnValuesUpdater =
   ColumnValuesConfig | ((prev: ColumnValuesConfig | undefined) => ColumnValuesConfig)
 
-function sanitizeColumnValues(
-  values: ColumnValuesConfig | undefined
-): ColumnValuesConfig | undefined {
-  return parseColumnValues(values)
-}
+const DEFAULT_VISIBLE_LEDGER_COLUMNS = new Set([
+  'id_locataire',
+  'id_client',
+  'solde_locataire',
+  'ratio_dette_loyer',
+  'email_status',
+  'telephone_status',
+  'gestionnaire'
+])
 
-function ledgerColumnIdsFromActive(activeColumnIds: readonly string[]): string[] {
-  return activeColumnIds.filter((id) => !isRepaymentUiColumnId(id))
-}
+const ledgerColumnIdsFromActive = (activeColumnIds: readonly string[]) =>
+  activeColumnIds.filter((id) => !isRepaymentUiColumnId(id))
 
 function sanitizeOrder(
   order: string[] | undefined,
@@ -74,16 +78,6 @@ function sanitizeOrder(
   return pinLockedRepaymentColumns([...valid, ...missing], activeColumnIds)
 }
 
-const DEFAULT_VISIBLE_LEDGER_COLUMNS = new Set([
-  'id_locataire',
-  'id_client',
-  'solde_locataire',
-  'ratio_dette_loyer',
-  'email_status',
-  'telephone_status',
-  'gestionnaire'
-])
-
 function defaultColumnVisibility(ledgerColumnIds: readonly string[] = []): ColumnVisibilityState {
   const visibility: ColumnVisibilityState = {
     selection: true,
@@ -91,11 +85,7 @@ function defaultColumnVisibility(ledgerColumnIds: readonly string[] = []): Colum
     derniere_action_realisee: true,
     date_derniere_action_realisee: false
   }
-
-  for (const id of ledgerColumnIds) {
-    visibility[id] = DEFAULT_VISIBLE_LEDGER_COLUMNS.has(id)
-  }
-
+  for (const id of ledgerColumnIds) visibility[id] = DEFAULT_VISIBLE_LEDGER_COLUMNS.has(id)
   return visibility
 }
 
@@ -120,21 +110,16 @@ function sanitizeVisibility(
   return next
 }
 
-function defaultTablePrefs(activeColumnIds: readonly string[]): TableLayoutPrefs {
-  const ledgerIds = ledgerColumnIdsFromActive(activeColumnIds)
-  return {
-    columnOrder: sanitizeOrder(undefined, activeColumnIds),
-    columnSizing: defaultRepaymentColumnSizing(ledgerIds),
-    columnVisibility: defaultColumnVisibility(ledgerIds)
-  }
-}
-
 function tablePrefsFromStored(
   stored: Partial<TableLayoutPrefs> | undefined,
   activeColumnIds: RepaymentColumnId[]
 ): TableLayoutPrefs {
   const ledgerIds = ledgerColumnIdsFromActive(activeColumnIds)
-  const defaults = defaultTablePrefs(activeColumnIds)
+  const defaults: TableLayoutPrefs = {
+    columnOrder: sanitizeOrder(undefined, activeColumnIds),
+    columnSizing: defaultRepaymentColumnSizing(ledgerIds),
+    columnVisibility: defaultColumnVisibility(ledgerIds)
+  }
   if (!stored) return defaults
   return {
     columnOrder: sanitizeOrder(stored.columnOrder, activeColumnIds),
@@ -143,25 +128,19 @@ function tablePrefsFromStored(
   }
 }
 
-function emptyBucketPrefs(): BucketTablePrefs {
-  return {}
-}
-
 function readStoredPrefs(): StoredPrefs {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return { version: 10 }
-
+    if (!raw) return { version: STORAGE_VERSION }
     const parsed = JSON.parse(raw) as StoredPrefs
-    if (parsed.version !== 10) return { version: 10 }
-
+    if (parsed.version !== STORAGE_VERSION) return { version: STORAGE_VERSION }
     return {
-      version: 10,
-      columnValues: sanitizeColumnValues(parsed.columnValues),
+      version: STORAGE_VERSION,
+      columnValues: parseColumnValues(parsed.columnValues),
       buckets: parsed.buckets
     }
   } catch {
-    return { version: 10 }
+    return { version: STORAGE_VERSION }
   }
 }
 
@@ -170,33 +149,16 @@ function writeStoredPrefs(prefs: StoredPrefs): void {
 }
 
 function readBucketPrefs(bucket: RepaymentBucketId): BucketTablePrefs {
-  return readStoredPrefs().buckets?.[bucket] ?? emptyBucketPrefs()
-}
-
-function updateStoredColumnValues(
-  columnValues: ColumnValuesConfig | undefined
-): ColumnValuesConfig | undefined {
-  const stored = readStoredPrefs()
-  const sanitized = sanitizeColumnValues(columnValues) ?? columnValues
-  const next: StoredPrefs = {
-    version: 10,
-    ...(stored.buckets ? { buckets: stored.buckets } : {}),
-    ...(sanitized ? { columnValues: sanitized } : {})
-  }
-  writeStoredPrefs(next)
-  return sanitized
+  return readStoredPrefs().buckets?.[bucket] ?? {}
 }
 
 function updateBucketPrefs(bucket: RepaymentBucketId, patch: BucketTablePrefs): BucketTablePrefs {
   const stored = readStoredPrefs()
-  const current = stored.buckets?.[bucket] ?? emptyBucketPrefs()
-  const nextBucketPrefs: BucketTablePrefs = {
-    ...current,
-    ...patch
-  }
+  const nextBucketPrefs: BucketTablePrefs = { ...stored.buckets?.[bucket], ...patch }
 
-  if (nextBucketPrefs.table && Object.keys(nextBucketPrefs.table).length === 0)
+  if (nextBucketPrefs.table && Object.keys(nextBucketPrefs.table).length === 0) {
     delete nextBucketPrefs.table
+  }
   if (!hasActiveColumnFilters(nextBucketPrefs.columnFilters)) delete nextBucketPrefs.columnFilters
   if (!nextBucketPrefs.columnSorting?.length) delete nextBucketPrefs.columnSorting
 
@@ -204,19 +166,11 @@ function updateBucketPrefs(bucket: RepaymentBucketId, patch: BucketTablePrefs): 
   if (Object.keys(nextBucketPrefs).length === 0) delete buckets[bucket]
 
   writeStoredPrefs({
-    version: 10,
+    version: STORAGE_VERSION,
     ...(stored.columnValues ? { columnValues: stored.columnValues } : {}),
     ...(Object.keys(buckets).length ? { buckets } : {})
   })
-
   return nextBucketPrefs
-}
-
-function readTablePrefs(
-  bucket: RepaymentBucketId,
-  activeColumnIds: RepaymentColumnId[]
-): TableLayoutPrefs {
-  return tablePrefsFromStored(readBucketPrefs(bucket).table, activeColumnIds)
 }
 
 function updateTablePrefs(
@@ -224,8 +178,10 @@ function updateTablePrefs(
   patch: Partial<TableLayoutPrefs>,
   activeColumnIds: RepaymentColumnId[]
 ): TableLayoutPrefs {
-  const current = tablePrefsFromStored(readBucketPrefs(bucket).table, activeColumnIds)
-  const next = { ...current, ...patch }
+  const next = {
+    ...tablePrefsFromStored(readBucketPrefs(bucket).table, activeColumnIds),
+    ...patch
+  }
   updateBucketPrefs(bucket, { table: next })
   return next
 }
@@ -234,20 +190,25 @@ export function resolveTablePrefs(
   stored: Partial<TableLayoutPrefs> | undefined,
   ledgerColumnIds: readonly string[] = []
 ): TableLayoutPrefs {
-  const activeColumnIds = resolveRepaymentTableColumnIds(ledgerColumnIds)
-  return tablePrefsFromStored(stored, activeColumnIds)
+  return tablePrefsFromStored(stored, resolveRepaymentTableColumnIds(ledgerColumnIds))
 }
 
 export function useRepaymentColumnValues() {
   const [columnValues, setColumnValuesState] = useState<ColumnValuesConfig | undefined>(() =>
-    sanitizeColumnValues(readStoredPrefs().columnValues)
+    parseColumnValues(readStoredPrefs().columnValues)
   )
 
   const setColumnValues = useCallback((updater: ColumnValuesUpdater) => {
     setColumnValuesState((prev) => {
       const nextValues = typeof updater === 'function' ? updater(prev) : updater
-      const sanitized = sanitizeColumnValues(nextValues) ?? nextValues
-      return updateStoredColumnValues(sanitized)
+      const sanitized = parseColumnValues(nextValues) ?? nextValues
+      const stored = readStoredPrefs()
+      writeStoredPrefs({
+        version: STORAGE_VERSION,
+        ...(stored.buckets ? { buckets: stored.buckets } : {}),
+        ...(sanitized ? { columnValues: sanitized } : {})
+      })
+      return sanitized
     })
   }, [])
 
@@ -300,13 +261,11 @@ export function useRepaymentTableFilters(bucket: RepaymentBucketId) {
     [bucket]
   )
 
-  const clearColumnFilters = useCallback(() => {
-    setColumnFilters(clearAllColumnFilters())
-  }, [setColumnFilters])
-
-  const clearColumnSorting = useCallback(() => {
-    setColumnSorting([])
-  }, [setColumnSorting])
+  const clearColumnFilters = useCallback(
+    () => setColumnFilters(clearAllColumnFilters()),
+    [setColumnFilters]
+  )
+  const clearColumnSorting = useCallback(() => setColumnSorting([]), [setColumnSorting])
 
   return {
     columnFilters,
@@ -328,15 +287,14 @@ export function useRepaymentTablePreferences(
     () => resolveRepaymentTableColumnIds(ledgerColumnIds),
     [ledgerColumnIds]
   )
-
   const [prefs, setPrefs] = useState<TableLayoutPrefs>(() =>
-    readTablePrefs(bucket, activeColumnIds)
+    tablePrefsFromStored(readBucketPrefs(bucket).table, activeColumnIds)
   )
-  const [seenLayoutKey, setSeenLayoutKey] = useState(`${bucket}:${activeColumnIds.join('\0')}`)
   const layoutKey = `${bucket}:${activeColumnIds.join('\0')}`
+  const [seenLayoutKey, setSeenLayoutKey] = useState(layoutKey)
   if (layoutKey !== seenLayoutKey) {
     setSeenLayoutKey(layoutKey)
-    setPrefs(readTablePrefs(bucket, activeColumnIds))
+    setPrefs(tablePrefsFromStored(readBucketPrefs(bucket).table, activeColumnIds))
   }
 
   const setColumnOrder: OnChangeFn<string[]> = useCallback(

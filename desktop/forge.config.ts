@@ -26,7 +26,7 @@ export default {
     extraResources: [
       { from: 'src/assets/icons/windows/icon.ico', to: 'icons/windows/icon.ico' },
       { from: 'src/assets/icons/linux/icons/512x512.png', to: 'icons/linux/icons/512x512.png' },
-      { from: 'src/assets/report', to: 'report' },
+      { from: 'dist/report', to: 'report' },
       { from: 'src/assets/fonts', to: 'fonts' }
     ],
     ignore: [

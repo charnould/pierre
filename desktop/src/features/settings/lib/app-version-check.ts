@@ -1,7 +1,7 @@
 export const APP_RELEASES_URL = 'https://github.com/charnould/pierre/releases'
 
 export const UPDATE_CHECK_TOAST = {
-  triggered: 'Vérification lancée. Un message apparaîtra si une mise à jour est disponible.',
+  triggered: 'Vérification des mises à jour lancée.',
   devOnly: 'Disponible uniquement dans l’application installée.'
 } as const
 

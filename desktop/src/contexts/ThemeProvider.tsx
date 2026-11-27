@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useCallback, useEffect } from 'react'
+import { createContext, type ReactNode, useCallback, useEffect, useMemo } from 'react'
 
 type Theme = 'light'
 
@@ -47,7 +47,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [setTheme])
 
-  return (
-    <ThemeContext.Provider value={{ theme: 'light', setTheme }}>{children}</ThemeContext.Provider>
-  )
+  const value = useMemo<ThemeContextValue>(() => ({ theme: 'light', setTheme }), [setTheme])
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }

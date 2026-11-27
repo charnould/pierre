@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { warnRenderer } from '@/shared/lib/renderer-log'
 import { createRequestSequencer } from '@/shared/lib/request-sequencer'
 import {
@@ -80,14 +81,14 @@ export function useTickets(
   )
 
   const fetchPage = useCallback(async () => {
-    if (!url || !window.api?.getTickets) return
+    if (!url || !serverApi.getTickets) return
     const token = sequencerRef.current.begin()
     const capturedKey = queryKey
     const capturedOffset = offset
     try {
       const filters = filtersToQueryParams(columnFilters)
       const hasFilters = Object.keys(filters).length > 0
-      let res = await window.api.getTickets({
+      let res = await serverApi.getTickets({
         url,
         limit: RECLAMATIONS_PAGE_SIZE,
         offset: capturedOffset,
@@ -99,7 +100,7 @@ export function useTickets(
         hasFilters &&
         (!res || !Array.isArray(res.meta?.columns) || res.meta.columns.length === 0)
       ) {
-        res = await window.api.getTickets({
+        res = await serverApi.getTickets({
           url,
           limit: RECLAMATIONS_PAGE_SIZE,
           offset: capturedOffset,
@@ -134,13 +135,13 @@ export function useTickets(
   }, [bucket, columnFilters, offset, queryKey, redirectOutOfRangePage, sort, url])
 
   useEffect(() => {
-    if (hidden || !url || !window.api?.getTickets) return
+    if (hidden || !url || !serverApi.getTickets) return
     const token = sequencerRef.current.begin()
     const capturedKey = queryKey
     const capturedOffset = offset
     const filters = filtersToQueryParams(columnFilters)
     const hasFilters = Object.keys(filters).length > 0
-    void window.api
+    void serverApi
       .getTickets({
         url,
         limit: RECLAMATIONS_PAGE_SIZE,
@@ -155,7 +156,7 @@ export function useTickets(
           hasFilters &&
           (!res || !Array.isArray(res.meta?.columns) || res.meta.columns.length === 0)
         ) {
-          res = await window.api.getTickets({
+          res = await serverApi.getTickets({
             url,
             limit: RECLAMATIONS_PAGE_SIZE,
             offset: capturedOffset,

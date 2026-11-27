@@ -1,70 +1,21 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test'
+import { afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
 
 import { emptyRepaymentCaseFile } from '@pierre/shared/repayment-case-file'
+import { mockServerApi, setupDesktopTestDom } from '@test/dom-harness'
 import { loadCustomizationFixture } from '@test/instance-customization-fixture'
-import { JSDOM } from 'jsdom'
 
 import type { Activity } from '@/shared/types/activities'
 
-const originalGlobals = new Map<string, unknown>()
+let restoreApi: (() => void) | undefined
 
-beforeAll(() => {
-  loadCustomizationFixture()
-  const globals = globalThis as Record<string, unknown>
-  const existingWindow = globals.window as { setTimeout?: unknown; Element?: unknown } | undefined
-  const hasWorkingDom =
-    typeof globals.document !== 'undefined' &&
-    typeof existingWindow?.setTimeout === 'function' &&
-    typeof globals.Element === 'function'
-
-  if (!hasWorkingDom) {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-    for (const key of [
-      'document',
-      'window',
-      'HTMLElement',
-      'Element',
-      'Node',
-      'Event',
-      'MouseEvent',
-      'MutationObserver',
-      'getComputedStyle',
-      'requestAnimationFrame',
-      'cancelAnimationFrame'
-    ]) {
-      originalGlobals.set(key, globals[key])
-    }
-
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.HTMLElement = dom.window.HTMLElement
-    globalThis.Element = dom.window.Element
-    globalThis.Node = dom.window.Node
-    globalThis.Event = dom.window.Event
-    globalThis.MouseEvent = dom.window.MouseEvent
-    globalThis.MutationObserver = dom.window.MutationObserver
-    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-    globalThis.requestAnimationFrame = (callback) => window.setTimeout(callback, 0)
-    globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id)
-  }
-  if (typeof globalThis.ResizeObserver !== 'function') {
-    originalGlobals.set('ResizeObserver', (globalThis as Record<string, unknown>).ResizeObserver)
-    globalThis.ResizeObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    }
-  }
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+afterEach(() => {
+  restoreApi?.()
+  restoreApi = undefined
 })
 
-afterAll(() => {
-  if (originalGlobals.size === 0) return
-  const globals = globalThis as Record<string, unknown>
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globals[key]
-    else globals[key] = value
-  }
+setupDesktopTestDom()
+beforeAll(() => {
+  loadCustomizationFixture()
 })
 
 async function verifyClose(embedded: boolean) {
@@ -76,9 +27,10 @@ async function verifyClose(embedded: boolean) {
   const onHostClick = mock(() => {})
   const onHostPointerDown = mock(() => {})
 
-  window.api = {
+  restoreApi?.()
+  restoreApi = mockServerApi({
     getRepaymentTimeline: () => new Promise(() => {})
-  } as unknown as typeof window.api
+  })
 
   const drawerFor = (sheetOpenToken: number) => (
     <RepaymentTenantDrawer
@@ -207,8 +159,9 @@ async function verifyGestionnaire(
   const { Drawer, DrawerContent } = await import('@/shared/components/ui/drawer')
   const { RepaymentTenantDrawer } = await import('./RepaymentTenantDrawer')
 
-  window.api = {
-    getRepaymentTimeline: async () => ({
+  restoreApi?.()
+  restoreApi = mockServerApi({
+    getRepaymentTimeline: (async () => ({
       data: {
         movements: [],
         notifications: activities,
@@ -218,8 +171,8 @@ async function verifyGestionnaire(
         )
       },
       errors: { movements: false, notifications: false, openActions: false }
-    })
-  } as unknown as typeof window.api
+    })) as never
+  })
 
   const container = document.createElement('div')
   document.body.append(container)
@@ -281,9 +234,10 @@ describe('RepaymentTenantDrawer shell', () => {
     const { createRoot } = await import('react-dom/client')
     const { RepaymentTenantDrawer } = await import('./RepaymentTenantDrawer')
 
-    window.api = {
+    restoreApi?.()
+    restoreApi = mockServerApi({
       getRepaymentTimeline: () => new Promise(() => {})
-    } as unknown as typeof window.api
+    })
 
     const container = document.createElement('div')
     document.body.append(container)
@@ -685,8 +639,9 @@ async function renderNotesDrawer(
   const createActivity = mock(async () => ({ data: { id: 99 } }))
   const recordExternalCommunication = mock(async () => ({ data: { id: 99 } }))
 
-  window.api = {
-    getRepaymentTimeline: async () => ({
+  restoreApi?.()
+  restoreApi = mockServerApi({
+    getRepaymentTimeline: (async () => ({
       data: {
         movements: openDebtMovements,
         notifications: activities,
@@ -696,12 +651,12 @@ async function renderNotesDrawer(
         )
       },
       errors: { movements: false, notifications: false, openActions: false }
-    }),
-    patchActivity,
-    deleteActivity,
-    createActivity,
-    recordExternalCommunication
-  } as unknown as typeof window.api
+    })) as never,
+    patchActivity: patchActivity as never,
+    deleteActivity: deleteActivity as never,
+    createActivity: createActivity as never,
+    recordExternalCommunication: recordExternalCommunication as never
+  })
 
   const host = (nextTenant: typeof tenant) => (
     <Drawer open onOpenChange={() => {}} swipeDirection="right">

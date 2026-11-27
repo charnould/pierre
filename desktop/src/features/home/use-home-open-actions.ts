@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { pageIsFull } from '@/features/activity/hooks/activity-page'
+import { serverApi } from '@/shared/api'
 import { type ActionActivity, parseActionActivity } from '@/shared/lib/activities/action-activity'
 import { createRequestSequencer } from '@/shared/lib/request-sequencer'
 import type { ActivityListItem, GetActivitiesParams } from '@/shared/types/activities'
 
-const HOME_ACTIONS_POLL_MS = 30_000
+const HOME_ACTIONS_VISIBLE_POLL_MS = 30_000
+const HOME_ACTIONS_HIDDEN_POLL_MS = 120_000
 
 function toOpenActions(rows: ActivityListItem[] | undefined): ActionActivity[] {
   return (rows ?? []).flatMap((row) => {
@@ -69,7 +71,7 @@ export function useHomeOpenActions({
 
   const fetchLane = useCallback(
     async (lane: Lane, limit: number, offset: number) => {
-      if (!url || !window.api?.getActivities) return null
+      if (!url || !serverApi.getActivities) return null
       const params: GetActivitiesParams =
         lane === 'mine'
           ? {
@@ -91,14 +93,14 @@ export function useHomeOpenActions({
               limit,
               offset
             }
-      return window.api.getActivities(params)
+      return serverApi.getActivities(params)
     },
     [url]
   )
 
   const refresh = useCallback(
     async (mode: 'first' | 'window' = 'window') => {
-      if (!enabled || !url || !window.api?.getActivities) return
+      if (!enabled || !url || !serverApi.getActivities) return
       const token = sequencerRef.current.begin()
       const minePage = mode === 'first' ? mineLimit : windowLimit(mineLimit, mineRef.current.length)
       const delegatedPage =
@@ -123,7 +125,7 @@ export function useHomeOpenActions({
       const hasMore = isMine ? hasMoreMineRef.current : hasMoreDelegatedRef.current
       const loaded = isMine ? mineRef.current : delegatedRef.current
       const limit = isMine ? mineLimit : delegatedLimit
-      if (!enabled || !url || !window.api?.getActivities || !hasMore || loadingRef.current) return
+      if (!enabled || !url || !serverApi.getActivities || !hasMore || loadingRef.current) return
       loadingRef.current = true
       const token = sequencerRef.current.begin()
       try {
@@ -150,14 +152,40 @@ export function useHomeOpenActions({
 
   useEffect(() => {
     if (!enabled) return
+    let disposed = false
+    let timer: number | undefined
+
+    const schedule = () => {
+      if (disposed) return
+      const delay = document.hidden ? HOME_ACTIONS_HIDDEN_POLL_MS : HOME_ACTIONS_VISIBLE_POLL_MS
+      timer = window.setTimeout(() => {
+        void refresh('window').finally(schedule)
+      }, delay)
+    }
+
+    const wake = () => {
+      if (timer !== undefined) window.clearTimeout(timer)
+      void refresh('window').finally(schedule)
+    }
+
+    const visibilityChanged = () => {
+      if (!document.hidden) {
+        wake()
+        return
+      }
+      if (timer !== undefined) window.clearTimeout(timer)
+      schedule()
+    }
+
     // Remote open-action lists — this effect is the sync boundary.
     // oxlint-disable-next-line react/set-state-in-effect
-    void refresh('first')
-    const id = window.setInterval(() => void refresh('window'), HOME_ACTIONS_POLL_MS)
-    const wake = () => void refresh('window')
+    void refresh('first').finally(schedule)
+    document.addEventListener('visibilitychange', visibilityChanged)
     window.addEventListener('focus', wake)
     return () => {
-      window.clearInterval(id)
+      disposed = true
+      if (timer !== undefined) window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', visibilityChanged)
       window.removeEventListener('focus', wake)
     }
   }, [enabled, refresh])

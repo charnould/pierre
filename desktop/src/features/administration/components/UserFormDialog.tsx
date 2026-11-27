@@ -1,6 +1,7 @@
 import { Copy, Eye, EyeOff } from 'lucide-react'
 import { useId, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { SelectItems } from '@/shared/components/SelectItems'
 import { Button } from '@/shared/components/ui/button'
 import { Checkbox } from '@/shared/components/ui/checkbox'
@@ -113,8 +114,8 @@ export function UserFormDialog({
       ...(password ? { password } : {})
     }
     const response = user
-      ? await window.api?.patchAdminUser(common)
-      : await window.api?.createAdminUser({ ...common, password })
+      ? await serverApi.patchAdminUser(common)
+      : await serverApi.createAdminUser({ ...common, password })
     setSaving(false)
     if (!response) {
       setError('Impossible de joindre le serveur.')

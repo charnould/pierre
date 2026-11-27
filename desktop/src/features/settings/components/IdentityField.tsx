@@ -6,6 +6,7 @@ import {
 import { type PointerEvent, useEffect, useId, useRef, useState } from 'react'
 
 import { loginFromEmail } from '@/features/activity/lib/notification-types'
+import { serverApi } from '@/shared/api'
 import { Button } from '@/shared/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card'
 import {
@@ -107,13 +108,13 @@ export function IdentityField({
   }, [url, email, login])
 
   async function patchDisplayName(next: string | null): Promise<boolean> {
-    if (!window.api?.patchMyPreferences) {
+    if (!serverApi.patchMyPreferences) {
       toast.add({ title: API_ERROR, type: 'error' })
       return false
     }
     setSaving(true)
     try {
-      const res = await window.api.patchMyPreferences({ url, displayName: next })
+      const res = await serverApi.patchMyPreferences({ url, displayName: next })
       if (!res?.data) {
         toast.add({ title: SAVE_ERROR, type: 'error' })
         return false
@@ -153,7 +154,7 @@ export function IdentityField({
     const normalized = normalizePreferredName(preferredNameDraft)
     setPreferredNameDraft(normalized ?? '')
     if (normalized === preferredName || saving) return
-    if (!window.api?.patchMyPreferences) {
+    if (!serverApi.patchMyPreferences) {
       toast.add({ title: API_ERROR, type: 'error' })
       setPreferredNameDraft(preferredName ?? '')
       return
@@ -163,7 +164,7 @@ export function IdentityField({
     setPreferredName(normalized)
     setSaving(true)
     try {
-      const res = await window.api.patchMyPreferences({
+      const res = await serverApi.patchMyPreferences({
         url,
         preferredName: normalized
       })
@@ -258,11 +259,11 @@ export function IdentityField({
     setSaving(true)
     try {
       if (draft.kind === 'reset') {
-        if (!window.api?.patchMyPreferences) {
+        if (!serverApi.patchMyPreferences) {
           toast.add({ title: SAVE_ERROR, type: 'error' })
           return
         }
-        const res = await window.api.patchMyPreferences({ url, avatar: null })
+        const res = await serverApi.patchMyPreferences({ url, avatar: null })
         if (!res?.data) {
           toast.add({ title: SAVE_ERROR, type: 'error' })
           return

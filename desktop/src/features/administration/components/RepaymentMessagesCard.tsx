@@ -2,6 +2,7 @@ import type { RepaymentMessage } from '@pierre/shared/repayment-messages'
 import { Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { Button } from '@/shared/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card'
 import {
@@ -36,8 +37,8 @@ const FICTIVE_TENANT = {
   id_locataire: 'LOC-TEST',
   id_client: 'CLI-TEST',
   solde_locataire: 0,
-  email_client: 'locataire@exemple.fr',
-  telephone_client: '0600000000'
+  email_locataire: 'locataire@exemple.fr',
+  telephone_locataire: '0600000000'
 } satisfies TenantRepaymentRow
 
 function resolvedEmail(message: Extract<RepaymentMessage, { kind: 'email' }>) {
@@ -261,7 +262,7 @@ export function RepaymentMessagesCard({
   }
 
   async function verify(key: string, text: string) {
-    const response = await window.api?.verifyRepaymentMessage?.({ url, text })
+    const response = await serverApi.verifyRepaymentMessage({ url, text })
     setDrafts((items) =>
       items.map((draft) => {
         if (draft.key !== key || draft.text !== text) return draft
@@ -293,12 +294,12 @@ export function RepaymentMessagesCard({
     }
     const response =
       message.kind === 'rcs'
-        ? await window.api?.sendCommunication?.({
+        ? await serverApi.sendCommunication({
             ...envelope,
             channel: 'rcs',
             contenu: resolveRepaymentRcs(message, FICTIVE_TENANT)
           })
-        : await window.api?.sendCommunication?.({
+        : await serverApi.sendCommunication({
             ...envelope,
             channel: 'email',
             contenu: resolvedEmail(message)

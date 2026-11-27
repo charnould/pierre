@@ -1,24 +1,11 @@
-import { type ReactNode, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { OrgUserListItem } from '@/shared/components/OrgUserListItem'
 import {
   type AnyPierreColumn,
-  type AnyPierreTable,
-  ColumnHeaderColorMenuItems,
-  ColumnHeaderLayoutMenuItems,
-  ColumnHeaderOptionsTrigger
+  type AnyPierreTable
 } from '@/shared/components/table/column-header-options-menu'
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger
-} from '@/shared/components/ui/dropdown-menu'
-import { Input } from '@/shared/components/ui/input'
+import { ColumnFilterMenu } from '@/shared/components/table/ColumnFilterMenu'
 import { useOrgUsers } from '@/shared/hooks/useOrgUsers'
 import {
   filterCollaboratorFacetValues,
@@ -78,12 +65,10 @@ export function RepaymentColumnFilter({
   lockedColumnIds,
   enableFacets = true
 }: Props) {
-  const { users: orgUsers } = useOrgUsers()
   const [open, setOpen] = useState(false)
+  const { users: orgUsers } = useOrgUsers(undefined, columnId === 'gestionnaire' && open)
   const [search, setSearch] = useState('')
   const [colorizing, setColorizing] = useState(false)
-
-  const sorted = column.getIsSorted()
 
   const allValues = useMemo(
     () => (enableFacets && open ? collectFilterFacets(columnId, allRows, getters) : []),
@@ -103,39 +88,25 @@ export function RepaymentColumnFilter({
   }, [allValues, search, columnId, orgUsers])
 
   const selectedSet = useMemo(() => new Set(selected), [selected])
-  const hasActiveFilter = selected.length > 0
   const enableColorize =
     enableFacets && isRepaymentColorizableColumn(columnId) && Boolean(onColumnValuesChange)
   const hasExistingStyles = useMemo(
     () => hasColumnValueStyles(columnValues, columnId),
     [columnValues, columnId]
   )
-  const colorizeLabel = columnColorizeButtonLabel(hasExistingStyles)
-  const showMenuHighlight = hasActiveFilter || Boolean(sorted)
 
   if (!open && search) setSearch('')
 
-  const toggleValue = (value: string) => {
-    const next = selectedSet.has(value) ? selected.filter((v) => v !== value) : [...selected, value]
-    onChange(next)
-  }
-
-  const handleClear = () => {
-    onChange([])
-    setOpen(false)
-  }
-
-  const handleColorize = async () => {
+  const handleColorize = () => {
     if (!enableColorize || !onColumnValuesChange || allValues.length === 0 || colorizing) return
     setColorizing(true)
     try {
       const generated = generateColumnValueStyles(
         allValues.map((value) => formatRepaymentFacetLabel(columnId, value))
       )
-      const columnKey = normalizeColumnValueKey(columnId)
       onColumnValuesChange((prev) => ({
         ...prev,
-        [columnKey]: generated
+        [normalizeColumnValueKey(columnId)]: generated
       }))
     } finally {
       setColorizing(false)
@@ -147,95 +118,47 @@ export function RepaymentColumnFilter({
     onColumnValuesChange((prev) => clearColumnValueStyles(prev, columnId))
   }
 
-  const showColorize = enableColorize && allValues.length > 0
-  const showValueList = enableFacets && (allValues.length > 0 || search.trim().length > 0)
-
-  let facetBody: ReactNode = null
-  if (enableFacets) {
-    facetBody = (
-      <>
-        <DropdownMenuSeparator />
-        <div className="px-1.5 py-1">
-          <Input
-            className="h-8"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher…"
-            aria-label="Rechercher une valeur"
-            onKeyDown={(e) => e.stopPropagation()}
-          />
-        </div>
-        {showColorize ? (
-          <>
-            <DropdownMenuSeparator />
-            <ColumnHeaderColorMenuItems
-              colorizeLabel={colorizeLabel}
-              colorizing={colorizing}
-              onColorize={handleColorize}
-              onDecolorize={hasExistingStyles ? handleDecolorize : undefined}
-            />
-          </>
-        ) : null}
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuItem
-            disabled={displayedValues.length === 0}
-            onClick={() => onChange([...displayedValues])}
-          >
-            Tout sélectionner
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={handleClear}>Tout effacer</DropdownMenuItem>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          {!showValueList ? (
-            <DropdownMenuItem disabled>Aucune valeur</DropdownMenuItem>
-          ) : displayedValues.length === 0 ? (
-            <DropdownMenuItem disabled>Aucune valeur</DropdownMenuItem>
-          ) : (
-            displayedValues.map((value) => (
-              <DropdownMenuCheckboxItem
-                key={value || '__empty__'}
-                checked={selectedSet.has(value)}
-                onCheckedChange={() => toggleValue(value)}
-              >
-                {columnId === 'gestionnaire' && value ? (
-                  <OrgUserListItem {...resolveOrgUserListFields(value, orgUsers)} />
-                ) : (
-                  formatRepaymentFacetLabel(columnId, value)
-                )}
-              </DropdownMenuCheckboxItem>
-            ))
-          )}
-        </DropdownMenuGroup>
-      </>
-    )
-  }
-
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
-      <DropdownMenuTrigger
-        render={
-          <ColumnHeaderOptionsTrigger
-            columnLabel={columnLabel}
-            compact={compact}
-            highlighted={showMenuHighlight}
-            badgeCount={hasActiveFilter ? selected.length : 0}
-          />
-        }
-      />
-      <DropdownMenuContent align="end" className="w-auto min-w-56">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>{columnLabel || 'Options colonne'}</DropdownMenuLabel>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <ColumnHeaderLayoutMenuItems
-          column={column}
-          table={table}
-          lockedColumnIds={lockedColumnIds}
-        />
-        {facetBody}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <ColumnFilterMenu
+      open={open}
+      onOpenChange={setOpen}
+      column={column}
+      table={table}
+      columnLabel={columnLabel}
+      menuLabel={columnLabel || 'Options colonne'}
+      compact={compact}
+      highlighted={selected.length > 0 || Boolean(column.getIsSorted())}
+      badgeCount={selected.length}
+      lockedColumnIds={lockedColumnIds}
+      enableFacets={enableFacets}
+      search={search}
+      onSearchChange={setSearch}
+      inputClassName="h-8"
+      showColorize={enableColorize && allValues.length > 0}
+      colorizeLabel={columnColorizeButtonLabel(hasExistingStyles)}
+      colorizing={colorizing}
+      onColorize={handleColorize}
+      onDecolorize={hasExistingStyles ? handleDecolorize : undefined}
+      showValueList={enableFacets && (allValues.length > 0 || search.trim().length > 0)}
+      displayedValues={displayedValues}
+      selectedSet={selectedSet}
+      onSelectAll={() => onChange([...displayedValues])}
+      onClear={() => {
+        onChange([])
+        setOpen(false)
+      }}
+      onToggleValue={(value) =>
+        onChange(
+          selectedSet.has(value) ? selected.filter((v) => v !== value) : [...selected, value]
+        )
+      }
+      renderValueLabel={(value) =>
+        columnId === 'gestionnaire' && value ? (
+          <OrgUserListItem {...resolveOrgUserListFields(value, orgUsers)} />
+        ) : (
+          formatRepaymentFacetLabel(columnId, value)
+        )
+      }
+    />
   )
 }

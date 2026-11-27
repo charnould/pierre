@@ -6,27 +6,64 @@ import type { ActivityTarget } from '@/shared/lib/navigation-snapshot'
 export type ActivityRailTab = 'notifications' | 'activities'
 export type TasksRailTab = 'mine' | 'delegated'
 
-interface ActivityRailContextValue {
-  open: boolean
+interface ActivityRailActionsValue {
   setOpen: (open: boolean) => void
-  railTab: ActivityRailTab
   setRailTab: (tab: ActivityRailTab) => void
   openRail: (tab: ActivityRailTab) => void
-  tasksOpen: boolean
   setTasksOpen: (open: boolean) => void
-  tasksTab: TasksRailTab
   setTasksTab: (tab: TasksRailTab) => void
   openTasksRail: (tab: TasksRailTab) => void
-  contextTarget: ActivityTarget | null
-  contextOpenToken: number
   openContextTarget: (target: ActivityTarget) => void
   closeContextTarget: () => void
-  readerTarget: ReaderTarget | null
   openReader: (target: ReaderTarget) => void
   closeReader: () => void
 }
 
-const ActivityRailContext = createContext<ActivityRailContextValue | null>(null)
+interface ActivityRailContextTargetValue {
+  contextTarget: ActivityTarget | null
+  contextOpenToken: number
+}
+
+interface ActivityRailPanelValue {
+  open: boolean
+  railTab: ActivityRailTab
+  tasksOpen: boolean
+  tasksTab: TasksRailTab
+  readerTarget: ReaderTarget | null
+}
+
+const NOOP = () => {}
+
+const DEFAULT_ACTIONS: ActivityRailActionsValue = {
+  setOpen: NOOP,
+  setRailTab: NOOP,
+  openRail: NOOP,
+  setTasksOpen: NOOP,
+  setTasksTab: NOOP,
+  openTasksRail: NOOP,
+  openContextTarget: NOOP,
+  closeContextTarget: NOOP,
+  openReader: NOOP,
+  closeReader: NOOP
+}
+
+const DEFAULT_CONTEXT_TARGET: ActivityRailContextTargetValue = {
+  contextTarget: null,
+  contextOpenToken: 0
+}
+
+const DEFAULT_PANEL: ActivityRailPanelValue = {
+  open: false,
+  railTab: 'notifications',
+  tasksOpen: false,
+  tasksTab: 'mine',
+  readerTarget: null
+}
+
+const ActivityRailActionsContext = createContext<ActivityRailActionsValue>(DEFAULT_ACTIONS)
+const ActivityRailContextTargetContext =
+  createContext<ActivityRailContextTargetValue>(DEFAULT_CONTEXT_TARGET)
+const ActivityRailPanelContext = createContext<ActivityRailPanelValue>(DEFAULT_PANEL)
 
 export function ActivityRailProvider({ children }: { children: ReactNode }) {
   const [open, setOpenState] = useState(false)
@@ -78,70 +115,60 @@ export function ActivityRailProvider({ children }: { children: ReactNode }) {
     setReaderTarget(null)
   }, [])
 
-  const value = useMemo(
+  const actions = useMemo<ActivityRailActionsValue>(
     () => ({
-      open,
       setOpen,
-      railTab,
       setRailTab,
       openRail,
-      tasksOpen,
       setTasksOpen,
-      tasksTab,
       setTasksTab,
       openTasksRail,
-      contextTarget,
-      contextOpenToken,
       openContextTarget,
       closeContextTarget,
-      readerTarget,
       openReader,
       closeReader
     }),
     [
-      open,
       setOpen,
-      railTab,
       openRail,
-      tasksOpen,
       setTasksOpen,
-      tasksTab,
       openTasksRail,
-      contextTarget,
-      contextOpenToken,
       openContextTarget,
       closeContextTarget,
-      readerTarget,
       openReader,
       closeReader
     ]
   )
 
-  return <ActivityRailContext.Provider value={value}>{children}</ActivityRailContext.Provider>
+  const targetValue = useMemo<ActivityRailContextTargetValue>(
+    () => ({ contextTarget, contextOpenToken }),
+    [contextTarget, contextOpenToken]
+  )
+
+  const panelValue = useMemo<ActivityRailPanelValue>(
+    () => ({ open, railTab, tasksOpen, tasksTab, readerTarget }),
+    [open, railTab, tasksOpen, tasksTab, readerTarget]
+  )
+
+  return (
+    <ActivityRailActionsContext.Provider value={actions}>
+      <ActivityRailContextTargetContext.Provider value={targetValue}>
+        <ActivityRailPanelContext.Provider value={panelValue}>
+          {children}
+        </ActivityRailPanelContext.Provider>
+      </ActivityRailContextTargetContext.Provider>
+    </ActivityRailActionsContext.Provider>
+  )
 }
 
-export function useActivityRail(): ActivityRailContextValue {
-  const ctx = useContext(ActivityRailContext)
-  if (!ctx) {
-    return {
-      open: false,
-      setOpen: () => {},
-      railTab: 'notifications',
-      setRailTab: () => {},
-      openRail: () => {},
-      tasksOpen: false,
-      setTasksOpen: () => {},
-      tasksTab: 'mine',
-      setTasksTab: () => {},
-      openTasksRail: () => {},
-      contextTarget: null,
-      contextOpenToken: 0,
-      openContextTarget: () => {},
-      closeContextTarget: () => {},
-      readerTarget: null,
-      openReader: () => {},
-      closeReader: () => {}
-    }
-  }
-  return ctx
+export function useActivityRailActions(): ActivityRailActionsValue {
+  return useContext(ActivityRailActionsContext)
+}
+
+export function useActivityRailContextTarget(): ActivityRailContextTargetValue {
+  return useContext(ActivityRailContextTargetContext)
+}
+
+export function useActivityRailPanel(): ActivityRailPanelValue {
+  return useContext(ActivityRailPanelContext)
 }

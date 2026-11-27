@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { NotificationsApi } from '@/features/activity/hooks/use-notifications'
+import { serverApi } from '@/shared/api'
 import { warnRenderer } from '@/shared/lib/renderer-log'
 import type { LedgerListResponse } from '@/shared/types/ledger'
 
@@ -26,6 +27,8 @@ import { useRepaymentTenantBucket } from './use-repayment-tenant-bucket'
 
 const LEDGER_FETCH_LIMIT = 10_000
 const EMPTY_TENANT_ROWS: TenantRepaymentRow[] = []
+const UNREAD_ROW_SIGNAL = { hasUnread: true } as const
+const READ_ROW_SIGNAL = { hasUnread: false } as const
 
 type LedgerSnapshot = {
   key: string
@@ -107,12 +110,12 @@ export function useRepaymentViewData(
 
   const loadLedger = useCallback(async (): Promise<boolean> => {
     const requestId = ++ledgerRequestIdRef.current
-    if (!url || !window.api?.getLedger) return false
+    if (!url || !serverApi.getLedger) return false
 
     setRefreshing(true)
 
     try {
-      const res = await window.api.getLedger({ url, limit: LEDGER_FETCH_LIMIT })
+      const res = await serverApi.getLedger({ url, limit: LEDGER_FETCH_LIMIT })
       if (requestId !== ledgerRequestIdRef.current) return false
       if (!res || !Array.isArray(res.data)) {
         throw new Error('missing_ledger')
@@ -130,10 +133,10 @@ export function useRepaymentViewData(
   }, [url])
 
   useEffect(() => {
-    if (hidden || !url || !window.api?.getLedger) return
+    if (hidden || !url || !serverApi.getLedger) return
     const requestId = ++ledgerRequestIdRef.current
     const capturedUrl = url
-    void window.api
+    void serverApi
       .getLedger({ url: capturedUrl, limit: LEDGER_FETCH_LIMIT })
       .then((res) => {
         if (requestId !== ledgerRequestIdRef.current) return
@@ -195,9 +198,8 @@ export function useRepaymentViewData(
     [unreadTenantKey]
   )
   const getRowSignal = useCallback(
-    (row: TenantRepaymentRow) => ({
-      hasUnread: unreadTenants.has(row.id_locataire)
-    }),
+    (row: TenantRepaymentRow) =>
+      unreadTenants.has(row.id_locataire) ? UNREAD_ROW_SIGNAL : READ_ROW_SIGNAL,
     [unreadTenants]
   )
 

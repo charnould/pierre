@@ -78,8 +78,8 @@ describe('BulkEditor', () => {
     expect(html).toContain('Le dossier doit déjà avoir reçu toutes les actions')
     expect(html).toContain('Canaux successifs')
     expect(html).toContain('Traiter sans envoyer')
-    expect(html).toContain('Comptes locataires')
-    expect((html.match(/Bientôt disponible/g) ?? []).length).toBe(3)
+    expect(html).toContain('Comptes')
+    expect((html.match(/Bientôt disponible/g) ?? []).length).toBe(4)
     expect(html).toContain('type="number"')
     expect(html).toContain('value="10"')
     expect((html.match(/data-slot="slider"/g) ?? []).length).toBe(2)
@@ -91,7 +91,7 @@ describe('BulkEditor', () => {
       id: 'bulk-lots',
       name: 'Lots',
       description: 'Source future',
-      definition: { ...emptyBulkOperationDefinition(), source: 'lots_locatifs' },
+      definition: { ...emptyBulkOperationDefinition(), source: 'patrimoine' },
       reportsToKeep: 4,
       edits: [],
       lastRunAt: null
@@ -277,8 +277,8 @@ describe('contenus et liaisons bulk', () => {
       'nom',
       'solde'
     ])
-    expect(reconcilePlaceholderBindings(['nom'], { nom: 'nom_client', ancien: 'x' })).toEqual({
-      nom: 'nom_client'
+    expect(reconcilePlaceholderBindings(['nom'], { nom: 'nom_locataire', ancien: 'x' })).toEqual({
+      nom: 'nom_locataire'
     })
   })
 

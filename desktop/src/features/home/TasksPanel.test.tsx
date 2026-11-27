@@ -1,41 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
+import { setupDesktopTestDom } from '@test/dom-harness'
 
 import type { ActionActivity } from '@/shared/lib/activities/action-activity'
 import type { Activity } from '@/shared/types/activities'
 
-let installedDom = false
-const originalGlobals = new Map<string, unknown>()
-
-beforeAll(() => {
-  const globals = globalThis as Record<string, unknown>
-  const existingWindow = globals.window as { setTimeout?: unknown } | undefined
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-  if (typeof globals.document !== 'undefined' && typeof existingWindow?.setTimeout === 'function') {
-    return
-  }
-  const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-  for (const key of ['document', 'window', 'HTMLElement', 'Element', 'Node', 'MouseEvent']) {
-    originalGlobals.set(key, globals[key])
-  }
-  globalThis.document = dom.window.document
-  globalThis.window = dom.window as unknown as Window & typeof globalThis
-  globalThis.HTMLElement = dom.window.HTMLElement
-  globalThis.Element = dom.window.Element
-  globalThis.Node = dom.window.Node
-  globalThis.MouseEvent = dom.window.MouseEvent
-  installedDom = true
-})
-
-afterAll(() => {
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globals[key]
-    else globals[key] = value
-  }
-})
+setupDesktopTestDom()
 
 function task(id: number, title: string): ActionActivity {
   return {
@@ -63,11 +33,11 @@ describe('TasksPanel', () => {
     const { act, useEffect } = await import('react')
     const { createRoot } = await import('react-dom/client')
     const { TasksPanel } = await import('./TasksPanel')
-    const { ActivityRailProvider, useActivityRail } =
+    const { ActivityRailProvider, useActivityRailActions } =
       await import('@/features/activity/lib/ActivityRailContext')
 
     function OpenPanel() {
-      const { setTasksOpen } = useActivityRail()
+      const { setTasksOpen } = useActivityRailActions()
       useEffect(() => setTasksOpen(true), [setTasksOpen])
       return null
     }

@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
+import { setupDesktopTestDom } from '@test/dom-harness'
 
 import {
   prefersReducedMotion,
@@ -8,26 +8,7 @@ import {
   usePrefersReducedMotion
 } from './prefers-reduced-motion'
 
-let installedDom = false
-
-beforeAll(() => {
-  if (
-    typeof globalThis.window !== 'undefined' &&
-    typeof globalThis.window.matchMedia === 'function'
-  ) {
-    return
-  }
-  const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-  globalThis.window = dom.window as unknown as Window & typeof globalThis
-  globalThis.document = dom.window.document
-  installedDom = true
-})
-
-afterAll(() => {
-  if (!installedDom) return
-  delete (globalThis as { window?: Window }).window
-  delete (globalThis as { document?: Document }).document
-})
+setupDesktopTestDom()
 
 describe('prefers-reduced-motion', () => {
   test('uses instant scroll when the user prefers reduced motion', () => {

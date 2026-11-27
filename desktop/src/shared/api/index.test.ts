@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import { activityQueryString } from './query-string'
+import { activityQueryString } from './index'
 
 describe('activities query string', () => {
   it('serializes author filters and omits renderer-only URL and false flags', () => {

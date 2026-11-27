@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import type { UserPrincipal } from '@/shared/types/users'
 
+import { installDesktopTestDom, mockServerApi } from '../../../test/dom-harness'
 import { AdministrationView } from './AdministrationView'
 
 const user: UserPrincipal = {
@@ -50,39 +50,20 @@ describe('AdministrationView', () => {
 })
 
 describe('AdministrationView readiness', () => {
-  let installedDom = false
-  const previous = new Map<string, unknown>()
+  let cleanupDom: () => void
 
   beforeAll(() => {
-    const globals = globalThis as Record<string, unknown>
-    const existingWindow = globals.window as { setTimeout?: unknown } | undefined
-    const hasWorkingDom =
-      typeof globals.document !== 'undefined' && typeof existingWindow?.setTimeout === 'function'
-    if (!hasWorkingDom) {
-      const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-      for (const key of ['document', 'window', 'HTMLElement', 'Element', 'Node', 'SVGElement']) {
-        previous.set(key, globals[key])
-        globals[key] = dom.window[key as keyof typeof dom.window]
-      }
-      installedDom = true
-    }
-    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    cleanupDom = installDesktopTestDom()
   })
 
   afterAll(() => {
-    if (!installedDom) return
-    const globals = globalThis as Record<string, unknown>
-    for (const [key, value] of previous) {
-      if (value === undefined) delete globals[key]
-      else globals[key] = value
-    }
+    cleanupDom()
   })
 
   test('shows the server state only on setup modules', async () => {
     const { act } = await import('react')
     const { createRoot } = await import('react-dom/client')
-    const previousApi = window.api
-    window.api = {
+    const restoreApi = mockServerApi({
       getAdminSetup: async () => ({
         texts: {},
         binaries: [],
@@ -95,7 +76,7 @@ describe('AdministrationView readiness', () => {
           'automations/AGENTS.md': true
         }
       })
-    } as unknown as typeof window.api
+    })
 
     const container = document.createElement('div')
     document.body.append(container)
@@ -124,7 +105,7 @@ describe('AdministrationView readiness', () => {
     expect(row('automations/AGENTS.md')?.querySelector('.lucide-check')).not.toBeNull()
     expect(document.querySelector('[data-slot="badge"]')).toBeNull()
 
-    window.api = previousApi
+    restoreApi()
     await act(async () => {
       root.unmount()
     })

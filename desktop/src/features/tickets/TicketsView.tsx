@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useUiSettings } from '@/contexts/UiSettingsContext'
 import type { NotificationsApi } from '@/features/activity/hooks/use-notifications'
-import { useActivityRail } from '@/features/activity/lib/ActivityRailContext'
+import { useActivityRailContextTarget } from '@/features/activity/lib/ActivityRailContext'
 import { TicketReclamationDrawer } from '@/features/tickets/components/TicketReclamationDrawer'
 import { TicketsTableView } from '@/features/tickets/components/TicketsTableView'
 import { useTicketBulkActions } from '@/features/tickets/hooks/use-ticket-bulk-actions'
@@ -15,6 +15,7 @@ import {
   type TicketComposeMode,
   useTicketsViewData
 } from '@/features/tickets/lib/use-tickets-view-data'
+import { serverApi } from '@/shared/api'
 import {
   BoardCanvas,
   BoardRefreshButton,
@@ -47,7 +48,7 @@ export function TicketsView({
   notifications
 }: Props) {
   const customizationStatus = useCustomizationStatus()
-  const { contextTarget } = useActivityRail()
+  const { contextTarget } = useActivityRailContextTarget()
   const { patchTicketsTable } = useUiSettings()
   const [ticketsRefreshNonce, setTicketsRefreshNonce] = useState(0)
   const [selectedRows, setSelectedRows] = useState<Map<string, TicketRow>>(() => new Map())
@@ -86,7 +87,7 @@ export function TicketsView({
     ) => {
       const url = settings.url
       if (!url) return
-      const res = await window.api.getTickets({
+      const res = await serverApi.getTickets({
         url,
         limit: 1,
         filters: { id_reclamation: [id_reclamation] }
@@ -109,12 +110,27 @@ export function TicketsView({
     }
   })
 
+  const unreadTicketKey = useMemo(() => {
+    const ids = new Set<string>()
+    for (const row of notifications.rows) {
+      if (row.read || !row.rattachement.startsWith('tickets:')) continue
+      const id = row.rattachement.slice('tickets:'.length).trim()
+      if (id) ids.add(id)
+    }
+    return [...ids].sort().join('\0')
+  }, [notifications.rows])
+
+  const unreadTicketIds = useMemo(
+    () => new Set(unreadTicketKey === '' ? [] : unreadTicketKey.split('\0')),
+    [unreadTicketKey]
+  )
+
   const hasUnread = useCallback(
     (row: Parameters<typeof handleRowClick>[0]) => {
       const id = String(row.id_reclamation ?? '').trim()
-      return id.length > 0 && notifications.hasUnreadFor('tickets', id)
+      return id.length > 0 && unreadTicketIds.has(id)
     },
-    [notifications]
+    [unreadTicketIds]
   )
 
   const handlePostActivity = useCallback(

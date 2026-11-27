@@ -2,7 +2,11 @@ import { SquareCheck, UserRound, XIcon } from 'lucide-react'
 import type { MouseEvent } from 'react'
 import { useCallback } from 'react'
 
-import { type TasksRailTab, useActivityRail } from '@/features/activity/lib/ActivityRailContext'
+import {
+  type TasksRailTab,
+  useActivityRailActions,
+  useActivityRailPanel
+} from '@/features/activity/lib/ActivityRailContext'
 import { activityToTarget } from '@/features/activity/lib/notification-types'
 import { HomeActionBuckets } from '@/features/home/HomeActionBuckets'
 import { Button } from '@/shared/components/ui/button'
@@ -27,7 +31,8 @@ export function TasksPanel({
   onLoadMoreMine,
   onLoadMoreDelegated
 }: Props) {
-  const { tasksOpen, setTasksOpen, tasksTab, setTasksTab, openContextTarget } = useActivityRail()
+  const { setTasksOpen, setTasksTab, openContextTarget } = useActivityRailActions()
+  const { tasksOpen, tasksTab } = useActivityRailPanel()
 
   const closePanel = useCallback(() => {
     setTasksOpen(false)

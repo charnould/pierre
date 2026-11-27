@@ -5,9 +5,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { clearOrgUsersCache, fetchOrgUsers } from '@/shared/lib/org-users-cache'
 import type { OrgUser } from '@/shared/types/users'
 
+import { mockServerApi } from '../../../../test/dom-harness'
 import { UserIdentity } from './UsersPanel'
 
-const originalWindow = globalThis.window
+let restoreApi: (() => void) | undefined
 
 beforeEach(() => {
   clearOrgUsersCache()
@@ -15,7 +16,8 @@ beforeEach(() => {
 
 afterEach(() => {
   clearOrgUsersCache()
-  globalThis.window = originalWindow
+  restoreApi?.()
+  restoreApi = undefined
 })
 
 describe('UserIdentity', () => {
@@ -28,9 +30,7 @@ describe('UserIdentity', () => {
       avatarBytes: 0,
       avatarVersion: 0
     }
-    globalThis.window = {
-      api: { getUsers: async () => ({ data: [orgUser] }) }
-    } as unknown as Window & typeof globalThis
+    restoreApi = mockServerApi({ getUsers: async () => ({ data: [orgUser] }) })
     await fetchOrgUsers('https://pierre.test')
 
     const html = renderToStaticMarkup(<UserIdentity email={orgUser.email} />)

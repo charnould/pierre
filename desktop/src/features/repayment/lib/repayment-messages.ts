@@ -3,7 +3,12 @@ import type { RepaymentEmailMessage, RepaymentRcsMessage } from '@pierre/shared/
 
 import type { TenantRepaymentRow } from './classify-tenants'
 
-const PLACEHOLDER_KEYS = ['id_locataire', 'id_client', 'email_client', 'telephone_client'] as const
+const PLACEHOLDER_KEYS = [
+  'id_locataire',
+  'id_client',
+  'email_locataire',
+  'telephone_locataire'
+] as const
 
 type PlaceholderKey = (typeof PLACEHOLDER_KEYS)[number]
 
@@ -62,7 +67,7 @@ export function resolveRepaymentEmail(
   const subject = applyPlaceholders(message.subject, tenant)
   const body = applyPlaceholders(message.body, tenant)
   const toAddress =
-    message.to === 'caf' ? (message.email ?? '') : tenantField(tenant, 'email_client')
+    message.to === 'caf' ? (message.email ?? '') : tenantField(tenant, 'email_locataire')
   const safeTo = toAddress.replace(/[<>"]/g, '')
   const params: string[] = []
   if (subject) params.push(`subject=${encodeURIComponent(subject)}`)

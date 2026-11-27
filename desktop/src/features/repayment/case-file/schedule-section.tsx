@@ -297,6 +297,9 @@ export function ScheduleSection({
                             <DateField
                               id={`echeancier_${index}_date`}
                               value={installment.date_echeance}
+                              disabled={(date) =>
+                                !scheduleConfig.allowedDays.includes(date.getDate())
+                              }
                               onChange={(date_echeance) =>
                                 onScheduleChange({
                                   ...schedule,

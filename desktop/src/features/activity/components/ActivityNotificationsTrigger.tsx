@@ -2,7 +2,10 @@ import { Inbox } from 'lucide-react'
 import { type CSSProperties, useEffect, useRef } from 'react'
 
 import { useResolvedUiSettings } from '@/contexts/UiSettingsContext'
-import { useActivityRail } from '@/features/activity/lib/ActivityRailContext'
+import {
+  useActivityRailActions,
+  useActivityRailPanel
+} from '@/features/activity/lib/ActivityRailContext'
 import { Button } from '@/shared/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/components/ui/tooltip'
 import { prefersReducedMotion } from '@/shared/lib/prefers-reduced-motion'
@@ -29,7 +32,8 @@ const RING_TIMING = {
 } satisfies KeyframeAnimationOptions
 
 export function ActivityNotificationsTrigger({ unreadCount }: Props) {
-  const { open, setOpen, openRail } = useActivityRail()
+  const { setOpen, openRail } = useActivityRailActions()
+  const { open } = useActivityRailPanel()
   const ringRef = useRef<HTMLSpanElement>(null)
   const ringAnimationRef = useRef<Animation | null>(null)
   const previousUnreadCount = useRef(unreadCount)

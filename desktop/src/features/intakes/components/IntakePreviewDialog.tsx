@@ -9,7 +9,6 @@ import {
 } from '@/shared/components/IntakeFormFields'
 import { Badge } from '@/shared/components/ui/badge'
 import { Button } from '@/shared/components/ui/button'
-import { Card, CardContent } from '@/shared/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -17,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/shared/components/ui/dialog'
+import { Separator } from '@/shared/components/ui/separator'
 import type { IntakeConfig, IntakeRecord } from '@/shared/types/intakes'
 
 export type IntakePreviewLogo =
@@ -94,22 +94,17 @@ export function IntakePreviewDialog({
         </DialogHeader>
 
         <IntakeFormHeader logoSrc={resolvedLogoUrl} description={intro} as="div" />
+        {resolvedLogoUrl || intro ? <Separator /> : null}
 
-        <Card>
-          <CardContent>
-            <div className="flex flex-col gap-4">
-              {sections.length === 0 ? (
-                <p className="text-muted-foreground text-sm">
-                  Aucun champ configuré pour le moment.
-                </p>
-              ) : (
-                <IntakeSectionCards sections={sections} layout="stacked" disabled />
-              )}
+        <div className="flex flex-col gap-4">
+          {sections.length === 0 ? (
+            <p className="text-muted-foreground text-sm">Aucun champ configuré pour le moment.</p>
+          ) : (
+            <IntakeSectionCards sections={sections} layout="stacked" disabled />
+          )}
 
-              {notice ? <IntakeNoticeCard notice={notice} /> : null}
-            </div>
-          </CardContent>
-        </Card>
+          {notice ? <IntakeNoticeCard notice={notice} /> : null}
+        </div>
 
         <DialogFooter className="flex-col items-stretch sm:flex-row sm:items-center sm:justify-between">
           <p className="text-muted-foreground text-xs">

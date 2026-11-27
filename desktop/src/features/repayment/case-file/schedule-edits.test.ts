@@ -32,13 +32,13 @@ describe('échéancier', () => {
   const today = new Date(2026, 9, 27)
   const row = (date: string | null, amount: number | null = null) => blankInstallment(date, amount)
 
-  test('un plan neuf commence le 1er du mois suivant', () => {
+  test('un plan neuf commence au jour par défaut, le mois suivant', () => {
     expect(firstOfNextMonth(today)).toBe('2026-11-01')
-    const created = applyInstallmentEdit(90, [], [row(null), row(null), row(null)], today)
+    const created = applyInstallmentEdit(90, [], [row(null), row(null), row(null)], today, 5)
     expect(created.map((item) => item.date_echeance)).toEqual([
-      '2026-11-01',
-      '2026-12-01',
-      '2027-01-01'
+      '2026-11-05',
+      '2026-12-05',
+      '2027-01-05'
     ])
     expect(created.map((item) => item.montant_en_euros)).toEqual([30, 30, 30])
   })
@@ -47,7 +47,7 @@ describe('échéancier', () => {
     const previous = [row('2026-11-01'), row('2026-12-01'), row('2027-01-01')]
     const next = [row('2026-11-01'), row('2026-12-09'), row('2027-01-01')]
     expect(
-      applyInstallmentEdit(90, previous, next, today).map((item) => item.date_echeance)
+      applyInstallmentEdit(90, previous, next, today, 5).map((item) => item.date_echeance)
     ).toEqual(['2026-11-09', '2026-12-09', '2027-01-09'])
   })
 
@@ -55,20 +55,20 @@ describe('échéancier', () => {
     const previous = [row('2026-01-01'), row('2026-02-01')]
     const next = [row('2026-01-31'), row('2026-02-01')]
     expect(
-      applyInstallmentEdit(10, previous, next, today).map((item) => item.date_echeance)
+      applyInstallmentEdit(10, previous, next, today, 1).map((item) => item.date_echeance)
     ).toEqual(['2026-01-31', '2026-02-28'])
   })
 
   test('ajouter ou retirer recale la série sur le mois suivant, au jour choisi', () => {
     const previous = [row('2027-03-09'), row('2027-04-09'), row('2027-05-09')]
-    const added = applyInstallmentEdit(100, previous, [...previous, row(null)], today)
+    const added = applyInstallmentEdit(100, previous, [...previous, row(null)], today, 1)
     expect(added.map((item) => item.date_echeance)).toEqual([
       '2026-11-09',
       '2026-12-09',
       '2027-01-09',
       '2027-02-09'
     ])
-    const removed = applyInstallmentEdit(100, previous, [previous[0]!, previous[2]!], today)
+    const removed = applyInstallmentEdit(100, previous, [previous[0]!, previous[2]!], today, 1)
     expect(removed.map((item) => item.date_echeance)).toEqual(['2026-11-09', '2026-12-09'])
     expect(removed.map((item) => item.montant_en_euros)).toEqual([50, 50])
   })
@@ -79,7 +79,7 @@ describe('échéancier', () => {
       index === 1 ? { ...item, montant_en_euros: 10 } : item
     )
     expect(
-      applyInstallmentEdit(100, previous, next, today).map((item) => item.montant_en_euros)
+      applyInstallmentEdit(100, previous, next, today, 1).map((item) => item.montant_en_euros)
     ).toEqual([25, 10, 32.5, 32.5])
   })
 })
@@ -121,12 +121,12 @@ describe('dette de l’échéancier', () => {
   test('un échéancier initial commence le mois suivant', () => {
     const common = emptyRepaymentCaseFile().donnees_communes
     common.compte_locataire.solde_compte_en_euros = 90
-    const created = createInitialSchedule(common, 3, new Date(2026, 9, 27))
+    const created = createInitialSchedule(common, 3, new Date(2026, 9, 27), 5)
     expect(created.montant_a_apurer_en_euros).toBe(90)
     expect(created.echeances.map((row) => row.date_echeance)).toEqual([
-      '2026-11-01',
-      '2026-12-01',
-      '2027-01-01'
+      '2026-11-05',
+      '2026-12-05',
+      '2027-01-05'
     ])
     expect(created.echeances.map((row) => row.montant_en_euros)).toEqual([30, 30, 30])
   })

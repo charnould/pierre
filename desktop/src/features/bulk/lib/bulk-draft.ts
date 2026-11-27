@@ -1,4 +1,5 @@
 import { defaultRepaymentPhase } from '@/features/repayment/lib/repayment-bucket'
+import { serverApi } from '@/shared/api'
 import {
   type BulkOperationDefinition,
   type BulkOperationRecord,
@@ -108,7 +109,7 @@ type PlaceholderColumnLoader = (params: { url: string; limit: number }) => Promi
 
 export async function loadPlaceholderColumnItems(
   url: string,
-  getLedger: PlaceholderColumnLoader | undefined = window.api?.getLedgerMeta
+  getLedger: PlaceholderColumnLoader | undefined = serverApi.getLedgerMeta
 ): Promise<Array<{ value: string; label: string }>> {
   if (!getLedger) throw new Error('Impossible de charger les colonnes disponibles.')
   const response = await getLedger({ url, limit: 1 })

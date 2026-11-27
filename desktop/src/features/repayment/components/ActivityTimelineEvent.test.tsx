@@ -2,11 +2,10 @@ import { describe, expect, it } from 'bun:test'
 
 import { renderToStaticMarkup } from 'react-dom/server'
 
+import { ActivityTimelineEvent } from '@/shared/components/timeline/activity-timeline-event'
 import { ContextTimeline } from '@/shared/components/timeline/context-timeline'
 import { parseActivityAuthor } from '@/shared/lib/timeline/parse-activity-author'
 import type { Activity } from '@/shared/types/activities'
-
-import { RepaymentActivityTimelineEvent } from './RepaymentActivityTimelineEvent'
 
 function row(overrides: Partial<Activity> = {}): Activity {
   return {
@@ -28,7 +27,7 @@ function row(overrides: Partial<Activity> = {}): Activity {
 function renderEvent(activity: Activity) {
   return renderToStaticMarkup(
     <ContextTimeline>
-      <RepaymentActivityTimelineEvent
+      <ActivityTimelineEvent
         row={activity}
         actor={parseActivityAuthor(activity.auteur)}
         step={1}

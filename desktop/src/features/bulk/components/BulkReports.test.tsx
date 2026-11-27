@@ -25,7 +25,7 @@ const item = (overrides: Partial<BulkReportItem> = {}): BulkReportItem => ({
   id: 'job-1',
   executionId: 'run-1',
   itemId: 'LOC-42',
-  source: 'comptes_locataires',
+  source: 'comptes',
   mode: 'send',
   reportStatus: 'ko',
   outcome: {
@@ -53,7 +53,7 @@ const detail = (overrides: Partial<BulkReportDetail> = {}): BulkReportDetail => 
   report: {
     bulkOperationId: 'bulk-1',
     executionId: 'run-1',
-    source: 'comptes_locataires',
+    source: 'comptes',
     mode: 'send',
     status: 'partial',
     counts: { total: 1, inProgress: 0, ok: 0, ko: 1 },

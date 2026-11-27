@@ -12,6 +12,7 @@ import {
   reportItemStatusDisplay
 } from '@/features/bulk/lib/report-display'
 import { RepaymentInspector } from '@/features/repayment/components/RepaymentInspector'
+import { serverApi } from '@/shared/api'
 import { TableCellValue } from '@/shared/components/table/TableCellValue'
 import { VirtualizedTableBody } from '@/shared/components/table/VirtualizedTableBody'
 import { Button } from '@/shared/components/ui/button'
@@ -180,7 +181,7 @@ export function BulkReports({ url, operation, userLogin, notifications, onBack }
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const fetchReports = useCallback(async () => {
-    const response = await window.api?.getBulkOperationReports({
+    const response = await serverApi.getBulkOperationReports({
       url,
       id: operation.id
     })

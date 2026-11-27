@@ -370,7 +370,7 @@ export function IntakeLogo({ src }: { src: string | null }) {
       src={src}
       alt=""
       decoding="async"
-      className="h-16 w-auto max-w-full self-start object-contain"
+      className="h-10 w-auto max-w-full self-start object-contain"
     />
   )
 }
@@ -391,7 +391,7 @@ export function IntakeFormHeader({
     <Wrapper className="flex flex-col gap-4">
       <IntakeLogo src={logoSrc} />
       {trimmed ? (
-        <p className="text-foreground font-serif text-base leading-6 text-pretty whitespace-pre-wrap">
+        <p className="text-muted-foreground font-serif text-base leading-6 text-pretty whitespace-pre-wrap">
           {trimmed}
         </p>
       ) : null}

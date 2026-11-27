@@ -1,80 +1,26 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
+import { installDesktopTestDom, mockServerApi } from '@test/dom-harness'
 
 import { clearOrgUsersCache } from '@/shared/lib/org-users-cache'
 
-let installedDom = false
-const originalGlobals = new Map<string, unknown>()
-
-function polyfillAnimationFrame() {
-  const raf = (callback: FrameRequestCallback) => window.setTimeout(callback, 0)
-  const caf = (id: number) => window.clearTimeout(id)
-  globalThis.requestAnimationFrame = raf
-  globalThis.cancelAnimationFrame = caf
-  globalThis.window.requestAnimationFrame = raf
-  globalThis.window.cancelAnimationFrame = caf
-}
-
-const DOM_CTORS = [
-  'HTMLElement',
-  'HTMLCanvasElement',
-  'HTMLImageElement',
-  'Element',
-  'Node',
-  'Event',
-  'MouseEvent',
-  'PointerEvent',
-  'KeyboardEvent',
-  'MutationObserver'
-] as const
-
-function assignFromWindow(source: Window & typeof globalThis) {
-  const globals = globalThis as Record<string, unknown>
-  const win = source as unknown as Record<string, unknown>
-  for (const key of DOM_CTORS) {
-    if (typeof globals[key] === 'undefined' && win[key] != null) globals[key] = win[key]
-  }
-}
+let restoreDom: (() => void) | undefined
+let restoreApi: (() => void) | undefined
 
 beforeAll(() => {
-  const globals = globalThis as Record<string, unknown>
-  if (typeof globalThis.document === 'undefined') {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', {
-      url: 'https://pierre.test'
-    })
-    for (const key of ['document', 'window', 'getComputedStyle', ...DOM_CTORS]) {
-      originalGlobals.set(key, globals[key])
-    }
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-    assignFromWindow(dom.window as unknown as Window & typeof globalThis)
-    installedDom = true
-  } else {
-    assignFromWindow(globalThis.window)
-    if (typeof globalThis.HTMLCanvasElement === 'undefined') {
-      const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-      assignFromWindow(dom.window as unknown as Window & typeof globalThis)
-    }
-  }
-  polyfillAnimationFrame()
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  restoreDom = installDesktopTestDom()
 })
 
 afterAll(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0))
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globals[key]
-    else globals[key] = value
-  }
+  restoreDom?.()
 })
 
 afterEach(() => {
   clearOrgUsersCache()
   mock.restore()
+  restoreApi?.()
+  restoreApi = undefined
   document.body.replaceChildren()
 })
 
@@ -96,8 +42,10 @@ describe('IdentityField', () => {
       Promise.resolve({ data: { hasAvatar: true, displayName: 'alice.martin' } })
     )
     const getUsers = mock(() => Promise.resolve({ data: [ME] }))
-    // @ts-expect-error test stub
-    globalThis.window.api = { getUsers, patchMyPreferences }
+    restoreApi = mockServerApi({
+      getUsers: getUsers as never,
+      patchMyPreferences: patchMyPreferences as never
+    })
 
     const host = document.createElement('div')
     document.body.appendChild(host)
@@ -168,8 +116,10 @@ describe('IdentityField', () => {
       Promise.resolve({ data: { hasAvatar: true, displayName: 'alice.martin' } })
     )
     const getUsers = mock(() => Promise.resolve({ data: [ME] }))
-    // @ts-expect-error test stub
-    globalThis.window.api = { getUsers, patchMyPreferences }
+    restoreApi = mockServerApi({
+      getUsers: getUsers as never,
+      patchMyPreferences: patchMyPreferences as never
+    })
 
     const host = document.createElement('div')
     document.body.appendChild(host)
@@ -230,8 +180,10 @@ describe('IdentityField', () => {
     )
     const onPreferredNameChange = mock()
     const getUsers = mock(() => Promise.resolve({ data: [ME] }))
-    // @ts-expect-error test stub
-    globalThis.window.api = { getUsers, patchMyPreferences }
+    restoreApi = mockServerApi({
+      getUsers: getUsers as never,
+      patchMyPreferences: patchMyPreferences as never
+    })
 
     const host = document.createElement('div')
     document.body.appendChild(host)
@@ -299,8 +251,9 @@ describe('IdentityField', () => {
       })
     )
     const getUsers = mock(() => Promise.resolve({ data: [ME] }))
+    restoreApi = mockServerApi({ getUsers: getUsers as never })
     // @ts-expect-error test stub
-    globalThis.window.api = { getUsers, pickAvatarImage }
+    globalThis.window.api = { pickAvatarImage }
 
     const host = document.createElement('div')
     document.body.appendChild(host)
@@ -361,8 +314,10 @@ describe('IdentityField', () => {
       })
     )
     const getUsers = mock(() => Promise.resolve({ data: [ME] }))
-    // @ts-expect-error test stub
-    globalThis.window.api = { getUsers, patchMyPreferences }
+    restoreApi = mockServerApi({
+      getUsers: getUsers as never,
+      patchMyPreferences: patchMyPreferences as never
+    })
 
     const host = document.createElement('div')
     document.body.appendChild(host)
@@ -437,8 +392,9 @@ describe('IdentityField', () => {
       Promise.resolve({ data: { hasAvatar: true, displayName: 'alice.martin' } })
     )
     const getUsers = mock(() => Promise.resolve({ data: [ME] }))
+    restoreApi = mockServerApi({ getUsers: getUsers as never })
     // @ts-expect-error test stub
-    globalThis.window.api = { getUsers, pickAvatarImage, uploadMyAvatar }
+    globalThis.window.api = { pickAvatarImage, uploadMyAvatar }
 
     const originalGetContext = HTMLCanvasElement.prototype.getContext
     const originalToBlob = HTMLCanvasElement.prototype.toBlob
@@ -534,8 +490,9 @@ describe('IdentityField', () => {
 
       const pickAvatarImage = mock(() => Promise.reject(new Error(message)))
       const getUsers = mock(() => Promise.resolve({ data: [ME] }))
+      restoreApi = mockServerApi({ getUsers: getUsers as never })
       // @ts-expect-error test stub
-      globalThis.window.api = { getUsers, pickAvatarImage }
+      globalThis.window.api = { pickAvatarImage }
 
       const host = document.createElement('div')
       document.body.appendChild(host)

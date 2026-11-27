@@ -1,11 +1,15 @@
 import { SquareCheck } from 'lucide-react'
 
-import { useActivityRail } from '@/features/activity/lib/ActivityRailContext'
+import {
+  useActivityRailActions,
+  useActivityRailPanel
+} from '@/features/activity/lib/ActivityRailContext'
 import { Button } from '@/shared/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/components/ui/tooltip'
 
 export function ActivityTasksTrigger() {
-  const { tasksOpen, setTasksOpen, openTasksRail } = useActivityRail()
+  const { setTasksOpen, openTasksRail } = useActivityRailActions()
+  const { tasksOpen } = useActivityRailPanel()
 
   return (
     <Tooltip>

@@ -3,47 +3,43 @@ import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { actorDisplayName } from '@/shared/components/timeline/timeline-actor-avatar'
 import { clearOrgUsersCache, fetchOrgUsers } from '@/shared/lib/org-users-cache'
 
+import { mockServerApi } from '../../../../test/dom-harness'
+
 describe('actorDisplayName', () => {
-  let didStubWindow = false
-  let windowBeforeStub: typeof globalThis.window | undefined
+  let restoreApi: (() => void) | undefined
 
   afterEach(() => {
     clearOrgUsersCache()
     mock.restore()
-    if (!didStubWindow) return
-    if (windowBeforeStub) globalThis.window = windowBeforeStub
-    else delete (globalThis as { window?: Window }).window
-    didStubWindow = false
-    windowBeforeStub = undefined
+    restoreApi?.()
+    restoreApi = undefined
   })
 
   test('résout le nom custom depuis un auteur user:email', async () => {
-    windowBeforeStub = globalThis.window
-    didStubWindow = true
-    globalThis.window = {
-      api: {
-        getUsers: mock(() =>
-          Promise.resolve({
-            data: [
-              {
-                login: 'cdubois',
-                email: 'cdubois@exemple.fr',
-                hasAvatar: false,
-                avatarBytes: 0,
-                displayName: 'Camille Dubois'
-              },
-              {
-                login: 'amartin',
-                email: 'amartin@exemple.fr',
-                hasAvatar: false,
-                avatarBytes: 0,
-                displayName: 'amartin'
-              }
-            ]
-          })
-        )
-      }
-    } as unknown as Window & typeof globalThis
+    restoreApi = mockServerApi({
+      getUsers: mock(() =>
+        Promise.resolve({
+          data: [
+            {
+              login: 'cdubois',
+              email: 'cdubois@exemple.fr',
+              hasAvatar: false,
+              avatarBytes: 0,
+              avatarVersion: 0,
+              displayName: 'Camille Dubois'
+            },
+            {
+              login: 'amartin',
+              email: 'amartin@exemple.fr',
+              hasAvatar: false,
+              avatarBytes: 0,
+              avatarVersion: 0,
+              displayName: 'amartin'
+            }
+          ]
+        })
+      )
+    })
     await fetchOrgUsers('https://pierre.test')
 
     expect(

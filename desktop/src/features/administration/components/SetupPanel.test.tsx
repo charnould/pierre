@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
+import { mockServerApi } from '@test/dom-harness'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -125,12 +126,11 @@ describe('RepaymentMessagesCard', () => {
       action: 'Relancer',
       label: 'Relance',
       body: 'Réf {{id_locataire}}',
-      sms_fallback: 'SMS {{telephone_client}}',
+      sms_fallback: 'SMS {{telephone_locataire}}',
       choices: []
     })
     const sent: Array<{ ref: string }> = []
-    const previous = window.api
-    window.api = {
+    const restoreApi = mockServerApi({
       verifyRepaymentMessage: async () => ({
         data: {
           kind: 'rcs' as const,
@@ -138,15 +138,15 @@ describe('RepaymentMessagesCard', () => {
           action: 'Relancer',
           label: 'Relance',
           body: 'Réf {{id_locataire}}',
-          sms_fallback: 'SMS {{telephone_client}}',
+          sms_fallback: 'SMS {{telephone_locataire}}',
           choices: []
         }
       }),
       sendCommunication: async (payload: { ref: string }) => {
         sent.push(payload)
-        return { data: { id: 1 } }
+        return { data: { id: 1 } } as never
       }
-    } as unknown as typeof window.api
+    })
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
@@ -203,7 +203,7 @@ describe('RepaymentMessagesCard', () => {
     } finally {
       await act(async () => root.unmount())
       host.remove()
-      window.api = previous
+      restoreApi()
     }
   })
 })
@@ -226,8 +226,7 @@ Nous vous prions d'agréer, Madame, Monsieur, l'expression de nos salutations di
 
 describe('SetupPanel', () => {
   test('renders the stored CAF repayment message', async () => {
-    const previous = window.api
-    window.api = {
+    const restoreApi = mockServerApi({
       getAdminSetup: async () => ({
         texts: {
           repayment: '{}',
@@ -242,7 +241,7 @@ describe('SetupPanel', () => {
         ],
         ready: { repayment: true }
       })
-    } as unknown as typeof window.api
+    })
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
@@ -257,15 +256,14 @@ describe('SetupPanel', () => {
     } finally {
       await act(async () => root.unmount())
       host.remove()
-      window.api = previous
+      restoreApi()
     }
   })
 })
 
 describe('SetupPanel chatbots', () => {
   test('shows the public agent and each other agent', async () => {
-    const previous = window.api
-    window.api = {
+    const restoreApi = mockServerApi({
       getAdminSetup: async () => ({
         texts: {
           'chatbots/default': '{ "id": "default" }',
@@ -276,7 +274,7 @@ describe('SetupPanel chatbots', () => {
         binaries: [],
         ready: { 'chatbots/default': false }
       })
-    } as unknown as typeof window.api
+    })
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
@@ -354,12 +352,11 @@ describe('SetupPanel chatbots', () => {
     } finally {
       await act(async () => root.unmount())
       host.remove()
-      window.api = previous
+      restoreApi()
     }
   })
 
   test('records a new agent from the id in its JSON and refuses a duplicate', async () => {
-    const previous = window.api
     const written: Array<{ id: string; body: string }> = []
     const texts: Record<string, string> = {
       'chatbots/default': '{ "id": "default" }',
@@ -367,7 +364,7 @@ describe('SetupPanel chatbots', () => {
       'chatbots/cadre': '{ "id": "cadre" }',
       'chatbots/cadre/AGENTS.md': 'Consigne cadre.'
     }
-    window.api = {
+    const restoreApi = mockServerApi({
       getAdminSetup: async () => ({
         texts: { ...texts },
         binaries: [],
@@ -379,7 +376,7 @@ describe('SetupPanel chatbots', () => {
         written.push({ id: payload.id, body })
         return { data: { id: payload.id } }
       }
-    } as unknown as typeof window.api
+    })
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
@@ -434,19 +431,18 @@ describe('SetupPanel chatbots', () => {
     } finally {
       await act(async () => root.unmount())
       host.remove()
-      window.api = previous
+      restoreApi()
     }
   })
 
   test('saves and removes an internal agent when default is unconfigured (null placeholders)', async () => {
-    const previous = window.api
     const written: Array<{ id: string; body: string }> = []
     let setupRefreshCount = 0
     const texts: Record<string, string | null> = {
       'chatbots/default': null,
       'chatbots/default/AGENTS.md': null
     }
-    window.api = {
+    const restoreApi = mockServerApi({
       getAdminSetup: async () => ({
         texts: { ...texts },
         binaries: [],
@@ -486,7 +482,7 @@ describe('SetupPanel chatbots', () => {
           }
         }
       }
-    } as unknown as typeof window.api
+    })
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
@@ -566,7 +562,7 @@ describe('SetupPanel chatbots', () => {
     } finally {
       await act(async () => root.unmount())
       host.remove()
-      window.api = previous
+      restoreApi()
     }
   })
 })

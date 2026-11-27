@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import type { DatastoreTableStatus } from '@/shared/types/datastore-tables'
 
 export function useDatastoreTables(
@@ -19,7 +20,7 @@ export function useDatastoreTables(
     if (!requestKey || !active) return
 
     let cancelled = false
-    void window.api
+    void serverApi
       .getDatastoreTables({ url: requestKey })
       .then((response) => {
         if (cancelled) return

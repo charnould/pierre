@@ -2,9 +2,13 @@ import { FolderX, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
 import type { NotificationsApi } from '@/features/activity/hooks/use-notifications'
-import { useActivityRail } from '@/features/activity/lib/ActivityRailContext'
+import {
+  useActivityRailActions,
+  useActivityRailContextTarget
+} from '@/features/activity/lib/ActivityRailContext'
 import { RepaymentInspector } from '@/features/repayment/components/RepaymentInspector'
 import { TicketReclamationDrawer } from '@/features/tickets/components/TicketReclamationDrawer'
+import { serverApi } from '@/shared/api'
 import { InspectorSplit } from '@/shared/components/inspector/inspector-split'
 import { InspectorTimelineSkeleton } from '@/shared/components/inspector/inspector-timeline-skeleton'
 import { ModuleGate } from '@/shared/components/ModuleGate'
@@ -33,8 +37,8 @@ type TicketState = {
 }
 
 async function fetchTicketRow(url: string, idReclamation: string): Promise<TicketRow | null> {
-  if (!window.api?.getTickets) return null
-  const response = await window.api.getTickets({
+  if (!serverApi.getTickets) return null
+  const response = await serverApi.getTickets({
     url,
     limit: 1,
     filters: { id_reclamation: [idReclamation] }
@@ -94,7 +98,8 @@ function TicketInspectorState({
 
 /** Contenu de l’Inspector droit ; ActivityPanel fournit le Drawer frère. */
 export function ActivityInspectorContent({ url, userLogin, notifications }: Props) {
-  const { contextTarget, contextOpenToken, closeContextTarget } = useActivityRail()
+  const { closeContextTarget } = useActivityRailActions()
+  const { contextTarget, contextOpenToken } = useActivityRailContextTarget()
   const ticketKey =
     contextTarget?.view === 'tickets' ? `${url ?? ''}\u0000${contextTarget.id_reclamation}` : ''
   const [ticketState, setTicketState] = useState<TicketState>({

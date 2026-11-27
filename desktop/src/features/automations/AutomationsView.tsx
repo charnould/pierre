@@ -15,6 +15,7 @@ import {
   type ReportAutomation
 } from '@/features/automations/lib/automation-types'
 import { openAutomationRun } from '@/features/automations/lib/open-automation-run'
+import { serverApi } from '@/shared/api'
 import { ModuleGate } from '@/shared/components/ModuleGate'
 import { toast } from '@/shared/components/ui/toast'
 import { authenticatedScopeKey } from '@/shared/lib/authenticated-scope'
@@ -67,8 +68,8 @@ export function AutomationsView({
     enabled: !hidden && !sheetOpen,
     intervalMs: (rows) => (rows.some((row) => row.status === 'running') ? 3_000 : 15_000),
     fetcher: async () => {
-      if (!settings.url || !window.api?.getAutomations || !userLogin) return null
-      const res = await window.api.getAutomations({ url: settings.url })
+      if (!settings.url || !serverApi.getAutomations || !userLogin) return null
+      const res = await serverApi.getAutomations({ url: settings.url })
       return res ? res.data.map((row) => recordToAutomation(row, userLogin, isAdministrator)) : null
     }
   })
@@ -129,7 +130,7 @@ export function AutomationsView({
       }
       if ('prompt' in data) patch.prompt = (data as Partial<ReportAutomation>).prompt
       if ('maxReports' in data) patch.maxReports = (data as Partial<ReportAutomation>).maxReports
-      const res = await window.api.patchAutomation({
+      const res = await serverApi.patchAutomation({
         url: settings.url,
         id: selectedAutomationId,
         patch
@@ -155,7 +156,7 @@ export function AutomationsView({
       maxReports: (data as Partial<ReportAutomation>).maxReports ?? 6
     }
 
-    const res = await window.api.createAutomation({ url: settings.url, ...body })
+    const res = await serverApi.createAutomation({ url: settings.url, ...body })
     const refused = ipcErrorMessage(res, 'Création impossible')
     if (refused) {
       toast.add({ title: refused, type: 'error' })
@@ -167,10 +168,10 @@ export function AutomationsView({
   }
 
   async function handleTogglePause(automationId: string) {
-    if (!settings.url || !window.api?.patchAutomation) return
+    if (!settings.url || !serverApi.patchAutomation) return
     const current = automations.find((a) => a.id === automationId)
     if (!current) return
-    const res = await window.api.patchAutomation({
+    const res = await serverApi.patchAutomation({
       url: settings.url,
       id: automationId,
       patch: { status: current.status === 'paused' ? 'scheduled' : 'paused' }
@@ -185,9 +186,9 @@ export function AutomationsView({
   }
 
   async function handleDelete() {
-    if (!selectedAutomationId || !settings.url || !window.api?.deleteAutomation) return
+    if (!selectedAutomationId || !settings.url || !serverApi.deleteAutomation) return
     stoppedRunIdsRef.current.add(selectedAutomationId)
-    const res = await window.api.deleteAutomation({
+    const res = await serverApi.deleteAutomation({
       url: settings.url,
       id: selectedAutomationId
     })
@@ -205,8 +206,8 @@ export function AutomationsView({
   async function handleTogglePin(automation: Automation) {
     if (!settings.url || !window.api) return
     const res = automation.pinned
-      ? await window.api.unpinAutomation({ url: settings.url, id: automation.id })
-      : await window.api.pinAutomation({ url: settings.url, id: automation.id })
+      ? await serverApi.unpinAutomation({ url: settings.url, id: automation.id })
+      : await serverApi.pinAutomation({ url: settings.url, id: automation.id })
     const refused = ipcErrorMessage(res, 'Épinglage impossible')
     if (refused) {
       toast.add({ title: refused, type: 'error' })
@@ -216,9 +217,9 @@ export function AutomationsView({
   }
 
   async function handleStopRun(automationId: string) {
-    if (!settings.url || !window.api?.stopAutomationRun) return
+    if (!settings.url || !serverApi.stopAutomationRun) return
     stoppedRunIdsRef.current.add(automationId)
-    const res = await window.api.stopAutomationRun({
+    const res = await serverApi.stopAutomationRun({
       url: settings.url,
       id: automationId
     })
@@ -234,12 +235,12 @@ export function AutomationsView({
 
   async function handleLaunch() {
     const launchedId = selectedAutomationId
-    if (!launchedId || !settings.url || !window.api?.runAutomation) return
+    if (!launchedId || !settings.url || !serverApi.runAutomation) return
     stoppedRunIdsRef.current.delete(launchedId)
     setAutomations((prev) =>
       prev.map((a) => (a.id === launchedId ? { ...a, status: 'running' } : a))
     )
-    const res = await window.api.runAutomation({
+    const res = await serverApi.runAutomation({
       url: settings.url,
       id: launchedId
     })

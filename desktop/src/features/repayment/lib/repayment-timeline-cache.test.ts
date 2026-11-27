@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
+import { mockServerApi } from '@test/dom-harness'
+
 import type { Activity, ActivityListItem } from '@/shared/types/activities'
 
 import {
@@ -12,21 +14,16 @@ import {
   setRepaymentTimelineCache
 } from './repayment-timeline-cache'
 
-let didStubWindow = false
-let windowBeforeStub: typeof globalThis.window | undefined
+let restoreApi: (() => void) | undefined
 
-function stubWindowApi(api: Record<string, unknown>) {
-  windowBeforeStub = globalThis.window
-  didStubWindow = true
-  globalThis.window = { api } as unknown as Window & typeof globalThis
+function stubWindowApi(api: Parameters<typeof mockServerApi>[0]) {
+  restoreApi?.()
+  restoreApi = mockServerApi(api)
 }
 
 afterEach(() => {
-  if (!didStubWindow) return
-  if (windowBeforeStub) globalThis.window = windowBeforeStub
-  else delete (globalThis as { window?: Window }).window
-  didStubWindow = false
-  windowBeforeStub = undefined
+  restoreApi?.()
+  restoreApi = undefined
 })
 
 function activity(id: number, text = String(id)): ActivityListItem {

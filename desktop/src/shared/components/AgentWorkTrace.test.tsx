@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { renderToStaticMarkup } from 'react-dom/server'
 
-import { type AgentWorkPart, AgentWorkTrace } from './AgentWorkTrace'
+import { type AgentWorkPart, AgentWorkTrace, splitStreamingMarkdownBlocks } from './AgentWorkTrace'
 
 const parts: AgentWorkPart[] = [
   { type: 'thinking', contentIndex: 0, thinking: 'Analyse du dossier.' },
@@ -82,5 +82,35 @@ describe('AgentWorkTrace', () => {
     expect(markup).toContain('sqlite3')
     expect(markup).not.toContain('Afficher le résultat')
     expect(markup).not.toContain('Terminé')
+  })
+})
+
+describe('splitStreamingMarkdownBlocks', () => {
+  test('commits completed paragraphs and keeps only the active tail', () => {
+    const source = 'First paragraph.\n\nSecond paragraph.\n\nActive tail'
+    const result = splitStreamingMarkdownBlocks(source)
+    expect(result.committed).toEqual(['First paragraph.', 'Second paragraph.'])
+    expect(result.tail).toBe('Active tail')
+    expect(source.slice(result.tailOffset)).toBe('Active tail')
+  })
+
+  test('never splits inside an open fenced code block', () => {
+    const source = 'Intro\n\n```ts\nconst a = 1\n\nconst b = 2'
+    const result = splitStreamingMarkdownBlocks(source)
+    expect(result.committed).toEqual(['Intro'])
+    expect(result.tail).toBe('```ts\nconst a = 1\n\nconst b = 2')
+  })
+
+  test('keeps loose lists together as a single block', () => {
+    const source = '- item 1\n\n- item 2\n\nClosing paragraph'
+    const result = splitStreamingMarkdownBlocks(source)
+    expect(result.committed).toEqual(['- item 1\n\n- item 2'])
+    expect(result.tail).toBe('Closing paragraph')
+  })
+
+  test('falls back to single block when reference link definitions exist', () => {
+    const source = 'See [doc][1].\n\n[1]: https://example.test'
+    const result = splitStreamingMarkdownBlocks(source)
+    expect(result).toEqual({ committed: [], tail: source, tailOffset: 0 })
   })
 })

@@ -1,20 +1,10 @@
-import { beforeAll, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
+import { setupDesktopTestDom } from '@test/dom-harness'
 
 import { isFocusInHiddenPanel } from './release-hidden-panel-focus'
 
-beforeAll(() => {
-  if (typeof globalThis.document === 'undefined') {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.HTMLElement = dom.window.HTMLElement
-    globalThis.Element = dom.window.Element
-    globalThis.Node = dom.window.Node
-    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-  }
-})
+setupDesktopTestDom()
 
 describe('isFocusInHiddenPanel', () => {
   test('returns true for input inside hidden tab-panel', () => {

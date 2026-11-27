@@ -16,7 +16,7 @@ describe('APP_RELEASES_URL', () => {
 
 describe('UPDATE_CHECK_TOAST', () => {
   it('defines French copy for triggered and dev-only flows', () => {
-    expect(UPDATE_CHECK_TOAST.triggered).toContain('Vérification lancée')
+    expect(UPDATE_CHECK_TOAST.triggered).toContain('Vérification')
     expect(UPDATE_CHECK_TOAST.devOnly).toContain('application installée')
   })
 })

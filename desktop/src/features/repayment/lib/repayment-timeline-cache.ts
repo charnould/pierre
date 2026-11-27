@@ -1,3 +1,4 @@
+import { serverApi } from '@/shared/api'
 import {
   type Activity,
   type ActivityListItem,
@@ -178,7 +179,7 @@ async function fetchRepaymentTimeline(
       openActionsError: false
     }
   }
-  if (!window.api?.getRepaymentTimeline) {
+  if (!serverApi.getRepaymentTimeline) {
     return {
       ...fallback,
       movementsError: true,
@@ -188,7 +189,7 @@ async function fetchRepaymentTimeline(
   }
 
   try {
-    const response = await window.api.getRepaymentTimeline({ url, id_locataire })
+    const response = await serverApi.getRepaymentTimeline({ url, id_locataire })
     if (!response) {
       return {
         ...fallback,

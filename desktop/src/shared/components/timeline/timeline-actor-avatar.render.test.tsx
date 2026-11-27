@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
+import { installDesktopTestDom } from '@test/dom-harness'
 
 import { mascotBodyPaint } from '@/mascot/look'
 import { mascotBodyPath } from '@/mascot/profiles'
@@ -9,8 +9,7 @@ import type { TimelineActorKind } from '@/shared/lib/timeline/parse-activity-aut
 const MASCOT_COLOR = '#5b8c5a' as const
 
 let realUiSettingsContext: Record<string, unknown>
-let installedDom = false
-const originalGlobals = new Map<string, unknown>()
+let restoreDom: (() => void) | undefined
 
 beforeAll(async () => {
   realUiSettingsContext = { ...(await import('@/contexts/UiSettingsContext')) }
@@ -23,55 +22,12 @@ beforeAll(async () => {
       mascot: { shape: 'galet', color: MASCOT_COLOR }
     })
   }))
-  const globals = globalThis as Record<string, unknown>
-  const existingWindow = globals.window as { setTimeout?: unknown; Element?: unknown } | undefined
-  const hasWorkingDom =
-    typeof globals.document !== 'undefined' &&
-    typeof existingWindow?.setTimeout === 'function' &&
-    typeof globals.Element === 'function'
-
-  if (!hasWorkingDom) {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-    for (const key of [
-      'document',
-      'window',
-      'HTMLElement',
-      'Element',
-      'Node',
-      'Event',
-      'MouseEvent',
-      'MutationObserver',
-      'getComputedStyle',
-      'requestAnimationFrame',
-      'cancelAnimationFrame'
-    ]) {
-      originalGlobals.set(key, globals[key])
-    }
-
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.HTMLElement = dom.window.HTMLElement
-    globalThis.Element = dom.window.Element
-    globalThis.Node = dom.window.Node
-    globalThis.Event = dom.window.Event
-    globalThis.MouseEvent = dom.window.MouseEvent
-    globalThis.MutationObserver = dom.window.MutationObserver
-    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-    globalThis.requestAnimationFrame = (callback) => window.setTimeout(callback, 0)
-    globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id)
-    installedDom = true
-  }
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  restoreDom = installDesktopTestDom()
 })
 
 afterAll(() => {
   mock.module('@/contexts/UiSettingsContext', () => realUiSettingsContext)
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globals[key]
-    else globals[key] = value
-  }
+  restoreDom?.()
 })
 
 async function renderActor(kind: TimelineActorKind, size: 'default' | 'lg' = 'lg') {

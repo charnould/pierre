@@ -10,9 +10,15 @@ import {
   selectAuthoredActivityItems
 } from '@/features/activity/components/ActivityScopeControls'
 import type { ActivityFeedApi } from '@/features/activity/hooks/useActivityFeed'
-import { type ActivityRailTab, useActivityRail } from '@/features/activity/lib/ActivityRailContext'
+import {
+  type ActivityRailTab,
+  useActivityRailActions,
+  useActivityRailContextTarget,
+  useActivityRailPanel
+} from '@/features/activity/lib/ActivityRailContext'
 import type { ActivityNotificationItem } from '@/features/activity/lib/notification-types'
 import { openActivityNotification } from '@/features/activity/lib/open-notification'
+import { serverApi } from '@/shared/api'
 import { InspectorSplit } from '@/shared/components/inspector/inspector-split'
 import { InspectorTimelineSkeleton } from '@/shared/components/inspector/inspector-timeline-skeleton'
 import { Button } from '@/shared/components/ui/button'
@@ -187,17 +193,10 @@ export function ActivityPanel({ feed, url, userLogin }: Props) {
     hasMoreNotifications,
     hasMoreActivities
   } = feed
-  const {
-    open,
-    setOpen,
-    railTab,
-    setRailTab,
-    tasksOpen,
-    contextTarget,
-    closeContextTarget,
-    openContextTarget,
-    openReader
-  } = useActivityRail()
+  const { setOpen, setRailTab, closeContextTarget, openContextTarget, openReader } =
+    useActivityRailActions()
+  const { contextTarget } = useActivityRailContextTarget()
+  const { open, railTab, tasksOpen } = useActivityRailPanel()
   const contextOpen = contextTarget != null
   const [routineNames, setRoutineNames] = useState<Record<string, string>>({})
   const listsOpen = open || contextOpen
@@ -211,11 +210,11 @@ export function ActivityPanel({ feed, url, userLogin }: Props) {
   const hasFollowedAnyone = followedPeopleCount(feed, userLogin) > 0
 
   useEffect(() => {
-    if (!routineIdsKey || !open || !url || !window.api?.getAutomations) return
+    if (!routineIdsKey || !open || !url || !serverApi.getAutomations) return
 
     let cancelled = false
     const routineIds = new Set(routineIdsKey.split('\n'))
-    void window.api.getAutomations({ url }).then((response) => {
+    void serverApi.getAutomations({ url }).then((response) => {
       if (cancelled || !response) return
       const next: Record<string, string> = {}
       for (const automation of response.data) {

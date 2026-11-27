@@ -46,20 +46,28 @@ describe('mergeTicketsTablePatch', () => {
   })
 })
 
-describe('mergeSectionPatch: workflow', () => {
-  it('merges workflow partial without dropping other sections', () => {
-    const result = mergeSectionPatch({ tickets: { table: { columnOrder: ['a'] } } }, 'workflow', {
-      ticketsOutputSplit: { contextePercent: 35 }
-    })
-
-    expect(result).toEqual({
-      tickets: { table: { columnOrder: ['a'] } },
-      workflow: { ticketsOutputSplit: { contextePercent: 35 } }
-    })
-  })
-
-  it('merges aboutOutputSplit without dropping ticketsOutputSplit', () => {
-    const result = mergeSectionPatch(
+describe('mergeSectionPatch', () => {
+  it.each<
+    [
+      string,
+      Record<string, unknown>,
+      'workflow' | 'automations' | 'updates' | 'window' | 'mascot',
+      Record<string, unknown>,
+      Record<string, unknown>
+    ]
+  >([
+    [
+      'workflow without dropping other sections',
+      { tickets: { table: { columnOrder: ['a'] } } },
+      'workflow',
+      { ticketsOutputSplit: { contextePercent: 35 } },
+      {
+        tickets: { table: { columnOrder: ['a'] } },
+        workflow: { ticketsOutputSplit: { contextePercent: 35 } }
+      }
+    ],
+    [
+      'workflow aboutOutputSplit without dropping ticketsOutputSplit',
       {
         workflow: {
           ticketsOutputSplit: { contextePercent: 40 },
@@ -67,133 +75,105 @@ describe('mergeSectionPatch: workflow', () => {
         }
       },
       'workflow',
-      { aboutOutputSplit: { contextePercent: 55 } }
-    )
-
-    expect(result.workflow).toEqual({
-      ticketsOutputSplit: { contextePercent: 40 },
-      aboutOutputSplit: { contextePercent: 55 }
-    })
-  })
-})
-
-describe('mergeSectionPatch: automations', () => {
-  it('merges automations partial without dropping other sections', () => {
-    const result = mergeSectionPatch(
+      { aboutOutputSplit: { contextePercent: 55 } },
+      {
+        workflow: {
+          ticketsOutputSplit: { contextePercent: 40 },
+          aboutOutputSplit: { contextePercent: 55 }
+        }
+      }
+    ],
+    [
+      'automations without dropping other sections',
       { tickets: { table: { columnOrder: ['a'] } } },
       'automations',
+      { panelSplit: { listPercent: 40 } },
       {
-        panelSplit: { listPercent: 40 }
+        tickets: { table: { columnOrder: ['a'] } },
+        automations: { panelSplit: { listPercent: 40 } }
       }
-    )
-
-    expect(result).toEqual({
-      tickets: { table: { columnOrder: ['a'] } },
-      automations: { panelSplit: { listPercent: 40 } }
-    })
-  })
-})
-
-describe('mergeSectionPatch: updates', () => {
-  it('merges updates partial without dropping other sections', () => {
-    const result = mergeSectionPatch({ tickets: { table: { columnOrder: ['a'] } } }, 'updates', {
-      panelSplit: { listPercent: 28 }
-    })
-
-    expect(result).toEqual({
-      tickets: { table: { columnOrder: ['a'] } },
-      updates: { panelSplit: { listPercent: 28 } }
-    })
-  })
-})
-
-describe('parseAndPatchUpdates', () => {
-  it('normalizes invalid split values', () => {
-    const result = parseAndPatchUpdates(
-      { updates: { panelSplit: { listPercent: 5 } } },
-      { panelSplit: { listPercent: 28 } }
-    )
-
-    expect(result.updates).toEqual({
-      panelSplit: { listPercent: 28 }
-    })
-  })
-})
-
-describe('mergeSectionPatch: window', () => {
-  it('merges window partial without dropping other sections', () => {
-    const result = mergeSectionPatch(
+    ],
+    [
+      'updates without dropping other sections',
+      { tickets: { table: { columnOrder: ['a'] } } },
+      'updates',
+      { panelSplit: { listPercent: 28 } },
+      {
+        tickets: { table: { columnOrder: ['a'] } },
+        updates: { panelSplit: { listPercent: 28 } }
+      }
+    ],
+    [
+      'window without dropping other sections',
       { tickets: { table: { columnOrder: ['a'] } }, window: { width: 1200, height: 800 } },
       'window',
-      { width: 1280, x: 10, y: 20 }
-    )
-
-    expect(result).toEqual({
-      tickets: { table: { columnOrder: ['a'] } },
-      window: { width: 1280, height: 800, x: 10, y: 20 }
-    })
+      { width: 1280, x: 10, y: 20 },
+      {
+        tickets: { table: { columnOrder: ['a'] } },
+        window: { width: 1280, height: 800, x: 10, y: 20 }
+      }
+    ],
+    [
+      'mascot partial settings',
+      { mascot: { enabled: true, x: 12 } },
+      'mascot',
+      { y: 34 },
+      { mascot: { enabled: true, x: 12, y: 34 } }
+    ]
+  ])('merges %s', (_label, current, section, partial, expected) => {
+    expect(mergeSectionPatch(current, section, partial)).toEqual(expected)
   })
 })
 
-describe('parseAndPatchWindow', () => {
-  it('normalizes invalid window values while applying patch', () => {
-    const result = parseAndPatchWindow(
-      { window: { width: 100, height: 200, x: 10, y: 20 } },
-      { width: 1280 }
-    )
-
-    expect(result.window).toEqual({
-      width: 1280,
-      height: SESSION_WINDOW_MIN_SIZE.height,
-      x: 10,
-      y: 20
-    })
-  })
-})
-
-describe('parseAndPatchMascot', () => {
-  it('merges mascot settings without dropping other sections', () => {
-    const result = parseAndPatchMascot(
-      { updates: { panelSplit: { listPercent: 28 } }, mascot: { enabled: true, x: 10 } },
-      { enabled: false, y: 40 }
-    )
-
-    expect(result.mascot).toEqual({ enabled: false, x: 10, y: 40 })
-    expect(result.updates).toEqual({ panelSplit: { listPercent: 28 } })
-  })
-})
-
-describe('mergeSectionPatch: mascot', () => {
-  it('merges partial mascot settings', () => {
-    const result = mergeSectionPatch({ mascot: { enabled: true, x: 12 } }, 'mascot', { y: 34 })
-
-    expect(result.mascot).toEqual({ enabled: true, x: 12, y: 34 })
-  })
-})
-
-describe('parseAndPatchAutomations', () => {
-  it('normalizes invalid split values', () => {
-    const result = parseAndPatchAutomations(
-      { automations: { panelSplit: { listPercent: 5 } } },
-      { panelSplit: { listPercent: 40 } }
-    )
-
-    expect(result.automations).toEqual({
-      panelSplit: { listPercent: 40 }
-    })
-  })
-})
-
-describe('parseAndPatchWorkflow', () => {
-  it('normalizes invalid split values', () => {
-    const result = parseAndPatchWorkflow(
-      { workflow: { ticketsOutputSplit: { contextePercent: 5 } } },
-      { ticketsOutputSplit: { contextePercent: 50 } }
-    )
-
-    expect(result.workflow).toEqual({
-      ticketsOutputSplit: { contextePercent: 50 }
-    })
+describe('parseAndPatch section normalizers', () => {
+  it.each<[string, () => Record<string, unknown>, Record<string, unknown>]>([
+    [
+      'updates normalizes invalid split values',
+      () =>
+        parseAndPatchUpdates(
+          { updates: { panelSplit: { listPercent: 5 } } },
+          { panelSplit: { listPercent: 28 } }
+        ),
+      { updates: { panelSplit: { listPercent: 28 } } }
+    ],
+    [
+      'window normalizes invalid dimensions while applying patch',
+      () =>
+        parseAndPatchWindow({ window: { width: 100, height: 200, x: 10, y: 20 } }, { width: 1280 }),
+      { window: { width: 1280, height: SESSION_WINDOW_MIN_SIZE.height, x: 10, y: 20 } }
+    ],
+    [
+      'mascot merges without dropping other sections',
+      () =>
+        parseAndPatchMascot(
+          { updates: { panelSplit: { listPercent: 28 } }, mascot: { enabled: true, x: 10 } },
+          { enabled: false, y: 40 }
+        ),
+      {
+        updates: { panelSplit: { listPercent: 28 } },
+        mascot: { enabled: false, x: 10, y: 40 }
+      }
+    ],
+    [
+      'automations normalizes invalid split values',
+      () =>
+        parseAndPatchAutomations(
+          { automations: { panelSplit: { listPercent: 5 } } },
+          { panelSplit: { listPercent: 40 } }
+        ),
+      { automations: { panelSplit: { listPercent: 40 } } }
+    ],
+    [
+      'workflow normalizes invalid split values',
+      () =>
+        parseAndPatchWorkflow(
+          { workflow: { ticketsOutputSplit: { contextePercent: 5 } } },
+          { ticketsOutputSplit: { contextePercent: 50 } }
+        ),
+      { workflow: { ticketsOutputSplit: { contextePercent: 50 } } }
+    ]
+  ])('%s', (_label, run, expected) => {
+    expect(run()).toEqual(expected)
   })
 })
 

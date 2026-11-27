@@ -158,7 +158,8 @@ export function DateField({
   onChange,
   label,
   className,
-  captionLayout = 'label'
+  captionLayout = 'label',
+  disabled
 }: {
   id?: string
   value: string | null
@@ -166,6 +167,7 @@ export function DateField({
   label?: string
   className?: string
   captionLayout?: 'label' | 'dropdown'
+  disabled?: (date: Date) => boolean
 }) {
   const [year] = useState(() => new Date().getFullYear())
   const dropdown = captionLayout === 'dropdown'
@@ -202,6 +204,7 @@ export function DateField({
           endMonth={dropdown ? new Date(year + 10, 11) : undefined}
           selected={selected}
           defaultMonth={selected}
+          disabled={disabled}
           onSelect={(date) => onChange(date ? toLocalIsoDate(date) : null)}
         />
       </PopoverContent>

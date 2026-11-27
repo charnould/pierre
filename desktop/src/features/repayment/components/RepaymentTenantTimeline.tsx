@@ -2,6 +2,7 @@ import { memo, type ReactNode, useMemo } from 'react'
 
 import { ActivityBoostControl } from '@/features/activity/components/ActivityBoostControl'
 import type { ActivityBoostEmoji } from '@/features/activity/lib/activity-boosts'
+import { ActivityTimelineEvent } from '@/shared/components/timeline/activity-timeline-event'
 import { ContextTimelineEntryHeader } from '@/shared/components/timeline/context-timeline-entry-header'
 import { ContextTimelineItem } from '@/shared/components/timeline/context-timeline-item'
 import { TimelineEventActions } from '@/shared/components/timeline/timeline-event-actions'
@@ -16,7 +17,6 @@ import { TIMELINE_MOVEMENT_TITLE } from '@/shared/lib/timeline/timeline-action-l
 import type { Activity } from '@/shared/types/activities'
 
 import type { RepaymentTimelineItem } from '../lib/build-repayment-timeline'
-import { RepaymentActivityTimelineEvent } from './RepaymentActivityTimelineEvent'
 import { RepaymentTimelineMovementRow } from './RepaymentTimelineMovementRow'
 
 interface Props {
@@ -194,7 +194,7 @@ function TimelineItems({
         }
 
         return (
-          <RepaymentActivityTimelineEvent
+          <ActivityTimelineEvent
             key={item.id}
             row={item.row}
             actor={actor}
@@ -243,7 +243,7 @@ function TimelineItems({
                 }
               />
             )}
-          </RepaymentActivityTimelineEvent>
+          </ActivityTimelineEvent>
         )
       })}
     </>

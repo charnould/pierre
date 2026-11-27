@@ -21,7 +21,10 @@ export async function loadDesktopStartup(): Promise<DesktopStartup> {
   const settings = await window.api?.getSettings()
   if (!settings) return { status: 'missing-settings' }
   if (!isSettingsConfigured(settings)) return { status: 'logged-out', settings }
-  const result = await restoreSession()
+  const [result, agentName] = await Promise.all([
+    restoreSession(),
+    hydrateCustomizationFromServer(settings.url!)
+  ])
   if (!result.ok) return { status: 'logged-out', settings }
   const restored = tabAfterAutoLogin(readStoredTab())
   const tab = canAccessTab(restored, result.user) ? restored : 'home'
@@ -30,6 +33,6 @@ export async function loadDesktopStartup(): Promise<DesktopStartup> {
     settings,
     user: result.user,
     tab,
-    agentName: await hydrateCustomizationFromServer(settings.url!)
+    agentName
   }
 }

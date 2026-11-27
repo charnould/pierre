@@ -35,8 +35,8 @@ describe('CaseFileScreen', () => {
     expect(html).not.toContain('Paiement des échéances')
     for (const [before, after] of [
       ['Début du bail', 'Garant'],
-      ['Garant', 'Retrait de dettes'],
-      ['Retrait de dettes', 'Ancienne dette locative'],
+      ['Garant', 'Effacement de dettes'],
+      ['Effacement de dettes', 'Ancienne dette locative'],
       ['Ancienne dette locative', 'Précédente procédure de contentieux'],
       ['Précédente procédure de contentieux', 'Solde du compte'],
       ['Solde du compte', 'Contestation'],
@@ -145,7 +145,7 @@ describe('CaseFileScreen', () => {
     }
   })
 
-  test('ouvre le retrait de dettes comme le garant', () => {
+  test('ouvre l’effacement de dettes comme le garant', () => {
     const common = emptyRepaymentCaseFile().donnees_communes
     const open = renderToStaticMarkup(
       <LeaseAccountSection
@@ -159,8 +159,8 @@ describe('CaseFileScreen', () => {
         onCommonChange={() => {}}
       />
     )
-    expect(open.indexOf('Garant')).toBeLessThan(open.indexOf('Retrait de dettes'))
-    expect(open.indexOf('Retrait de dettes')).toBeLessThan(open.indexOf('>Montant<'))
+    expect(open.indexOf('Garant')).toBeLessThan(open.indexOf('Effacement de dettes'))
+    expect(open.indexOf('Effacement de dettes')).toBeLessThan(open.indexOf('>Montant<'))
     expect(open.indexOf('>Montant<')).toBeLessThan(open.indexOf('En cours de régularisation'))
     expect(open.indexOf('En cours de régularisation')).toBeLessThan(
       open.indexOf('Ancienne dette locative')

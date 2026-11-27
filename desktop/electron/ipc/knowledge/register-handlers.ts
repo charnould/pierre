@@ -1,14 +1,9 @@
 import { openAsBlob } from 'node:fs'
 import { basename } from 'node:path'
 
-import type { BusinessModuleId } from '@pierre/shared/modules'
 import { BrowserWindow, dialog, ipcMain, session } from 'electron'
 
 import type {
-  KnowledgeBuildResponse,
-  KnowledgeBuildsResponse,
-  KnowledgeResponse,
-  KnowledgeSourceResponse,
   KnowledgeUploadResponse,
   PickedKnowledgeFile,
   WorkbookInspectResponse,
@@ -22,18 +17,6 @@ const windowForDialog = () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.
 const endpoint = (url: string, path = '') => `${url.replace(/\/$/, '')}/knowledge${path}`
 
 export function registerKnowledgeHandlers(partition: string): void {
-  ipcMain.handle(IpcChannel.knowledge.get, async (_, { url }: { url: string }) => {
-    try {
-      const response = await netFetch(endpoint(url), {
-        session: session.fromPartition(partition)
-      })
-      return (await response.json()) as KnowledgeResponse
-    } catch (error) {
-      logMainError('get-admin-knowledge', error)
-      return null
-    }
-  })
-
   ipcMain.handle(IpcChannel.knowledge.pick, async (): Promise<PickedKnowledgeFile[]> => {
     const win = windowForDialog()
     const options = {
@@ -77,15 +60,7 @@ export function registerKnowledgeHandlers(partition: string): void {
     IpcChannel.knowledge.upload,
     async (
       _,
-      {
-        url,
-        filePaths,
-        sheet
-      }: {
-        url: string
-        filePaths: string[]
-        sheet?: WorkbookSheetConfig
-      }
+      { url, filePaths, sheet }: { url: string; filePaths: string[]; sheet?: WorkbookSheetConfig }
     ) => {
       try {
         const form = new FormData()
@@ -105,80 +80,4 @@ export function registerKnowledgeHandlers(partition: string): void {
       }
     }
   )
-
-  ipcMain.handle(
-    IpcChannel.knowledge.patch,
-    async (
-      _,
-      {
-        url,
-        id,
-        title,
-        profileIds,
-        moduleIds,
-        updatedAt
-      }: {
-        url: string
-        id: string
-        title: string
-        profileIds: string[]
-        moduleIds: BusinessModuleId[]
-        updatedAt: string
-      }
-    ) => {
-      try {
-        const response = await netFetch(endpoint(url, `/sources/${encodeURIComponent(id)}`), {
-          session: session.fromPartition(partition),
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title, profileIds, moduleIds, updatedAt })
-        })
-        return (await response.json()) as KnowledgeSourceResponse
-      } catch (error) {
-        logMainError('patch-knowledge-source', error)
-        return null
-      }
-    }
-  )
-
-  ipcMain.handle(
-    IpcChannel.knowledge.delete,
-    async (_, { url, id }: { url: string; id: string }) => {
-      try {
-        const response = await netFetch(endpoint(url, `/sources/${encodeURIComponent(id)}`), {
-          session: session.fromPartition(partition),
-          method: 'DELETE'
-        })
-        return response.ok
-      } catch (error) {
-        logMainError('delete-knowledge-source', error)
-        return false
-      }
-    }
-  )
-
-  ipcMain.handle(IpcChannel.knowledge.builds, async (_, { url }: { url: string }) => {
-    try {
-      const response = await netFetch(endpoint(url, '/builds'), {
-        session: session.fromPartition(partition)
-      })
-      return (await response.json()) as KnowledgeBuildsResponse
-    } catch (error) {
-      logMainError('get-knowledge-builds', error)
-      return null
-    }
-  })
-
-  ipcMain.handle(IpcChannel.knowledge.rebuild, async (_, { url }: { url: string }) => {
-    try {
-      const response = await netFetch(endpoint(url, '/builds'), {
-        session: session.fromPartition(partition),
-        method: 'POST'
-      })
-      return (await response.json()) as KnowledgeBuildResponse
-    } catch (error) {
-      logMainError('rebuild-knowledge', error)
-      return null
-    }
-  })
 }

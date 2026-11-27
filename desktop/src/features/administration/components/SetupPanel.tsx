@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import { useAgentIdentity } from '@/contexts/AgentIdentityContext'
@@ -6,13 +6,13 @@ import {
   type MarkdownReader,
   PromptMarkdownEditor
 } from '@/features/automations/components/PromptMarkdownEditor'
+import { serverApi } from '@/shared/api'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { FileDrop } from '@/shared/components/FileDrop'
 import { Button } from '@/shared/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card'
 import {
   Field,
-  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
@@ -23,10 +23,19 @@ import { Textarea } from '@/shared/components/ui/textarea'
 import { toast } from '@/shared/components/ui/toast'
 import { hydrateCustomizationFromServer } from '@/shared/lib/instance-customization'
 
+import {
+  AdminDocumentShell,
+  AdminRow,
+  AdminRows,
+  AdminSaveBar,
+  AdminSection
+} from './AdminDocumentLayout'
 import { RepaymentMessagesCard } from './RepaymentMessagesCard'
 import { jsonSyntaxError, TICKETS_JSON_EXAMPLE, ticketsConfigOrExample } from './setup-json'
 import { recordedPhrase, REPAYMENT_DOCUMENTS, type SetupPiece, setupPieces } from './setup-pieces'
 import { StoredMark } from './StoredMark'
+
+export { StoredMark } from './StoredMark'
 
 export const ENTRIES = [
   {
@@ -68,6 +77,8 @@ const CHATBOT_PROSE = /^chatbots\/([a-z0-9][a-z0-9_-]{0,63})\/AGENTS\.md$/
 const AGENT_CONSIGNE_LINES = { min: 3 }
 const DRAFT = '__draft__'
 const USER_MANUAL_URL = 'https://github.com/charnould/pierre/tree/master/docs/src/05-user-manual'
+const SPECIALIZED_AGENT_PHRASE =
+  'Important — Aucun agent n’est créé tant que sa configuration n’a pas été correctement renseignée et enregistrée. Sa création ne le rend pas automatiquement accessible aux collaborateurs. Pour cela, vous devez ensuite l’affecter aux utilisateurs (rubrique « Utilisateurs ») et lui associer des connaissances (rubrique « Encyclopédie »).'
 
 function DocumentationLink() {
   return (
@@ -86,6 +97,12 @@ function AgentPromptHelp() {
     </>
   )
 }
+
+const AGENT_JSON_HELP = (
+  <>
+    Collez ci-dessous un JSON valide, conforme à la <DocumentationLink />.
+  </>
+)
 
 function draftAgentId(json: string, taken: readonly string[]): { id: string } | { error: string } {
   let root: unknown
@@ -133,8 +150,7 @@ function syncChatbotDrafts(
 ): Record<string, string> {
   const next = { ...current }
   for (const id of new Set(['default', ...knownChatbotIds(texts)])) {
-    if (dirty.has(id)) continue
-    next[id] = storedText(texts, `chatbots/${id}`)
+    if (!dirty.has(id)) next[id] = storedText(texts, `chatbots/${id}`)
   }
   return next
 }
@@ -144,9 +160,9 @@ function readDisplay(json: string): { parsed: true; display?: string } | { parse
     const root = JSON.parse(json) as { display?: unknown }
     if (root == null || typeof root !== 'object' || Array.isArray(root)) return { parsed: true }
     const display = root.display
-    if (typeof display === 'string' && display.trim())
-      return { parsed: true, display: display.trim() }
-    return { parsed: true }
+    return typeof display === 'string' && display.trim()
+      ? { parsed: true, display: display.trim() }
+      : { parsed: true }
   } catch {
     return { parsed: false }
   }
@@ -156,10 +172,6 @@ function shownAgentName(id: string, draft: string | undefined, stored: string): 
   const current = draft === undefined ? { parsed: false as const } : readDisplay(draft)
   const resolved = current.parsed ? current : readDisplay(stored)
   return resolved.parsed && resolved.display ? resolved.display : id
-}
-
-function agentLabel(id: string, draft: string | undefined, stored: string): string {
-  return `Agent « ${shownAgentName(id, draft, stored)} »`
 }
 
 function isSvg(file: File): boolean {
@@ -184,8 +196,6 @@ function acceptFile(
   }
   onFile(file)
 }
-
-export { StoredMark } from './StoredMark'
 
 export function TemplateOptionLabel({ name, stored }: { name: string; stored: boolean }) {
   return (
@@ -213,94 +223,38 @@ function agentConfigured(pieces: readonly SetupPiece[], id: string): boolean {
   return configured && storedName(pieces, 'chatbots/icons/icon.svg', 'Icône') !== undefined
 }
 
-function Section({
+async function putSetupText(url: string, id: string, body: string): Promise<string | null> {
+  const response = await serverApi.putAdminSetup({ url, id, body })
+  return response?.data ? null : (response?.error?.message ?? 'Enregistrement refusé')
+}
+
+function LabeledFieldFrame({
   id,
-  title,
+  label,
   mark,
-  pending = false,
+  description,
+  error,
   children
 }: {
   id: string
-  title: string
+  label?: string
   mark?: string
-  pending?: boolean
-  children: ReactNode
-}) {
-  const status = mark ? (
-    <StoredMark name={mark} />
-  ) : pending ? (
-    <StoredMark stored={false} name="À paramétrer" />
-  ) : null
-  return (
-    <section aria-labelledby={id}>
-      <Card>
-        <CardHeader>
-          <CardTitle id={id}>{title}</CardTitle>
-          {status ? <CardAction>{status}</CardAction> : null}
-        </CardHeader>
-        <CardContent>{children}</CardContent>
-      </Card>
-    </section>
-  )
-}
-
-function Rows({ children }: { children: ReactNode }) {
-  return <FieldGroup variant="rows">{children}</FieldGroup>
-}
-
-function Row({
-  title,
-  description,
-  htmlFor,
-  mark,
-  children
-}: {
-  title: string
-  description?: ReactNode
-  htmlFor?: string
-  mark?: string | false
-  children: ReactNode
-}) {
-  return (
-    <Field orientation="horizontal">
-      <FieldContent>
-        <FieldLabel htmlFor={htmlFor}>{title}</FieldLabel>
-        {description ? <FieldDescription>{description}</FieldDescription> : null}
-      </FieldContent>
-      <div className="flex items-center justify-end gap-2">
-        {mark === undefined ? null : (
-          <StoredMark stored={Boolean(mark)} name={mark || 'À paramétrer'} />
-        )}
-        {children}
-      </div>
-    </Field>
-  )
-}
-
-function FittedJson({
-  id,
-  value,
-  error,
-  minRows = 1,
-  onChange
-}: {
-  id?: string
-  value: string
+  description: ReactNode
   error?: string
-  minRows?: number
-  onChange: (value: string) => void
+  children: ReactNode
 }) {
   return (
-    <Textarea
-      id={id}
-      mono
-      rows={minRows}
-      spellCheck={false}
-      aria-invalid={error ? true : undefined}
-      className="min-h-0 resize-none overflow-hidden"
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-    />
+    <Field data-invalid={error ? true : undefined}>
+      {label ? (
+        <div className="flex items-center gap-2">
+          <FieldLabel htmlFor={id}>{label}</FieldLabel>
+          {mark ? <StoredMark name={mark} /> : null}
+        </div>
+      ) : null}
+      <FieldDescription>{description}</FieldDescription>
+      {children}
+      {error ? <FieldError errors={[{ message: error }]} /> : null}
+    </Field>
   )
 }
 
@@ -312,30 +266,46 @@ function JsonCard({
   value,
   error,
   embedded = false,
+  label,
   onChange
 }: {
   id: string
   mark?: string
-  description: string
+  description: ReactNode
   example?: string
   value: string
   error?: string
   embedded?: boolean
+  label?: string
   onChange: (value: string) => void
 }) {
   const field = (
-    <Field data-invalid={error ? true : undefined}>
-      <FieldDescription>{description}</FieldDescription>
+    <LabeledFieldFrame
+      id={id}
+      label={label}
+      mark={embedded ? mark : undefined}
+      description={description}
+      error={error}
+    >
       {example ? <pre className="font-mono text-xs whitespace-pre-wrap">{example}</pre> : null}
-      <FittedJson id={id} minRows={3} value={value} error={error} onChange={onChange} />
-      {error ? <FieldError errors={[{ message: error }]} /> : null}
-    </Field>
+      <Textarea
+        id={id}
+        mono
+        rows={3}
+        spellCheck={false}
+        aria-invalid={error ? true : undefined}
+        className="min-h-0 resize-none overflow-hidden"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </LabeledFieldFrame>
   )
-  if (embedded) return field
-  return (
-    <Section id={id} title="Configuration" mark={mark} pending>
+  return embedded ? (
+    field
+  ) : (
+    <AdminSection id={id} title="Configuration" mark={mark} pending>
       {field}
-    </Section>
+    </AdminSection>
   )
 }
 
@@ -346,8 +316,11 @@ function ConsigneCard({
   value,
   error,
   embedded = false,
+  label,
   readerRef,
-  onEdit
+  lines,
+  onEdit,
+  onChange
 }: {
   id: string
   mark?: string
@@ -355,109 +328,38 @@ function ConsigneCard({
   value: string
   error?: string
   embedded?: boolean
-  readerRef: RefObject<MarkdownReader | null>
-  onEdit: () => void
+  label?: string
+  readerRef?: RefObject<MarkdownReader | null>
+  lines?: { min: number }
+  onEdit?: () => void
+  onChange?: (markdown: string) => void
 }) {
   const field = (
-    <Field data-invalid={error ? true : undefined}>
-      {embedded ? (
-        <div className="flex items-center gap-2">
-          <FieldLabel htmlFor={id}>Prompt système</FieldLabel>
-          {mark ? <StoredMark name={mark} /> : null}
-        </div>
-      ) : null}
-      <FieldDescription>{description}</FieldDescription>
+    <LabeledFieldFrame
+      id={id}
+      label={label ?? (embedded ? 'Prompt système' : undefined)}
+      mark={embedded ? mark : undefined}
+      description={description}
+      error={error}
+    >
       <PromptMarkdownEditor
-        className="h-96 max-h-96"
+        className={lines ? undefined : 'h-96 max-h-96'}
         key={`${id}:${value.length}`}
         id={id}
         value={value}
         placeholder="AGENTS.md"
+        lines={lines}
         readerRef={readerRef}
-        onChange={onEdit}
+        onChange={onChange ?? onEdit}
       />
-      {error ? <FieldError errors={[{ message: error }]} /> : null}
-    </Field>
+    </LabeledFieldFrame>
   )
-  if (embedded) return field
-  return (
-    <Section id="setup-consigne" title="Prompt système" mark={mark} pending>
+  return embedded ? (
+    field
+  ) : (
+    <AdminSection id="setup-consigne" title="Prompt système" mark={mark} pending>
       {field}
-    </Section>
-  )
-}
-
-function FileCard({
-  id,
-  title,
-  mark,
-  description,
-  preview,
-  placeholder,
-  accept,
-  rejectTitle,
-  matches,
-  onFile
-}: {
-  id: string
-  title: string
-  mark?: string
-  description: string
-  preview?: ReactNode
-  placeholder: string
-  accept: string
-  rejectTitle: string
-  matches: (file: File) => boolean
-  onFile: (file: File) => void
-}) {
-  return (
-    <Section id={id} title={title} mark={mark} pending>
-      <Field>
-        <FieldDescription>{description}</FieldDescription>
-        <div className="flex items-center gap-3">
-          {preview}
-          <FileDrop
-            className="min-w-0 flex-1"
-            accept={accept}
-            placeholder={placeholder}
-            onFiles={(files) => acceptFile(files, matches, rejectTitle, onFile)}
-          />
-        </div>
-      </Field>
-    </Section>
-  )
-}
-
-function RepaymentDocumentFields({
-  stored,
-  onFile
-}: {
-  stored: ReadonlySet<string>
-  onFile: (file: File, id: string) => void
-}) {
-  return (
-    <>
-      {REPAYMENT_DOCUMENTS.map((document) => (
-        <Row
-          key={document.id}
-          title={document.label}
-          description={document.description}
-          htmlFor={document.fieldId}
-          mark={stored.has(document.id) ? recordedPhrase(document.label) : false}
-        >
-          <FileDrop
-            id={document.fieldId}
-            accept=".docx"
-            placeholder="Déposer le DOCX"
-            onFiles={(files) =>
-              acceptFile(files, isDocx, 'Le document doit être un DOCX', (file) =>
-                onFile(file, document.id)
-              )
-            }
-          />
-        </Row>
-      ))}
-    </>
+    </AdminSection>
   )
 }
 
@@ -469,74 +371,30 @@ export function RepaymentDocuments({
   onFile: (file: File, id: string) => void
 }) {
   return (
-    <Section id="setup-documents" title="Documents">
-      <Rows>
-        <RepaymentDocumentFields stored={stored} onFile={onFile} />
-      </Rows>
-    </Section>
-  )
-}
-
-function AgentJsonField({
-  id,
-  mark,
-  description,
-  value,
-  error,
-  onChange
-}: {
-  id: string
-  mark?: string
-  description: ReactNode
-  value: string
-  error?: string
-  onChange: (value: string) => void
-}) {
-  return (
-    <Field data-invalid={error ? true : undefined}>
-      <div className="flex items-center gap-2">
-        <FieldLabel htmlFor={id}>Configuration</FieldLabel>
-        {mark ? <StoredMark name={mark} /> : null}
-      </div>
-      <FieldDescription>{description}</FieldDescription>
-      <FittedJson id={id} minRows={3} value={value} error={error} onChange={onChange} />
-      {error ? <FieldError errors={[{ message: error }]} /> : null}
-    </Field>
-  )
-}
-
-function AgentConsigneField({
-  id,
-  mark,
-  description,
-  value,
-  error,
-  onChange
-}: {
-  id: string
-  mark?: string
-  description: ReactNode
-  value: string
-  error?: string
-  onChange: (markdown: string) => void
-}) {
-  return (
-    <Field data-invalid={error ? true : undefined}>
-      <div className="flex items-center gap-2">
-        <FieldLabel htmlFor={id}>Prompt système</FieldLabel>
-        {mark ? <StoredMark name={mark} /> : null}
-      </div>
-      <FieldDescription>{description}</FieldDescription>
-      <PromptMarkdownEditor
-        key={`${id}:${value.length}`}
-        id={id}
-        value={value}
-        placeholder="AGENTS.md"
-        lines={AGENT_CONSIGNE_LINES}
-        onChange={onChange}
-      />
-      {error ? <FieldError errors={[{ message: error }]} /> : null}
-    </Field>
+    <AdminSection id="setup-documents" title="Documents">
+      <AdminRows>
+        {REPAYMENT_DOCUMENTS.map((document) => (
+          <AdminRow
+            key={document.id}
+            title={document.label}
+            description={document.description}
+            htmlFor={document.fieldId}
+            mark={stored.has(document.id) ? recordedPhrase(document.label) : false}
+          >
+            <FileDrop
+              id={document.fieldId}
+              accept=".docx"
+              placeholder="Déposer le DOCX"
+              onFiles={(files) =>
+                acceptFile(files, isDocx, 'Le document doit être un DOCX', (file) =>
+                  onFile(file, document.id)
+                )
+              }
+            />
+          </AdminRow>
+        ))}
+      </AdminRows>
+    </AdminSection>
   )
 }
 
@@ -619,15 +477,16 @@ function ChatbotsSetup({ url, onBack }: { url: string; onBack: () => void }) {
   const seenProse = useRef<Record<string, string>>({})
   const dirtyJson = useRef(new Set<string>())
   const textsRef = useRef(texts)
-  const others = useMemo(() => {
-    return knownChatbotIds(texts)
-      .filter((id) => id !== 'default')
-      .sort((a, b) => a.localeCompare(b, 'fr'))
-  }, [texts])
+  const others = useMemo(
+    () =>
+      knownChatbotIds(texts)
+        .filter((id) => id !== 'default')
+        .sort((a, b) => a.localeCompare(b, 'fr')),
+    [texts]
+  )
   const activeTab = tab === 'default' || tab === DRAFT || others.includes(tab) ? tab : 'default'
   const nameFor = (id: string) =>
     shownAgentName(id, drafts[id], storedText(texts, `chatbots/${id}`))
-  const labelFor = (id: string) => agentLabel(id, drafts[id], storedText(texts, `chatbots/${id}`))
   const showIcon = Boolean(url) && binaries.includes('chatbots/icons/icon.svg')
   const visibleIconUrl = showIcon ? iconUrl : null
 
@@ -639,17 +498,15 @@ function ChatbotsSetup({ url, onBack }: { url: string; onBack: () => void }) {
   }
 
   async function load() {
-    const response = await window.api?.getAdminSetup?.({ url })
-    if (!response) return
-    applyTexts(response.texts, response.binaries)
+    const response = await serverApi.getAdminSetup({ url })
+    if (response) applyTexts(response.texts, response.binaries)
   }
 
   useEffect(() => {
     if (!url) return
     let cancelled = false
-    void (window.api?.getAdminSetup?.({ url }) ?? Promise.resolve(null)).then((response) => {
-      if (cancelled || !response) return
-      applyTexts(response.texts, response.binaries)
+    void (serverApi.getAdminSetup({ url }) ?? Promise.resolve(null)).then((response) => {
+      if (!cancelled && response) applyTexts(response.texts, response.binaries)
     })
     return () => {
       cancelled = true
@@ -657,7 +514,7 @@ function ChatbotsSetup({ url, onBack }: { url: string; onBack: () => void }) {
   }, [url])
 
   useEffect(() => {
-    const read = window.api?.getSetupFile
+    const read = serverApi.getSetupFile
     if (!showIcon || !read) return
     let active = true
     let objectUrl: string | null = null
@@ -672,28 +529,28 @@ function ChatbotsSetup({ url, onBack }: { url: string; onBack: () => void }) {
     }
   }, [binaries, showIcon, url])
 
-  async function putText(id: string, body: string): Promise<string | null> {
-    const response = await window.api?.putAdminSetup?.({ url, id, body })
-    if (!response?.data) return response?.error?.message ?? 'Enregistrement refusé'
-    return null
+  function clearAgentState(id: string) {
+    dirtyJson.current.delete(id)
+    delete proseDrafts.current[id]
+    delete seenProse.current[id]
+    setDrafts((current) => {
+      if (!Object.hasOwn(current, id)) return current
+      const next = { ...current }
+      delete next[id]
+      return next
+    })
+    setFieldErrors((current) => {
+      const next = { ...current }
+      delete next[`chatbots/${id}`]
+      delete next[`chatbots/${id}/AGENTS.md`]
+      return next
+    })
   }
 
   function editJson(id: string, value: string) {
     dirtyJson.current.add(id)
     setDrafts((current) => ({ ...current, [id]: value }))
     setStatus('Modifications à enregistrer')
-  }
-
-  function dropDraft() {
-    dirtyJson.current.delete(DRAFT)
-    delete proseDrafts.current[DRAFT]
-    delete seenProse.current[DRAFT]
-    setDrafts((current) => {
-      if (!Object.hasOwn(current, DRAFT)) return current
-      const next = { ...current }
-      delete next[DRAFT]
-      return next
-    })
   }
 
   async function save() {
@@ -728,7 +585,7 @@ function ChatbotsSetup({ url, onBack }: { url: string; onBack: () => void }) {
       }
     }
     for (const [id, body] of jobs) {
-      const message = await putText(id, body)
+      const message = await putSetupText(url, id, body)
       if (message) errors[id] = message
       else {
         written[id] = body
@@ -754,7 +611,7 @@ function ChatbotsSetup({ url, onBack }: { url: string; onBack: () => void }) {
     }
     setFieldErrors(errors)
     setSaving(false)
-    if (draftReady) dropDraft()
+    if (draftReady) clearAgentState(DRAFT)
     const messages = Object.values(errors)
     if (messages.length === 0) {
       dirtyJson.current.clear()
@@ -772,11 +629,7 @@ function ChatbotsSetup({ url, onBack }: { url: string; onBack: () => void }) {
 
   async function upload(file: File) {
     const bytes = new Uint8Array(await file.arrayBuffer())
-    const response = await window.api?.putAdminSetup?.({
-      url,
-      id: 'chatbots/icons/icon.svg',
-      bytes
-    })
+    const response = await serverApi.putAdminSetup({ url, id: 'chatbots/icons/icon.svg', bytes })
     if (!response?.data) {
       toast.add({ title: response?.error?.message ?? 'Téléversement refusé', type: 'error' })
       return
@@ -786,62 +639,28 @@ function ChatbotsSetup({ url, onBack }: { url: string; onBack: () => void }) {
     await hydrateCustomizationFromServer(url)
   }
 
-  async function removeAgent(id: string) {
-    const known = agentKnown(texts, id)
-    setDeleteId(null)
+  async function deleteOrDeactivate(id: string) {
+    const isPublic = id === 'default'
+    const known = isPublic || agentKnown(texts, id)
+    if (isPublic) setDeactivateOpen(false)
+    else setDeleteId(null)
     if (known) {
-      const response = await window.api?.deleteAdminChatbot?.({ url, id })
+      const response = await serverApi.deleteAdminChatbot({ url, id })
       if (!response) {
-        toast.add({ title: 'Suppression refusée', type: 'error' })
+        toast.add({
+          title: isPublic ? 'Désactivation refusée' : 'Suppression refusée',
+          type: 'error'
+        })
         return
       }
     }
-    dirtyJson.current.delete(id)
-    delete proseDrafts.current[id]
-    delete seenProse.current[id]
-    setDrafts((current) => {
-      const next = { ...current }
-      delete next[id]
-      return next
-    })
-    setFieldErrors((current) => {
-      const next = { ...current }
-      delete next[`chatbots/${id}`]
-      delete next[`chatbots/${id}/AGENTS.md`]
-      return next
-    })
-    setStatus('Agent supprimé')
-    setTab((current) => (current === id ? 'default' : current))
+    clearAgentState(id)
+    setStatus(isPublic ? 'Agent public désactivé' : 'Agent supprimé')
+    if (!isPublic) setTab((current) => (current === id ? 'default' : current))
     if (known) {
       await load()
       await hydrateCustomizationFromServer(url)
     }
-  }
-
-  async function deactivatePublic() {
-    setDeactivateOpen(false)
-    const response = await window.api?.deleteAdminChatbot?.({ url, id: 'default' })
-    if (!response) {
-      toast.add({ title: 'Désactivation refusée', type: 'error' })
-      return
-    }
-    dirtyJson.current.delete('default')
-    delete proseDrafts.current.default
-    delete seenProse.current.default
-    setDrafts((current) => {
-      const next = { ...current }
-      delete next.default
-      return next
-    })
-    setFieldErrors((current) => {
-      const next = { ...current }
-      delete next['chatbots/default']
-      delete next['chatbots/default/AGENTS.md']
-      return next
-    })
-    setStatus('Agent public désactivé')
-    await load()
-    await hydrateCustomizationFromServer(url)
   }
 
   function noteProse(id: string, markdown: string) {
@@ -854,182 +673,156 @@ function ChatbotsSetup({ url, onBack }: { url: string; onBack: () => void }) {
     setStatus('Modifications à enregistrer')
   }
 
-  function agentFields(id: string, configuration: ReactNode, consigne: ReactNode) {
+  function agentFields(id: string) {
     const jsonId = `chatbots/${id}`
     const proseId = `${jsonId}/AGENTS.md`
     return (
       <>
-        <AgentJsonField
+        <JsonCard
+          embedded
+          label="Configuration"
           id={jsonId}
-          description={configuration}
+          description={AGENT_JSON_HELP}
           value={drafts[id] ?? ''}
           error={fieldErrors[jsonId]}
           onChange={(value) => editJson(id, value)}
         />
-        <AgentConsigneField
+        <ConsigneCard
+          embedded
+          label="Prompt système"
           id={proseId}
-          description={consigne}
+          description={<AgentPromptHelp />}
           value={storedText(texts, proseId)}
           error={fieldErrors[proseId]}
+          lines={AGENT_CONSIGNE_LINES}
           onChange={(markdown) => noteProse(id, markdown)}
         />
       </>
     )
   }
 
-  const publicPieces = setupPieces('chatbots/default', texts, binaries, 'default')
-  const publicReady = agentConfigured(publicPieces, 'default')
-  const consigne = <AgentPromptHelp />
+  const publicReady = agentConfigured(
+    setupPieces('chatbots/default', texts, binaries, 'default'),
+    'default'
+  )
 
   return (
-    <main className="bg-background min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-8">
-      <div className="max-w-document mx-auto flex w-full flex-col gap-4">
-        <div className="flex items-center gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            aria-label="Retour"
-            onClick={onBack}
-          >
-            <ArrowLeft />
-          </Button>
-          <h1 className="font-serif text-4xl leading-tight font-normal">Agents conversationnels</h1>
-        </div>
-        <Tabs
-          value={activeTab}
-          onValueChange={(value) => {
-            if (typeof value === 'string') setTab(value)
-          }}
-        >
-          <TabsList aria-label="Agents">
-            <TabsTrigger value="default">Agent public</TabsTrigger>
-            {others.map((id) => (
-              <TabsTrigger key={id} value={id}>
-                {nameFor(id)}
-              </TabsTrigger>
-            ))}
-            <TabsTrigger value={DRAFT} aria-label="Nouvel agent">
-              <Plus aria-hidden />
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="default" keepMounted>
-            <AgentCard
-              id="agent-public"
-              title="Agent public"
-              ready={publicReady}
-              onDeactivate={publicReady ? () => setDeactivateOpen(true) : undefined}
-              phrase={`Important — Le paramétrage de cet agent le rend immédiatement accessible aux visiteurs du site internet de votre organisme, via l’adresse publique (${url}) de votre instance ${agentName}, ainsi qu'aux collaborateurs depuis l’application Desktop.`}
-            >
-              <Row
-                title="Icône"
-                htmlFor={`${newAgentFieldId}-icon`}
-                description={
-                  <>
-                    Icône de l’agent conversationnel public, utilisée sur {url}, ainsi que lors de
-                    l’installation de {agentName} en tant qu’application web progressive (PWA) sur
-                    smartphone. Seul le format SVG est accepté.
-                  </>
-                }
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  {visibleIconUrl ? (
-                    <img
-                      src={visibleIconUrl}
-                      alt="Icône enregistrée"
-                      className="border-input bg-background h-8 w-auto max-w-48 shrink-0 rounded-md border object-contain p-0.5"
-                    />
-                  ) : null}
-                  <FileDrop
-                    id={`${newAgentFieldId}-icon`}
-                    className="min-w-0 flex-1"
-                    accept=".svg"
-                    placeholder="Déposer votre icône ici"
-                    onFiles={(files) =>
-                      acceptFile(
-                        files,
-                        isSvg,
-                        'L’icône doit être un SVG',
-                        (file) => void upload(file)
-                      )
-                    }
-                  />
-                </div>
-              </Row>
-              {agentFields(
-                'default',
-                <>
-                  Collez ci-dessous un JSON valide, conforme à la <DocumentationLink />.
-                </>,
-                consigne
-              )}
-            </AgentCard>
-          </TabsContent>
-          {others.map((id) => (
-            <TabsContent key={id} value={id} keepMounted>
-              <AgentCard
-                id={`agent-${id}`}
-                title={labelFor(id)}
-                ready={agentConfigured(setupPieces('chatbots/default', texts, binaries, id), id)}
-                phrase="Important — Aucun agent n’est créé tant que sa configuration n’a pas été correctement renseignée et enregistrée. Sa création ne le rend pas automatiquement accessible aux collaborateurs. Pour cela, vous devez ensuite l’affecter aux utilisateurs (rubrique « Utilisateurs ») et lui associer des connaissances (rubrique « Encyclopédie »)."
-                onDelete={() => setDeleteId(id)}
-              >
-                {agentFields(
-                  id,
-                  <>
-                    Collez ci-dessous un JSON valide, conforme à la <DocumentationLink />.
-                  </>,
-                  consigne
-                )}
-              </AgentCard>
-            </TabsContent>
-          ))}
-          <TabsContent value={DRAFT} keepMounted>
-            <AgentCard
-              id="nouvel-agent"
-              title="Nouvel agent spécialisé"
-              phrase="Important — Aucun agent n’est créé tant que sa configuration n’a pas été correctement renseignée et enregistrée. Sa création ne le rend pas automatiquement accessible aux collaborateurs. Pour cela, vous devez ensuite l’affecter aux utilisateurs (rubrique « Utilisateurs ») et lui associer des connaissances (rubrique « Encyclopédie »)."
-            >
-              {agentFields(
-                DRAFT,
-                <>
-                  Collez ci-dessous un JSON valide, conforme à la <DocumentationLink />.
-                </>,
-                consigne
-              )}
-            </AgentCard>
-          </TabsContent>
-        </Tabs>
-        <footer className="flex items-center gap-2">
-          <Button type="button" variant="outline" disabled={saving} onClick={() => void save()}>
-            Enregistrer
-          </Button>
-          <p className="text-muted-foreground text-xs leading-4" aria-live="polite">
-            {status}
-          </p>
-        </footer>
-      </div>
-      <ConfirmDialog
-        open={deactivateOpen}
-        title="Désactiver l’agent public"
-        description="Le site et Discuter ne proposeront plus cet agent. Le JSON, le prompt système et l’icône seront retirés."
-        confirmLabel="Désactiver"
-        confirmVariant="destructive"
-        onCancel={() => setDeactivateOpen(false)}
-        onConfirm={() => void deactivatePublic()}
-      />
-      <ConfirmDialog
-        open={deleteId !== null}
-        title="Supprimer l’agent"
-        description={`L’agent ${deleteId ?? ''} et son prompt système seront supprimés.`}
-        confirmLabel="Supprimer"
-        confirmVariant="destructive"
-        onCancel={() => setDeleteId(null)}
-        onConfirm={() => {
-          if (deleteId) void removeAgent(deleteId)
+    <AdminDocumentShell
+      title="Agents conversationnels"
+      onBack={onBack}
+      afterMain={
+        <>
+          <ConfirmDialog
+            open={deactivateOpen}
+            title="Désactiver l’agent public"
+            description="Le site et Discuter ne proposeront plus cet agent. Le JSON, le prompt système et l’icône seront retirés."
+            confirmLabel="Désactiver"
+            confirmVariant="destructive"
+            onCancel={() => setDeactivateOpen(false)}
+            onConfirm={() => void deleteOrDeactivate('default')}
+          />
+          <ConfirmDialog
+            open={deleteId !== null}
+            title="Supprimer l’agent"
+            description={`L’agent ${deleteId ?? ''} et son prompt système seront supprimés.`}
+            confirmLabel="Supprimer"
+            confirmVariant="destructive"
+            onCancel={() => setDeleteId(null)}
+            onConfirm={() => {
+              if (deleteId) void deleteOrDeactivate(deleteId)
+            }}
+          />
+        </>
+      }
+    >
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => {
+          if (typeof value === 'string') setTab(value)
         }}
-      />
-    </main>
+      >
+        <TabsList aria-label="Agents">
+          <TabsTrigger value="default">Agent public</TabsTrigger>
+          {others.map((id) => (
+            <TabsTrigger key={id} value={id}>
+              {nameFor(id)}
+            </TabsTrigger>
+          ))}
+          <TabsTrigger value={DRAFT} aria-label="Nouvel agent">
+            <Plus aria-hidden />
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="default" keepMounted>
+          <AgentCard
+            id="agent-public"
+            title="Agent public"
+            ready={publicReady}
+            onDeactivate={publicReady ? () => setDeactivateOpen(true) : undefined}
+            phrase={`Important — Le paramétrage de cet agent le rend immédiatement accessible aux visiteurs du site internet de votre organisme, via l’adresse publique (${url}) de votre instance ${agentName}, ainsi qu'aux collaborateurs depuis l’application Desktop.`}
+          >
+            <AdminRow
+              title="Icône"
+              htmlFor={`${newAgentFieldId}-icon`}
+              description={
+                <>
+                  Icône de l’agent conversationnel public, utilisée sur {url}, ainsi que lors de
+                  l’installation de {agentName} en tant qu’application web progressive (PWA) sur
+                  smartphone. Seul le format SVG est accepté.
+                </>
+              }
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                {visibleIconUrl ? (
+                  <img
+                    src={visibleIconUrl}
+                    alt="Icône enregistrée"
+                    className="border-input bg-background h-8 w-auto max-w-48 shrink-0 rounded-md border object-contain p-0.5"
+                  />
+                ) : null}
+                <FileDrop
+                  id={`${newAgentFieldId}-icon`}
+                  className="min-w-0 flex-1"
+                  accept=".svg"
+                  placeholder="Déposer votre icône ici"
+                  onFiles={(files) =>
+                    acceptFile(
+                      files,
+                      isSvg,
+                      'L’icône doit être un SVG',
+                      (file) => void upload(file)
+                    )
+                  }
+                />
+              </div>
+            </AdminRow>
+            {agentFields('default')}
+          </AgentCard>
+        </TabsContent>
+        {others.map((id) => (
+          <TabsContent key={id} value={id} keepMounted>
+            <AgentCard
+              id={`agent-${id}`}
+              title={`Agent « ${nameFor(id)} »`}
+              ready={agentConfigured(setupPieces('chatbots/default', texts, binaries, id), id)}
+              phrase={SPECIALIZED_AGENT_PHRASE}
+              onDelete={() => setDeleteId(id)}
+            >
+              {agentFields(id)}
+            </AgentCard>
+          </TabsContent>
+        ))}
+        <TabsContent value={DRAFT} keepMounted>
+          <AgentCard
+            id="nouvel-agent"
+            title="Nouvel agent spécialisé"
+            phrase={SPECIALIZED_AGENT_PHRASE}
+          >
+            {agentFields(DRAFT)}
+          </AgentCard>
+        </TabsContent>
+      </Tabs>
+      <AdminSaveBar asFooter disabled={saving} status={status} onSave={() => void save()} />
+    </AdminDocumentShell>
   )
 }
 
@@ -1044,6 +837,13 @@ export function SetupPanel({
 }) {
   if (entryId === 'chatbots/default') return <ChatbotsSetup url={url} onBack={onBack} />
   return <ModuleSetup key={entryId} url={url} entryId={entryId} onBack={onBack} />
+}
+
+const MODULE_PROSE_HELP: Record<string, ReactNode> = {
+  repayment: 'Insérer ci-dessous un prompt système valide et conforme à la documentation.',
+  'about/AGENTS.md':
+    'Texte suivi pour rédiger un briefing : quoi retenir, dans quel ordre, et quoi signaler s’il manque une donnée.',
+  'automations/AGENTS.md': 'Texte suivi quand une automatisation rédige un rapport.'
 }
 
 function ModuleSetup({
@@ -1070,10 +870,12 @@ function ModuleSetup({
   const storedJson = jsonId ? storedText(texts, jsonId) : ''
   const serverJson = jsonId === 'tickets' ? ticketsConfigOrExample(storedJson) : storedJson
   const jsonDraft = jsonOverride?.entryId === entryId ? jsonOverride.value : serverJson
+
   function editJson(value: string) {
     setJsonOverride({ entryId, value })
     setStatus('Modifications à enregistrer')
   }
+
   function noteProseEdit() {
     const key = `${proseId ?? ''}:${proseId ? storedText(texts, proseId).length : 0}`
     if (seenProseKey.current !== key) {
@@ -1084,7 +886,7 @@ function ModuleSetup({
   }
 
   async function load() {
-    const response = await window.api?.getAdminSetup?.({ url })
+    const response = await serverApi.getAdminSetup({ url })
     if (!response) return
     setTexts(response.texts)
     setBinaries(response.binaries)
@@ -1093,7 +895,7 @@ function ModuleSetup({
   useEffect(() => {
     if (!url) return
     let cancelled = false
-    void (window.api?.getAdminSetup?.({ url }) ?? Promise.resolve(null)).then((response) => {
+    void (serverApi.getAdminSetup({ url }) ?? Promise.resolve(null)).then((response) => {
       if (cancelled || !response) return
       setTexts(response.texts)
       setBinaries(response.binaries)
@@ -1102,12 +904,6 @@ function ModuleSetup({
       cancelled = true
     }
   }, [url])
-
-  async function putText(id: string, body: string): Promise<string | null> {
-    const response = await window.api?.putAdminSetup?.({ url, id, body })
-    if (!response?.data) return response?.error?.message ?? 'Enregistrement refusé'
-    return null
-  }
 
   async function save() {
     setSaving(true)
@@ -1131,7 +927,7 @@ function ModuleSetup({
       ])
     }
     for (const [id, body] of jobs) {
-      const message = await putText(id, body)
+      const message = await putSetupText(url, id, body)
       if (message) errors[id] = message
       else written[id] = body
     }
@@ -1152,7 +948,7 @@ function ModuleSetup({
 
   async function upload(file: File, id: string) {
     const bytes = new Uint8Array(await file.arrayBuffer())
-    const response = await window.api?.putAdminSetup?.({ url, id, bytes })
+    const response = await serverApi.putAdminSetup({ url, id, bytes })
     if (!response?.data) {
       toast.add({ title: response?.error?.message ?? 'Téléversement refusé', type: 'error' })
       return
@@ -1163,114 +959,87 @@ function ModuleSetup({
   }
 
   const pieces = setupPieces(entryId, texts, binaries)
-
   const proseValue = proseId ? storedText(texts, proseId) : ''
   const proseError = proseId ? fieldErrors[proseId] : undefined
 
   return (
-    <main className="bg-background min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-8">
-      <div className="max-w-document mx-auto flex w-full flex-col gap-4">
-        <div className="flex items-center gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            aria-label="Retour"
-            onClick={onBack}
-          >
-            <ArrowLeft />
-          </Button>
-          <h1 className="font-serif text-4xl leading-tight font-normal">{entry.label}</h1>
-        </div>
-        {entryId === 'repayment' && jsonId && proseId ? (
-          <RepaymentMessagesCard
-            url={url}
-            stored={texts['repayment/messages'] ?? null}
-            mark={storedName(pieces, jsonId, 'Configuration')}
-            onDrafts={(next) => {
-              messageDrafts.current = next
-            }}
-            onTouch={() => setStatus('Modifications à enregistrer')}
-          >
-            <JsonCard
-              embedded
-              id="setup-configuration-json"
-              description="Définisser le fonctionnement du module, notamment les phases, actions, tags, et modalités de l’échéancier."
-              value={jsonDraft}
-              error={fieldErrors[jsonId]}
-              onChange={editJson}
-            />
-          </RepaymentMessagesCard>
-        ) : null}
-        {entryId === 'repayment' ? (
-          <RepaymentDocuments
-            stored={new Set(binaries)}
-            onFile={(file, id) => void upload(file, id)}
-          />
-        ) : null}
-        {entryId === 'repayment' && proseId ? (
-          <ConsigneCard
-            id={proseId}
-            mark={storedName(pieces, proseId, 'Prompt système')}
-            description="Insérer ci-dessous un prompt système valide et conforme à la documentation."
-            value={proseValue}
-            error={proseError}
-            readerRef={proseReader}
-            onEdit={noteProseEdit}
-          />
-        ) : null}
-        {entryId !== 'repayment' && jsonId ? (
+    <AdminDocumentShell title={entry.label} onBack={onBack}>
+      {entryId === 'repayment' && jsonId && proseId ? (
+        <RepaymentMessagesCard
+          url={url}
+          stored={texts['repayment/messages'] ?? null}
+          mark={storedName(pieces, jsonId, 'Configuration')}
+          onDrafts={(next) => {
+            messageDrafts.current = next
+          }}
+          onTouch={() => setStatus('Modifications à enregistrer')}
+        >
           <JsonCard
-            id="setup-configuration"
-            mark={storedName(pieces, jsonId, 'Configuration')}
-            description="Paniers, actions et étiquettes du tableau des réclamations. Le prompt système est le champ suivant."
-            example={entryId === 'tickets' ? TICKETS_JSON_EXAMPLE : undefined}
+            embedded
+            id="setup-configuration-json"
+            description="Définisser le fonctionnement du module, notamment les phases, actions, tags, et modalités de l’échéancier."
             value={jsonDraft}
             error={fieldErrors[jsonId]}
             onChange={editJson}
           />
-        ) : null}
-        {entryId !== 'repayment' && proseId ? (
-          <ConsigneCard
-            id={proseId}
-            mark={storedName(pieces, proseId, 'Prompt système')}
-            description={
-              entryId === 'about/AGENTS.md' ? (
-                'Texte suivi pour rédiger un briefing : quoi retenir, dans quel ordre, et quoi signaler s’il manque une donnée.'
-              ) : entryId === 'automations/AGENTS.md' ? (
-                'Texte suivi quand une automatisation rédige un rapport.'
-              ) : (
-                <AgentPromptHelp />
-              )
-            }
-            value={proseValue}
-            error={proseError}
-            readerRef={proseReader}
-            onEdit={noteProseEdit}
-          />
-        ) : null}
-        {entryId === 'tickets' ? (
-          <FileCard
-            id="setup-letter"
-            title="Courrier"
-            mark={storedName(pieces, 'tickets/letter.docx', 'Courrier')}
-            description="Modèle Word des courriers de réclamation."
-            placeholder="Déposer votre courrier ici"
-            accept=".docx"
-            rejectTitle="Le document doit être un DOCX"
-            matches={isDocx}
-            onFile={(file) => void upload(file, 'tickets/letter.docx')}
-          />
-        ) : null}
-        <footer className="flex items-center gap-2">
-          <Button type="button" variant="outline" disabled={saving} onClick={() => void save()}>
-            Enregistrer
-          </Button>
-          <p className="text-muted-foreground text-xs leading-4" aria-live="polite">
-            {status}
-          </p>
-        </footer>
-      </div>
-    </main>
+        </RepaymentMessagesCard>
+      ) : null}
+      {entryId === 'repayment' ? (
+        <RepaymentDocuments
+          stored={new Set(binaries)}
+          onFile={(file, id) => void upload(file, id)}
+        />
+      ) : null}
+      {entryId !== 'repayment' && jsonId ? (
+        <JsonCard
+          id="setup-configuration"
+          mark={storedName(pieces, jsonId, 'Configuration')}
+          description="Paniers, actions et étiquettes du tableau des réclamations. Le prompt système est le champ suivant."
+          example={entryId === 'tickets' ? TICKETS_JSON_EXAMPLE : undefined}
+          value={jsonDraft}
+          error={fieldErrors[jsonId]}
+          onChange={editJson}
+        />
+      ) : null}
+      {proseId ? (
+        <ConsigneCard
+          id={proseId}
+          mark={storedName(pieces, proseId, 'Prompt système')}
+          description={MODULE_PROSE_HELP[entryId] ?? <AgentPromptHelp />}
+          value={proseValue}
+          error={proseError}
+          readerRef={proseReader}
+          onEdit={noteProseEdit}
+        />
+      ) : null}
+      {entryId === 'tickets' ? (
+        <AdminSection
+          id="setup-letter"
+          title="Courrier"
+          mark={storedName(pieces, 'tickets/letter.docx', 'Courrier')}
+          pending
+        >
+          <Field>
+            <FieldDescription>Modèle Word des courriers de réclamation.</FieldDescription>
+            <div className="flex items-center gap-3">
+              <FileDrop
+                className="min-w-0 flex-1"
+                accept=".docx"
+                placeholder="Déposer votre courrier ici"
+                onFiles={(files) =>
+                  acceptFile(
+                    files,
+                    isDocx,
+                    'Le document doit être un DOCX',
+                    (file) => void upload(file, 'tickets/letter.docx')
+                  )
+                }
+              />
+            </div>
+          </Field>
+        </AdminSection>
+      ) : null}
+      <AdminSaveBar asFooter disabled={saving} status={status} onSave={() => void save()} />
+    </AdminDocumentShell>
   )
 }

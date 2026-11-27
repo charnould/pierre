@@ -3,7 +3,14 @@ import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { buildChat, buildIntake, buildMain, buildPreloads, buildRenderer } from './build'
+import {
+  buildChat,
+  buildIntake,
+  buildMain,
+  buildPreloads,
+  buildRenderer,
+  buildReportAssets
+} from './build'
 import { compileCss } from './build-plugin'
 
 const DESKTOP = import.meta.dir
@@ -77,6 +84,22 @@ describe('electron bundles', () => {
         expect(source).not.toMatch(/require\(\s*["']\.\.?[/\\]/)
         expect(source).not.toContain('import.meta')
       }
+    } finally {
+      await rm(outdir, { recursive: true, force: true })
+    }
+  })
+
+  it('stages report shell and echarts bundle for dev and packaged builds', async () => {
+    const outdir = await tempDir('pierre-report-')
+    try {
+      await buildReportAssets({ outdir })
+      expect((await readdir(outdir)).sort()).toEqual([
+        'echarts.min.js',
+        'report-boot.js',
+        'report.css',
+        'shell.html'
+      ])
+      expect((await stat(join(outdir, 'echarts.min.js'))).size).toBeGreaterThan(500_000)
     } finally {
       await rm(outdir, { recursive: true, force: true })
     }

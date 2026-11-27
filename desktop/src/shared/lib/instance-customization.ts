@@ -1,6 +1,7 @@
 import type { RepaymentMessage } from '@pierre/shared/repayment-messages'
 import { useSyncExternalStore } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { warnRenderer } from '@/shared/lib/renderer-log'
 
 export type CustomizationStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -23,6 +24,7 @@ export type InstanceCustomization = {
     messages: RepaymentMessage[]
     schedule: {
       defaultInstallments: number
+      allowedDays: readonly number[]
       maxEffortPercent: number
       minDailyRemainderEuros: number
       confirmAfterInstallments: Readonly<Record<string, string>>
@@ -125,7 +127,7 @@ export function useCustomizationStatus(): CustomizationStatus {
 export async function hydrateCustomizationFromServer(url: string): Promise<string | null> {
   beginCustomizationLoad()
   try {
-    const body = await window.api?.getSetup?.({ url })
+    const body = await serverApi.getSetup({ url })
     const payload =
       body != null && typeof body === 'object' && !Array.isArray(body) && 'data' in body
         ? body.data

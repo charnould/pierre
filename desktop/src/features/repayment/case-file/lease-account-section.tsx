@@ -112,7 +112,7 @@ export function LeaseAccountSection({
         ) : null}
         <SwitchRow
           id="retrait_dettes"
-          title="Retrait de dettes"
+          title="Effacement de dettes"
           description="Le titulaire a-t-il fait l’objet d’une procédure de rétablissement personnel (PRP) ou d’une admission en non-valeur (ANV) sur le précédent contrat ?"
           checked={withdrawal != null}
           controls="retrait_dettes_details"
@@ -121,7 +121,7 @@ export function LeaseAccountSection({
           }
         />
         {withdrawal ? (
-          <ConditionalFields id="retrait_dettes_details" label="Retrait de dettes">
+          <ConditionalFields id="retrait_dettes_details" label="Effacement de dettes">
             <FieldRow title="Montant" htmlFor="retrait_dettes_montant">
               <EuroInput
                 id="retrait_dettes_montant"

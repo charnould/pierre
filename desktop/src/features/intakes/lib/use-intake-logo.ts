@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { bytesToDataUri } from '@/shared/lib/avatar/data-uri'
 
 const MAX_CACHE_ENTRIES = 64
@@ -24,7 +25,7 @@ function setCachedLogo(key: string, dataUrl: string): void {
 function loadIntakeLogo(key: string, url: string, intakeId: string): Promise<string | null> {
   const existing = inflightRequests.get(key)
   if (existing) return existing
-  const getter = window.api?.getIntakeLogo
+  const getter = serverApi.getIntakeLogo
   if (!getter) return Promise.resolve(null)
 
   const generation = cacheGeneration

@@ -34,7 +34,7 @@ function item(overrides: Partial<BulkReportItem> = {}): BulkReportItem {
     id: 'job-1',
     executionId: 'run-1',
     itemId: 'LOC-1',
-    source: 'comptes_locataires',
+    source: 'comptes',
     mode: 'send',
     reportStatus: 'ok',
     outcome: { code: 'delivered', medium: 'email', activityId: 42 },
@@ -106,7 +106,7 @@ describe('affichage des rapports de traitements de masse', () => {
     const report: BulkReportSummary = {
       bulkOperationId: 'bulk-1',
       executionId: 'run-1',
-      source: 'comptes_locataires',
+      source: 'comptes',
       mode: 'send',
       status: 'partial',
       counts: { total: 3, inProgress: 1, ok: 1, ko: 1 },

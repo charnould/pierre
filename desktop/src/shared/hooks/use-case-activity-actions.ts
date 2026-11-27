@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { toast } from '@/shared/components/ui/toast'
 import { type ActionDraft, buildActionActivity } from '@/shared/lib/activities/action-activity'
 import {
@@ -47,8 +48,8 @@ export function useCaseActivityActions(params: {
   const createAction = useCallback(
     (draft: ActionDraft) =>
       run('action', async () => {
-        if (!url || !window.api?.createActivity) return false
-        const response = await window.api.createActivity({
+        if (!url || !serverApi.createActivity) return false
+        const response = await serverApi.createActivity({
           url,
           ...buildActionActivity(contexte, ref, draft)
         })
@@ -83,8 +84,8 @@ export function useCaseActivityActions(params: {
           }
     ) =>
       run('action', async () => {
-        if (!url || !window.api?.patchActivity) return false
-        const response = await window.api.patchActivity({ url, id, patch })
+        if (!url || !serverApi.patchActivity) return false
+        const response = await serverApi.patchActivity({ url, id, patch })
         return Boolean(response?.data?.id)
       }),
     [run, url]
@@ -93,7 +94,7 @@ export function useCaseActivityActions(params: {
   const saveTags = useCallback(
     (tags: string[], previousTags: string[], comment: string, tagOptions?: readonly string[]) =>
       run('tags', async () => {
-        if (!url || !window.api?.createActivity) return false
+        if (!url || !serverApi.createActivity) return false
         const activity = buildCaseTagChangeActivity({
           contexte,
           ref,
@@ -104,7 +105,7 @@ export function useCaseActivityActions(params: {
         })
         const note = comment.trim()
         if (!activity && !note) return false
-        const response = await window.api.createActivity({
+        const response = await serverApi.createActivity({
           url,
           ...(activity ?? {
             contexte,
@@ -123,7 +124,7 @@ export function useCaseActivityActions(params: {
   const saveBucket = useCallback(
     (bucket: string, previousBucket: string | null, comment: string) =>
       run('bucket', async () => {
-        if (!url || !window.api?.createActivity) return false
+        if (!url || !serverApi.createActivity) return false
         const activity = buildCaseBucketChangeActivity({
           contexte,
           ref,
@@ -132,7 +133,7 @@ export function useCaseActivityActions(params: {
           comment
         })
         const note = comment.trim()
-        const response = await window.api.createActivity({
+        const response = await serverApi.createActivity({
           url,
           ...(activity ?? {
             contexte,
@@ -151,7 +152,7 @@ export function useCaseActivityActions(params: {
   const assignReferent = useCallback(
     (user: OrgUser, previousEmail: string | null, comment: string) =>
       run('assignment', async () => {
-        if (!url || !window.api?.createActivity) return false
+        if (!url || !serverApi.createActivity) return false
         const activity = buildCaseAssignmentActivity({
           contexte,
           ref,
@@ -160,7 +161,7 @@ export function useCaseActivityActions(params: {
           comment
         })
         if (!activity) return false
-        const response = await window.api.createActivity({ url, ...activity })
+        const response = await serverApi.createActivity({ url, ...activity })
         if (!response?.data?.id) return false
         toast.add({ title: 'Référent affecté', type: 'success' })
         return true
@@ -171,7 +172,7 @@ export function useCaseActivityActions(params: {
   const importEml = useCallback(
     (file: File) =>
       run('eml', async () => {
-        if (!url || !window.api?.recordExternalCommunication) return false
+        if (!url || !serverApi.recordExternalCommunication) return false
         const email = await parseEmlFile(file)
         const subject = email?.subject.trim() ?? ''
         const body = email?.body.trim() ?? ''
@@ -181,7 +182,7 @@ export function useCaseActivityActions(params: {
         }
         const to = email.to.trim()
         const sender = email.from.trim()
-        const response = await window.api.recordExternalCommunication({
+        const response = await serverApi.recordExternalCommunication({
           url,
           idempotencyKey: crypto.randomUUID(),
           channel: 'email',
@@ -205,8 +206,8 @@ export function useCaseActivityActions(params: {
   const editNote = useCallback(
     (id: number, note: string) =>
       run('note', async () => {
-        if (!url || !window.api?.patchActivity) return false
-        const response = await window.api.patchActivity({
+        if (!url || !serverApi.patchActivity) return false
+        const response = await serverApi.patchActivity({
           url,
           id,
           patch: {
@@ -221,8 +222,8 @@ export function useCaseActivityActions(params: {
 
   const deleteActivity = useCallback(
     async (id: number) => {
-      if (!url || !window.api?.deleteActivity) return false
-      const response = await window.api.deleteActivity({ url, id })
+      if (!url || !serverApi.deleteActivity) return false
+      const response = await serverApi.deleteActivity({ url, id })
       if (!response) return false
       await refresh()
       return true

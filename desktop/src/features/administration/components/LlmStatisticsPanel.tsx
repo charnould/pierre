@@ -2,6 +2,7 @@ import { ArrowLeft, CircleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 
+import { serverApi } from '@/shared/api'
 import { SelectItems, type SelectOption } from '@/shared/components/SelectItems'
 import { Button } from '@/shared/components/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card'
@@ -126,8 +127,8 @@ export function LlmStatisticsPanel({ url, onBack }: { url: string; onBack: () =>
   useEffect(() => {
     let active = true
     void Promise.all([
-      window.api?.getAdminLlmUsage({ url, period }),
-      window.api?.getAdminLlmRuns({ url, period, offset: 0 })
+      serverApi.getAdminLlmUsage({ url, period }),
+      serverApi.getAdminLlmRuns({ url, period, offset: 0 })
     ]).then(([usageResponse, runsResponse]) => {
       if (!active) return
       if (!usageResponse || 'error' in usageResponse || !runsResponse || 'error' in runsResponse) {
@@ -150,7 +151,7 @@ export function LlmStatisticsPanel({ url, onBack }: { url: string; onBack: () =>
 
   async function openRun(id: string) {
     setLoadingRun(true)
-    const response = await window.api?.getAdminLlmRun({ url, id })
+    const response = await serverApi.getAdminLlmRun({ url, id })
     setLoadingRun(false)
     if (!response || 'error' in response) return
     setSelected(response.data)
@@ -359,8 +360,8 @@ export function LlmStatisticsPanel({ url, onBack }: { url: string; onBack: () =>
                         type="button"
                         variant="outline"
                         onClick={() => {
-                          void window.api
-                            ?.getAdminLlmRuns({ url, period, offset: runs.length })
+                          void serverApi
+                            .getAdminLlmRuns({ url, period, offset: runs.length })
                             .then((response) => {
                               if (!response || 'error' in response) return
                               setTotal(response.data.total)

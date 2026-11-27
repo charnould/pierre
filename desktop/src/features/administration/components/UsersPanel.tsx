@@ -1,6 +1,7 @@
 import { ArrowLeft, CircleAlert, IdCard, Pencil, Plus, Trash2, Upload, Users } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { DirectoryList, DirectoryRow } from '@/shared/components/DirectoryList'
 import { Avatar, AvatarFallback } from '@/shared/components/ui/avatar'
@@ -95,7 +96,7 @@ export function UsersPanel({
   const [assigning, setAssigning] = useState(false)
 
   const load = useCallback(async () => {
-    const response = await window.api?.getAdminUsers({ url })
+    const response = await serverApi.getAdminUsers({ url })
     if (!response) {
       setLoadError('Impossible de joindre le serveur.')
       return
@@ -110,7 +111,7 @@ export function UsersPanel({
 
   useEffect(() => {
     let active = true
-    void Promise.resolve(window.api?.getAdminUsers({ url }) ?? null).then((response) => {
+    void Promise.resolve(serverApi.getAdminUsers({ url }) ?? null).then((response) => {
       if (!active) return
       if (!response) {
         setLoadError('Impossible de joindre le serveur.')
@@ -211,7 +212,7 @@ export function UsersPanel({
 
   async function confirmDelete() {
     if (!deleting) return
-    const response = await window.api?.deleteAdminUser({ url, email: deleting.email })
+    const response = await serverApi.deleteAdminUser({ url, email: deleting.email })
     if (!response) {
       toast.add({ title: 'Impossible de joindre le serveur.', type: 'error' })
       return
@@ -239,7 +240,7 @@ export function UsersPanel({
 
   async function confirmDeleteProfile() {
     if (!deletingProfile) return
-    const response = await window.api?.deleteAdminUserProfile({ url, id: deletingProfile.id })
+    const response = await serverApi.deleteAdminUserProfile({ url, id: deletingProfile.id })
     if (!response) {
       toast.add({ title: 'Impossible de joindre le serveur.', type: 'error' })
       return
@@ -277,7 +278,7 @@ export function UsersPanel({
     if (emails.length === 0) return
     setAssigning(true)
     for (const email of emails) {
-      const response = await window.api?.patchAdminUser({ url, email, profileId })
+      const response = await serverApi.patchAdminUser({ url, email, profileId })
       if (!response) {
         toast.add({ title: 'Impossible de joindre le serveur.', description: email, type: 'error' })
         setAssigning(false)

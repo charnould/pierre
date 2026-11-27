@@ -1,36 +1,24 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
+import { installDesktopTestDom, mockServerApi } from '@test/dom-harness'
 
 import type { ActivityListItem, GetActivitiesParams } from '@/shared/types/activities'
 
 import { useNotifications } from './use-notifications'
 
-let installedDom = false
+let cleanupDom: () => void
+let restoreApi: (() => void) | undefined
 
 beforeAll(() => {
-  if (typeof globalThis.document === 'undefined') {
-    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-    globalThis.document = dom.window.document
-    globalThis.window = dom.window as unknown as Window & typeof globalThis
-    globalThis.HTMLElement = dom.window.HTMLElement
-    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window)
-    installedDom = true
-  }
-  // `act` refuses to flush updates unless the environment opts in.
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  cleanupDom = installDesktopTestDom()
 })
 
-// Other suites in this process assert on `document` being absent, so put the
-// globals back the way they were.
-afterAll(() => {
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  delete globals.document
-  delete globals.window
-  delete globals.HTMLElement
-  delete globals.getComputedStyle
+afterEach(() => {
+  restoreApi?.()
+  restoreApi = undefined
 })
+
+afterAll(() => cleanupDom())
 
 function activityRow(id: number): ActivityListItem {
   return {
@@ -62,14 +50,15 @@ async function renderNotifications(rows: ActivityListItem[], unreadOnly = false)
   const { createRoot } = await import('react-dom/client')
   const requests: GetActivitiesParams[] = []
 
-  window.api = {
+  restoreApi?.()
+  restoreApi = mockServerApi({
     getActivities: async (params: GetActivitiesParams) => {
       requests.push(params)
       const offset = params.offset ?? 0
       const limit = params.limit ?? rows.length
       return { data: rows.slice(offset, offset + limit) }
     }
-  } as unknown as typeof window.api
+  })
 
   const renders: NotificationsApi[] = []
 
@@ -89,6 +78,9 @@ async function renderNotifications(rows: ActivityListItem[], unreadOnly = false)
   }
 
   await render()
+  await act(async () => {
+    await renders[renders.length - 1]!.refresh()
+  })
 
   return {
     renders,
@@ -127,9 +119,10 @@ describe('useNotifications referential identity', () => {
     const before = harness.last()
     expect(before.rows).toHaveLength(1)
 
-    window.api = {
+    restoreApi?.()
+    restoreApi = mockServerApi({
       getActivities: async () => ({ data: [activityRow(1), activityRow(2)] })
-    } as unknown as typeof window.api
+    })
 
     const { act } = await import('react')
     await act(async () => {
@@ -165,7 +158,8 @@ describe('useNotifications markAllRead', () => {
     const harness = await renderNotifications([activityRow(1), activityRow(2)])
     const patchActivity = mock(async ({ id }: { id: number }) => ({ data: activityRow(id) }))
     const getActivities = mock(async () => ({ data: [activityRow(1), activityRow(2)] }))
-    window.api = { getActivities, patchActivity } as unknown as typeof window.api
+    restoreApi?.()
+    restoreApi = mockServerApi({ getActivities, patchActivity })
 
     const { act } = await import('react')
     await act(async () => {
@@ -183,10 +177,11 @@ describe('useNotifications toggleBoost', () => {
   test('patches set_boost even without an existing mention row match', async () => {
     const harness = await renderNotifications([activityRow(1)])
     const patchActivity = mock(async () => ({ data: activityRow(1) }))
-    window.api = {
+    restoreApi?.()
+    restoreApi = mockServerApi({
       getActivities: async () => ({ data: [activityRow(1)] }),
       patchActivity
-    } as unknown as typeof window.api
+    })
 
     const { act } = await import('react')
     await act(async () => {

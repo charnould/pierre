@@ -2,24 +2,34 @@ import { useEffect, useSyncExternalStore } from 'react'
 
 import {
   ensureUserAvatar,
-  getOrgUsersCacheVersion,
+  getOrgUsersListVersion,
   resolveOrgUserByLoginOrEmail,
   resolveUserAvatar,
   subscribeOrgUsersCache
 } from '@/shared/lib/org-users-cache'
 
 export function useOrgUsersVersion(): number {
-  return useSyncExternalStore(subscribeOrgUsersCache, getOrgUsersCacheVersion, () => 0)
+  return useSyncExternalStore(subscribeOrgUsersCache, getOrgUsersListVersion, () => 0)
 }
 
 export function useUserAvatar(login: string | undefined): string | null {
   const key = login?.trim().toLowerCase() ?? ''
-  useOrgUsersVersion()
-  const user = key ? resolveOrgUserByLoginOrEmail(key) : null
-  const requestKey = user?.hasAvatar ? `${user.email}\0${user.avatarVersion}` : ''
+  const avatar = useSyncExternalStore(
+    subscribeOrgUsersCache,
+    () => (key ? resolveUserAvatar(key) : null),
+    () => null
+  )
+  const requestKey = useSyncExternalStore(
+    subscribeOrgUsersCache,
+    () => {
+      if (!key) return ''
+      const user = resolveOrgUserByLoginOrEmail(key)
+      return user?.hasAvatar ? `${user.email}\0${user.avatarVersion}` : ''
+    },
+    () => ''
+  )
   useEffect(() => {
     if (requestKey) ensureUserAvatar(key)
   }, [key, requestKey])
-  if (!key) return null
-  return resolveUserAvatar(key)
+  return avatar
 }

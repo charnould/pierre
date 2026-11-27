@@ -16,6 +16,7 @@ import {
   markScopeRead,
   resolveUpdatesReadSlugs
 } from '@/features/updates/lib/updates-notification'
+import { serverApi } from '@/shared/api'
 import { warnRenderer } from '@/shared/lib/renderer-log'
 import type { Settings } from '@/shared/types/settings'
 
@@ -68,10 +69,7 @@ export function useActivityFeed({
 
   useEffect(() => {
     feedEtag.current = ''
-  }, [authorsKey, settings.url, showRead, userLogin])
-
-  useEffect(() => {
-    if (!isLoggedIn || !settings.url || !window.api?.syncActivityFeed) return
+    if (!isLoggedIn || !settings.url || !serverApi.syncActivityFeed) return
     let disposed = false
     let timer: number | undefined
 
@@ -86,7 +84,7 @@ export function useActivityFeed({
       const inboxLimit = refreshWindowLimit(notificationRowsLength.current)
       const authoredLimit = refreshWindowLimit(authoredRowsLength.current)
       try {
-        const result = await window.api.syncActivityFeed({
+        const result = await serverApi.syncActivityFeed({
           url: settings.url!,
           auteurs: activityAuthors,
           unreadOnly: !showRead,
@@ -121,7 +119,7 @@ export function useActivityFeed({
       schedule()
     }
 
-    schedule()
+    void poll()
     document.addEventListener('visibilitychange', visibilityChanged)
     window.addEventListener('focus', wake)
     window.addEventListener('online', wake)
@@ -134,11 +132,13 @@ export function useActivityFeed({
     }
   }, [
     activityAuthors,
+    authorsKey,
     isLoggedIn,
     replaceAuthoredRows,
     replaceNotificationRows,
     settings.url,
-    showRead
+    showRead,
+    userLogin
   ])
 
   const readSlugs = useMemo(

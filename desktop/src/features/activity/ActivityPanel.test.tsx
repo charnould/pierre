@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
 
+import { mockServerApi, setupDesktopTestDom } from '@test/dom-harness'
 import { loadCustomizationFixture } from '@test/instance-customization-fixture'
-import { JSDOM } from 'jsdom'
 
 import { NavigationHistoryProvider } from '@/contexts/NavigationHistoryContext'
 import type { ReaderTarget } from '@/features/activity/lib/reader-target'
@@ -14,79 +14,7 @@ function openableRows(): HTMLElement[] {
   )
 }
 
-let installedDom = false
-const originalGlobals = new Map<string, unknown>()
-
-function installAnimationFrames(win: Record<string, unknown>) {
-  if (typeof win.requestAnimationFrame !== 'function') {
-    win.requestAnimationFrame = (callback: FrameRequestCallback) =>
-      (win.setTimeout as typeof setTimeout)(callback, 0)
-  }
-  if (typeof win.cancelAnimationFrame !== 'function') {
-    win.cancelAnimationFrame = (id: number) => (win.clearTimeout as typeof clearTimeout)(id)
-  }
-}
-
-beforeAll(() => {
-  if (typeof globalThis.document !== 'undefined') {
-    installAnimationFrames(globalThis.window as unknown as Record<string, unknown>)
-    return
-  }
-  const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>')
-  dom.window.scrollTo = () => {}
-  const globals = globalThis as Record<string, unknown>
-  const win = dom.window as unknown as Record<string, unknown>
-  for (const key of [
-    'document',
-    'window',
-    'HTMLElement',
-    'Element',
-    'Node',
-    'Event',
-    'MouseEvent',
-    'MutationObserver',
-    'IntersectionObserver',
-    'getComputedStyle',
-    'requestAnimationFrame',
-    'cancelAnimationFrame'
-  ]) {
-    originalGlobals.set(key, globals[key])
-    if (key === 'document') globals[key] = dom.window.document
-    else if (key === 'getComputedStyle') {
-      globals[key] = dom.window.getComputedStyle.bind(dom.window)
-    } else if (key !== 'requestAnimationFrame' && key !== 'cancelAnimationFrame') {
-      globals[key] = win[key]
-    }
-  }
-  installAnimationFrames(win)
-  globals.requestAnimationFrame = win.requestAnimationFrame
-  globals.cancelAnimationFrame = win.cancelAnimationFrame
-  if (typeof globalThis.IntersectionObserver === 'undefined') {
-    globalThis.IntersectionObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-      takeRecords() {
-        return []
-      }
-      root = null
-      rootMargin = ''
-      scrollMargin = ''
-      thresholds = []
-    } as unknown as typeof IntersectionObserver
-  }
-  installedDom = true
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-})
-
-afterAll(() => {
-  if (!installedDom) return
-  const globals = globalThis as Record<string, unknown>
-  for (const [key, value] of originalGlobals) {
-    if (value === undefined) delete globals[key]
-    else globals[key] = value
-  }
-})
+setupDesktopTestDom()
 
 const createdAt = '2026-08-21T10:00:00'
 
@@ -198,6 +126,7 @@ function orgUser(login: string, email: string, displayName: string) {
     email,
     hasAvatar: false,
     avatarBytes: 0,
+    avatarVersion: 0,
     displayName
   }
 }
@@ -209,23 +138,23 @@ async function renderPanel(
   const { act, useEffect, useState } = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { ActivityPanel } = await import('./ActivityPanel')
-  const { ActivityRailProvider, useActivityRail } =
+  const { ActivityRailProvider, useActivityRailActions, useActivityRailPanel } =
     await import('@/features/activity/lib/ActivityRailContext')
 
   loadCustomizationFixture()
-  window.api = {
+  const restoreServerApi = mockServerApi({
     getActivities: () => new Promise(() => {}),
-    getTickets: options?.getTickets ?? (() => new Promise(() => {})),
+    getTickets: (options?.getTickets ?? (() => new Promise(() => {}))) as never,
     getUsers: async () => ({
       data: [
         orgUser('alice', 'alice@example.test', 'Alice'),
         orgUser('bob', 'bob@example.test', 'Bob')
       ]
     })
-  } as unknown as typeof window.api
+  })
 
   function OpenPanel() {
-    const { setOpen } = useActivityRail()
+    const { setOpen } = useActivityRailActions()
     useEffect(() => setOpen(true), [setOpen])
     return null
   }
@@ -235,7 +164,7 @@ async function renderPanel(
     readerTarget: null
   }
   function Probe() {
-    const { open, readerTarget } = useActivityRail()
+    const { open, readerTarget } = useActivityRailPanel()
     useEffect(() => {
       rail.open = open
       rail.readerTarget = readerTarget
@@ -284,6 +213,7 @@ async function renderPanel(
     act,
     rail,
     async cleanup() {
+      restoreServerApi()
       await act(async () => root.unmount())
       container.remove()
       resetCustomization()

@@ -2,7 +2,7 @@ import { Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useRegisterNavigationHandlers } from '@/contexts/NavigationHistoryContext'
-import { useActivityRail } from '@/features/activity/lib/ActivityRailContext'
+import { useActivityRailContextTarget } from '@/features/activity/lib/ActivityRailContext'
 import { BoardSelectionProvider } from '@/shared/components/board/board-selection'
 import {
   BoardCanvas,
@@ -31,7 +31,7 @@ import {
   subscribeCaseFileEditor
 } from './lib/case-file-editor-intent'
 import type { TenantRepaymentRow } from './lib/classify-tenants'
-import { isComptesLocatairesMissing } from './lib/comptes-locataires-table'
+import { isComptesMissing } from './lib/comptes-table'
 import { groupRepaymentRowsByBucket } from './lib/group-repayment-rows-by-bucket'
 import { parseRepaymentCaseFile } from './lib/repayment-activity-text'
 import type { RepaymentBulkAction } from './lib/repayment-bulk-action'
@@ -97,10 +97,10 @@ export function RepaymentView({ hidden, url, repaymentDeps }: Props) {
     url,
     !hidden
   )
-  const comptesLocatairesMissing = isComptesLocatairesMissing(datastoreTables)
+  const comptesMissing = isComptesMissing(datastoreTables)
   const [caseFileEditor, setCaseFileEditor] = useState<CaseFileEditorRequest | null>(null)
   const hoverTimerRef = useRef<number | null>(null)
-  const { contextTarget } = useActivityRail()
+  const { contextTarget } = useActivityRailContextTarget()
 
   useEffect(
     () => () => {
@@ -327,7 +327,7 @@ export function RepaymentView({ hidden, url, repaymentDeps }: Props) {
     >
       {datastoreTablesLoading && datastoreTables === null ? (
         <RepaymentBoardStatus title="Chargement des soldes…" loading onReload={reload} />
-      ) : comptesLocatairesMissing && !loading && allRows.length === 0 ? (
+      ) : comptesMissing && !loading && allRows.length === 0 ? (
         <RepaymentMissingTableEmpty onCreateCaseFile={handleCreateBlankCaseFile} />
       ) : loading && allRows.length === 0 ? (
         <RepaymentBoardStatus title="Chargement des soldes…" loading onReload={reload} />

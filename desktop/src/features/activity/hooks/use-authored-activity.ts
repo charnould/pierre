@@ -8,6 +8,7 @@ import {
   type ActivityNotificationItem,
   mapActivityRow
 } from '@/features/activity/lib/notification-types'
+import { serverApi } from '@/shared/api'
 import { warnRenderer } from '@/shared/lib/renderer-log'
 import type { ActivityContext, ActivityListItem } from '@/shared/types/activities'
 
@@ -63,7 +64,7 @@ export function useAuthoredActivity(url: string | undefined, authors: string[], 
 
   const refresh = useCallback(async () => {
     const auteurs = authorsKey ? authorsKey.split('\n') : []
-    if (!enabled || !url || auteurs.length === 0 || !window.api?.getActivities) {
+    if (!enabled || !url || auteurs.length === 0 || !serverApi.getActivities) {
       setRows([])
       setHasMore(false)
       return
@@ -78,7 +79,7 @@ export function useAuthoredActivity(url: string | undefined, authors: string[], 
     const generation = ++requestGeneration.current
     const limit = refreshWindowLimit(rowsRef.current.length)
     try {
-      const response = await window.api.getActivities({
+      const response = await serverApi.getActivities({
         url,
         auteurs,
         limit,
@@ -99,7 +100,7 @@ export function useAuthoredActivity(url: string | undefined, authors: string[], 
       !enabled ||
       !url ||
       auteurs.length === 0 ||
-      !window.api?.getActivities ||
+      !serverApi.getActivities ||
       !hasMoreRef.current ||
       loadingMoreRef.current
     ) {
@@ -109,7 +110,7 @@ export function useAuthoredActivity(url: string | undefined, authors: string[], 
     const offset = rowsRef.current.length
     loadingMoreRef.current = true
     try {
-      const response = await window.api.getActivities({
+      const response = await serverApi.getActivities({
         url,
         auteurs,
         limit: ACTIVITY_PAGE_SIZE,
@@ -120,32 +121,6 @@ export function useAuthoredActivity(url: string | undefined, authors: string[], 
       setHasMore(pageIsFull(response.data.length, ACTIVITY_PAGE_SIZE))
     } finally {
       loadingMoreRef.current = false
-    }
-  }, [authorsKey, enabled, url])
-
-  useEffect(() => {
-    const auteurs = authorsKey ? authorsKey.split('\n') : []
-    if (!enabled || !url || auteurs.length === 0 || !window.api?.getActivities) return
-    const generation = ++requestGeneration.current
-    const limit = refreshWindowLimit(rowsRef.current.length)
-    void window.api
-      .getActivities({
-        url,
-        auteurs,
-        limit,
-        offset: 0
-      })
-      .then((response) => {
-        if (!response || generation !== requestGeneration.current) return
-        setRows(response.data)
-        setHasMore(pageIsFull(response.data.length, limit))
-      })
-      .catch((error) => {
-        if (generation !== requestGeneration.current) return
-        warnRenderer('useAuthoredActivity.load', error)
-      })
-    return () => {
-      requestGeneration.current += 1
     }
   }, [authorsKey, enabled, url])
 

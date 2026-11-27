@@ -1,3 +1,4 @@
+import { serverApi } from '@/shared/api'
 import type { OrgUser } from '@/shared/types/users'
 
 import { bytesToDataUri } from './avatar/data-uri'
@@ -10,13 +11,13 @@ const bytesByLogin = new Map<string, number>()
 const userByLogin = new Map<string, OrgUser>()
 const userByEmail = new Map<string, OrgUser>()
 const photoInflight = new Map<string, Promise<void>>()
-let cacheVersion = 0
+let usersListVersion = 0
 let activeUrl = ''
+let indexedUsers: OrgUser[] | null = null
 let activationVersion = 0
 const cacheListeners = new Set<() => void>()
 
 function bump(): void {
-  cacheVersion += 1
   for (const listener of cacheListeners) listener()
 }
 
@@ -31,7 +32,10 @@ const photoKey = (url: string, email: string): string =>
   `${normalizedUrl(url)}\0${email.trim().toLowerCase()}`
 
 function indexOrgUsers(url: string, users: OrgUser[]): void {
-  activeUrl = normalizedUrl(url)
+  const nextUrl = normalizedUrl(url)
+  if (activeUrl === nextUrl && indexedUsers === users) return
+  activeUrl = nextUrl
+  indexedUsers = users
   userByLogin.clear()
   userByEmail.clear()
   const usersByLogin = new Map<string, OrgUser[]>()
@@ -48,11 +52,12 @@ function indexOrgUsers(url: string, users: OrgUser[]): void {
   for (const [login, matches] of usersByLogin) {
     if (matches.length === 1) userByLogin.set(login, matches[0]!)
   }
+  usersListVersion += 1
   bump()
 }
 
 function loadPhoto(url: string, user: OrgUser): void {
-  if (!user.hasAvatar || !window.api?.getAvatar) return
+  if (!user.hasAvatar || !serverApi.getAvatar) return
   const emailKey = user.email.trim().toLowerCase()
   const cacheKey = photoKey(url, emailKey)
   const version = user.avatarVersion
@@ -61,7 +66,7 @@ function loadPhoto(url: string, user: OrgUser): void {
   if (photoInflight.has(key)) return
   const pending = (async () => {
     try {
-      const bytes = await window.api.getAvatar({ url, email: user.email })
+      const bytes = await serverApi.getAvatar({ url, email: user.email })
       if (!bytes) return
       photoByLogin.set(cacheKey, bytesToDataUri(bytes, 'image/webp'))
       bytesByLogin.set(cacheKey, version)
@@ -93,8 +98,8 @@ export async function fetchOrgUsers(url: string): Promise<OrgUser[]> {
   if (!pending) {
     pending = (async () => {
       try {
-        if (!window.api?.getUsers) return []
-        const res = await window.api.getUsers({ url })
+        if (!serverApi.getUsers) return []
+        const res = await serverApi.getUsers({ url })
         if (!res) return []
         const users = res.data ?? []
         cache.set(url, users)
@@ -181,8 +186,8 @@ export function subscribeOrgUsersCache(listener: () => void): () => void {
   }
 }
 
-export function getOrgUsersCacheVersion(): number {
-  return cacheVersion
+export function getOrgUsersListVersion(): number {
+  return usersListVersion
 }
 
 /** After upload / reset — update local photo/name and drop list cache. `undefined` photo leaves it. */
@@ -217,9 +222,11 @@ export function applyLocalAvatar(
     const emailKey = existing.email.trim().toLowerCase()
     if (emailKey) userByEmail.set(emailKey, next)
   }
-  bump()
+  indexedUsers = null
+  if (displayName !== undefined) usersListVersion += 1
   cache.clear()
   inflight.clear()
+  bump()
 }
 
 /** Sync display name for a login or email (custom or login fallback). */
@@ -240,6 +247,8 @@ export function clearOrgUsersCache(): void {
   userByLogin.clear()
   userByEmail.clear()
   activeUrl = ''
+  indexedUsers = null
   activationVersion = 0
+  usersListVersion += 1
   bump()
 }

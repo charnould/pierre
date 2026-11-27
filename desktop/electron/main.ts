@@ -2,47 +2,28 @@ import { existsSync } from 'fs'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 
-import { app, BrowserWindow, session, shell } from 'electron'
+import { app, autoUpdater, BrowserWindow, session, shell } from 'electron'
 import log from 'electron-log'
 import squirrelStartup from 'electron-squirrel-startup'
 import { updateElectronApp } from 'update-electron-app'
 
-import { shouldEnableAutoUpdater, updaterOptions } from './auto-updater'
-
-if (process.platform === 'win32') {
-  if (squirrelStartup) app.quit()
-}
-
-if (shouldEnableAutoUpdater(process.platform, app.isPackaged)) {
-  updateElectronApp({
-    ...updaterOptions(),
-    logger: log
-  })
-}
-
 import { isSettingsConfigured } from '../src/shared/lib/settings-configured'
 import { LOGIN_WINDOW_BOUNDS, SESSION_WINDOW_MIN_SIZE } from '../src/shared/lib/ui-settings/schema'
-import { registerActivitiesHandlers } from './ipc/activities/register-handlers'
-import { registerAdminHandlers } from './ipc/admin/register-handlers'
+import { updaterOptions } from './auto-updater'
 import { registerAuthHandlers } from './ipc/auth/register-handlers'
-import { registerAutomationsHandlers } from './ipc/automations/register-handlers'
-import { registerBulkOperationsHandlers } from './ipc/bulk-operations/register-handlers'
-import { FoundInPageEvent } from './ipc/channels'
-import { registerDatastoreHandlers } from './ipc/datastore/register-handlers'
+import { AppUpdateStateEvent, FoundInPageEvent } from './ipc/channels'
 import { registerDictationHandlers } from './ipc/dictation/register-handlers'
-import { registerIntakesHandlers } from './ipc/intakes/register-handlers'
+import { registerHttpHandlers } from './ipc/http/register-handlers'
 import { registerKnowledgeHandlers } from './ipc/knowledge/register-handlers'
-import { registerLedgerHandlers } from './ipc/ledger/register-handlers'
 import { registerMascotHandlers } from './ipc/mascot/register-handlers'
 import { registerSettingsHandlers } from './ipc/settings/register-handlers'
-import { registerSetupHandlers } from './ipc/setup/register-handlers'
 import { registerStreamHandlers } from './ipc/stream/register-handlers'
 import { isAllowedExternalUrl } from './ipc/system/external-url'
 import { registerSystemHandlers } from './ipc/system/register-handlers'
-import { registerTicketsHandlers } from './ipc/tickets/register-handlers'
 import { registerUsersHandlers } from './ipc/users/register-handlers'
 import { appWindowAllowedOrigins, attachWindowGuards } from './lib/window-guards'
 import { createMascotController, type MascotController } from './mascot-window'
+import { type AppUpdater, createAppUpdater } from './services/app-update'
 import { fetchInboxUnreadCount } from './services/fetch-inbox-unread-count'
 import { logMainError } from './services/logging'
 import {
@@ -60,12 +41,16 @@ import {
 } from './services/window-state'
 import { WINDOW_CHROME } from './window-chrome'
 
+const isSquirrelStartup = process.platform === 'win32' && Boolean(squirrelStartup)
+if (isSquirrelStartup) app.quit()
+
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const PARTITION = 'persist:pierre'
 
 let win: BrowserWindow | null = null
 let mascot: MascotController | null = null
 let badgePoller: NotificationBadgePoller | null = null
+let appUpdater: AppUpdater | null = null
 let forceQuit = false
 let windowStateHandle: WindowStateHandle | null = null
 let uiSettingsPath = ''
@@ -164,6 +149,8 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  if (isSquirrelStartup) return
+
   const userData = app.getPath('userData')
   const settingsPath = join(userData, 'settings.json')
   uiSettingsPath = join(userData, 'ui-settings.json')
@@ -177,28 +164,45 @@ app.whenReady().then(() => {
     const audio = !types || types.every((type) => type === 'audio')
     callback(permission === 'media' && audio)
   })
+
+  appUpdater = createAppUpdater({
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    autoUpdater,
+    startPolling: () =>
+      updateElectronApp({
+        ...updaterOptions(),
+        logger: log,
+        notifyUser: false
+      }),
+    onForceQuit: () => {
+      forceQuit = true
+    },
+    onStateChange: (state) => {
+      if (state.status === 'downloaded') {
+        log.log('update-downloaded', state.version ?? 'unknown')
+      }
+      if (!win || win.isDestroyed()) return
+      win.webContents.send(AppUpdateStateEvent, state)
+    }
+  })
+  appUpdater.start()
+
   registerDictationHandlers(PARTITION)
   registerSettingsHandlers(store, uiSettingsPath, {
     getWindow: () => win,
     getWindowStateHandle: () => windowStateHandle
   })
   registerAuthHandlers(PARTITION, store)
+  registerHttpHandlers(PARTITION)
   registerStreamHandlers(PARTITION)
-  registerTicketsHandlers(PARTITION)
-  registerLedgerHandlers(PARTITION)
   registerKnowledgeHandlers(PARTITION)
-  registerActivitiesHandlers(PARTITION)
-  registerAutomationsHandlers(PARTITION)
-  registerIntakesHandlers(PARTITION)
-  registerBulkOperationsHandlers(PARTITION)
-  registerDatastoreHandlers(PARTITION)
-  registerSetupHandlers(PARTITION)
   registerUsersHandlers(PARTITION)
-  registerAdminHandlers(PARTITION)
   registerSystemHandlers({
     getWindow: () => win,
     getStore: () => store,
-    getWindowStateHandle: () => windowStateHandle
+    getWindowStateHandle: () => windowStateHandle,
+    getAppUpdater: () => appUpdater
   })
   registerMascotHandlers({
     getMascot: () => mascot,
@@ -260,6 +264,8 @@ app.on('before-quit', (event) => {
     return
   }
 
+  appUpdater?.stop()
+  appUpdater = null
   badgePoller?.stop()
   badgePoller = null
   mascot?.destroy()

@@ -5,6 +5,7 @@ import {
   Building2,
   Database,
   Eye,
+  FileText,
   FileUp,
   MessageSquare,
   Plus,
@@ -43,6 +44,7 @@ import {
 } from '@/features/repayment/lib/repayment-action'
 import { repaymentBucketOptions } from '@/features/repayment/lib/repayment-bucket'
 import { repaymentTagOptions } from '@/features/repayment/lib/repayment-tags'
+import { serverApi } from '@/shared/api'
 import { ChoiceTile } from '@/shared/components/ChoiceTile'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { FileDrop } from '@/shared/components/FileDrop'
@@ -97,6 +99,41 @@ import {
   rich_rcs_graph_issues,
   type SimpleDeliveryStep
 } from '@/shared/types/bulk-operations'
+
+function LabeledSelectField<T extends string>({
+  id,
+  label,
+  description,
+  items,
+  value,
+  onValueChange
+}: {
+  id?: string
+  label: string
+  description?: string
+  items: Array<{ value: T; label: string; disabled?: boolean }>
+  value: T
+  onValueChange: (value: T) => void
+}) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      {description ? <FieldDescription>{description}</FieldDescription> : null}
+      <Select
+        items={items}
+        value={value}
+        onValueChange={(next) => next && onValueChange(next as T)}
+      >
+        <SelectTrigger id={id} className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItems items={items} />
+        </SelectContent>
+      </Select>
+    </Field>
+  )
+}
 
 function createDeliveryStep(medium: BulkMedium, action: string): SimpleDeliveryStep {
   if (medium === 'email' || medium === 'lre') {
@@ -232,29 +269,32 @@ const SOURCE_OPTIONS: Array<{
   icon: typeof Database
   available: boolean
 }> = [
-  { value: 'comptes_locataires', label: 'Comptes locataires', icon: Database, available: true },
-  { value: 'lots_locatifs', label: 'Lots locatifs', icon: Building2, available: false },
-  { value: 'candidats', label: 'Candidats', icon: Users, available: false },
+  { value: 'comptes', label: 'Comptes', icon: Database, available: true },
+  { value: 'patrimoine', label: 'Patrimoine', icon: Building2, available: false },
+  { value: 'baux', label: 'Baux', icon: FileText, available: false },
+  { value: 'candidatures', label: 'Candidatures', icon: Users, available: false },
   { value: 'reclamations', label: 'Réclamations', icon: MessageSquare, available: false }
 ]
 
 const RICH_RCS_EDITOR_AVAILABLE = false
 
+const EUR_NUMBER_FORMAT = new Intl.NumberFormat('fr-FR', {
+  style: 'currency',
+  currency: 'EUR'
+})
+
 function formatMontant(value: unknown): string {
   if (value == null || value === '') return '—'
   const number = typeof value === 'number' ? value : Number(value)
   if (!Number.isFinite(number)) return String(value)
-  return new Intl.NumberFormat('fr-FR', {
-    style: 'currency',
-    currency: 'EUR'
-  }).format(number)
+  return EUR_NUMBER_FORMAT.format(number)
 }
 
 function PreviewValueCell({ column, row }: { column: string; row: PreviewRow }) {
   const value =
-    column === 'email_client'
+    column === 'email_locataire'
       ? row.email
-      : column === 'telephone_client'
+      : column === 'telephone_locataire'
         ? row.telephone
         : row.values[column]
   const text =
@@ -448,7 +488,7 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
   const placeholderColumns = placeholderSnapshot.url === url ? placeholderSnapshot.items : []
   const placeholderColumnsError = placeholderSnapshot.url === url ? placeholderSnapshot.error : null
   const placeholderColumnsLoading = placeholderSnapshot.url !== url
-  const sourceSupported = draft.definition.source === 'comptes_locataires'
+  const sourceSupported = draft.definition.source === 'comptes'
   const fallbackDelivery =
     draft.definition.delivery.kind === 'fallback' ? draft.definition.delivery : null
   const richDelivery =
@@ -466,6 +506,13 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
     () => repaymentBulkActionOptions().map((action) => ({ value: action.id, label: action.label })),
     []
   )
+  const bucketItems = useMemo(
+    () => repaymentBucketOptions().map((bucket) => ({ value: bucket.id, label: bucket.label })),
+    []
+  )
+  const deliveryError = bulkDeliveryError(draft.definition.delivery)
+  const applyDisabled =
+    sending || !sourceSupported || placeholderColumnsUnavailable || deliveryError !== null
 
   const patchDraft = (partial: Partial<BulkDraft>) =>
     setDraft((current) => ({ ...current, ...partial }))
@@ -512,6 +559,23 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
           stepIndex === index ? step : candidate
         ) as [SimpleDeliveryStep, ...SimpleDeliveryStep[]]
       }
+    })
+  }
+
+  function patchStepTemplateText(
+    index: number,
+    step: Extract<SimpleDeliveryStep, { body: string }>,
+    patch: { subject?: string; body?: string }
+  ) {
+    const next = { ...step, ...patch } as Extract<SimpleDeliveryStep, { body: string }>
+    const values = 'subject' in next ? [next.subject, next.body] : [next.body]
+    patchDeliveryStep(index, {
+      ...next,
+      placeholderBindings: bindMatchingPlaceholders(
+        collectBulkPlaceholders(values),
+        step.placeholderBindings,
+        placeholderColumns
+      )
     })
   }
 
@@ -616,8 +680,8 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
     setSaving(true)
     try {
       const res = savedId
-        ? await window.api.patchBulkOperation(bulkOperationPatchPayload(url, savedId, draft))
-        : await window.api.createBulkOperation(bulkOperationCreatePayload(url, draft))
+        ? await serverApi.patchBulkOperation(bulkOperationPatchPayload(url, savedId, draft))
+        : await serverApi.createBulkOperation(bulkOperationCreatePayload(url, draft))
       if (!res) {
         toast.add({ title: 'Enregistrement impossible', type: 'error' })
         return null
@@ -633,15 +697,15 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
   const runPreview = useCallback(
     async (definition: BulkOperationDefinition = draft.definition, offset = 0) => {
       if (
-        definition.source !== 'comptes_locataires' ||
-        !window.api?.previewBulkOperationQuery ||
+        definition.source !== 'comptes' ||
+        !serverApi.previewBulkOperationQuery ||
         bulkDeliveryError(definition.delivery)
       )
         return
       const gen = ++previewGen.current
       setPreviewing(true)
       try {
-        const res = await window.api.previewBulkOperationQuery({
+        const res = await serverApi.previewBulkOperationQuery({
           url,
           definition,
           bulkOperationId: savedId ?? undefined,
@@ -676,8 +740,8 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
 
   const openMessage = useCallback(
     async (row: PreviewRow, nodeId?: string) => {
-      if (!window.api?.previewBulkOperationMessage || !row.route) return
-      const res = await window.api.previewBulkOperationMessage({
+      if (!serverApi.previewBulkOperationMessage || !row.route) return
+      const res = await serverApi.previewBulkOperationMessage({
         url,
         definition: draft.definition,
         id_locataire: row.id_locataire,
@@ -699,11 +763,11 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
       setConfirmApplyWithoutSend(false)
       if (bulkDeliveryError(draft.definition.delivery)) return
       const saved = await persist()
-      if (!saved || !window.api?.executeBulkOperation) return
+      if (!saved || !serverApi.executeBulkOperation) return
       setSending(true)
       try {
         executionCommandId.current ??= nextBulkOperationCommandId(executionCommandId.current)
-        const res = await window.api.executeBulkOperation(
+        const res = await serverApi.executeBulkOperation(
           bulkOperationExecutePayload(
             url,
             saved.id,
@@ -736,8 +800,8 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
 
   const handleDelete = useCallback(async () => {
     setConfirmDelete(false)
-    if (!savedId || !window.api?.deleteBulkOperation) return
-    const res = await window.api.deleteBulkOperation({ url, id: savedId })
+    if (!savedId || !serverApi.deleteBulkOperation) return
+    const res = await serverApi.deleteBulkOperation({ url, id: savedId })
     if (!res) {
       toast.add({ title: 'Suppression impossible', type: 'error' })
       return
@@ -804,26 +868,12 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
           <Button
             type="button"
             variant="outline"
-            disabled={
-              sending ||
-              !sourceSupported ||
-              placeholderColumnsUnavailable ||
-              bulkDeliveryError(draft.definition.delivery) !== null
-            }
+            disabled={applyDisabled}
             onClick={() => openApplyConfirm(false)}
           >
             Traiter sans envoyer
           </Button>
-          <Button
-            type="button"
-            disabled={
-              sending ||
-              !sourceSupported ||
-              placeholderColumnsUnavailable ||
-              bulkDeliveryError(draft.definition.delivery) !== null
-            }
-            onClick={() => openApplyConfirm(true)}
-          >
+          <Button type="button" disabled={applyDisabled} onClick={() => openApplyConfirm(true)}>
             Appliquer le traitement
           </Button>
         </div>
@@ -1010,6 +1060,8 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
                               )
                             }))
                             const placeholders = stepPlaceholders(step)
+                            const stepLabel =
+                              index === 0 ? 'le canal initial' : `le fallback ${index}`
                             return (
                               <div
                                 key={`${step.medium}-${index}`}
@@ -1028,7 +1080,7 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
                                       type="button"
                                       variant="ghost"
                                       size="icon-xs"
-                                      aria-label={`Monter ${index === 0 ? 'le canal initial' : `le fallback ${index}`}`}
+                                      aria-label={`Monter ${stepLabel}`}
                                       disabled={index === 0}
                                       onClick={() => moveDeliveryStep(index, -1)}
                                     >
@@ -1038,7 +1090,7 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
                                       type="button"
                                       variant="ghost"
                                       size="icon-xs"
-                                      aria-label={`Descendre ${index === 0 ? 'le canal initial' : `le fallback ${index}`}`}
+                                      aria-label={`Descendre ${stepLabel}`}
                                       disabled={index === fallbackDelivery.steps.length - 1}
                                       onClick={() => moveDeliveryStep(index, 1)}
                                     >
@@ -1048,7 +1100,7 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
                                       type="button"
                                       variant="ghost"
                                       size="icon-xs"
-                                      aria-label={`Supprimer ${index === 0 ? 'le canal initial' : `le fallback ${index}`}`}
+                                      aria-label={`Supprimer ${stepLabel}`}
                                       disabled={fallbackDelivery.steps.length === 1}
                                       onClick={() => removeDeliveryStep(index)}
                                     >
@@ -1058,54 +1110,27 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
                                 </div>
                                 <FieldGroup>
                                   <div className="grid grid-cols-2 gap-2">
-                                    <Field>
-                                      <FieldLabel htmlFor={`delivery-medium-${index}`}>
-                                        Canal
-                                      </FieldLabel>
-                                      <Select
-                                        items={mediumItems}
-                                        value={step.medium}
-                                        onValueChange={(medium) => {
-                                          if (!medium) return
-                                          patchDeliveryStep(
-                                            index,
-                                            createDeliveryStep(medium, step.action)
-                                          )
-                                        }}
-                                      >
-                                        <SelectTrigger
-                                          id={`delivery-medium-${index}`}
-                                          className="w-full"
-                                        >
-                                          <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                          <SelectItems items={mediumItems} />
-                                        </SelectContent>
-                                      </Select>
-                                    </Field>
-                                    <Field>
-                                      <FieldLabel htmlFor={`delivery-action-${index}`}>
-                                        Action
-                                      </FieldLabel>
-                                      <Select
-                                        items={bulkActionItems}
-                                        value={step.action}
-                                        onValueChange={(action) =>
-                                          action && patchDeliveryStep(index, { ...step, action })
-                                        }
-                                      >
-                                        <SelectTrigger
-                                          id={`delivery-action-${index}`}
-                                          className="w-full"
-                                        >
-                                          <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                          <SelectItems items={bulkActionItems} />
-                                        </SelectContent>
-                                      </Select>
-                                    </Field>
+                                    <LabeledSelectField
+                                      id={`delivery-medium-${index}`}
+                                      label="Canal"
+                                      items={mediumItems}
+                                      value={step.medium}
+                                      onValueChange={(medium) =>
+                                        patchDeliveryStep(
+                                          index,
+                                          createDeliveryStep(medium, step.action)
+                                        )
+                                      }
+                                    />
+                                    <LabeledSelectField
+                                      id={`delivery-action-${index}`}
+                                      label="Action"
+                                      items={bulkActionItems}
+                                      value={step.action}
+                                      onValueChange={(action) =>
+                                        patchDeliveryStep(index, { ...step, action })
+                                      }
+                                    />
                                   </div>
                                   {'subject' in step ? (
                                     <Field>
@@ -1119,21 +1144,9 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
                                         fieldsLoading={placeholderColumnsLoading}
                                         fieldsError={placeholderColumnsError}
                                         multiline={false}
-                                        onChange={(subject) => {
-                                          const next = { ...step, subject }
-                                          const placeholders = collectBulkPlaceholders([
-                                            subject,
-                                            step.body
-                                          ])
-                                          patchDeliveryStep(index, {
-                                            ...next,
-                                            placeholderBindings: bindMatchingPlaceholders(
-                                              placeholders,
-                                              step.placeholderBindings,
-                                              placeholderColumns
-                                            )
-                                          })
-                                        }}
+                                        onChange={(subject) =>
+                                          patchStepTemplateText(index, step, { subject })
+                                        }
                                       />
                                     </Field>
                                   ) : null}
@@ -1148,19 +1161,9 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
                                         fields={placeholderColumns}
                                         fieldsLoading={placeholderColumnsLoading}
                                         fieldsError={placeholderColumnsError}
-                                        onChange={(body) => {
-                                          const values =
-                                            'subject' in step ? [step.subject, body] : [body]
-                                          patchDeliveryStep(index, {
-                                            ...step,
-                                            body,
-                                            placeholderBindings: bindMatchingPlaceholders(
-                                              collectBulkPlaceholders(values),
-                                              step.placeholderBindings,
-                                              placeholderColumns
-                                            )
-                                          })
-                                        }}
+                                        onChange={(body) =>
+                                          patchStepTemplateText(index, step, { body })
+                                        }
                                       />
                                     </Field>
                                   ) : (
@@ -1274,26 +1277,15 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
                           Les réponses déterminent le message suivant.
                         </FieldDescription>
                         <div className="grid grid-cols-2 gap-2">
-                          <Field>
-                            <FieldLabel htmlFor="rich-rcs-action">Action</FieldLabel>
-                            <Select
-                              items={bulkActionItems}
-                              value={richDelivery.action}
-                              onValueChange={(action) =>
-                                action &&
-                                patchDefinition({
-                                  delivery: { ...richDelivery, action }
-                                })
-                              }
-                            >
-                              <SelectTrigger id="rich-rcs-action" className="w-full">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItems items={bulkActionItems} />
-                              </SelectContent>
-                            </Select>
-                          </Field>
+                          <LabeledSelectField
+                            id="rich-rcs-action"
+                            label="Action"
+                            items={bulkActionItems}
+                            value={richDelivery.action}
+                            onValueChange={(action) =>
+                              patchDefinition({ delivery: { ...richDelivery, action } })
+                            }
+                          />
                           <Field>
                             <FieldLabel htmlFor="rich-rcs-timeout">
                               Délai de réponse (heures)
@@ -1416,33 +1408,22 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
                                     }}
                                   />
                                   {replies.map((reply) => (
-                                    <Field key={reply.postbackdata}>
-                                      <FieldLabel>
-                                        Après « {reply.label} » ({reply.postbackdata})
-                                      </FieldLabel>
-                                      <Select
-                                        items={transitionItems}
-                                        value={node.transitions[reply.postbackdata] ?? '__end__'}
-                                        onValueChange={(target) =>
-                                          target &&
-                                          patchRichNode(index, {
-                                            ...node,
-                                            transitions: {
-                                              ...node.transitions,
-                                              [reply.postbackdata]:
-                                                target === '__end__' ? null : target
-                                            }
-                                          })
-                                        }
-                                      >
-                                        <SelectTrigger className="w-full">
-                                          <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                          <SelectItems items={transitionItems} />
-                                        </SelectContent>
-                                      </Select>
-                                    </Field>
+                                    <LabeledSelectField
+                                      key={reply.postbackdata}
+                                      label={`Après « ${reply.label} » (${reply.postbackdata})`}
+                                      items={transitionItems}
+                                      value={node.transitions[reply.postbackdata] ?? '__end__'}
+                                      onValueChange={(target) =>
+                                        patchRichNode(index, {
+                                          ...node,
+                                          transitions: {
+                                            ...node.transitions,
+                                            [reply.postbackdata]:
+                                              target === '__end__' ? null : target
+                                          }
+                                        })
+                                      }
+                                    />
                                   ))}
                                 </FieldGroup>
                               </div>
@@ -1495,33 +1476,13 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
                         </EmptyHeader>
                       </Empty>
                     ) : null}
-                    <Field>
-                      <FieldLabel>Phase d’arrivée</FieldLabel>
-                      <FieldDescription>
-                        Après le premier envoi réussi, ou si vous traitez sans envoyer, le dossier
-                        rejoint cette phase.
-                      </FieldDescription>
-                      <Select
-                        items={repaymentBucketOptions().map((bucket) => ({
-                          value: bucket.id,
-                          label: bucket.label
-                        }))}
-                        value={draft.definition.bucketId}
-                        onValueChange={(bucketId) => bucketId && patchDefinition({ bucketId })}
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItems
-                            items={repaymentBucketOptions().map((bucket) => ({
-                              value: bucket.id,
-                              label: bucket.label
-                            }))}
-                          />
-                        </SelectContent>
-                      </Select>
-                    </Field>
+                    <LabeledSelectField
+                      label="Phase d’arrivée"
+                      description="Après le premier envoi réussi, ou si vous traitez sans envoyer, le dossier rejoint cette phase."
+                      items={bucketItems}
+                      value={draft.definition.bucketId}
+                      onValueChange={(bucketId) => patchDefinition({ bucketId })}
+                    />
                   </FieldGroup>
                 </FieldSet>
                 <FieldSet>
@@ -1530,10 +1491,7 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
                     <TagSelection
                       label="Phases"
                       description="Le dossier doit appartenir à l’une des phases sélectionnées."
-                      items={repaymentBucketOptions().map((bucket) => ({
-                        value: bucket.id,
-                        label: bucket.label
-                      }))}
+                      items={bucketItems}
                       value={draft.definition.requiredBuckets}
                       excluded={[]}
                       onChange={(requiredBuckets) => patchDefinition({ requiredBuckets })}
@@ -1664,10 +1622,10 @@ export function BulkEditor({ url, record, onBack, onSaved, onArchived }: Props) 
                           <PreviewValueCell column="solde_locataire" row={row} />
                         </TableCell>
                         <TableCell className="whitespace-normal">
-                          <PreviewValueCell column="email_client" row={row} />
+                          <PreviewValueCell column="email_locataire" row={row} />
                         </TableCell>
                         <TableCell className="whitespace-normal">
-                          <PreviewValueCell column="telephone_client" row={row} />
+                          <PreviewValueCell column="telephone_locataire" row={row} />
                         </TableCell>
                         <TableCell className="whitespace-normal">
                           {row.route

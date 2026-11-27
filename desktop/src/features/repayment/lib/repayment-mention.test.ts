@@ -10,6 +10,8 @@ import {
 import { clearOrgUsersCache, fetchOrgUsers } from '@/shared/lib/org-users-cache'
 import type { OrgUser } from '@/shared/types/users'
 
+import { mockServerApi } from '../../../../test/dom-harness'
+
 const orgUser = (login: string, displayName = login): OrgUser => ({
   login,
   email: `${login}@exemple.fr`,
@@ -69,32 +71,29 @@ describe('formatMentionDisplay', () => {
   })
 
   test('affiche le nom custom depuis un login ou un email', async () => {
-    const previous = globalThis.window
-    globalThis.window = {
-      api: {
-        getUsers: mock(() =>
-          Promise.resolve({
-            data: [
-              {
-                login: 'cdubois',
-                email: 'cdubois@exemple.fr',
-                hasAvatar: false,
-                avatarBytes: 0,
-                displayName: 'Camille Dubois'
-              }
-            ]
-          })
-        )
-      }
-    } as unknown as Window & typeof globalThis
+    const restore = mockServerApi({
+      getUsers: mock(() =>
+        Promise.resolve({
+          data: [
+            {
+              login: 'cdubois',
+              email: 'cdubois@exemple.fr',
+              hasAvatar: false,
+              avatarBytes: 0,
+              avatarVersion: 0,
+              displayName: 'Camille Dubois'
+            }
+          ]
+        })
+      )
+    })
     try {
       await fetchOrgUsers('https://pierre.test')
       expect(formatMentionDisplay('cdubois')).toBe('Camille Dubois')
       expect(formatMentionDisplay('cdubois@exemple.fr')).toBe('Camille Dubois')
       expect(formatMentionDisplay('user:cdubois@exemple.fr')).toBe('Camille Dubois')
     } finally {
-      if (previous) globalThis.window = previous
-      else delete (globalThis as { window?: Window }).window
+      restore()
     }
   })
 })
