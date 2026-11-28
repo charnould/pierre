@@ -7,13 +7,13 @@ import * as cpexcel from 'xlsx/dist/cpexcel.full.mjs'
 import { normalize_knowledge_name } from '../../../shared/knowledge'
 import { zonedDateParts } from '../../../shared/zoned-date'
 import { is_contact_phone_column, normalize_telephone } from '../contacts'
+import type { DataRow } from './sqlite-table-import'
 import {
   is_code_postal_column,
   is_keep_as_text_column,
   normalize_code_postal,
   stringify_identifier
-} from './codes-postaux'
-import type { DataRow } from './sqlite-table-import'
+} from './zipcodes'
 
 const TIMEZONE = 'Europe/Paris'
 

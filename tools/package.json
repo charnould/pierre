@@ -1,0 +1,17 @@
+{
+  "name": "@pierre/tools",
+  "private": true,
+  "license": "SEE LICENSE IN ../LICENSE.md",
+  "type": "module",
+  "dependencies": {
+    "jsdom": "catalog:",
+    "pizzip": "catalog:",
+    "turndown": "catalog:",
+    "xlsx": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@types/jsdom": "catalog:",
+    "@types/turndown": "catalog:"
+  }
+}

@@ -6,6 +6,7 @@
     { "path": "desktop" },
     { "path": "docs" },
     { "path": "marketing" },
-    { "path": "server" }
+    { "path": "server" },
+    { "path": "tools" }
   ]
 }

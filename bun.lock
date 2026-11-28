@@ -13,14 +13,14 @@
     },
     "cli": {
       "name": "@pierre/cli",
-      "version": "0.9.24",
+      "version": "0.9.25",
       "devDependencies": {
         "@types/bun": "catalog:",
       },
     },
     "desktop": {
       "name": "@pierre/desktop",
-      "version": "0.40.14",
+      "version": "0.40.16",
       "dependencies": {
         "@base-ui/react": "^1.9.0",
         "@fontsource/stix-two-math": "^5.3.0",
@@ -88,30 +88,42 @@
     },
     "server": {
       "name": "@pierre/server",
-      "version": "0.40.20",
+      "version": "0.40.23",
       "dependencies": {
         "@huggingface/tokenizers": "^0.2.0",
         "better-auth": "^1.7.27",
         "docxtemplater": "catalog:",
         "hono": "^4.13.21",
-        "jsdom": "catalog:",
         "libphonenumber-js": "^1.13.17",
         "mammoth": "^1.13.0",
         "onnxruntime-node": "^1.31.1",
         "pizzip": "catalog:",
         "reamkit": "^1.36.1",
-        "turndown": "^7.2.5",
-        "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+        "turndown": "catalog:",
+        "xlsx": "catalog:",
         "zod": "^4.6.7",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
-        "@types/jsdom": "catalog:",
-        "@types/turndown": "^5.0.6",
+        "@types/turndown": "catalog:",
       },
       "optionalDependencies": {
         "@transcribe-cpp/darwin-arm64-metal": "0.4.2",
         "@transcribe-cpp/linux-x64-cpu-vulkan": "0.4.2",
+      },
+    },
+    "tools": {
+      "name": "@pierre/tools",
+      "dependencies": {
+        "jsdom": "catalog:",
+        "pizzip": "catalog:",
+        "turndown": "catalog:",
+        "xlsx": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/jsdom": "catalog:",
+        "@types/turndown": "catalog:",
       },
     },
   },
@@ -121,6 +133,7 @@
     "@types/jsdom": "^30.0.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/turndown": "^5.0.6",
     "docxtemplater": "^3.71.1",
     "jsdom": "^31.0.1",
     "lucide-react": "1.78.0",
@@ -130,6 +143,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
+    "turndown": "^7.2.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
   },
   "packages": {
     "@alcalzone/ansi-tokenize": ["@alcalzone/ansi-tokenize@0.3.2", "", { "dependencies": { "ansi-styles": "^6.2.1", "is-fullwidth-code-point": "^5.0.0" } }, "sha512-GZdcaU9RV2Gn9SAg1hcsSoQ4nIWZfutPqIvxayUYsOzfBPJioJ+aQIXnMJiGDz+35Gg2pskkPxioYnSblPELEw=="],
@@ -559,6 +574,8 @@
     "@pierre/marketing": ["@pierre/marketing@workspace:marketing"],
 
     "@pierre/server": ["@pierre/server@workspace:server"],
+
+    "@pierre/tools": ["@pierre/tools@workspace:tools"],
 
     "@preact/signals-core": ["@preact/signals-core@1.14.5", "", {}, "sha512-vcRv7Ityz5JVmeiVqIluLFzT/PDS/AlhHUpw3/aUWqcVUs6bDGIPXE/6RSC4evBNWYvnniozg5Syfj33al3gkg=="],
 

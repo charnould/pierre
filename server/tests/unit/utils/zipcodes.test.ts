@@ -1,20 +1,20 @@
 import { Database } from 'bun:sqlite'
 import { afterAll, describe, expect, it } from 'bun:test'
 
+import { parseCsvLine } from '../../../../shared/csv'
+import { ZIPCODES_COLUMNS } from '../../../../shared/zipcodes'
+import { import_rows } from '../../../utils/knowledge/sqlite-table-import'
 import {
-  CODES_POSTAUX_COLUMNS,
-  CODES_POSTAUX_CSV_PATH,
   COMMUNES_PAR_CODE_POSTAL_TABLE,
   import_communes_par_code_postal_table,
   is_code_postal_column,
   is_keep_as_text_column,
   normalize_code_postal,
-  parse_codes_postaux_csv,
-  parse_csv_line
-} from '../../../utils/knowledge/codes-postaux'
-import { import_rows } from '../../../utils/knowledge/sqlite-table-import'
+  parse_zipcodes_csv,
+  ZIPCODES_CSV_PATH
+} from '../../../utils/knowledge/zipcodes'
 
-const TEST_CSV = 'datastores/_test_codes_postaux.csv'
+const TEST_CSV = 'datastores/_test_zipcodes.csv'
 
 afterAll(async () => {
   await Bun.file(TEST_CSV)
@@ -23,7 +23,7 @@ afterAll(async () => {
 })
 
 const csv = (...rows: string[]): string =>
-  [`\uFEFF${CODES_POSTAUX_COLUMNS.join(';')}`, ...rows].join('\n')
+  [`\uFEFF${ZIPCODES_COLUMNS.join(';')}`, ...rows].join('\n')
 
 describe('normalize_code_postal', () => {
   it('pads Excel numbers and digit-only strings to five digits', () => {
@@ -80,51 +80,55 @@ describe('postal identifier columns', () => {
   })
 })
 
-describe('codes-postaux CSV parsing', () => {
+describe('zipcodes CSV parsing', () => {
   it('supports BOM, accents, empty cells, quoted delimiters, newlines, and doubled quotes', () => {
     const content = csv(
-      '04120;04039;Castellane;"CC Alpes; Provence ""Sources\nde lumière""";Alpes-de-Haute-Provence;04;Provence-Alpes-Côte d\'Azur;C;3',
-      '97133;97123;Saint-Barthélemy;;Saint-Barthélemy;977;Saint-Barthélemy;;'
+      '04120;04039;Castellane;"CC Alpes; Provence ""Sources\nde lumière""";Alpes-de-Haute-Provence;04;Provence-Alpes-Côte d\'Azur;C;3;non;oui',
+      '97133;97123;Saint-Barthélemy;;Saint-Barthélemy;977;Saint-Barthélemy;;;;'
     )
 
-    const rows = parse_codes_postaux_csv(content)
+    const rows = parse_zipcodes_csv(content)
     expect(rows).toHaveLength(2)
     expect(rows[0]).toMatchObject({
       code_postal: '04120',
       nom_commune: 'Castellane',
       nom_epci: 'CC Alpes; Provence "Sources\nde lumière"',
-      zonage_abc: 'C'
+      zonage_abc: 'C',
+      est_zone_tendue: 'non',
+      est_frr_zrr: 'oui'
     })
     expect(rows[1]).toMatchObject({
       code_postal: '97133',
       nom_epci: null,
       zonage_abc: null,
-      zonage_123: null
+      zonage_123: null,
+      est_zone_tendue: null,
+      est_frr_zrr: null
     })
   })
 
   it('parses one quoted line independently', () => {
-    expect(parse_csv_line('a;"b;c";"d""e"')).toEqual(['a', 'b;c', 'd"e'])
+    expect(parseCsvLine('a;"b;c";"d""e"')).toEqual(['a', 'b;c', 'd"e'])
   })
 
   it('rejects schema drift, invalid identifiers, duplicate localities, and malformed quoting', () => {
-    expect(() => parse_codes_postaux_csv('foo;bar\n1;2')).toThrow(/header mismatch/)
+    expect(() => parse_zipcodes_csv('foo;bar\n1;2')).toThrow(/header mismatch/)
     expect(() =>
-      parse_codes_postaux_csv(
-        csv('7500X;75056;Paris;Métropole du Grand Paris;Paris;75;Île-de-France;A bis;1')
+      parse_zipcodes_csv(
+        csv('7500X;75056;Paris;Métropole du Grand Paris;Paris;75;Île-de-France;A bis;1 bis;oui;non')
       )
     ).toThrow(/invalid code_postal/)
     expect(() =>
-      parse_codes_postaux_csv(
+      parse_zipcodes_csv(
         csv(
-          '75001;75056;Paris;Métropole du Grand Paris;Paris;75;Île-de-France;A bis;1',
-          '75001;75056;Paris;Métropole du Grand Paris;Paris;75;Île-de-France;A bis;1'
+          '75001;75056;Paris;Métropole du Grand Paris;Paris;75;Île-de-France;A bis;1 bis;oui;non',
+          '75001;75056;Paris;Métropole du Grand Paris;Paris;75;Île-de-France;A bis;1 bis;oui;non'
         )
       )
     ).toThrow(/duplicate/)
-    expect(() =>
-      parse_codes_postaux_csv(`${CODES_POSTAUX_COLUMNS.join(';')}\n"unterminated`)
-    ).toThrow(/unterminated/)
+    expect(() => parse_zipcodes_csv(`${ZIPCODES_COLUMNS.join(';')}\n"unterminated`)).toThrow(
+      /unterminated/
+    )
   })
 })
 
@@ -147,12 +151,26 @@ describe('communes_par_code_postal import', () => {
             OR code_postal = '97133'`
       )
       .get()!.n
+    const paris = db
+      .query<{ est_zone_tendue: string; est_frr_zrr: string }, []>(
+        `SELECT est_zone_tendue, est_frr_zrr FROM ${COMMUNES_PAR_CODE_POSTAL_TABLE}
+         WHERE code_postal = '75001' AND code_insee = '75101'`
+      )
+      .get()
+    const saint_barthelemy = db
+      .query<{ est_zone_tendue: string | null; est_frr_zrr: string | null }, []>(
+        `SELECT est_zone_tendue, est_frr_zrr FROM ${COMMUNES_PAR_CODE_POSTAL_TABLE}
+         WHERE code_insee = '97701'`
+      )
+      .get()
     db.close()
 
-    expect(Bun.file(CODES_POSTAUX_CSV_PATH).size).toBe(2_974_398)
+    expect(Bun.file(ZIPCODES_CSV_PATH).size).toBe(3_257_602)
     expect(imported).toBe(35_510)
     expect(communes).toEqual(['Bourg-en-Bresse', 'Saint-Denis-lès-Bourg'])
     expect(edge_rows).toBe(5)
+    expect(paris).toEqual({ est_zone_tendue: 'oui', est_frr_zrr: 'non' })
+    expect(saint_barthelemy).toEqual({ est_zone_tendue: null, est_frr_zrr: null })
   })
 
   it('is idempotent, has no duplicate locality keys, and provides a postal-code index', async () => {
@@ -212,15 +230,15 @@ describe('communes_par_code_postal import', () => {
     const db = new Database(':memory:')
     await Bun.write(
       TEST_CSV,
-      csv('01000;01053;Bourg-en-Bresse;CA du Bassin;Ain;01;Auvergne-Rhône-Alpes;B2;3')
+      csv('01000;01053;Bourg-en-Bresse;CA du Bassin;Ain;01;Auvergne-Rhône-Alpes;B2;3;non;non')
     )
     await import_communes_par_code_postal_table(db, TEST_CSV)
 
     await Bun.write(
       TEST_CSV,
       csv(
-        '01000;01053;Bourg-en-Bresse;CA du Bassin;Ain;01;Auvergne-Rhône-Alpes;B2;3',
-        '01000;01053;Doublon;CA du Bassin;Ain;01;Auvergne-Rhône-Alpes;B2;3'
+        '01000;01053;Bourg-en-Bresse;CA du Bassin;Ain;01;Auvergne-Rhône-Alpes;B2;3;non;non',
+        '01000;01053;Doublon;CA du Bassin;Ain;01;Auvergne-Rhône-Alpes;B2;3;non;non'
       )
     )
     await expect(import_communes_par_code_postal_table(db, TEST_CSV)).rejects.toThrow(/duplicate/)
