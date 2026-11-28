@@ -77,6 +77,10 @@
       "entry": ["src/main.ts!", "tests/**/*.test.ts"],
       "project": ["src/**/*.ts!", "tests/**/*.ts"]
     },
+    "tools": {
+      "entry": ["wikipedia/build.ts!", "zipcodes/build.ts!", "**/*.test.ts"],
+      "project": ["**/*.ts!", "!**/*.test.ts!"]
+    },
     "server": {
       "ignoreDependencies": [
         "@transcribe-cpp/darwin-arm64-metal",
@@ -88,7 +92,6 @@
         "assets/embed/pierre-embed.ts!",
         "assets/host/pierre.ts!",
         "microvm/update.ts!",
-        "utils/knowledge/scrape-wikipedia.ts!",
         "utils/ensure-carl.ts!",
         "utils/ensure-speech.ts!",
         "tests/e2e/run.ts",

@@ -9,7 +9,8 @@
       "server",
       "desktop",
       "cli",
-      "marketing"
+      "marketing",
+      "tools"
     ],
     "catalog": {
       "@tailwindcss/cli": "^4.3.5",
@@ -17,6 +18,7 @@
       "@types/jsdom": "^30.0.0",
       "@types/react": "^19.3.0",
       "@types/react-dom": "^19.3.0",
+      "@types/turndown": "^5.0.6",
       "docxtemplater": "^3.71.1",
       "jsdom": "^31.0.1",
       "lucide-react": "1.78.0",
@@ -25,7 +27,9 @@
       "pizzip": "^3.3.0",
       "react": "^19.3.1",
       "react-dom": "^19.3.1",
-      "tailwindcss": "^4.3.5"
+      "tailwindcss": "^4.3.5",
+      "turndown": "^7.2.5",
+      "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
     }
   },
   "scripts": {
@@ -41,7 +45,6 @@
     "server:env": "PIERRE_ENV_FILE=server/datastores/pierre.env bun cli/src/main.ts env --init",
     "server:microvm:macos": "bash server/microvm/scripts/build.sh darwin-arm64",
     "server:microvm:update": "bun server/microvm/update.ts",
-    "server:wikipedia": "cd server && bun ./utils/knowledge/scrape-wikipedia.ts",
     "test:all": "bun config/test.ts all",
     "test:core": "bun config/test.ts core",
     "test:desktop": "bun config/test.ts desktop",

@@ -6,8 +6,8 @@ import { normalize_knowledge_name } from '../../../shared/knowledge'
 import { SERVER_ROOT } from '../paths'
 import { is_knowledge_pii_column } from '../pii-columns'
 import { finishProfileDatabase } from './build-knowledge'
-import { COMMUNES_PAR_CODE_POSTAL_TABLE } from './codes-postaux'
 import { type DataRow, import_rows } from './sqlite-table-import'
+import { COMMUNES_PAR_CODE_POSTAL_TABLE } from './zipcodes'
 
 const quote = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
 

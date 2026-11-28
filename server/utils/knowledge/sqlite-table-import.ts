@@ -11,7 +11,7 @@ import {
   is_keep_as_text_column,
   normalize_code_postal,
   stringify_identifier
-} from './codes-postaux'
+} from './zipcodes'
 
 /** One tabular cell map. Objects exist only while a table is being created. */
 export type DataRow = Record<string, unknown>

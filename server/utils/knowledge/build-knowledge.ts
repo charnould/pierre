@@ -4,11 +4,8 @@ import { HIERARCHY_CONVENTION, isHierarchyColumn } from '../../../shared/hierarc
 import { openDatastore } from '../datastore-db'
 import { ensure_datastore_ledger_indexes } from '../datastore-indexes'
 import { DATASTORE_TABLES } from '../datastore-tables'
-import {
-  COMMUNES_PAR_CODE_POSTAL_TABLE,
-  import_communes_par_code_postal_table
-} from './codes-postaux'
 import { type DataRow, import_rows } from './sqlite-table-import'
+import { COMMUNES_PAR_CODE_POSTAL_TABLE, import_communes_par_code_postal_table } from './zipcodes'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -166,7 +163,9 @@ const build_readme = (
           { name: 'code_departement', type: 'TEXT', not_null: true },
           { name: 'nom_region', type: 'TEXT', not_null: true },
           { name: 'zonage_abc', type: 'TEXT', not_null: false },
-          { name: 'zonage_123', type: 'TEXT', not_null: false }
+          { name: 'zonage_123', type: 'TEXT', not_null: false },
+          { name: 'est_zone_tendue', type: 'TEXT', not_null: false },
+          { name: 'est_frr_zrr', type: 'TEXT', not_null: false }
         ]
       }
     }

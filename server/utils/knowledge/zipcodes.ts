@@ -1,31 +1,17 @@
 import { Database } from 'bun:sqlite'
 import { join } from 'node:path'
 
+import { type CsvRecord, CsvRecordParser } from '../../../shared/csv'
 import { normalize_knowledge_name } from '../../../shared/knowledge'
+import { validateZipcodeRow, type ZipcodeColumn, ZIPCODES_COLUMNS } from '../../../shared/zipcodes'
 import { SERVER_ROOT } from '../paths'
-import { type CsvRecord, CsvRecordParser } from './csv-record-parser'
-
-export { parse_csv_line } from './csv-record-parser'
 
 /** Stable table name exposed in knowledge and datastore databases. */
 export const COMMUNES_PAR_CODE_POSTAL_TABLE = 'communes_par_code_postal'
 
-export const CODES_POSTAUX_COLUMNS = [
-  'code_postal',
-  'code_insee',
-  'nom_commune',
-  'nom_epci',
-  'nom_departement',
-  'code_departement',
-  'nom_region',
-  'zonage_abc',
-  'zonage_123'
-] as const
+export type ZipcodeRow = Record<ZipcodeColumn, string | null>
 
-type CodesPostauxColumn = (typeof CODES_POSTAUX_COLUMNS)[number]
-export type CodePostalRow = Record<CodesPostauxColumn, string | null>
-
-export const CODES_POSTAUX_CSV_PATH = join(
+export const ZIPCODES_CSV_PATH = join(
   SERVER_ROOT,
   'knowledge',
   'Connaissances générales',
@@ -72,80 +58,77 @@ const assert_header = ({ fields, line }: CsvRecord): void => {
   const header = [...fields]
   if (header[0]?.startsWith('\uFEFF')) header[0] = header[0].slice(1)
   if (
-    header.length !== CODES_POSTAUX_COLUMNS.length ||
-    header.some((column, index) => column !== CODES_POSTAUX_COLUMNS[index])
+    header.length !== ZIPCODES_COLUMNS.length ||
+    header.some((column, index) => column !== ZIPCODES_COLUMNS[index])
   ) {
     throw new Error(
-      `codes-postaux CSV line ${line}: header mismatch: got [${header.join(', ')}], expected [${CODES_POSTAUX_COLUMNS.join(', ')}]`
+      `zipcodes CSV line ${line}: header mismatch: got [${header.join(', ')}], expected [${ZIPCODES_COLUMNS.join(', ')}]`
     )
   }
 }
 
 const optional_cell = (value: string): string | null => (value === '' ? null : value)
 
-const validate_record = (record: CsvRecord, seen: Set<string>): CodePostalRow => {
-  if (record.fields.length !== CODES_POSTAUX_COLUMNS.length) {
+const validate_record = (record: CsvRecord, seen: Set<string>): ZipcodeRow => {
+  if (record.fields.length !== ZIPCODES_COLUMNS.length) {
     throw new Error(
-      `codes-postaux CSV line ${record.line}: expected ${CODES_POSTAUX_COLUMNS.length} fields, got ${record.fields.length}`
+      `zipcodes CSV line ${record.line}: expected ${ZIPCODES_COLUMNS.length} fields, got ${record.fields.length}`
     )
   }
 
   const [
-    code_postal,
-    code_insee,
-    nom_commune,
-    nom_epci,
-    nom_departement,
-    code_departement,
-    nom_region,
-    zonage_abc,
-    zonage_123
-  ] = record.fields as [string, string, string, string, string, string, string, string, string]
+    code_postal = '',
+    code_insee = '',
+    nom_commune = '',
+    nom_epci = '',
+    nom_departement = '',
+    code_departement = '',
+    nom_region = '',
+    zonage_abc = '',
+    zonage_123 = '',
+    est_zone_tendue = '',
+    est_frr_zrr = ''
+  ] = record.fields
 
-  if (!/^\d{5}$/.test(code_postal)) {
-    throw new Error(`codes-postaux CSV line ${record.line}: invalid code_postal`)
-  }
-  if (!/^(?:\d{5}|2[AB]\d{3})$/.test(code_insee)) {
-    throw new Error(`codes-postaux CSV line ${record.line}: invalid code_insee`)
-  }
-  if (!/^(?:\d{2,3}|2[AB])$/.test(code_departement)) {
-    throw new Error(`codes-postaux CSV line ${record.line}: invalid code_departement`)
-  }
-  if (!nom_commune || !nom_departement || !nom_region) {
-    throw new Error(`codes-postaux CSV line ${record.line}: missing required locality name`)
-  }
-  if (zonage_abc && !['A', 'A bis', 'B1', 'B2', 'C'].includes(zonage_abc)) {
-    throw new Error(`codes-postaux CSV line ${record.line}: invalid zonage_abc`)
-  }
-  if (zonage_123 && !['1', '1 bis', '2', '3'].includes(zonage_123)) {
-    throw new Error(`codes-postaux CSV line ${record.line}: invalid zonage_123`)
-  }
+  const row = validateZipcodeRow(
+    {
+      code_postal,
+      code_insee,
+      nom_commune,
+      nom_epci,
+      nom_departement,
+      code_departement,
+      nom_region,
+      zonage_abc,
+      zonage_123,
+      est_zone_tendue,
+      est_frr_zrr
+    },
+    `zipcodes CSV line ${record.line}`
+  )
 
-  const key = `${code_postal}\0${code_insee}`
+  const key = `${row.code_postal}\0${row.code_insee}`
   if (seen.has(key)) {
     throw new Error(
-      `codes-postaux CSV line ${record.line}: duplicate code_postal/code_insee (${code_postal}, ${code_insee})`
+      `zipcodes CSV line ${record.line}: duplicate code_postal/code_insee (${row.code_postal}, ${row.code_insee})`
     )
   }
   seen.add(key)
 
   return {
-    code_postal,
-    code_insee,
-    nom_commune,
-    nom_epci: optional_cell(nom_epci),
-    nom_departement,
-    code_departement,
-    nom_region,
-    zonage_abc: optional_cell(zonage_abc),
-    zonage_123: optional_cell(zonage_123)
+    ...row,
+    nom_epci: optional_cell(row.nom_epci),
+    zonage_abc: optional_cell(row.zonage_abc),
+    zonage_123: optional_cell(row.zonage_123),
+    est_zone_tendue: optional_cell(row.est_zone_tendue),
+    est_frr_zrr: optional_cell(row.est_frr_zrr)
   }
 }
 
-const validated_rows = function* (records: Iterable<CsvRecord>): Generator<CodePostalRow> {
+const validated_rows = function* (records: Iterable<CsvRecord>): Generator<ZipcodeRow> {
   const iterator = records[Symbol.iterator]()
   const header = iterator.next()
-  if (header.done) throw new Error('codes-postaux CSV is empty')
+  if (header.done) throw new Error('zipcodes CSV is empty')
   assert_header(header.value)
   const seen = new Set<string>()
   for (let item = iterator.next(); !item.done; item = iterator.next()) {
@@ -154,7 +137,7 @@ const validated_rows = function* (records: Iterable<CsvRecord>): Generator<CodeP
 }
 
 /** Synchronous parser used by focused validation tests. Production imports stream the file. */
-export const parse_codes_postaux_csv = (text: string): CodePostalRow[] => {
+export const parse_zipcodes_csv = (text: string): ZipcodeRow[] => {
   const parser = new CsvRecordParser()
   const records = [...parser.push(text), ...parser.finish()]
   return [...validated_rows(records)]
@@ -173,6 +156,8 @@ const create_staging_table = (db: Database, table: string): void => {
       nom_region TEXT NOT NULL,
       zonage_abc TEXT,
       zonage_123 TEXT,
+      est_zone_tendue TEXT,
+      est_frr_zrr TEXT,
       UNIQUE(code_postal, code_insee)
     )`
   )
@@ -188,24 +173,24 @@ const import_queues = new WeakMap<Database, Promise<void>>()
  */
 const import_communes_par_code_postal_table_unqueued = async (
   db: Database,
-  source_path = CODES_POSTAUX_CSV_PATH
+  source_path = ZIPCODES_CSV_PATH
 ): Promise<number> => {
   const staging = `${COMMUNES_PAR_CODE_POSTAL_TABLE}__import_${Bun.randomUUIDv7().replaceAll('-', '')}`
   create_staging_table(db, staging)
   const insert = db.prepare(
-    `INSERT INTO "${staging}" (${CODES_POSTAUX_COLUMNS.map((column) => `"${column}"`).join(', ')})
-     VALUES (${CODES_POSTAUX_COLUMNS.map(() => '?').join(', ')})`
+    `INSERT INTO "${staging}" (${ZIPCODES_COLUMNS.map((column) => `"${column}"`).join(', ')})
+     VALUES (${ZIPCODES_COLUMNS.map(() => '?').join(', ')})`
   )
   const parser = new CsvRecordParser()
   const decoder = new TextDecoder('utf-8', { fatal: true })
   const seen = new Set<string>()
-  const pending_rows: CodePostalRow[] = []
+  const pending_rows: ZipcodeRow[] = []
   let header_seen = false
   let count = 0
 
   const flush = db.transaction(() => {
     for (const row of pending_rows) {
-      insert.run(...CODES_POSTAUX_COLUMNS.map((column) => row[column]))
+      insert.run(...ZIPCODES_COLUMNS.map((column) => row[column]))
     }
     pending_rows.length = 0
   })
@@ -233,8 +218,8 @@ const import_communes_par_code_postal_table_unqueued = async (
     }
     consume(parser.push(decoder.decode()))
     consume(parser.finish())
-    if (!header_seen) throw new Error('codes-postaux CSV is empty')
-    if (count === 0) throw new Error('codes-postaux CSV has no data rows')
+    if (!header_seen) throw new Error('zipcodes CSV is empty')
+    if (count === 0) throw new Error('zipcodes CSV has no data rows')
     if (pending_rows.length > 0) flush.immediate()
 
     db.transaction(() => {
@@ -257,7 +242,7 @@ const import_communes_par_code_postal_table_unqueued = async (
 
 export const import_communes_par_code_postal_table = (
   db: Database,
-  source_path = CODES_POSTAUX_CSV_PATH
+  source_path = ZIPCODES_CSV_PATH
 ): Promise<number> => {
   const previous = import_queues.get(db) ?? Promise.resolve()
   const current = previous

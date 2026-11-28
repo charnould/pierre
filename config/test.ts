@@ -18,6 +18,7 @@ const SUITES = {
   shared: { cwd: join(ROOT, 'shared'), config: EMPTY_CONFIG, args: ['test'] },
   cli: { cwd: join(ROOT, 'cli'), config: EMPTY_CONFIG, args: ['test', 'tests'] },
   docs: { cwd: join(ROOT, 'docs'), config: EMPTY_CONFIG, args: ['test'] },
+  tools: { cwd: join(ROOT, 'tools'), config: EMPTY_CONFIG, args: ['test'] },
   server: {
     cwd: join(ROOT, 'server'),
     config: join(ROOT, 'server/bunfig.toml'),
@@ -34,12 +35,17 @@ const SUITES = {
 type SuiteName = keyof typeof SUITES
 
 const GROUPS = {
-  core: ['config', 'shared', 'cli', 'docs'],
+  core: ['config', 'shared', 'cli', 'docs', 'tools'],
   server: ['server'],
   desktop: ['desktop'],
   e2e: ['e2e'],
-  all: ['config', 'shared', 'cli', 'docs', 'server', 'desktop', 'e2e']
+  all: ['config', 'shared', 'cli', 'docs', 'tools', 'server', 'desktop', 'e2e']
 } as const satisfies Record<string, readonly SuiteName[]>
+
+/** Suites executed by root `bun test` (excludes `config` itself and browser `e2e`). */
+export const ROOT_SUITES: readonly SuiteName[] = GROUPS.all.filter(
+  (name) => name !== 'config' && name !== 'e2e'
+)
 
 export async function runSuites(names: readonly SuiteName[]): Promise<void> {
   for (const name of names) {

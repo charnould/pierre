@@ -1,7 +1,8 @@
 export type CsvRecord = { fields: string[]; line: number }
 
-/** Incremental RFC 4180 parser using semicolons as delimiters. */
+/** Incremental RFC 4180 CSV parser with configurable delimiter. */
 export class CsvRecordParser {
+  readonly #delimiter: string
   readonly #records: CsvRecord[] = []
   #fields: string[] = []
   #field = ''
@@ -9,6 +10,10 @@ export class CsvRecordParser {
   #line = 1
   #recordLine = 1
   #lastWasCr = false
+
+  constructor(delimiter = ';') {
+    this.#delimiter = delimiter
+  }
 
   push(chunk: string): CsvRecord[] {
     for (const character of chunk) this.#pushCharacter(character)
@@ -46,13 +51,13 @@ export class CsvRecordParser {
         this.#state = 'quoted'
         return
       }
-      if (character !== ';' && character !== '\n' && character !== '\r') {
+      if (character !== this.#delimiter && character !== '\n' && character !== '\r') {
         throw new Error(`CSV line ${this.#line}: unexpected character after closing quote`)
       }
       this.#state = 'unquoted'
     }
 
-    if (character === ';') {
+    if (character === this.#delimiter) {
       this.#fields.push(this.#field)
       this.#field = ''
     } else if (character === '\n' || character === '\r') {
@@ -82,9 +87,22 @@ export class CsvRecordParser {
   }
 }
 
-export const parse_csv_line = (line: string): string[] => {
-  const parser = new CsvRecordParser()
+export const parseCsvLine = (line: string, delimiter = ';'): string[] => {
+  const parser = new CsvRecordParser(delimiter)
   const records = [...parser.push(line), ...parser.finish()]
   if (records.length !== 1) throw new Error('Expected exactly one CSV record')
   return records[0]!.fields
 }
+
+export const parseCsv = (text: string, delimiter = ';'): string[][] => {
+  const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+  const parser = new CsvRecordParser(delimiter)
+  const rows = [...parser.push(source), ...parser.finish()]
+    .map((record) => record.fields)
+    .filter((fields) => fields.length > 1 || fields[0] !== '')
+  if (rows.length === 0) throw new Error('CSV is empty')
+  return rows
+}
+
+export const csvField = (value: string, delimiter = ';'): string =>
+  value.includes(delimiter) || /["\r\n]/u.test(value) ? `"${value.replaceAll('"', '""')}"` : value
