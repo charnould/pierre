@@ -95,6 +95,23 @@ describe('createApp', () => {
     }
   })
 
+  it('enforces the body limit on /webhooks/rcs even without Content-Length', async () => {
+    const oversized = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(256_001).fill(0x61))
+        controller.close()
+      }
+    })
+    const response = await app.request('/webhooks/rcs', {
+      method: 'POST',
+      body: oversized
+    })
+    expect(response.status).toBe(413)
+    expect(await response.json()).toEqual({
+      error: { code: 'payload_too_large', message: 'Webhook trop volumineux' }
+    })
+  })
+
   it('reports an internal failure as 500 JSON', async () => {
     const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
     const probe = new Hono()
