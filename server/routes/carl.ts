@@ -2,6 +2,8 @@ import type { Context } from 'hono'
 
 import { modelFilesPresent } from '../utils/carl'
 import { classify } from '../utils/carl-session'
+import { clientAddress } from '../utils/client-address'
+import { checkCarlRateLimit } from '../utils/public-rate-limit'
 
 const MISSING = "Le modèle Carl n'est pas installé."
 
@@ -9,6 +11,14 @@ const MISSING = "Le modèle Carl n'est pas installé."
  * POST /carl — classifies one tenant message. The text is not stored.
  */
 export const classifyCarl = async (c: Context) => {
+  const limit = checkCarlRateLimit(clientAddress(c.req.raw))
+  if (!limit.ok) {
+    c.header('retry-after', String(limit.retryAfter))
+    return c.json(
+      { error: { code: 'rate_limited', message: 'Trop de demandes. Veuillez patienter.' } },
+      429
+    )
+  }
   let body: unknown
   try {
     body = await c.req.json()
