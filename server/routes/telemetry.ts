@@ -1,12 +1,14 @@
 import type { Context } from 'hono'
 import { z } from 'zod/v4'
 
+import { clientAddress } from '../utils/client-address'
 import { openDatastore } from '../utils/datastore-db'
+import { checkTelemetryRateLimit } from '../utils/public-rate-limit'
 import { persist_telemetry } from '../utils/send-telemetry'
 
 const TelemetryPayload = z.object({
-  host: z.string().trim().min(1),
-  event: z.string().trim().min(1)
+  host: z.string().trim().min(1).max(255),
+  event: z.string().trim().min(1).max(128)
 })
 
 /**
@@ -16,6 +18,11 @@ const TelemetryPayload = z.object({
  * Stores host, event, and recorded_at in the local telemetry table.
  */
 export const postTelemetry = async (c: Context) => {
+  const limit = checkTelemetryRateLimit(clientAddress(c.req.raw))
+  if (!limit.ok) {
+    c.header('retry-after', String(limit.retryAfter))
+    return c.json({ error: { code: 'rate_limited', message: 'Too many requests' } }, 429)
+  }
   try {
     const body = await c.req.json()
     const payload = TelemetryPayload.safeParse(body)

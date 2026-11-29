@@ -1,11 +1,18 @@
-import { describe, expect, it, spyOn } from 'bun:test'
+import { afterEach, describe, expect, it, spyOn } from 'bun:test'
 
 import { Hono } from 'hono'
 
 import { createApp, handleError } from '../../app'
+import { resetPublicRateLimits } from '../../utils/public-rate-limit'
 
 describe('createApp', () => {
   const app = createApp()
+
+  afterEach(() => {
+    resetPublicRateLimits()
+    delete Bun.env['CARL_PER_MINUTE']
+    delete Bun.env['TELEMETRY_PER_MINUTE']
+  })
 
   it('answers the health check without starting background work', async () => {
     const response = await app.request('/up')
@@ -110,6 +117,56 @@ describe('createApp', () => {
     expect(await response.json()).toEqual({
       error: { code: 'payload_too_large', message: 'Webhook trop volumineux' }
     })
+  })
+
+  it('rate-limits forwarded external callers on /carl while exempting local microVM traffic', async () => {
+    Bun.env['CARL_PER_MINUTE'] = '2'
+    const first = await app.request('/carl', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+      body: JSON.stringify({})
+    })
+    const second = await app.request('/carl', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+      body: JSON.stringify({})
+    })
+    const third = await app.request('/carl', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+      body: JSON.stringify({})
+    })
+    expect(first.status).toBe(400)
+    expect(second.status).toBe(400)
+    expect(third.status).toBe(429)
+    expect(third.headers.get('retry-after')).toBeTruthy()
+
+    for (let i = 0; i < 4; i++) {
+      const local = await app.request('/carl', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({})
+      })
+      expect(local.status).toBe(400)
+    }
+  })
+
+  it('rate-limits /telemetry and rejects oversized field lengths', async () => {
+    Bun.env['TELEMETRY_PER_MINUTE'] = '1'
+    const tooLong = await app.request('/telemetry', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.20' },
+      body: JSON.stringify({ host: 'a'.repeat(256), event: 'chat' })
+    })
+    expect(tooLong.status).toBe(400)
+
+    const limited = await app.request('/telemetry', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.20' },
+      body: JSON.stringify({ host: 'example.org', event: 'chat' })
+    })
+    expect(limited.status).toBe(429)
+    expect(limited.headers.get('retry-after')).toBeTruthy()
   })
 
   it('reports an internal failure as 500 JSON', async () => {
