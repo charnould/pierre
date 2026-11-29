@@ -476,6 +476,43 @@ describe('processUploadedAttachments', () => {
     }
   })
 
+  it('rejects fake image files whose magic bytes do not match a raster format', async () => {
+    const uploadRoot = await createTempDir('pierre-uploads-')
+    try {
+      const spoofedSvg = new File(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], 'evil.jpg', {
+        type: 'image/jpeg'
+      })
+      const spoofedPdf = new File(['%PDF-1.4\n1 0 obj\n'], 'fake.png', { type: 'image/png' })
+
+      await expect(
+        processUploadedAttachments([spoofedSvg], uploadRoot, 'test', CONV_ID)
+      ).rejects.toMatchObject({ code: 'unsupported_attachment', status: 400 })
+      expect(await Bun.file(join(uploadRoot, CONV_ID)).exists()).toBe(false)
+
+      await expect(
+        processUploadedAttachments([spoofedPdf], uploadRoot, 'test', CONV_ID)
+      ).rejects.toMatchObject({ code: 'unsupported_attachment', status: 400 })
+      expect(await Bun.file(join(uploadRoot, CONV_ID)).exists()).toBe(false)
+    } finally {
+      await removePath(uploadRoot)
+    }
+  })
+
+  it('sniffs real raster MIME type from magic bytes instead of trusting extension or header', async () => {
+    const uploadRoot = await createTempDir('pierre-uploads-')
+    try {
+      const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])
+      const file = new File([jpegBytes], 'photo.png', { type: 'image/png' })
+
+      const result = await processUploadedAttachments([file], uploadRoot, 'Regarde', CONV_ID)
+
+      expect(result.images).toHaveLength(1)
+      expect(result.images[0]?.mimeType).toBe('image/jpeg')
+    } finally {
+      await removePath(uploadRoot)
+    }
+  })
+
   it('removes files partially staged when attachment processing fails', async () => {
     class FailingFile extends File {
       override async arrayBuffer(): Promise<ArrayBuffer> {

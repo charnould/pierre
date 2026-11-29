@@ -177,13 +177,58 @@ function sanitizeFilename(name: string): string {
   return cleaned.replace(/^\.+/, '_').slice(0, 200) || 'file'
 }
 
-function resolveImageMime(file: File, ext: string): string {
-  if (file.type.startsWith('image/')) return file.type
-  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg'
-  if (ext === 'png') return 'image/png'
-  if (ext === 'gif') return 'image/gif'
-  if (ext === 'webp') return 'image/webp'
-  return 'image/jpeg'
+type SniffedImageMime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
+
+const IMAGE_MAGICK_CODER: Record<SniffedImageMime, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpeg',
+  'image/gif': 'gif',
+  'image/webp': 'webp'
+}
+
+/** Sniffs raster image MIME type from binary magic bytes instead of trusting file extensions. */
+function sniffImageMime(bytes: Uint8Array): SniffedImageMime | null {
+  if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg'
+  }
+  if (
+    bytes.byteLength >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png'
+  }
+  if (
+    bytes.byteLength >= 6 &&
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38 &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+    bytes[5] === 0x61
+  ) {
+    return 'image/gif'
+  }
+  if (
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp'
+  }
+  return null
 }
 
 function fileExtension(name: string): string {
@@ -285,9 +330,14 @@ async function existingAttachmentUsage(
   return { files: names.length, bytes }
 }
 
-async function resizeRasterWithImageMagick(inputPath: string, outputPath: string): Promise<void> {
+async function resizeRasterWithImageMagick(
+  inputPath: string,
+  outputPath: string,
+  mimeType: SniffedImageMime
+): Promise<void> {
   const bin = Bun.which('magick') ?? 'convert'
-  const proc = Bun.spawn([bin, inputPath, '-resize', '2000x2000>', '-quality', '85', outputPath], {
+  const typedInput = `${IMAGE_MAGICK_CODER[mimeType]}:${inputPath}`
+  const proc = Bun.spawn([bin, typedInput, '-resize', '2000x2000>', '-quality', '85', outputPath], {
     stderr: 'pipe'
   })
 
@@ -298,15 +348,18 @@ async function resizeRasterWithImageMagick(inputPath: string, outputPath: string
   }
 }
 
-async function readImageForPi(inputPath: string, file: File, ext: string): Promise<PiImageContent> {
+async function readImageForPi(
+  inputPath: string,
+  detectedMime: SniffedImageMime
+): Promise<PiImageContent> {
   let pathToRead = inputPath
-  let mimeType = resolveImageMime(file, ext)
+  let mimeType: string = detectedMime
   let resizedPath: string | null = null
 
   const size = (await Bun.file(inputPath).stat()).size
   if (size > MAX_INLINE_IMAGE_BYTES) {
     resizedPath = `${inputPath}.resized.jpg`
-    await resizeRasterWithImageMagick(inputPath, resizedPath)
+    await resizeRasterWithImageMagick(inputPath, resizedPath, detectedMime)
     pathToRead = resizedPath
     mimeType = 'image/jpeg'
   }
@@ -469,15 +522,27 @@ export async function processUploadedAttachments(
         const safeName = existingName ?? uniqueStagedName(stagingDir, requestedName)
         const stagedPath = containedPath(stagingDir, safeName)
         const vmRelativePath = `_uploads/${safeName}`
+        const ext = fileExtension(safeName)
+        const isText = ATTACHMENT_TEXT_EXTENSIONS.has(ext) || file.type.startsWith('text/')
+        const isPiImage =
+          !isText &&
+          (ATTACHMENT_IMAGE_EXTENSIONS.has(ext) ||
+            (file.type.startsWith('image/') &&
+              ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type)))
+        const detectedImageMime = isPiImage ? sniffImageMime(new Uint8Array(buffer)) : null
+        if (isPiImage && !detectedImageMime) {
+          throw new AttachmentRequestError(
+            'unsupported_attachment',
+            unsupportedAttachmentDescription(file.name)
+          )
+        }
 
         if (!existingName) {
           writtenPaths.push(stagedPath)
           await Bun.write(stagedPath, buffer)
         }
 
-        const ext = fileExtension(safeName)
-
-        if (ATTACHMENT_TEXT_EXTENSIONS.has(ext) || file.type.startsWith('text/')) {
+        if (isText) {
           if (file.size <= MAX_INLINE_TEXT_BYTES) {
             const text = await Bun.file(stagedPath).text()
             fileBlocks.push(`<file name="${vmRelativePath}">\n${text}\n</file>`)
@@ -488,13 +553,8 @@ export async function processUploadedAttachments(
           continue
         }
 
-        const isPiImage =
-          ATTACHMENT_IMAGE_EXTENSIONS.has(ext) ||
-          (file.type.startsWith('image/') &&
-            ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type))
-
-        if (isPiImage) {
-          images.push(await readImageForPi(stagedPath, file, ext))
+        if (detectedImageMime) {
+          images.push(await readImageForPi(stagedPath, detectedImageMime))
           fileBlocks.push(`<file name="${vmRelativePath}"></file>`)
           continue
         }
