@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+
 import {
   CONVERSATION_PAGE_SIZE,
   type ConversationDetail,
@@ -13,6 +15,7 @@ import {
 } from '../../shared/admin-conversations'
 import type { AIContext } from './_schema'
 import { openDatastore } from './datastore-db'
+import { datastorePaths } from './paths'
 
 type ConversationRow = {
   conv_id: string
@@ -75,6 +78,17 @@ const detail = (row: ConversationRow): ConversationDetail => ({
   messages: parseMessages(row.messages),
   review: parseReview(row.review)
 })
+
+export const findConversationOwner = (convId: string): string | null | undefined => {
+  if (!existsSync(datastorePaths().database)) return undefined
+  using db = openDatastore({ readonly: true })
+  const row = db
+    .query<{ user_email: string | null }, [string]>(
+      'SELECT user_email FROM conversations WHERE conv_id = ?'
+    )
+    .get(convId)
+  return row ? row.user_email : undefined
+}
 
 export const save_reply = async (context: AIContext): Promise<void> => {
   if (typeof context.config === 'string') return

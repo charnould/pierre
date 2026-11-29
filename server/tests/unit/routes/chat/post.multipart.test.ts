@@ -356,6 +356,47 @@ describe('POST /chat multipart and stream boundary', () => {
     })
   })
 
+  it('rejects reusing a conversation owned by another user', async () => {
+    let streamed = false
+    const isolatedApp = new Hono()
+    isolatedApp.use('*', async (c, next) => {
+      c.set(
+        'user' as never,
+        {
+          email: 'bob@example.com',
+          isAdministrator: false,
+          moduleIds: [],
+          chatbotIds: ['interne']
+        } as never
+      )
+      await next()
+    })
+    isolatedApp.post(
+      '/chat',
+      createPostAiController({
+        loadConfig: async (configName) => ({ id: configName }),
+        findOwner: (convId) => (convId === CONV_ID ? 'alice@example.com' : undefined),
+        streamRequest: async (c) => {
+          streamed = true
+          return c.json({ ok: true })
+        }
+      })
+    )
+
+    const form = new FormData()
+    form.set('configId', 'interne')
+    form.set('conversationId', CONV_ID)
+    form.set('message', 'Tentative')
+
+    const response = await isolatedApp.request('/chat', { method: 'POST', body: form })
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({
+      error: { code: 'forbidden', message: 'Forbidden conversation' }
+    })
+    expect(streamed).toBe(false)
+  })
+
   it('exports the exact multipart byte policy', () => {
     expect({
       request: MAX_MULTIPART_REQUEST_BYTES,

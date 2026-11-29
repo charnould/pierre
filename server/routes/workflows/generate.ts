@@ -13,12 +13,13 @@ import {
 import type { AuthContext } from '../../utils/authenticate-user'
 import { userCanAccessModule } from '../../utils/authorize-role'
 import { streamCopilot } from '../../utils/copilot-agent'
+import { findConversationOwner } from '../../utils/handle-conversation'
 import { send_telemetry } from '../../utils/send-telemetry'
 import { loadConfiguredSkill, SkillRequestError } from '../../utils/skill-config'
 import { getWorkspacesPath } from '../../utils/smolvm'
 import { copilotChunkToNdjson, ndjsonLine } from '../../utils/stream-to-ndjson'
 import { buildWorkflowTelemetryEvent } from '../../utils/telemetry-event'
-import { reserveConversation } from '../../utils/vm-registry'
+import { reserveConversation, vmOwnerEmail } from '../../utils/vm-registry'
 import { parseWorkflowPayload, WORKFLOW_USER_PROMPT } from '../../utils/workflow-payload'
 
 type PostAnswerDependencies = {
@@ -61,6 +62,13 @@ export const createPostAnswerController =
       const user = c.get('user')
       if (!userCanAccessModule(user, businessModuleForSkillId(skill))) {
         return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
+      }
+      if (requestedConvId) {
+        const liveOwner = vmOwnerEmail(conv_id)
+        const existingOwner = liveOwner !== undefined ? liveOwner : findConversationOwner(conv_id)
+        if (existingOwner !== undefined && existingOwner !== user.email) {
+          return c.json({ error: { code: 'forbidden', message: 'Forbidden conversation' } }, 403)
+        }
       }
       const payloadRaw = (formData.get('payload') as string | null) ?? ''
 

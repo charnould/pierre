@@ -34,6 +34,7 @@ export const UI_RESPONSE_TIMEOUT_MS = Number.isFinite(configuredUiResponseTimeou
 type VmEntry = {
   instance: PierreInstance
   configId: string
+  ownerEmail: string | null
   piClient: PiRpcClient
   thinkingLevel: string
   recyclePoolVm: typeof recyclePoolVm
@@ -153,6 +154,12 @@ export function hasVm(convId: string): boolean {
   return registry.has(convId)
 }
 
+/** Returns the owner email of a running conversation VM (`null` for anonymous, `undefined` when absent). */
+export function vmOwnerEmail(convId: string): string | null | undefined {
+  const entry = registry.get(convId)
+  return entry ? entry.ownerEmail : undefined
+}
+
 /**
  * Returns the VM entry for `convId`, acquiring a hot pool VM or creating a cold VM if needed.
  * Increments the active-request counter and pauses the inactivity timer so a
@@ -161,7 +168,8 @@ export function hasVm(convId: string): boolean {
 export async function acquireVm(
   convId: string,
   configId: string,
-  dependencies: AcquireVmDependencies = defaultAcquireVmDependencies
+  dependencies: AcquireVmDependencies = defaultAcquireVmDependencies,
+  ownerEmail: string | null = null
 ): Promise<VmEntry> {
   let entry = registry.get(convId)
 
@@ -258,6 +266,7 @@ export async function acquireVm(
   entry = {
     instance,
     configId,
+    ownerEmail,
     piClient: readyClient,
     thinkingLevel: instance.thinkingLevel,
     recyclePoolVm: dependencies.recyclePoolVm,

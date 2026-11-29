@@ -12,16 +12,18 @@ import type { AppContext } from '../../utils/authenticate-user'
 import { ChatConfigAccessError, resolveAuthorizedChatConfig } from '../../utils/chat-config-access'
 import { loadChatbotConfig } from '../../utils/chatbot-config'
 import { clientAddress } from '../../utils/client-address'
+import { findConversationOwner } from '../../utils/handle-conversation'
 import { beginPublicChat } from '../../utils/public-chat-limit'
 import { getWorkspacesPath } from '../../utils/smolvm'
 import { streamChatRequest, streamChatRequestError } from '../../utils/stream-chat-request'
-import { tryReserveConversation } from '../../utils/vm-registry'
+import { tryReserveConversation, vmOwnerEmail } from '../../utils/vm-registry'
 
 type PostAiDependencies = {
   processAttachments: typeof processUploadedAttachments
   workspacesPath: typeof getWorkspacesPath
   parseContext: (value: unknown) => Promise<AIContext>
   loadConfig: (configName: string) => Promise<unknown>
+  findOwner: typeof findConversationOwner
   streamRequest: typeof streamChatRequest
   streamError: typeof streamChatRequestError
 }
@@ -31,6 +33,7 @@ const defaultDependencies: PostAiDependencies = {
   workspacesPath: getWorkspacesPath,
   parseContext: (value) => AIContext.parseAsync(value),
   loadConfig: loadChatbotConfig,
+  findOwner: findConversationOwner,
   streamRequest: streamChatRequest,
   streamError: streamChatRequestError
 }
@@ -68,6 +71,15 @@ export const createPostAiController =
       const conv_id = requestedConvId
         ? assertCanonicalConversationId(requestedConvId)
         : Bun.randomUUIDv7()
+      if (requestedConvId) {
+        const callerEmail = user?.email ?? null
+        const liveOwner = vmOwnerEmail(conv_id)
+        const existingOwner = liveOwner !== undefined ? liveOwner : deps.findOwner(conv_id)
+        if (existingOwner !== undefined && existingOwner !== callerEmail) {
+          releasePublicChat?.()
+          return c.json({ error: { code: 'forbidden', message: 'Forbidden conversation' } }, 403)
+        }
+      }
       const dataRaw = formData.get('data') as string | null
       const customRaw =
         dataRaw === null || dataRaw === undefined || dataRaw === 'undefined'

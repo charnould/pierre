@@ -1,9 +1,9 @@
 import { assertCanonicalConversationId, AttachmentRequestError } from '../../utils/ai-attachments'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { destroyVm } from '../../utils/vm-registry'
+import { destroyVm, vmOwnerEmail } from '../../utils/vm-registry'
 
 export const createReleaseChatSession =
-  (destroy: typeof destroyVm = destroyVm) =>
+  (destroy: typeof destroyVm = destroyVm, ownerOf: typeof vmOwnerEmail = vmOwnerEmail) =>
   async (c: AuthContext) => {
     const conversationId = c.req.param('conversationId')?.trim() ?? ''
     if (!conversationId) {
@@ -18,6 +18,12 @@ export const createReleaseChatSession =
         return c.json({ error: { code: error.code, message: error.message } }, error.status)
       }
       throw error
+    }
+
+    const user = c.get('user')
+    const owner = ownerOf(canonicalConversationId)
+    if (owner !== undefined && !user.isAdministrator && owner !== user.email) {
+      return c.json({ error: { code: 'forbidden', message: 'Forbidden conversation' } }, 403)
     }
 
     await destroy(canonicalConversationId)
