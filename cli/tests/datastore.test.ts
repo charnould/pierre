@@ -78,8 +78,8 @@ function seedResetDatabase(path: string) {
     db.run("INSERT INTO knowledge_source_docs VALUES ('d1')")
     db.run('CREATE TABLE reclamations (id TEXT PRIMARY KEY)')
     db.run("INSERT INTO reclamations VALUES ('r1')")
-    db.run('CREATE TABLE communes_par_code_postal (code_postal TEXT PRIMARY KEY)')
-    db.run("INSERT INTO communes_par_code_postal VALUES ('75001')")
+    db.run('CREATE TABLE communes (code_insee TEXT PRIMARY KEY)')
+    db.run("INSERT INTO communes VALUES ('75056')")
   } finally {
     db.close()
   }
@@ -255,7 +255,7 @@ describe('datastore backup, restore and reset', () => {
     expect(cancelled.out()).not.toContain('intake_attestations')
     expect(cancelled.out()).not.toContain('knowledge_source_docs')
     expect(cancelled.out()).not.toContain('reclamations')
-    expect(cancelled.out()).not.toContain('communes_par_code_postal')
+    expect(cancelled.out()).not.toContain('communes')
     expect(cancelled.out()).not.toContain('schema_migrations')
     expect(cancelled.calls.some((call) => call.command === 'systemctl')).toBe(false)
   })
@@ -386,7 +386,7 @@ describe('datastore backup, restore and reset', () => {
     expect(listTables(live)).not.toContain('knowledge_records')
     expect(listTables(live)).not.toContain('knowledge_source_docs')
     expect(listTables(live)).not.toContain('reclamations')
-    expect(listTables(live)).not.toContain('communes_par_code_postal')
+    expect(listTables(live)).not.toContain('communes')
     expect(existsSync(join(root, 'home', 'knowledge'))).toBe(false)
   })
 })

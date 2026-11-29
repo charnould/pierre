@@ -11,11 +11,7 @@ import { confirm, done, failed, say, sayError, spin } from '../lib/text.ts'
 const CORE_DATA_SET = new Set<string>(DATASTORE_TABLES)
 
 function isKnowledgeDerivedTable(name: string): boolean {
-  return (
-    name.startsWith('knowledge_source_') ||
-    CORE_DATA_SET.has(name) ||
-    name === 'communes_par_code_postal'
-  )
+  return name.startsWith('knowledge_source_') || CORE_DATA_SET.has(name) || name === 'communes'
 }
 
 function isIntakeDerivedTable(name: string): boolean {

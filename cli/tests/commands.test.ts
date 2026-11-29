@@ -164,7 +164,11 @@ describe('atomic installation', () => {
     const ctx = testContext(root, { commandExists: (name) => name === 'caddy' })
     expect(await installCommand(ctx.ctx, ['--host', 'example.org'])).toBe(0)
     expect(readFileSync(join(root, 'pierre.env'), 'utf8')).toContain('HOST=example.org')
-    expect(readFileSync(join(root, 'Caddyfile'), 'utf8')).toContain('example.org')
+    const caddy = readFileSync(join(root, 'Caddyfile'), 'utf8')
+    expect(caddy).toContain('key_type p256')
+    expect(caddy).toContain('protocols tls1.3')
+    expect(caddy).toContain('example.org {')
+    expect(caddy).not.toContain('Strict-Transport-Security')
 
     const failed = await tempRoot('pierre-atomic-fail-')
     await readyInstallation(failed)
@@ -880,6 +884,87 @@ describe('separate updates', () => {
     const ctx = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
     expect(await updateServer(ctx.ctx)).toBe(1)
     expect(ctx.err()).toContain('illisible')
+  })
+
+  it('upgrades a managed Caddyfile once and skips reload when already current', async () => {
+    const root = await tempRoot('pierre-caddy-sync-')
+    await readyCaddy(root)
+    await writeServerBundle(root, 'server-0.40.6')
+    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'example.org' }))
+    await writeFile(
+      join(root, 'Caddyfile'),
+      '# Managed by PIERRE\nexample.org {\n\treverse_proxy 127.0.0.1:3000\n}\n'
+    )
+    const first = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
+    expect(await updateServer(first.ctx)).toBe(0)
+    const upgraded = readFileSync(join(root, 'Caddyfile'), 'utf8')
+    expect(upgraded).toContain('key_type p256')
+    expect(upgraded).toContain('protocols tls1.3')
+    expect(
+      first.calls.filter((call) => call.command === 'systemctl' && call.args[1] === 'caddy')
+    ).not.toHaveLength(0)
+
+    const second = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
+    expect(await updateServer(second.ctx)).toBe(0)
+    expect(
+      second.calls.filter((call) => call.command === 'systemctl' && call.args[1] === 'caddy')
+    ).toHaveLength(0)
+  })
+
+  it('leaves an unmanaged Caddyfile untouched during update', async () => {
+    const root = await tempRoot('pierre-caddy-unmanaged-')
+    await readyCaddy(root)
+    await writeServerBundle(root, 'server-0.40.6')
+    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'example.org' }))
+    const custom = 'example.org {\n\trespond "custom"\n}\n'
+    await writeFile(join(root, 'Caddyfile'), custom)
+    const ctx = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
+    expect(await updateServer(ctx.ctx)).toBe(0)
+    expect(readFileSync(join(root, 'Caddyfile'), 'utf8')).toBe(custom)
+    expect(
+      ctx.calls.filter((call) => call.command === 'systemctl' && call.args[1] === 'caddy')
+    ).toHaveLength(0)
+  })
+
+  it('restores the previous Caddyfile when Caddy reload fails during update', async () => {
+    const root = await tempRoot('pierre-caddy-rollback-')
+    await readyCaddy(root)
+    await writeServerBundle(root, 'server-0.40.6')
+    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'example.org' }))
+    const previous = '# Managed by PIERRE\nexample.org {\n\treverse_proxy 127.0.0.1:3000\n}\n'
+    await writeFile(join(root, 'Caddyfile'), previous)
+    let reloads = 0
+    const ctx = testContext(root, {
+      env: { PIERRE_SERVER_TAG: 'server-0.40.6' },
+      start: (command, args) => {
+        const name = command.split('/').pop()
+        if (name === 'pierre' && args[0] === '--version') {
+          return {
+            finished: Promise.resolve({ code: 0, stdout: 'server-0.40.6\n', stderr: '' }),
+            kill: () => undefined
+          }
+        }
+        if (name === 'systemctl' && args[0] === 'reload' && args[1] === 'caddy') {
+          reloads += 1
+          return {
+            finished: Promise.resolve({
+              code: reloads === 1 ? 1 : 0,
+              stdout: '',
+              stderr: reloads === 1 ? 'reload failed\n' : ''
+            }),
+            kill: () => undefined
+          }
+        }
+        return {
+          finished: Promise.resolve({ code: 0, stdout: '', stderr: '' }),
+          kill: () => undefined
+        }
+      }
+    })
+    expect(await updateServer(ctx.ctx)).toBe(1)
+    expect(reloads).toBe(2)
+    expect(readFileSync(join(root, 'Caddyfile'), 'utf8')).toBe(previous)
+    expect(ctx.err()).toContain('Caddy')
   })
 })
 

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 
+import { syncCaddy } from '../lib/caddy.ts'
 import { type CarlInstall, ensureLatestCarl } from '../lib/carl.ts'
 import { isConfigured } from '../lib/config.ts'
 import { commandVersion, releaseParts, versionGreater } from '../lib/github.ts'
@@ -68,6 +69,12 @@ async function finishCurrent(ctx: Context, current: string): Promise<number> {
   if (carl === 'failed') return 1
   const speech = await refreshSpeech(ctx)
   if (speech === 'failed') return 1
+  try {
+    await syncCaddy(ctx)
+  } catch {
+    failed(ctx, 'La mise à jour de Caddy a échoué.')
+    return 1
+  }
   const installed = carl === 'installed' || speech === 'installed'
   if (installed && isConfigured(ctx.runtime)) return restart(ctx)
   if (carl === 'installed' && speech === 'installed') {
@@ -149,6 +156,7 @@ async function installServerRelease(ctx: Context, tag: string): Promise<number> 
       if (!(await waitForBody(ctx.runtime, 'http://127.0.0.1:3000/up', 120))) {
         throw new CommandFailed(1, 'Le serveur n’a pas répondu sur /up.')
       }
+      await syncCaddy(ctx)
     })
   } catch (error) {
     await printServiceFailure(ctx, error)
