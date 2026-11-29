@@ -437,7 +437,7 @@ export async function* streamCopilot(
       )
     }
     if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError')
-    const acquired = await acquireVm(convId, configId)
+    const acquired = await acquireVm(convId, configId, undefined, options?.usage?.userEmail ?? null)
     const client = acquired.piClient
     piClient = client
     options?.onVmAcquired?.()
