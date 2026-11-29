@@ -93,10 +93,12 @@ async function probe(type: LlmType, baseUrl: string, apiKey: string): Promise<st
       type === 'anthropic'
         ? await fetch(`${root}/v1/models`, {
             headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+            redirect: 'error',
             signal: AbortSignal.timeout(10_000)
           })
         : await fetch(`${root}/models`, {
             headers: { authorization: `Bearer ${apiKey}` },
+            redirect: 'error',
             signal: AbortSignal.timeout(10_000)
           })
     if (response.status === 200) return null

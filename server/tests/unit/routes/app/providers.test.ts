@@ -100,7 +100,7 @@ describe('prestataires', () => {
     expect(forbidden.status).toBe(403)
   })
 
-  it('n’écrit pas une clé refusée', async () => {
+  it('n’écrit pas une clé refusée et désactive les redirections lors du probe', async () => {
     const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(null, { status: 401 })
     )
@@ -112,7 +112,9 @@ describe('prestataires', () => {
       llmModel: 'gpt-5.5',
       llmEffort: 'medium'
     })
+    const init = fetchSpy.mock.calls[0]?.[1]
     fetchSpy.mockRestore()
+    expect(init?.redirect).toBe('error')
     expect(response.status).toBe(400)
     expect(readProviders().llmApiKey).toBe('')
   })
