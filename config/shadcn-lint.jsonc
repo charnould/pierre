@@ -330,8 +330,7 @@
       "files": [
         "**/src/features/activity/components/ActivityNotificationsTrigger.tsx",
         "**/src/features/activity/components/ActivityTasksTrigger.tsx",
-        "**/src/features/repayment/components/RepaymentTenantDrawer.tsx",
-        "**/src/features/tickets/components/TicketReclamationDrawer.tsx",
+        "**/src/shared/components/inspector/inspector-drawer-shell.tsx",
         "**/src/shared/components/layout/TitleBar.tsx"
       ],
       "rules": {

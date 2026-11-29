@@ -60,7 +60,9 @@
         "@electron-forge/maker-squirrel",
         "@electron-forge/maker-zip",
         // desktop/build-plugin.ts spawns this binary. Knip cannot see the name.
-        "@tailwindcss/cli"
+        "@tailwindcss/cli",
+        // desktop/build.ts copies dist/echarts.min.js via Bun.resolveSync for offline reports.
+        "echarts"
       ],
       // shadcn/ui primitives expose their full compound API for future composition.
       "ignoreIssues": {
