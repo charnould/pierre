@@ -10,6 +10,7 @@ import {
 } from 'node:fs'
 import { dirname } from 'node:path'
 
+import { reloadCaddy, writeCaddy, writeCaddyFile } from '../lib/caddy.ts'
 import { ensureLatestCarl } from '../lib/carl.ts'
 import {
   type ConfigureFlags,
@@ -55,7 +56,6 @@ const PACKAGES = [
 ]
 
 const aptEnv = { DEBIAN_FRONTEND: 'noninteractive' }
-const CADDY_HEADER = '# Managed by PIERRE\n'
 const CADDY_KEY_URL = 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key'
 const CADDY_SOURCE_URL = 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt'
 
@@ -186,43 +186,6 @@ async function ensureSpeech(ctx: Context) {
   if ((await ensureLatestSpeech(ctx)).status === 'unavailable') {
     throw new CommandFailed(1, "Aucune version de dictée vocale n'est disponible.")
   }
-}
-
-async function writeCaddy(ctx: Context, host: string) {
-  writeCaddyFile(
-    ctx,
-    `${CADDY_HEADER}${host} {
-	reverse_proxy 127.0.0.1:3000 {
-		flush_interval -1
-		transport http {
-			read_timeout 30m
-			write_timeout 30m
-			response_header_timeout 30m
-		}
-	}
-}
-`
-  )
-  await reloadCaddy(ctx)
-}
-
-function writeCaddyFile(ctx: Context, content: string) {
-  const file = ctx.runtime.paths.caddyFile
-  const temporary = `${file}.new`
-  mkdirSync(dirname(file), { recursive: true })
-  try {
-    writeFileSync(temporary, content)
-    publishFile(temporary, file)
-  } catch (error) {
-    rmSync(temporary, { force: true })
-    throw error
-  }
-}
-
-async function reloadCaddy(ctx: Context) {
-  await must(ctx.runtime, 'systemctl', ['enable', 'caddy'])
-  const active = await runCommand(ctx.runtime, 'systemctl', ['is-active', '--quiet', 'caddy'])
-  await must(ctx.runtime, 'systemctl', [active.code === 0 ? 'reload' : 'start', 'caddy'])
 }
 
 async function activateInstallation(ctx: Context, env: ParsedEnv) {
