@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 
 import { Hono } from 'hono'
 
+import { createApp } from '../../../../app'
 import { getProviders, putProviders } from '../../../../routes/admin/providers'
 import { getAdminSetup, getSetupFile } from '../../../../routes/setup/admin'
 import type { User } from '../../../../utils/_schema'
@@ -337,5 +338,17 @@ describe('prestataires', () => {
       account: '00000000-0000-0000-0000-000000000002'
     })
     expect(JSON.stringify(listed)).not.toContain('signing-key')
+  })
+
+  it('sert /branding/icons/icon.svg en sandbox CSP avec nosniff', async () => {
+    const svg = new TextEncoder().encode(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect width="16" height="16" fill="#000"/></svg>'
+    )
+    await writeSetup('chatbots/icons/icon.svg', svg)
+    const response = await createApp().request('/branding/icons/icon.svg')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('image/svg+xml')
+    expect(response.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox")
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
   })
 })

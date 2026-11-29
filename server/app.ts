@@ -87,11 +87,12 @@ export const createApp = () => {
       frameAncestors: ["'none'"]
     }
   })
-  app.use((c, next) =>
-    c.req.path.startsWith('/repondre/')
+  app.use((c, next) => {
+    if (c.req.path === '/branding/icons/icon.svg') return next()
+    return c.req.path.startsWith('/repondre/')
       ? intakeSecureHeaders(c, next)
       : defaultSecureHeaders(c, next)
-  )
+  })
 
   app.use('/assets/*', cors())
   app.use('/assets/*', serveStatic({ root: SERVER_ROOT }))
@@ -112,8 +113,15 @@ export const createApp = () => {
     if (!bytes) return c.notFound()
     const copy = new ArrayBuffer(bytes.byteLength)
     new Uint8Array(copy).set(bytes)
-    const type = file.endsWith('.svg') ? 'image/svg+xml' : 'image/png'
-    return new Response(new Blob([copy]), { headers: { 'content-type': type } })
+    const isSvg = file.endsWith('.svg')
+    const headers: Record<string, string> = {
+      'content-type': isSvg ? 'image/svg+xml' : 'image/png',
+      'x-content-type-options': 'nosniff'
+    }
+    if (isSvg) {
+      headers['content-security-policy'] = "default-src 'none'; sandbox"
+    }
+    return new Response(new Blob([copy]), { headers })
   })
   app.get('/branding/manifest.webmanifest', (c) =>
     c.json({
