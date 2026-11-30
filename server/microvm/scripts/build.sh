@@ -12,11 +12,13 @@ case "$TARGET" in
     HOST_ARCH=arm64
     NODE_TARGET=linux-arm64
     SMOLVM_ARCHIVE_TARGET=darwin-arm64
+    UBUNTU_POOL_MIRROR=http://ports.ubuntu.com/ubuntu-ports
     ;;
   linux-amd64)
     HOST_ARCH=x86_64
     NODE_TARGET=linux-amd64
     SMOLVM_ARCHIVE_TARGET=linux-x86_64
+    UBUNTU_POOL_MIRROR=http://archive.ubuntu.com/ubuntu
     ;;
   *)
     echo "usage: build.sh <darwin-arm64|linux-amd64>" >&2
@@ -78,8 +80,14 @@ BUILD_VM="pierre-build-$TARGET"
 SMOKE_VM="pierre-smoke-$TARGET"
 OUTPUT="$BUILD/pierre-$TARGET"
 CANDIDATE="$BUILD/.pierre-$TARGET-candidate"
+DEB_CACHE="$BUILD/.deb-cache"
 SMOKE_KNOWLEDGE="$BUILD/.smoke-knowledge"
 SMOKE_WORK="$BUILD/.smoke-work"
+
+APT_PACKAGES=(
+  python3 python-is-python3 coreutils findutils fd-find file ripgrep grep sed jq sqlite3
+  procps ca-certificates curl xz-utils poppler-utils pandoc tesseract-ocr tesseract-ocr-fra
+)
 
 cleanup() {
   for name in "$BUILD_VM" "$SMOKE_VM"; do
@@ -87,13 +95,15 @@ cleanup() {
     "$SMOLVM" machine delete --name "$name" -f 2>/dev/null || true
   done
   rm -f "$CANDIDATE" "$CANDIDATE.smolmachine"
-  rm -rf "$SMOKE_KNOWLEDGE" "$SMOKE_WORK"
+  rm -rf "$DEB_CACHE" "$SMOKE_KNOWLEDGE" "$SMOKE_WORK"
 }
 trap cleanup EXIT
 cleanup
 rm -f "$CANDIDATE" "$CANDIDATE.smolmachine"
 
-"$SMOLVM" machine create --net --image "$UBUNTU_IMAGE" --name "$BUILD_VM"
+mkdir -p "$DEB_CACHE/partial"
+"$SMOLVM" machine create --net --image "$UBUNTU_IMAGE" --name "$BUILD_VM" \
+  --volume "$DEB_CACHE:/var/cache/apt/archives"
 "$SMOLVM" machine start --name "$BUILD_VM"
 
 "$SMOLVM" machine exec --stream --name "$BUILD_VM" -- bash -c "
@@ -112,15 +122,107 @@ Acquire::https::Verify-Peer \"false\";
 Acquire::ForceIPv4 \"true\";
 Acquire::Languages \"none\";
 Acquire::Retries \"8\";
-Acquire::http::Timeout \"30\";
 Acquire::https::Timeout \"30\";
-Acquire::http::Pipeline-Depth \"0\";
 Acquire::https::Pipeline-Depth \"0\";
 EOF
 apt-get update
-apt-get install -y -q --no-install-recommends \
-  python3 python-is-python3 coreutils findutils fd-find file ripgrep grep sed jq sqlite3 \
-  procps ca-certificates curl xz-utils poppler-utils pandoc tesseract-ocr tesseract-ocr-fra
+apt-get install -y --no-install-recommends --print-uris ${APT_PACKAGES[*]} > /var/cache/apt/archives/.uris
+"
+
+node - "$DEB_CACHE" "$UBUNTU_POOL_MIRROR" <<'JS'
+const { createHash } = require('node:crypto')
+const { readFile, rm, writeFile } = require('node:fs/promises')
+const { join } = require('node:path')
+
+const [debCache, poolMirror] = process.argv.slice(2)
+const urisFile = join(debCache, '.uris')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+const HASH_ALGOS = { MD5Sum: 'md5', SHA256: 'sha256', SHA512: 'sha512' }
+
+async function fetchVerified(url, algo, expectedHash, timeoutMs) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+  if (!res.ok) return { status: res.status }
+  const bytes = Buffer.from(await res.arrayBuffer())
+  if (createHash(algo).update(bytes).digest('hex') !== expectedHash) return { status: 'checksum' }
+  return { bytes }
+}
+
+;(async () => {
+  const startedAt = Date.now()
+  const lines = (await readFile(urisFile, 'utf8')).split('\n')
+  await rm(urisFile, { force: true })
+  const entries = []
+  for (const line of lines) {
+    const match = /^'([^']+)'\s+(\S+)\s+\d+\s+(MD5Sum|SHA256|SHA512):([a-f0-9]+)$/.exec(line.trim())
+    if (match) {
+      entries.push({
+        snapshotUrl: match[1],
+        filename: match[2],
+        algo: HASH_ALGOS[match[3]],
+        hash: match[4]
+      })
+    }
+  }
+  if (entries.length === 0) {
+    throw new Error(`No package URIs returned by apt-get:\n${lines.slice(0, 10).join('\n')}`)
+  }
+
+  let next = 0
+  let mirrorHits = 0
+  let snapshotHits = 0
+
+  async function download(entry) {
+    const poolMatch = /\/pool\/.+$/.exec(entry.snapshotUrl)
+    if (poolMatch) {
+      const mirrorUrl = poolMirror + poolMatch[0]
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        try {
+          const result = await fetchVerified(mirrorUrl, entry.algo, entry.hash, 20000)
+          if (result.bytes) {
+            await writeFile(join(debCache, entry.filename), result.bytes)
+            mirrorHits += 1
+            return
+          }
+          if (result.status === 404) break
+        } catch {}
+      }
+    }
+    let lastError = 'unknown'
+    for (let attempt = 1; attempt <= 8; attempt += 1) {
+      try {
+        const result = await fetchVerified(entry.snapshotUrl, entry.algo, entry.hash, 30000)
+        if (result.bytes) {
+          await writeFile(join(debCache, entry.filename), result.bytes)
+          snapshotHits += 1
+          return
+        }
+        lastError = String(result.status)
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err)
+      }
+      await sleep(Math.min(1000 * 2 ** (attempt - 1), 10000))
+    }
+    throw new Error(`Failed to fetch ${entry.filename} (${lastError})`)
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(8, entries.length) }, async () => {
+      while (next < entries.length) await download(entries[next++])
+    })
+  )
+  const seconds = ((Date.now() - startedAt) / 1000).toFixed(1)
+  console.log(`Downloaded ${entries.length} .deb packages (${mirrorHits} mirror, ${snapshotHits} snapshot) in ${seconds}s`)
+})().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})
+JS
+
+"$SMOLVM" machine exec --stream --name "$BUILD_VM" -- bash -c "
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+apt-get install -y -q --no-install-recommends --no-download ${APT_PACKAGES[*]}
 ln -sf \$(command -v fdfind) /usr/local/bin/fd
 curl -fsSL --connect-timeout 30 --max-time 300 --retry 3 -o /tmp/node.tar.xz '$NODE_URL'
 echo '$NODE_SHA  /tmp/node.tar.xz' | sha256sum -c -
