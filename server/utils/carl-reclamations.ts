@@ -80,7 +80,7 @@ export const qualifyReclamations = async (
       console.info(`CARL réclamations : ${rows.length}/${rows.length} déjà qualifiées`)
     } else {
       console.info(`CARL réclamations : ${rows.length} au total, ${missing.length} à qualifier`)
-      const classify = classifyText ?? (await import('./carl-session')).classify
+      const session = classifyText ? null : await import('./carl-session')
       const insert = db.prepare(
         `INSERT INTO carl_qualifications (
            id_reclamation, domaine, sous_domaine, motif, integrite_physique, lieu,
@@ -112,11 +112,22 @@ export const qualifyReclamations = async (
         pending.length = 0
         console.info(`CARL réclamations : ${qualified}/${missing.length} qualifiées`)
       }
-      for (const row of missing) {
-        pending.push({ id: row.id, mention: await classify(row.message) })
-        if (pending.length === BATCH) flush()
+      if (classifyText) {
+        for (const row of missing) {
+          pending.push({ id: row.id, mention: await classifyText(row.message) })
+          if (pending.length === BATCH) flush()
+        }
+        flush()
+      } else {
+        for (let offset = 0; offset < missing.length; offset += BATCH) {
+          const chunk = missing.slice(offset, offset + BATCH)
+          const batchMentions = await session!.classifyBatch(chunk.map((row) => row.message))
+          for (let i = 0; i < chunk.length; i++) {
+            pending.push({ id: chunk[i]!.id, mention: batchMentions[i]! })
+          }
+          flush()
+        }
       }
-      flush()
       const seconds = Math.round((performance.now() - started) / 1000)
       console.info(
         `CARL réclamations : ${missing.length}/${missing.length} qualifiées en ${seconds}s`
