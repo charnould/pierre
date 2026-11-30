@@ -1,23 +1,23 @@
 import { z } from 'zod'
 
-import { businessModuleForActivityContext } from '../../../shared/modules'
 import { get_activity } from '../../utils/activities/rows'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { userCanAccessModule } from '../../utils/authorize-role'
 import { communication_reference, next_status_timestamp } from '../../utils/communications/parsing'
-import {
-  claim_outbound_dispatch,
-  CommunicationsError,
-  create_outbound,
-  DISPATCH_RETRY_AFTER_SECONDS,
-  release_outbound_dispatch
-} from '../../utils/communications/storage'
+import { create_outbound } from '../../utils/communications/storage'
 import { normalize_email } from '../../utils/contacts'
 import { settle_delivery } from '../../utils/delivery-status'
 import { type MailevaProduct } from '../../utils/maileva/endpoints'
 import { MailevaError, singleflight } from '../../utils/maileva/http'
 import { dispatchMaileva, type MailevaDelivery } from '../../utils/maileva/send'
 import { mailevaLines, mailevaTarget, readProviders } from '../../utils/providers'
+import {
+  assertModuleAccess,
+  claimOrRespondDispatch,
+  parseValidatedBody,
+  requireIdempotencyKey,
+  respondCommunicationsError,
+  respondDispatchFailure
+} from './shared'
 
 const Line = z.string().trim().max(38)
 const Postal = z
@@ -86,57 +86,26 @@ const Body = z
 
 const MAX_DOCUMENT_BYTES = 10_000_000
 
-const errorStatus = (error: CommunicationsError): 400 | 403 | 404 | 409 =>
-  error.code === 'forbidden'
-    ? 403
-    : error.code === 'not_found'
-      ? 404
-      : error.code === 'conflict'
-        ? 409
-        : 400
-
 export const postMaileva = (product: MailevaProduct) => async (c: AuthContext) => {
-  const idempotencyKey = c.req.header('Idempotency-Key')?.trim() ?? ''
-  if (!z.uuid().safeParse(idempotencyKey).success) {
-    return c.json(
-      { error: { code: 'invalid_idempotency_key', message: 'Idempotency-Key UUID requis' } },
-      400
-    )
-  }
+  const idempotencyKey = requireIdempotencyKey(c)
+  if (idempotencyKey instanceof Response) return idempotencyKey
   return singleflight(`maileva-route:${idempotencyKey}`, async () => {
-    const user = c.get('user')
-    let body: unknown
-    try {
-      body = await c.req.json()
-    } catch {
-      return c.json({ error: { code: 'invalid_body', message: 'JSON requis' } }, 400)
-    }
-    const parsed = Body.safeParse(body)
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: 'invalid_body',
-            message: parsed.error.issues.map((issue) => issue.message).join('; ')
-          }
-        },
-        400
-      )
-    }
+    const data = await parseValidatedBody(c, Body)
+    if (data instanceof Response) return data
     const postal = product === 'courrier' || product === 'lrar'
-    if (postal && !('line6' in parsed.data.destinataire)) {
+    if (postal && !('line6' in data.destinataire)) {
       return c.json({ error: { code: 'invalid_body', message: 'Adresse postale requise' } }, 400)
     }
-    if (!postal && !('email' in parsed.data.destinataire)) {
+    if (!postal && !('email' in data.destinataire)) {
       return c.json(
         { error: { code: 'invalid_body', message: 'Destinataire électronique requis' } },
         400
       )
     }
-    if (!userCanAccessModule(user, businessModuleForActivityContext(parsed.data.contexte))) {
-      return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
-    }
-    const identity = 'email' in parsed.data.destinataire ? parsed.data.destinataire : null
+    const denied = assertModuleAccess(c, data.contexte)
+    if (denied) return denied
+
+    const identity = 'email' in data.destinataire ? data.destinataire : null
     if (identity?.legalStatus === 'INDIVIDUAL' && (!identity.firstName || !identity.lastName)) {
       return c.json(
         { error: { code: 'invalid_body', message: 'Le particulier exige un prénom et un nom' } },
@@ -151,7 +120,7 @@ export const postMaileva = (product: MailevaProduct) => async (c: AuthContext) =
         400
       )
     }
-    if (product === 'lre' && identity?.legalStatus === 'INDIVIDUAL' && !parsed.data.consent) {
+    if (product === 'lre' && identity?.legalStatus === 'INDIVIDUAL' && !data.consent) {
       return c.json(
         {
           error: {
@@ -178,13 +147,13 @@ export const postMaileva = (product: MailevaProduct) => async (c: AuthContext) =
         503
       )
     }
-    const bytes = decodeDocument(parsed.data.document)
+    const bytes = decodeDocument(data.document)
     if (bytes instanceof Response) return bytes
     const email = identity ? normalize_email(identity.email) : null
     if (email?.status === 'invalid') {
       return c.json({ error: { code: 'invalid_body', message: 'Email invalide' } }, 400)
     }
-    const address = 'line6' in parsed.data.destinataire ? parsed.data.destinataire : null
+    const address = 'line6' in data.destinataire ? data.destinataire : null
     const delivery: MailevaDelivery = address
       ? {
           kind: 'postal',
@@ -203,48 +172,35 @@ export const postMaileva = (product: MailevaProduct) => async (c: AuthContext) =
     const sha256 = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
     try {
       const activity = create_outbound({
-        actor: user.email,
-        contexte: parsed.data.contexte,
-        ref: parsed.data.ref,
+        actor: c.get('user').email,
+        contexte: data.contexte,
+        ref: data.ref,
         type: product,
         destinataire,
         contenu: JSON.stringify({
           version: 1,
           provider: 'Maileva',
-          ...(parsed.data.contenu.action ? { action: parsed.data.contenu.action } : {}),
-          subject: parsed.data.contenu.subject ?? parsed.data.document.name,
-          body: parsed.data.contenu.body,
-          document: { name: parsed.data.document.name, sha256 },
-          ...(parsed.data.consent ? { consent: parsed.data.consent } : {})
+          ...(data.contenu.action ? { action: data.contenu.action } : {}),
+          subject: data.contenu.subject ?? data.document.name,
+          body: data.contenu.body,
+          document: { name: data.document.name, sha256 },
+          ...(data.consent ? { consent: data.consent } : {})
         }),
         idempotency_key: idempotencyKey
       })
-      const dispatch = claim_outbound_dispatch(activity.id)
-      const current = get_activity(activity.id) ?? activity
-      if (dispatch === 'pending') {
-        c.header('Retry-After', String(DISPATCH_RETRY_AFTER_SECONDS))
-        return c.json(
-          {
-            error: {
-              code: 'dispatch_pending',
-              message: 'Envoi déjà en cours, réessayez plus tard'
-            },
-            data: current
-          },
-          503
-        )
-      }
-      if (dispatch === 'not_queued') return c.json({ data: current }, 201)
+      const early = claimOrRespondDispatch(c, activity)
+      if (early) return early
+
       try {
         const sendingId = await dispatchMaileva({
           activityId: activity.id,
           threadId: activity.threadId ?? communication_reference(activity.id),
           product,
-          name: (parsed.data.contenu.subject ?? parsed.data.document.name).slice(0, 256),
-          message: parsed.data.contenu.body,
+          name: (data.contenu.subject ?? data.document.name).slice(0, 256),
+          message: data.contenu.body,
           document: {
-            name: parsed.data.document.name,
-            mediaType: parsed.data.document.mediaType,
+            name: data.document.name,
+            mediaType: data.document.mediaType,
             bytes
           },
           delivery
@@ -259,35 +215,18 @@ export const postMaileva = (product: MailevaProduct) => async (c: AuthContext) =
         })
         return c.json({ data: get_activity(activity.id) ?? activity }, 201)
       } catch (error) {
-        if (!(error instanceof MailevaError) || error.retryable) {
-          release_outbound_dispatch(activity.id)
-          if (!(error instanceof MailevaError)) console.error('[post.maileva]', product)
-          c.header('Retry-After', String(DISPATCH_RETRY_AFTER_SECONDS))
-          return c.json(
-            {
-              error: {
-                code: error instanceof MailevaError ? error.code : 'provider_unavailable',
-                message: error instanceof Error ? error.message : 'Échec temporaire de l’envoi'
-              },
-              data: activity
-            },
-            503
-          )
-        }
-        const failed = settle_delivery({
-          activity_id: activity.id,
+        return respondDispatchFailure(c, {
+          activity,
           type: product,
-          statut: 'failed',
-          reason: error.message,
-          occurred_at: next_status_timestamp(activity)
-        }).activity
-        return c.json({ error: { code: error.code, message: error.message }, data: failed }, 502)
+          error,
+          isProviderError: (e): e is MailevaError => e instanceof MailevaError,
+          fallbackMessage: 'Échec temporaire de l’envoi',
+          logUnexpected: () => console.error('[post.maileva]', product),
+          includeReason: true
+        })
       }
     } catch (error) {
-      if (error instanceof CommunicationsError) {
-        return c.json({ error: { code: error.code, message: error.message } }, errorStatus(error))
-      }
-      throw error
+      return respondCommunicationsError(c, error)
     }
   })
 }

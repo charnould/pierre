@@ -16,6 +16,7 @@ import {
   set_automation_pin,
   update_automation
 } from '../utils/automations/store'
+import { readJsonBody } from '../utils/http-body'
 
 export const listAutomations = async (c: AuthContext) => {
   try {
@@ -31,12 +32,9 @@ export const listAutomations = async (c: AuthContext) => {
 
 export const createAutomation = async (c: AuthContext) => {
   const user = c.get('user')
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
-    return c.json({ error: { code: 'invalid_body', message: 'Invalid JSON body' } }, 400)
-  }
+  const raw = await readJsonBody(c, 'Invalid JSON body')
+  if (!raw.ok) return raw.response
+  const body = raw.data
   const parsed = CreateAutomationBodySchema.safeParse(body)
   if (!parsed.success) {
     return c.json(
@@ -69,12 +67,9 @@ export const patchAutomation = async (c: AuthContext) => {
   if (!id) {
     return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
   }
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
-    return c.json({ error: { code: 'invalid_body', message: 'Invalid JSON body' } }, 400)
-  }
+  const raw = await readJsonBody(c, 'Invalid JSON body')
+  if (!raw.ok) return raw.response
+  const body = raw.data
   const parsed = PatchAutomationBodySchema.safeParse(body)
   if (!parsed.success) {
     return c.json(
