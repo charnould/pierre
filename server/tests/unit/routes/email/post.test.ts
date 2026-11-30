@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it, spyOn } from 'bun:test'
 
 import { Hono } from 'hono'
 
@@ -12,13 +11,11 @@ import { list_activities } from '../../../../utils/activities/query'
 import { authorizeAdministrator } from '../../../../utils/authorize-role'
 import { claim_outbound_dispatch, create_outbound } from '../../../../utils/communications/storage'
 import { CM_EMAIL_URL } from '../../../../utils/email/cm'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
 import { emptyProviders, writeProviders } from '../../../../utils/providers'
-import { setup } from '../../../../utils/setup'
 import { writeSetup } from '../../../../utils/setup-store'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { repaymentSchedule } from '../../../seed-setup'
 
-const paths = testDatastorePaths('email_post')
 const SECRET = 'email-webhook-secret'
 const encoder = new TextEncoder()
 
@@ -123,34 +120,26 @@ const event = (
   data: { id: eventId, customerReference: reference, ...extra }
 })
 
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-beforeEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-  const text = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
-  await writeSetup('global', text({ name: 'PIERRE', timezone: 'Europe/Paris' }))
-  await writeSetup('email/html', new TextEncoder().encode('{{ logo_inline_cid }} {{ message }}'))
-  await writeSetup('email/logo.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]))
-  await emailProviders()
-  await writeSetup(
-    'repayment',
-    text({
-      phases: ['Non traités', 'Amiable', 'Partis'],
-      caseActions: ['Analyser'],
-      batchActions: ['Relancer'],
-      tags: ['décès'],
-      senderEmail: 'loyer@dribble.football',
-      schedule: repaymentSchedule
-    })
-  )
-})
-
-afterAll(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  setDatastoreRoot(null)
+const paths = withTestDatastore('email_post', {
+  scope: 'each',
+  afterInit: async () => {
+    const text = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+    await writeSetup('global', text({ name: 'PIERRE', timezone: 'Europe/Paris' }))
+    await writeSetup('email/html', new TextEncoder().encode('{{ logo_inline_cid }} {{ message }}'))
+    await writeSetup('email/logo.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]))
+    await emailProviders()
+    await writeSetup(
+      'repayment',
+      text({
+        phases: ['Non traités', 'Amiable', 'Partis'],
+        caseActions: ['Analyser'],
+        batchActions: ['Relancer'],
+        tags: ['décès'],
+        senderEmail: 'loyer@dribble.football',
+        schedule: repaymentSchedule
+      })
+    )
+  }
 })
 
 describe('email transactionnel', () => {

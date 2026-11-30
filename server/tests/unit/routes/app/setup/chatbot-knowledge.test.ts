@@ -1,14 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
+import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { syncChatbotKnowledge } from '../../../../../routes/setup/admin'
 import { listKnowledgeBuilds } from '../../../../../utils/knowledge/knowledge-builds'
-import { migrate_datastore } from '../../../../../utils/migrations'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../../utils/paths'
 import { writeSetup } from '../../../../../utils/setup-store'
+import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('chatbot-knowledge')
 const id = 'cadre_astreinte'
 
 const chatbot = (community_knowledge: boolean) =>
@@ -25,19 +23,12 @@ const chatbot = (community_knowledge: boolean) =>
     })
   )
 
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(() => {
-  setDatastoreRoot(null)
-})
-
-beforeEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  await mkdir(paths.knowledge, { recursive: true })
-  await mkdir(paths.knowledge, { recursive: true })
-  await migrate_datastore(paths.database)
+const paths = withTestDatastore('chatbot-knowledge', {
+  scope: 'each',
+  init: 'migrate',
+  afterInit: async (p) => {
+    await mkdir(p.knowledge, { recursive: true })
+  }
 })
 
 describe('chatbot knowledge sync', () => {

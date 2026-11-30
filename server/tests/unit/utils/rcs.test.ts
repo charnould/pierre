@@ -1,7 +1,5 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it, spyOn } from 'bun:test'
 
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
 import { emptyProviders, writeProviders } from '../../../utils/providers'
 import { RcsSendError, send_rcs_message } from '../../../utils/rcs/send'
 import {
@@ -10,7 +8,7 @@ import {
   to_cm_suggestions,
   wrap_rcs_message
 } from '../../../utils/rcs/wrap'
-import { setup } from '../../../utils/setup'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const PHONE_NATIONAL = '0621804969'
 const PHONE_SPACED = '06 21 80 49 69'
@@ -81,35 +79,29 @@ describe('wrap', () => {
 })
 
 describe('send_rcs_message (fetch mocked, no live send)', () => {
-  const paths = testDatastorePaths('rcs_send')
   let fetchSpy: ReturnType<typeof spyOn>
 
-  beforeEach(async () => {
-    setDatastoreRoot(paths.root)
-    await setup()
-    await writeProviders({
-      ...emptyProviders(),
-      rcsToken: 'test-token',
-      rcsFrom: 'PIERRE',
-      rcsSecret: 's'
-    })
-    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
-      Object.assign(
-        () => {
-          throw new Error('live CM.com fetch is forbidden in tests')
-        },
-        { preconnect: () => {} }
+  withTestDatastore('rcs_send', {
+    scope: 'each',
+    afterInit: async () => {
+      await writeProviders({
+        ...emptyProviders(),
+        rcsToken: 'test-token',
+        rcsFrom: 'PIERRE',
+        rcsSecret: 's'
+      })
+      fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
+        Object.assign(
+          () => {
+            throw new Error('live CM.com fetch is forbidden in tests')
+          },
+          { preconnect: () => {} }
+        )
       )
-    )
-  })
-
-  afterEach(() => {
-    fetchSpy.mockRestore()
-  })
-
-  afterAll(async () => {
-    setDatastoreRoot(null)
-    await rm(paths.root, { recursive: true, force: true })
+    },
+    beforeCleanup: () => {
+      fetchSpy.mockRestore()
+    }
   })
 
   it('throws not_configured when the product token is empty', async () => {

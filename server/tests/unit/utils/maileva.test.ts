@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { beforeEach, describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
@@ -17,7 +16,6 @@ import {
 } from '../../../utils/maileva/send'
 import { totpCode } from '../../../utils/maileva/totp'
 import { mailevaResourceStatus } from '../../../utils/maileva/track'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
 import {
   emptyProviders,
   mailevaLines,
@@ -25,9 +23,8 @@ import {
   readProviders,
   writeProviders
 } from '../../../utils/providers'
-import { setup } from '../../../utils/setup'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('maileva')
 const user: User = {
   email: 'ada@example.org',
   isAdministrator: false,
@@ -42,10 +39,10 @@ app.use('*', async (c, next) => {
 app.post('/courrier', postMaileva('courrier'))
 app.post('/lre', postMaileva('lre'))
 
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
+withTestDatastore('maileva', {
+  beforeCleanup: () => {
+    set_maileva_transport_for_tests(null)
+  }
 })
 
 beforeEach(async () => {
@@ -53,12 +50,6 @@ beforeEach(async () => {
   clear_maileva_sender_sessions_for_tests()
   set_maileva_transport_for_tests(null)
   await writeProviders(emptyProviders())
-})
-
-afterAll(async () => {
-  set_maileva_transport_for_tests(null)
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
 })
 
 describe('Maileva', () => {

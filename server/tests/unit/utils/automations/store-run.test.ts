@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it, spyOn } from 'bun:test'
 
 import { build_rattachement } from '../../../../utils/activities/rows'
 import { create_trusted_activity } from '../../../../utils/activities/write'
@@ -24,12 +23,9 @@ import {
   trim_report_activities,
   update_automation
 } from '../../../../utils/automations/store'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
-import { setup } from '../../../../utils/setup'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 import { createTestUser } from '../../../test-user'
-
-const paths = testDatastorePaths('automations')
 
 const seed_user = (email: string, isAdministrator = false): Promise<void> =>
   createTestUser({
@@ -44,28 +40,16 @@ const bob = { email: 'bob@example.com', isAdministrator: false }
 const carol = { email: 'carol@example.com', isAdministrator: false }
 const admin = { email: 'admin@example.com', isAdministrator: true }
 
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  await mkdir(paths.root, { recursive: true })
-  await setup()
-  await seedInstanceSetup()
-  await seed_user(alice.email)
-  await seed_user(bob.email)
-  await seed_user(admin.email, true)
-  reset_automation_executor()
-  set_automation_executor(async () => ({ kind: 'report', contenu: '<p>Rapport de test</p>' }))
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
+const paths = withTestDatastore('automations', {
+  scope: 'each',
+  afterInit: async () => {
+    await seedInstanceSetup()
+    await seed_user(alice.email)
+    await seed_user(bob.email)
+    await seed_user(admin.email, true)
+    reset_automation_executor()
+    set_automation_executor(async () => ({ kind: 'report', contenu: '<p>Rapport de test</p>' }))
+  }
 })
 
 describe('automations store', () => {

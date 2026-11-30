@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, expect, it, spyOn } from 'bun:test'
-import { mkdir, readdir, rm } from 'node:fs/promises'
+import { expect, it, spyOn } from 'bun:test'
+import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import {
@@ -19,22 +19,16 @@ import {
   getKnowledgeCatalogSnapshot,
   updateKnowledgeSourceMetadata
 } from '../../../utils/knowledge/knowledge-sources'
-import { migrate_datastore } from '../../../utils/migrations'
-import { datastorePaths, setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
+import { datastorePaths } from '../../../utils/paths'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 
-const paths = testDatastorePaths('knowledge_coordinator')
-
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await mkdir(paths.knowledge, { recursive: true })
-  await migrate_datastore(paths.database)
-  await seedInstanceSetup()
-})
-
-afterAll(async () => {
-  await rm(datastorePaths().root, { recursive: true, force: true })
-  setDatastoreRoot(null)
+withTestDatastore('knowledge_coordinator', {
+  init: 'migrate',
+  afterInit: async (p) => {
+    await mkdir(p.knowledge, { recursive: true })
+    await seedInstanceSetup()
+  }
 })
 
 const waitForBuild = async (id: string) => {

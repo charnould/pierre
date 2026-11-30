@@ -1,5 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 
 import {
   type CreateIntakeBody,
@@ -16,15 +15,13 @@ import {
 import { resetIntakeRateLimits } from '../../../utils/intakes/rate-limit'
 import { createIntakeSessionCookie } from '../../../utils/intakes/session'
 import { findKnowledgeSourcesByFilename } from '../../../utils/knowledge/knowledge-sources'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
-import { setup } from '../../../utils/setup'
 import { setSpeechWorkerForTests } from '../../../utils/speech-session'
 import { intakeCss, intakeJs } from '../../../views/assets'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 import { createTestUser } from '../../test-user'
 import { makeTestPng } from '../utils/intakes/png-fixture'
 
-const paths = testDatastorePaths('intake_routes')
 const app = createApp()
 
 const sampleBody = (overrides: Partial<CreateIntakeBody> = {}): CreateIntakeBody => ({
@@ -71,11 +68,12 @@ let aliceCookie = ''
 let bobCookie = ''
 let adminCookie = ''
 
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-  await seedInstanceSetup()
+withTestDatastore('intake_routes', {
+  afterInit: () => seedInstanceSetup(),
+  beforeCleanup: async () => {
+    cancelPendingIntakeKnowledgeRebuild()
+    await deleteAllUsers()
+  }
 })
 
 beforeEach(async () => {
@@ -115,13 +113,6 @@ beforeEach(async () => {
 afterEach(() => {
   cancelPendingIntakeKnowledgeRebuild()
   setSpeechWorkerForTests(null)
-})
-
-afterAll(async () => {
-  cancelPendingIntakeKnowledgeRebuild()
-  await deleteAllUsers()
-  await rm(paths.root, { recursive: true, force: true })
-  setDatastoreRoot(null)
 })
 
 describe('intakes authenticated and public routes', () => {

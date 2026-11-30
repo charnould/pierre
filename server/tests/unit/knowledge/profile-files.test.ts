@@ -1,27 +1,11 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 import { join } from 'node:path'
 
 import { writeProfileFiles } from '../../../utils/knowledge/profile-files'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
-import { setup } from '../../../utils/setup'
 import { writeSetup } from '../../../utils/setup-store'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('profile_files')
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-beforeEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
+const paths = withTestDatastore('profile_files', { scope: 'each' })
 
 describe('report profile files', () => {
   it('writes the consigne and the example only', async () => {

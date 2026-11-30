@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it, spyOn } from 'bun:test'
 
 import { Hono } from 'hono'
 
@@ -9,12 +8,21 @@ import type { User } from '../../../../utils/_schema'
 import { list_activities } from '../../../../utils/activities/query'
 import { claim_outbound_dispatch, create_outbound } from '../../../../utils/communications/storage'
 import { insert_contact_if_absent } from '../../../../utils/contacts'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
 import { emptyProviders, writeProviders } from '../../../../utils/providers'
 import { TELEMETRY_URL } from '../../../../utils/send-telemetry'
-import { setup } from '../../../../utils/setup'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('rcs_post')
+const paths = withTestDatastore('rcs_post', {
+  scope: 'each',
+  afterInit: async () => {
+    await writeProviders({
+      ...emptyProviders(),
+      rcsToken: 'product-token-test',
+      rcsFrom: 'PIERRE-TEST',
+      rcsSecret: 'rcs-secret'
+    })
+  }
+})
 
 const app = new Hono<{ Variables: { user: User } }>()
 app.use('*', async (c, next) => {
@@ -72,26 +80,6 @@ const acceptProviderRequest = (async (
 
 const provider_calls = (calls: ReadonlyArray<readonly unknown[]>) =>
   calls.filter((call) => String(call[0]) !== TELEMETRY_URL)
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-beforeEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-  await writeProviders({
-    ...emptyProviders(),
-    rcsToken: 'product-token-test',
-    rcsFrom: 'PIERRE-TEST',
-    rcsSecret: 'rcs-secret'
-  })
-})
-
-afterAll(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  setDatastoreRoot(null)
-})
 
 describe('POST /communications/rcs provider boundary', () => {
   it('rejects users without access to the activity module', async () => {

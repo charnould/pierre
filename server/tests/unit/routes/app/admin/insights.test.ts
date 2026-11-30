@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
@@ -13,10 +12,8 @@ import { AIContext, type ChatbotConfig, type User } from '../../../../../utils/_
 import { authorizeAdministrator } from '../../../../../utils/authorize-role'
 import { save_reply } from '../../../../../utils/handle-conversation'
 import { recordLlmRun } from '../../../../../utils/llm-runs'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../../utils/paths'
-import { setup } from '../../../../../utils/setup'
+import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('admin_insights')
 const admin: User = {
   email: 'admin@example.org',
   isAdministrator: true,
@@ -48,70 +45,64 @@ app.get('/admin/llm-runs/:id', getRun)
 const request = (path: string, init: RequestInit = {}, actor: 'admin' | 'user' = 'admin') =>
   app.request(path, { ...init, headers: { 'x-test-user': actor, ...init.headers } })
 
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-  const context = await AIContext.parseAsync({
-    conv_id: 'conv-1',
-    config,
-    role: 'user',
-    content: 'Quel est le délai de préavis ?',
-    user_email: 'ada@example.org',
-    custom_data: { raw: [] }
-  })
-  await save_reply(context)
-  recordLlmRun({
-    operation: 'chat',
-    status: 'success',
-    startedAt: new Date().toISOString(),
-    durationMs: 1200,
-    convId: 'conv-1',
-    configId: 'default',
-    userEmail: 'ada@example.org',
-    automationId: null,
-    provider: 'anthropic',
-    model: 'claude-test',
-    responseModels: ['claude-test'],
-    reasoningEffort: 'medium',
-    before: {
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      total: 0,
-      cost: 0,
-      contextUsage: null
-    },
-    after: {
-      input: 20,
-      output: 10,
-      cacheRead: 0,
-      cacheWrite: 0,
-      total: 30,
-      cost: 0.1,
-      contextUsage: { tokens: 30, contextWindow: 200_000, percent: 0.015 }
-    },
-    reasoning: 'raisonnement confidentiel',
-    error: null,
-    providerCost: 0.1,
-    retryCount: 0,
-    compactions: [],
-    tools: [
-      {
-        name: 'search',
-        args: { q: 'préavis' },
-        result: { text: 'un mois' },
-        durationMs: 40,
-        status: 'ok'
-      }
-    ]
-  })
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
+withTestDatastore('admin_insights', {
+  afterInit: async () => {
+    const context = await AIContext.parseAsync({
+      conv_id: 'conv-1',
+      config,
+      role: 'user',
+      content: 'Quel est le délai de préavis ?',
+      user_email: 'ada@example.org',
+      custom_data: { raw: [] }
+    })
+    await save_reply(context)
+    recordLlmRun({
+      operation: 'chat',
+      status: 'success',
+      startedAt: new Date().toISOString(),
+      durationMs: 1200,
+      convId: 'conv-1',
+      configId: 'default',
+      userEmail: 'ada@example.org',
+      automationId: null,
+      provider: 'anthropic',
+      model: 'claude-test',
+      responseModels: ['claude-test'],
+      reasoningEffort: 'medium',
+      before: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        total: 0,
+        cost: 0,
+        contextUsage: null
+      },
+      after: {
+        input: 20,
+        output: 10,
+        cacheRead: 0,
+        cacheWrite: 0,
+        total: 30,
+        cost: 0.1,
+        contextUsage: { tokens: 30, contextWindow: 200_000, percent: 0.015 }
+      },
+      reasoning: 'raisonnement confidentiel',
+      error: null,
+      providerCost: 0.1,
+      retryCount: 0,
+      compactions: [],
+      tools: [
+        {
+          name: 'search',
+          args: { q: 'préavis' },
+          result: { text: 'un mois' },
+          durationMs: 40,
+          status: 'ok'
+        }
+      ]
+    })
+  }
 })
 
 describe('administration insights', () => {

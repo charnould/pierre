@@ -1,12 +1,11 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { FIELDS, type Mention } from '../../../utils/carl'
 import { CarlReclamationsError, qualifyReclamations } from '../../../utils/carl-reclamations'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('carl_reclamations')
+const paths = withTestDatastore('carl_reclamations', { scope: 'each', init: 'none' })
 
 const mention = {
   domaine: 'technique',
@@ -37,23 +36,6 @@ const payload = {
     { id_reclamation: 12, message: '   ', canal: 'agence' }
   ]
 }
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  await mkdir(paths.root, { recursive: true })
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('qualifyReclamations', () => {
   it('classifies every message once, including empty text, and keeps that result', async () => {

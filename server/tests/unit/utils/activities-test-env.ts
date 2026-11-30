@@ -1,10 +1,8 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
 
 import { user_destinataire } from '../../../utils/activities/rows'
-import { datastorePaths, setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
-import { setup } from '../../../utils/setup'
+import { datastorePaths, testDatastorePaths } from '../../../utils/paths'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { createTestUser } from '../../test-user'
 
 const TEST_PATHS = testDatastorePaths('activites')
@@ -68,25 +66,5 @@ export const insert_repayment_activity = (
 }
 
 export function use_activities_test_env(label = 'activites') {
-  const paths = testDatastorePaths(label)
-  beforeAll(() => {
-    setDatastoreRoot(paths.root)
-  })
-
-  afterAll(async () => {
-    setDatastoreRoot(null)
-    await rm(paths.root, { recursive: true, force: true })
-  })
-
-  beforeEach(async () => {
-    await rm(paths.root, { recursive: true, force: true })
-    await mkdir(paths.root, { recursive: true })
-    await setup()
-  })
-
-  afterEach(async () => {
-    await rm(paths.root, { recursive: true, force: true })
-  })
-
-  return paths
+  return withTestDatastore(label, { scope: 'each' })
 }

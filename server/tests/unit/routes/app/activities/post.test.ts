@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
@@ -12,10 +11,9 @@ import type { User } from '../../../../../utils/_schema'
 import { list_activities } from '../../../../../utils/activities/query'
 import { get_activity } from '../../../../../utils/activities/rows'
 import { create_activity } from '../../../../../utils/activities/write'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../../utils/paths'
-import { setup } from '../../../../../utils/setup'
+import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('activity_write_controllers')
+withTestDatastore('activity_write_controllers', { scope: 'each' })
 
 const app = new Hono<{ Variables: { user: User } }>()
 app.use('*', async (c, next) => {
@@ -42,22 +40,6 @@ const jsonRequest = (method: string, body?: unknown, headers: Record<string, str
   method,
   headers: { 'Content-Type': 'application/json', ...headers },
   ...(body === undefined ? {} : { body: JSON.stringify(body) })
-})
-
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-})
-
-beforeEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-})
-
-afterAll(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  setDatastoreRoot(null)
 })
 
 describe('activity write routes', () => {

@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { beforeEach, describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
@@ -17,11 +16,10 @@ import type { User } from '../../../../../../utils/_schema'
 import { getAuth } from '../../../../../../utils/auth'
 import { authorizeAdministrator } from '../../../../../../utils/authorize-role'
 import { deleteAllUsers, getUser, getUsers } from '../../../../../../utils/handle-user'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../../../utils/paths'
-import { setup } from '../../../../../../utils/setup'
+import { withTestDatastore } from '../../../../../helpers/with-test-datastore'
 import { createTestUser } from '../../../../../test-user'
 
-const paths = testDatastorePaths('app_admin_users')
+withTestDatastore('app_admin_users')
 
 const ADMIN: User = {
   email: 'admin@example.org',
@@ -88,12 +86,6 @@ const canSignIn = async (email: string, password: string): Promise<boolean> =>
     )
   ).ok
 
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-})
-
 beforeEach(async () => {
   await deleteAllUsers()
   await createTestUser(ADMIN, 'admin-password')
@@ -112,11 +104,6 @@ beforeEach(async () => {
       .getSetCookie()
       .find((cookie) => cookie.includes('pierre.session_token='))
       ?.split(';', 1)[0] ?? ''
-})
-
-afterAll(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  setDatastoreRoot(null)
 })
 
 describe('administrator users API', () => {

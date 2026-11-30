@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import {
   get_activity,
@@ -8,31 +7,12 @@ import {
   user_destinataire
 } from '../../../utils/activities/rows'
 import { create_activity } from '../../../utils/activities/write'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
-import { setup } from '../../../utils/setup'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('activities_schema')
+const paths = withTestDatastore('activities_schema', { scope: 'each' })
 const DATASTORE_PATH = paths.database
 const ALICE = 'alice@exemple.fr'
 const user = (email: string) => user_destinataire(email)
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  await mkdir(paths.root, { recursive: true })
-  await setup()
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('activites schema', () => {
   it('crée un id entier autoincrement et un timestamp ISO sans millisecondes', () => {

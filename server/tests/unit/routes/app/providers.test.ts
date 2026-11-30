@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { beforeEach, describe, expect, it, spyOn } from 'bun:test'
 
 import { Hono } from 'hono'
 
@@ -9,7 +8,6 @@ import { getAdminSetup, getSetupFile } from '../../../../routes/setup/admin'
 import type { User } from '../../../../utils/_schema'
 import { authorizeAdministrator } from '../../../../utils/authorize-role'
 import { openDatastore } from '../../../../utils/datastore-db'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
 import {
   emptyProviders,
   loadProviders,
@@ -17,15 +15,15 @@ import {
   readProviders,
   writeProviders
 } from '../../../../utils/providers'
-import { setup } from '../../../../utils/setup'
 import {
   readSetupBytes,
   SetupError,
   setupFileContentType,
   writeSetup
 } from '../../../../utils/setup-store'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('providers_admin')
+withTestDatastore('providers_admin')
 const adminUser: User = {
   email: 'admin@example.org',
   isAdministrator: true,
@@ -58,11 +56,6 @@ const put = (body: unknown) =>
     body: JSON.stringify(body)
   })
 
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await setup()
-})
-
 beforeEach(async () => {
   await writeProviders(emptyProviders())
 })
@@ -78,11 +71,6 @@ function storedProviders(): string {
     db.close()
   }
 }
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('prestataires', () => {
   it('n’affiche aucun secret et refuse un non-administrateur', async () => {

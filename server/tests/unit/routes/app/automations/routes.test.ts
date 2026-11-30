@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
@@ -19,12 +18,9 @@ import {
   reset_automation_executor,
   set_automation_executor
 } from '../../../../../utils/automations/run'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../../utils/paths'
-import { setup } from '../../../../../utils/setup'
+import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../../seed-setup'
 import { createTestUser } from '../../../../test-user'
-
-const paths = testDatastorePaths('automation_routes')
 
 const app = new Hono<{ Variables: { user: User } }>()
 app.use('*', async (c, next) => {
@@ -78,22 +74,14 @@ const create = async (headers: Record<string, string> = {}) => {
   return (await response.json()) as { data: { id: string } }
 }
 
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-beforeEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-  await seedInstanceSetup()
-  reset_automation_executor()
-  set_automation_executor(async () => ({ kind: 'report', contenu: '<p>Rapport de test</p>' }))
-  await seedUsers()
-})
-
-afterAll(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  setDatastoreRoot(null)
+const paths = withTestDatastore('automation_routes', {
+  scope: 'each',
+  afterInit: async () => {
+    await seedInstanceSetup()
+    reset_automation_executor()
+    set_automation_executor(async () => ({ kind: 'report', contenu: '<p>Rapport de test</p>' }))
+    await seedUsers()
+  }
 })
 
 describe('automation route classes', () => {

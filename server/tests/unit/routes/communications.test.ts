@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it, spyOn } from 'bun:test'
 
 import { Hono } from 'hono'
 
@@ -10,28 +9,20 @@ import { receiveRcsWebhook as rcsWebhook } from '../../../routes/webhooks/rcs'
 import type { User } from '../../../utils/_schema'
 import { list_activities } from '../../../utils/activities/query'
 import { create_outbound } from '../../../utils/communications/storage'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
 import { emptyProviders, writeProviders } from '../../../utils/providers'
-import { setup } from '../../../utils/setup'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('communication_controllers')
 const SECRET = 'secret-test-key'
 
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-  await writeProviders({
-    ...emptyProviders(),
-    rcsToken: 'token',
-    rcsFrom: 'PIERRE',
-    rcsSecret: SECRET
-  })
-})
-
-afterAll(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  setDatastoreRoot(null)
+const paths = withTestDatastore('communication_controllers', {
+  afterInit: async () => {
+    await writeProviders({
+      ...emptyProviders(),
+      rcsToken: 'token',
+      rcsFrom: 'PIERRE',
+      rcsSecret: SECRET
+    })
+  }
 })
 
 describe('webhooks de communication', () => {
