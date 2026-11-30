@@ -1,7 +1,9 @@
 import { Database } from 'bun:sqlite'
 
-import { openDatastore } from '../datastore-db'
+import { closeReadonlyDatastore, openDatastore } from '../datastore-db'
+import { ensure_datastore_ledger_indexes } from '../datastore-indexes'
 import baselineSql from './000.sql' with { type: 'text' }
+import activitesPerfIndexesSql from './001-activites-perf-indexes.sql' with { type: 'text' }
 
 export type DatastoreMigration = {
   version: number
@@ -10,7 +12,8 @@ export type DatastoreMigration = {
 }
 
 export const APP_MIGRATIONS: readonly DatastoreMigration[] = [
-  { version: 1, name: 'baseline', sql: baselineSql }
+  { version: 1, name: 'baseline', sql: baselineSql },
+  { version: 2, name: 'activites-perf-indexes', sql: activitesPerfIndexesSql }
 ]
 
 const SCHEMA_MIGRATIONS_SQL = `
@@ -156,6 +159,7 @@ export const migrate_datastore = async (
   migrations: readonly DatastoreMigration[] = APP_MIGRATIONS
 ): Promise<readonly number[]> => {
   validate_migrations(migrations)
+  closeReadonlyDatastore(path)
   if (!(await Bun.file(path).exists())) return bootstrap(path, migrations)
 
   const db = open_existing(path)
@@ -163,6 +167,7 @@ export const migrate_datastore = async (
     const current = applied_version(db, migrations)
     const applied = apply(db, migrations.slice(current))
     recreate_missing_tables(db, migrations)
+    ensure_datastore_ledger_indexes(db)
     return applied
   } finally {
     db.close()
