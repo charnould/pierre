@@ -172,6 +172,20 @@ CREATE INDEX idx_activites_locataire
 
 CREATE INDEX idx_activites_type ON activites (type, auteur);
 
+CREATE INDEX idx_activites_type_rattachement
+  ON activites (type, rattachement, date_creation DESC, id DESC);
+
+CREATE INDEX idx_activites_auteur_date
+  ON activites (auteur, date_creation DESC, id DESC);
+
+CREATE INDEX idx_activites_thread_rev
+  ON activites (thread_id, revision DESC, id DESC)
+  WHERE thread_id IS NOT NULL;
+
+CREATE INDEX idx_activites_bulk_type
+  ON activites (bulk_id, type)
+  WHERE bulk_id IS NOT NULL;
+
 CREATE UNIQUE INDEX idx_activites_repayment_plan_snapshot
   ON activites (thread_id)
   WHERE type IN (

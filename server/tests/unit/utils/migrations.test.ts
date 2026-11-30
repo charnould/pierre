@@ -47,10 +47,7 @@ describe('datastore migrations', () => {
           'SELECT version, name FROM schema_migrations ORDER BY version'
         )
         .all()
-    ).toEqual([
-      { version: 1, name: 'baseline' },
-      { version: 2, name: 'activites-perf-indexes' }
-    ])
+    ).toEqual([{ version: 1, name: 'baseline' }])
     expect(
       db
         .query<{ n: number }, []>("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'setup'")
