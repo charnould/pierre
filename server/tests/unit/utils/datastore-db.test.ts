@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { mkdir, rm } from 'node:fs/promises'
 
-import { openDatastore } from '../../../utils/datastore-db'
+import { openDatastore, readDatastore } from '../../../utils/datastore-db'
 import { migrate_datastore } from '../../../utils/migrations'
 import { datastorePaths, setDatastoreRoot } from '../../../utils/paths'
 
@@ -44,5 +44,35 @@ describe('openDatastore', () => {
     expect(() =>
       readonly.run(`INSERT INTO telemetry (recorded_at, host, event) VALUES ('x', 'h', 'e')`)
     ).toThrow()
+  })
+
+  it('reuses a shared readonly handle and bumps version on commits or file recreation', async () => {
+    await mkdir(root, { recursive: true })
+    setDatastoreRoot(root)
+    await migrate_datastore(datastorePaths().database)
+
+    const first = readDatastore()
+    const second = readDatastore()
+    expect(second.db).toBe(first.db)
+    expect(second.version).toBe(first.version)
+
+    {
+      using writer = openDatastore()
+      writer.run(`INSERT INTO telemetry (recorded_at, host, event) VALUES ('t1', 'h', 'e')`)
+    }
+    const afterWrite = readDatastore()
+    expect(afterWrite.db).toBe(first.db)
+    expect(afterWrite.version).not.toBe(first.version)
+
+    // Recreate file at the same path — shared handle must reopen cleanly on the new inode.
+    await rm(root, { recursive: true, force: true })
+    await mkdir(root, { recursive: true })
+    await migrate_datastore(datastorePaths().database)
+    const afterRecreate = readDatastore()
+    expect(afterRecreate.db).not.toBe(first.db)
+    expect(afterRecreate.version).not.toBe(afterWrite.version)
+    expect(
+      afterRecreate.db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM telemetry').get()?.n
+    ).toBe(0)
   })
 })

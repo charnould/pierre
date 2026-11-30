@@ -1,6 +1,38 @@
-import { Database } from 'bun:sqlite'
+import { Database, type Statement } from 'bun:sqlite'
+import { statSync } from 'node:fs'
 
-import { datastorePaths } from './paths'
+import { datastorePaths, onDatastoreRootChange } from './paths'
+
+type ReadonlyEntry = {
+  id: number
+  db: Database
+  dev: number
+  ino: number
+  dataVersionQuery: Statement<{ data_version: number }, []>
+}
+
+const readonlyHandles = new Map<string, ReadonlyEntry>()
+let nextHandleId = 0
+
+export function closeReadonlyDatastore(path?: string): void {
+  if (path !== undefined) {
+    const entry = readonlyHandles.get(path)
+    if (!entry) return
+    readonlyHandles.delete(path)
+    try {
+      entry.db.close()
+    } catch {}
+    return
+  }
+  for (const entry of readonlyHandles.values()) {
+    try {
+      entry.db.close()
+    } catch {}
+  }
+  readonlyHandles.clear()
+}
+
+onDatastoreRootChange(() => closeReadonlyDatastore())
 
 export function openDatastore(options?: {
   readonly?: boolean
@@ -13,6 +45,42 @@ export function openDatastore(options?: {
   })
   db.run('PRAGMA busy_timeout = 5000')
   db.run('PRAGMA foreign_keys = ON')
+  db.run('PRAGMA temp_store = MEMORY')
+  db.run('PRAGMA cache_size = -32768')
   if (!options?.readonly) db.run('PRAGMA synchronous = NORMAL')
   return db
+}
+
+/**
+ * Returns a persistent read-only connection keyed by `(path, dev, ino)` plus a
+ * monotonic `version` token backed by SQLite's `PRAGMA data_version`.
+ *
+ * Because all writes go through separate connections (`openDatastore()`), SQLite
+ * increments `data_version` on every commit (including external processes), so
+ * callers can memoize derived reads against `version` with zero manual invalidation.
+ * Do NOT close the returned `db`.
+ */
+export function readDatastore(path?: string): { db: Database; version: string } {
+  const target = path ?? datastorePaths().database
+  const stat = statSync(target)
+  let entry = readonlyHandles.get(target)
+  if (!entry || entry.dev !== stat.dev || entry.ino !== stat.ino) {
+    if (entry) {
+      readonlyHandles.delete(target)
+      try {
+        entry.db.close()
+      } catch {}
+    }
+    const db = openDatastore({ path: target, readonly: true })
+    entry = {
+      id: ++nextHandleId,
+      db,
+      dev: stat.dev,
+      ino: stat.ino,
+      dataVersionQuery: db.query<{ data_version: number }, []>('PRAGMA data_version')
+    }
+    readonlyHandles.set(target, entry)
+  }
+  const dataVersion = entry.dataVersionQuery.get()?.data_version ?? 0
+  return { db: entry.db, version: `${entry.id}:${dataVersion}` }
 }
