@@ -4,25 +4,21 @@ import parsePhoneNumberFromString from 'libphonenumber-js/max'
 import { z } from 'zod'
 
 import { activityTimestamp } from '../../shared/activities'
-import { openDatastore } from './datastore-db'
+import { openDatastore, readDatastore } from './datastore-db'
 
 export const CONTACTS_TABLE = 'contacts'
 
 /** Months after a `sms_compatible` check before the cron retries RCS (ingest assumption). */
 export const RCS_RECHECK_MONTHS = 6
 
-/** Contact phone columns (tenant / client / candidate) — not staff. */
-const CONTACT_PHONE_COLUMNS = new Set([
-  'telephone_locataire',
-  'telephone_client',
-  'telephone_candidat'
-])
+/** Contact phone columns (tenant / candidate) — not staff. */
+const CONTACT_PHONE_COLUMNS = new Set(['telephone_locataire', 'telephone_candidat'])
 
 export const is_contact_phone_column = (column: string): boolean =>
   CONTACT_PHONE_COLUMNS.has(column)
 
-/** Contact email columns (tenant / client / candidate) — not staff. */
-const CONTACT_EMAIL_COLUMNS = new Set(['email_locataire', 'email_client', 'email_candidat'])
+/** Contact email columns (tenant / candidate) — not staff. */
+const CONTACT_EMAIL_COLUMNS = new Set(['email_locataire', 'email_candidat'])
 
 export type TelephoneStatus = 'invalid' | 'sms_compatible' | 'rcs_compatible'
 export type EmailStatus = 'invalid' | 'ok' | 'soft_bounce' | 'hard_bounce'
@@ -138,17 +134,13 @@ export const parse_contact_row = (row: { value: string; status: string }): Conta
  * or set email bounce — re-ingest must not overwrite).
  */
 /** `sms_compatible` skips RCS. Absent or `rcs_compatible` still tries RCS. */
-export const mobile_channel = (e164: string): 'rcs' | 'sms' => {
+export const mobile_channel = (e164: string, db?: Database): 'rcs' | 'sms' => {
   if (!e164) return 'rcs'
-  const db = openDatastore({ readonly: true })
-  try {
-    const row = db
-      .query<{ status: string }, [string]>('SELECT status FROM contacts WHERE value = ?')
-      .get(e164)
-    return row?.status === 'sms_compatible' ? 'sms' : 'rcs'
-  } finally {
-    db.close()
-  }
+  const conn = db ?? readDatastore().db
+  const row = conn
+    .query<{ status: string }, [string]>('SELECT status FROM contacts WHERE value = ?')
+    .get(e164)
+  return row?.status === 'sms_compatible' ? 'sms' : 'rcs'
 }
 
 /** Remember that RCS failed for this phone. Re-ingest must not overwrite it. */
@@ -189,20 +181,37 @@ export const insert_contacts_from_rows = (
   db: Database,
   rows: ReadonlyArray<Record<string, unknown>>
 ): void => {
+  if (rows.length === 0) return
+  const seenPhones = new Set<string>()
+  const seenEmails = new Set<string>()
+  const checked_at = activityTimestamp()
+  const insert = db.prepare(
+    `INSERT INTO contacts (value, status, checked_at) VALUES (?, ?, ?) ON CONFLICT(value) DO NOTHING`
+  )
   for (const row of rows) {
     for (const col of CONTACT_PHONE_COLUMNS) {
       const cell = row[col]
       if (cell === null || cell === undefined || cell === '') continue
+      const key = String(cell)
+      if (seenPhones.has(key)) continue
+      seenPhones.add(key)
       const { value, status } = normalize_telephone(cell)
       if (value !== '') {
-        insert_parsed_contact_if_absent(db, TelephoneRowSchema.parse({ value, status }))
+        const parsed = TelephoneRowSchema.parse({ value, status })
+        insert.run(parsed.value, parsed.status, checked_at)
       }
     }
     for (const col of CONTACT_EMAIL_COLUMNS) {
       const cell = row[col]
       if (cell === null || cell === undefined || cell === '') continue
+      const key = String(cell)
+      if (seenEmails.has(key)) continue
+      seenEmails.add(key)
       const { value, status } = normalize_email(cell)
-      insert_contact_if_absent(db, value, status)
+      if (value !== '') {
+        const parsed = EmailRowSchema.parse({ value, status })
+        insert.run(parsed.value, parsed.status, checked_at)
+      }
     }
   }
 }

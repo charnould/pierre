@@ -53,7 +53,7 @@ describe('reclamations import activity history', () => {
     await import_rows(db, 'reclamations', [
       claim({
         dernier_evenement_le: '2026-07-01',
-        email_collaborateur_en_charge: 'alice@bailleur.fr'
+        dernier_evenement_type: 'appel'
       })
     ])
     expect(activities(db)).toHaveLength(0)
@@ -61,7 +61,7 @@ describe('reclamations import activity history', () => {
     await import_rows(db, 'reclamations', [
       claim({
         dernier_evenement_le: '2026-07-02',
-        email_collaborateur_en_charge: 'bob@bailleur.fr'
+        dernier_evenement_type: 'email'
       })
     ])
 
@@ -71,7 +71,7 @@ describe('reclamations import activity history', () => {
     expect(rows.every((row) => row.auteur === 'system:import.hlm')).toBe(true)
     expect(rows.map((row) => JSON.parse(row.contenu).field).sort()).toEqual([
       'dernier_evenement_le',
-      'email_collaborateur_en_charge'
+      'dernier_evenement_type'
     ])
     db.close()
   })

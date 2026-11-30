@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { emptyRepaymentCaseFile } from '../../../../shared/repayment-case-file'
 import { create_activity, create_trusted_activity } from '../../../utils/activities/write'
@@ -11,19 +10,24 @@ import {
   list_ledger_movements
 } from '../../../utils/ledger/query'
 import { LedgerPaginationQuery, LedgerQueryError } from '../../../utils/ledger/schema'
-import { datastorePaths, setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
-import { setup } from '../../../utils/setup'
+import { datastorePaths } from '../../../utils/paths'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('ledger_query')
+withTestDatastore('ledger_query', { scope: 'each' })
 
-const seed = (
+const seed = async (
   movements: Record<string, unknown>[],
-  lots: Record<string, unknown>[] = []
+  baux: Record<string, unknown>[] = [],
+  patrimoine: Record<string, unknown>[] = []
 ): Promise<void> => {
   const db = new Database(datastorePaths().database)
-  return import_rows(db, 'comptes_locataires', movements)
-    .then(() => (lots.length > 0 ? import_rows(db, 'lots_locatifs', lots) : undefined))
-    .finally(() => db.close())
+  try {
+    await import_rows(db, 'comptes', movements)
+    if (baux.length > 0) await import_rows(db, 'baux', baux)
+    if (patrimoine.length > 0) await import_rows(db, 'patrimoine', patrimoine)
+  } finally {
+    db.close()
+  }
 }
 
 const movement = (
@@ -40,24 +44,6 @@ const movement = (
   ...extra
 })
 
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-beforeEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  await mkdir(paths.root, { recursive: true })
-  await setup()
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-afterAll(() => {
-  setDatastoreRoot(null)
-})
-
 describe('ledger SQL queries', () => {
   it('aggregates positive balances by dossier and uses the latest movement', async () => {
     await seed(
@@ -72,8 +58,15 @@ describe('ledger SQL queries', () => {
           id_client: 'CLIENT-LOC-1',
           id_locataire: 'LOC-1',
           id_lot: 'LOT-1',
-          loyer_mensuel_en_euros: 800,
           debut_bail: '2029-01-01'
+        }
+      ],
+      [
+        {
+          id_lot: 'LOT-1',
+          id_locataire: 'LOC-1',
+          loyer_mensuel_hors_charges_en_euros: 650,
+          charges_mensuelles_en_euros: 150
         }
       ]
     )
@@ -108,11 +101,27 @@ describe('ledger SQL queries', () => {
     expect(result.data[0]?.['solde_locataire']).toBe(1_200)
   })
 
+  it('computes solde exigible by excluding movements with date_exigibilite after date_extraction', async () => {
+    await seed([
+      movement('LOC-1', 500, '2030-01-01', { date_extraction: '2030-01-31' }),
+      movement('LOC-1', 700, '2030-02-05', { date_extraction: '2030-01-31' }),
+      movement('LOC-2', 400, '2030-02-05', { date_extraction: '2030-01-31' })
+    ])
+
+    const result = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} })
+    expect(result.data).toEqual([
+      expect.objectContaining({
+        id_locataire: 'LOC-1',
+        solde_locataire: 500
+      })
+    ])
+  })
+
   it('uses chronological ISO/French date keys for latest movement and timeline order', async () => {
     await seed([
-      movement('LOC-1', 10, '31/01/2030', { categorie: 'french' }),
-      movement('LOC-1', 20, '2030-02-01', { categorie: 'iso' }),
-      movement('LOC-1', 30, 'not-a-date', { categorie: 'invalid' })
+      movement('LOC-1', 10, '15/01/2030', { categorie: 'french', date_extraction: '2030-02-28' }),
+      movement('LOC-1', 20, '2030-02-01', { categorie: 'iso', date_extraction: '2030-02-28' }),
+      movement('LOC-1', 30, 'not-a-date', { categorie: 'invalid', date_extraction: '2030-02-28' })
     ])
 
     const balance = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} })
@@ -124,7 +133,7 @@ describe('ledger SQL queries', () => {
     ])
   })
 
-  it('deduplicates historical occupations and lots to one ledger row per dossier', async () => {
+  it('marks former occupants as ex-client using patrimoine.id_locataire and computes rent CC ratio', async () => {
     await seed(
       [
         movement('LOC-OLD', 400, '2030-01-01', { id_lot: 'LOT-1', categorie: 'loyer' }),
@@ -135,15 +144,6 @@ describe('ledger SQL queries', () => {
           id_client: 'CLIENT-OLD',
           id_locataire: 'LOC-OLD',
           id_lot: 'LOT-1',
-          loyer_mensuel_en_euros: '700,00',
-          debut_bail: '01/01/2020',
-          fin_bail: '31/12/2023'
-        },
-        {
-          id_client: 'CLIENT-OLD',
-          id_locataire: 'LOC-OLD',
-          id_lot: 'LOT-1',
-          loyer_mensuel_en_euros: '800,00',
           debut_bail: '01/01/2021',
           fin_bail: '31/12/2024'
         },
@@ -151,9 +151,16 @@ describe('ledger SQL queries', () => {
           id_client: 'CLIENT-NEW',
           id_locataire: 'LOC-NEW',
           id_lot: 'LOT-1',
-          loyer_mensuel_en_euros: '1\u00a0000,00',
           debut_bail: '01/01/2025',
           fin_bail: null
+        }
+      ],
+      [
+        {
+          id_lot: 'LOT-1',
+          id_locataire: 'LOC-NEW',
+          loyer_mensuel_hors_charges_en_euros: '800,00',
+          charges_mensuelles_en_euros: '200,00'
         }
       ]
     )
@@ -170,8 +177,8 @@ describe('ledger SQL queries', () => {
       expect.objectContaining({
         statut: 'ex-client',
         ratio_dette_loyer: 0.4,
-        debut_bail: null,
-        fin_bail: null
+        debut_bail: '01/01/2021',
+        fin_bail: '31/12/2024'
       })
     )
     expect(get_ledger_column_facets({ column: 'statut' })).toMatchObject({
@@ -293,7 +300,7 @@ describe('ledger SQL queries', () => {
     ).toBe('amiable')
   })
 
-  it('lists a repayment dossier when comptes_locataires is absent', () => {
+  it('lists a repayment dossier when comptes is absent', () => {
     const forms = emptyRepaymentCaseFile()
     forms.donnees_communes.identification.id_client = 'CLI-9'
     forms.donnees_communes.identification.id_locataire = 'LOC-9'

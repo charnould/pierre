@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
@@ -17,11 +16,8 @@ import {
 } from '../../../../../routes/bulk'
 import type { User } from '../../../../../utils/_schema'
 import { authorizeAdministrator } from '../../../../../utils/authorize-role'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../../utils/paths'
-import { setup } from '../../../../../utils/setup'
+import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../../seed-setup'
-
-const paths = testDatastorePaths('bulk_routes')
 
 const app = new Hono<{ Variables: { user: User } }>()
 app.use('*', async (c, next) => {
@@ -77,39 +73,44 @@ const request = (method: string, body?: unknown, isAdministrator = false) => ({
   ...(body === undefined ? {} : { body: JSON.stringify(body) })
 })
 
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-beforeEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-  await seedInstanceSetup()
-  const db = new Database(`${paths.root}/datastore.sqlite`)
-  db.run(`
-    CREATE TABLE comptes_locataires (
-      id_locataire TEXT,
-      id_client TEXT,
-      nom_locataire TEXT,
-      email_client TEXT,
-      montant_en_euros REAL,
-      categorie TEXT
+const paths = withTestDatastore('bulk_routes', {
+  scope: 'each',
+  afterInit: async (p) => {
+    await seedInstanceSetup()
+    const db = new Database(p.database)
+    db.run(`
+      CREATE TABLE comptes (
+        id_locataire TEXT,
+        id_client TEXT,
+        date_exigibilite TEXT,
+        date_extraction TEXT,
+        montant_en_euros REAL,
+        categorie TEXT
+      )
+    `)
+    db.run(`
+      CREATE TABLE baux (
+        id_locataire TEXT,
+        id_client TEXT,
+        nom_locataire TEXT,
+        email_locataire TEXT
+      )
+    `)
+    db.run(
+      `INSERT INTO comptes
+         (id_locataire, id_client, date_exigibilite, date_extraction, montant_en_euros, categorie)
+       VALUES ('LOC-1', 'CLI-1', '2026-01-01', '2026-01-31', 120, 'loyer_principal')`
     )
-  `)
-  db.run(
-    `INSERT INTO comptes_locataires
-       (id_locataire, id_client, nom_locataire, email_client, montant_en_euros, categorie)
-     VALUES ('LOC-1', 'CLI-1', 'Curie', 'marie@example.org', 120, 'loyer_principal')`
-  )
-  db.run(
-    "INSERT INTO contacts (value, status, checked_at) VALUES ('marie@example.org', 'ok', '2030-01-01T00:00:00Z')"
-  )
-  db.close()
-})
-
-afterAll(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  setDatastoreRoot(null)
+    db.run(
+      `INSERT INTO baux
+         (id_locataire, id_client, nom_locataire, email_locataire)
+       VALUES ('LOC-1', 'CLI-1', 'Curie', 'marie@example.org')`
+    )
+    db.run(
+      "INSERT INTO contacts (value, status, checked_at) VALUES ('marie@example.org', 'ok', '2030-01-01T00:00:00Z')"
+    )
+    db.close()
+  }
 })
 
 describe('bulk CRUD, previews and execution authorization', () => {
@@ -145,7 +146,7 @@ describe('bulk CRUD, previews and execution authorization', () => {
     db.run(
       `INSERT INTO bulk_jobs (
          id, bulk_operation_id, execution_id, item_id, source, mode, report_status, payload
-       ) VALUES (?, ?, ?, ?, 'comptes_locataires', 'send', 'in_progress', '{}')`,
+       ) VALUES (?, ?, ?, ?, 'comptes', 'send', 'in_progress', '{}')`,
       [Bun.randomUUIDv7(), created.data.id, Bun.randomUUIDv7(), Bun.randomUUIDv7()]
     )
 

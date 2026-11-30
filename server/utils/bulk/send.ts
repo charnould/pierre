@@ -53,7 +53,7 @@ export const execute_bulk_operation = async (
 
     const bulkOperation = get_bulk_operation_with_db(db, bulkOperationId)
     if (!bulkOperation) throw new BulkExecutionError('Bulk operation not found', 'not_found')
-    if (bulkOperation.definition.source !== 'comptes_locataires') {
+    if (bulkOperation.definition.source !== 'comptes') {
       throw new BulkExecutionError(
         `Source non implémentée : ${bulkOperation.definition.source}`,
         'not_implemented'

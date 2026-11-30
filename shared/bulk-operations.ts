@@ -4,9 +4,10 @@ export const BULK_MEDIA = ['rcs', 'sms', 'email', 'courrier', 'lrar', 'lre'] as 
 export type BulkMedium = (typeof BULK_MEDIA)[number]
 
 export const BULK_SOURCES = [
-  'comptes_locataires',
-  'lots_locatifs',
-  'candidats',
+  'comptes',
+  'patrimoine',
+  'baux',
+  'candidatures',
   'reclamations'
 ] as const
 export type BulkSource = (typeof BULK_SOURCES)[number]
@@ -90,7 +91,7 @@ export type BulkOperationQueryDefinition = Pick<
 >
 
 export const emptyBulkOperationQueryDefinition = (): BulkOperationQueryDefinition => ({
-  source: 'comptes_locataires',
+  source: 'comptes',
   requiredBuckets: [],
   requiredActions: [],
   requiredTags: [],
@@ -98,7 +99,7 @@ export const emptyBulkOperationQueryDefinition = (): BulkOperationQueryDefinitio
 })
 
 export const emptyBulkOperationDefinition = (): BulkOperationDefinition => ({
-  source: 'comptes_locataires',
+  source: 'comptes',
   bucketId: 'Non traités',
   delivery: {
     kind: 'fallback',

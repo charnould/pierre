@@ -2,14 +2,17 @@ import { z } from 'zod'
 
 import { CONTACTS_TABLE } from '../contacts'
 
-export const CORE_COMPTES_LOCATAIRES_COLUMNS = [
+export const CORE_COMPTES_COLUMNS = [
   'id_client',
   'id_locataire',
-  'montant_en_euros'
+  'montant_en_euros',
+  'date_exigibilite',
+  'date_extraction'
 ] as const
 
-export const COMPTES_LOCATAIRES_TABLE = 'comptes_locataires'
-export const LOTS_TABLE = 'lots_locatifs'
+export const COMPTES_TABLE = 'comptes'
+export const BAUX_TABLE = 'baux'
+export const PATRIMOINE_TABLE = 'patrimoine'
 export { CONTACTS_TABLE }
 
 export const DEFAULT_LEDGER_SORT = '-solde_locataire'
@@ -91,16 +94,28 @@ export const COMPUTED_LEDGER_COLUMNS = new Set([
   'fin_bail'
 ])
 
-/** API column manifest: computed fields + every `comptes_locataires` column (latest movement). */
+/**
+ * API column manifest: computed fields + `comptes` (latest movement) + non-overlapping
+ * columns from `baux` and `patrimoine`.
+ */
 export const build_ledger_output_column_meta = (
-  movement_column_list: LedgerColumnMeta[]
+  movement_column_list: LedgerColumnMeta[],
+  baux_column_list: LedgerColumnMeta[] = [],
+  patrimoine_column_list: LedgerColumnMeta[] = []
 ): LedgerColumnMeta[] => {
   const id_locataire =
     movement_column_list.find((column) => column.name === 'id_locataire') ??
     ({ name: 'id_locataire', type: 'TEXT' } satisfies LedgerColumnMeta)
-  const movement_rest = movement_column_list.filter(
-    (column) => column.name !== 'id_locataire' && !COMPUTED_LEDGER_COLUMNS.has(column.name)
-  )
+
+  const seen = new Set<string>(['id_locataire', ...COMPUTED_LEDGER_COLUMNS])
+  const extra: LedgerColumnMeta[] = []
+  for (const list of [movement_column_list, baux_column_list, patrimoine_column_list]) {
+    for (const column of list) {
+      if (seen.has(column.name)) continue
+      seen.add(column.name)
+      extra.push(column)
+    }
+  }
 
   return [
     id_locataire,
@@ -111,6 +126,6 @@ export const build_ledger_output_column_meta = (
     { name: 'telephone_status', type: 'TEXT' },
     { name: 'debut_bail', type: 'TEXT' },
     { name: 'fin_bail', type: 'TEXT' },
-    ...movement_rest
+    ...extra
   ]
 }

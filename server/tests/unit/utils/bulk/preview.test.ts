@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import {
   type BulkOperationDefinition,
@@ -9,54 +8,53 @@ import {
 import { preview_message, preview_query } from '../../../../utils/bulk/preview'
 import { select_fallback_route } from '../../../../utils/bulk/route-policy'
 import { insert_contact_if_absent } from '../../../../utils/contacts'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
-import { setup } from '../../../../utils/setup'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('bulk_operations_preview')
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  await mkdir(paths.root, { recursive: true })
-  await setup()
-  const db = new Database(`${paths.root}/datastore.sqlite`)
-  db.run(`
-    CREATE TABLE comptes_locataires (
-      id_locataire TEXT, id_client TEXT, id_lot TEXT, date_exigibilite TEXT,
-      montant_en_euros REAL, nom_locataire TEXT, email_client TEXT,
-      telephone_client TEXT, adresse TEXT
+withTestDatastore('bulk_operations_preview', {
+  scope: 'each',
+  afterInit: (p) => {
+    const db = new Database(p.database)
+    db.run(`
+      CREATE TABLE comptes (
+        id_locataire TEXT, id_client TEXT, id_lot TEXT, date_exigibilite TEXT,
+        date_extraction TEXT, montant_en_euros REAL
+      )
+    `)
+    db.run(`
+      CREATE TABLE baux (
+        id_locataire TEXT, id_client TEXT, id_lot TEXT, nom_locataire TEXT,
+        email_locataire TEXT, telephone_locataire TEXT
+      )
+    `)
+    db.run(`
+      CREATE TABLE patrimoine (
+        id_lot TEXT, id_locataire TEXT, adresse TEXT,
+        loyer_mensuel_hors_charges_en_euros REAL, charges_mensuelles_en_euros REAL
+      )
+    `)
+    db.run(
+      `INSERT INTO comptes VALUES
+        ('RCS', 'C1', 'L1', '2026-01-01', '2026-01-31', 100),
+        ('EMAIL', 'C2', 'L2', '2026-01-01', '2026-01-31', 50),
+        ('NONE', 'C3', 'L3', '2026-01-01', '2026-01-31', 20)`
     )
-  `)
-  db.run(`
-    CREATE TABLE lots_locatifs (
-      id_locataire TEXT, id_lot TEXT, loyer_mensuel_en_euros REAL
+    db.run(
+      `INSERT INTO baux VALUES
+        ('RCS', 'C1', 'L1', 'Ada', 'ada@example.org', '+33611111111'),
+        ('EMAIL', 'C2', 'L2', 'Bob', 'bob@example.org', NULL),
+        ('NONE', 'C3', 'L3', 'Eve', NULL, NULL)`
     )
-  `)
-  db.run(
-    `INSERT INTO comptes_locataires VALUES
-      ('RCS', 'C1', 'L1', '2026-01-01', 100, 'Ada', 'ada@example.org', '+33611111111', '1 rue A'),
-      ('EMAIL', 'C2', 'L2', '2026-01-01', 50, 'Bob', 'bob@example.org', NULL, '2 rue B'),
-      ('NONE', 'C3', 'L3', '2026-01-01', 20, 'Eve', NULL, NULL, NULL)`
-  )
-  db.run(
-    `INSERT INTO lots_locatifs VALUES
-      ('RCS', 'L1', 100), ('EMAIL', 'L2', 100), ('NONE', 'L3', 100)`
-  )
-  insert_contact_if_absent(db, '+33611111111', 'rcs_compatible')
-  insert_contact_if_absent(db, 'ada@example.org', 'ok')
-  insert_contact_if_absent(db, 'bob@example.org', 'ok')
-  db.close()
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
+    db.run(
+      `INSERT INTO patrimoine VALUES
+        ('L1', 'RCS', '1 rue A', 80, 20),
+        ('L2', 'EMAIL', '2 rue B', 80, 20),
+        ('L3', 'NONE', NULL, 80, 20)`
+    )
+    insert_contact_if_absent(db, '+33611111111', 'rcs_compatible')
+    insert_contact_if_absent(db, 'ada@example.org', 'ok')
+    insert_contact_if_absent(db, 'bob@example.org', 'ok')
+    db.close()
+  }
 })
 
 const fallback = (): BulkOperationDefinition => ({

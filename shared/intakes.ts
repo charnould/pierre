@@ -249,11 +249,7 @@ export function intakeFieldColumnName(label: string): string {
   return normalize_knowledge_name(label)
 }
 
-const RESERVED_INTAKE_TABLE_NAMES = new Set<string>([
-  'documents',
-  'communes_par_code_postal',
-  ...DATASTORE_TABLES
-])
+const RESERVED_INTAKE_TABLE_NAMES = new Set<string>(['documents', 'communes', ...DATASTORE_TABLES])
 
 export function validateIntakeTableName(raw: string): string | null {
   const normalized = normalize_knowledge_name(raw)

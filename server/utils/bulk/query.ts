@@ -9,10 +9,11 @@ import {
 } from '../../../shared/bulk-operations'
 import { rich_rcs_graph_issues } from '../../../shared/bulk-rich-rcs'
 import {
-  COMPTES_LOCATAIRES_TABLE,
+  BAUX_TABLE,
+  COMPTES_TABLE,
   CONTACTS_TABLE,
   type LedgerColumnMeta,
-  LOTS_TABLE
+  PATRIMOINE_TABLE
 } from '../ledger/schema'
 import { build_ledger_view_sql } from '../ledger/view'
 import { repaymentReady } from '../setup-store'
@@ -329,7 +330,8 @@ export const compile_query = (
   definition: BulkOperationQueryDefinition,
   existing_columns: Set<string>,
   has_contacts = false,
-  lots_columns = new Set<string>(),
+  baux_columns = new Set<string>(),
+  patrimoine_columns = new Set<string>(),
   has_activities = true
 ): CompiledQuery => {
   const parsed = BulkOperationQueryDefinitionSchema.parse({
@@ -341,23 +343,23 @@ export const compile_query = (
     amountRange: definition.amountRange,
     unpaidMonthsRange: definition.unpaidMonthsRange
   })
-  if (!existing_columns.has('id_locataire')) {
-    throw new BulkQueryError(`La table ${COMPTES_LOCATAIRES_TABLE} n’a pas de colonne id_locataire`)
-  }
-  if (!existing_columns.has('montant_en_euros')) {
-    throw new BulkQueryError(
-      `La table ${COMPTES_LOCATAIRES_TABLE} n’a pas de colonne montant_en_euros`
-    )
+  for (const required of [
+    'id_locataire',
+    'montant_en_euros',
+    'date_exigibilite',
+    'date_extraction'
+  ]) {
+    if (!existing_columns.has(required)) {
+      throw new BulkQueryError(`La table ${COMPTES_TABLE} n’a pas de colonne ${required}`)
+    }
   }
 
-  const movement_column_list: LedgerColumnMeta[] = [...existing_columns].map((name) => ({
-    name,
-    type: 'TEXT'
-  }))
+  const toMeta = (columns: Set<string>): LedgerColumnMeta[] =>
+    [...columns].map((name) => ({ name, type: 'TEXT' }))
   const ledgerSql = build_ledger_view_sql(
-    movement_column_list,
-    lots_columns.size > 0,
-    lots_columns,
+    toMeta(existing_columns),
+    toMeta(baux_columns),
+    toMeta(patrimoine_columns),
     has_contacts
   )
   const params: Array<string | number> = []
@@ -448,17 +450,18 @@ export const compile_for_db = (
   db: Database,
   definition: BulkOperationQueryDefinition | BulkOperationDefinition
 ): CompiledQuery => {
-  if (definition.source !== 'comptes_locataires') {
+  if (definition.source !== 'comptes') {
     throw new BulkQueryError(`Source non implémentée : ${definition.source}`, 'not_implemented')
   }
-  if (!table_exists(db, COMPTES_LOCATAIRES_TABLE)) {
-    throw new BulkQueryError(`Table absente du datastore : ${COMPTES_LOCATAIRES_TABLE}`)
+  if (!table_exists(db, COMPTES_TABLE)) {
+    throw new BulkQueryError(`Table absente du datastore : ${COMPTES_TABLE}`)
   }
   return compile_query(
     definition,
-    table_columns(db, COMPTES_LOCATAIRES_TABLE),
+    table_columns(db, COMPTES_TABLE),
     table_exists(db, CONTACTS_TABLE),
-    table_exists(db, LOTS_TABLE) ? table_columns(db, LOTS_TABLE) : new Set<string>(),
+    table_exists(db, BAUX_TABLE) ? table_columns(db, BAUX_TABLE) : new Set<string>(),
+    table_exists(db, PATRIMOINE_TABLE) ? table_columns(db, PATRIMOINE_TABLE) : new Set<string>(),
     table_exists(db, 'activites')
   )
 }

@@ -78,12 +78,12 @@ const case_file_count = (db: Database, threadId: string): number =>
     )
     .get(threadId)?.count ?? 0
 
-const lots_present = (db: Database): boolean =>
+const baux_present = (db: Database): boolean =>
   db
     .query<{ name: string }, [string]>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
     )
-    .get('lots_locatifs') != null
+    .get('baux') != null
 
 const read_case_file = (contenu: string): RepaymentCaseFile => {
   const case_file = parseRepaymentCaseFileContent('repayment_plan.updated', contenu)
@@ -115,7 +115,7 @@ const plan_facets = (
     id_locataire: identification.id_locataire?.trim() || facets.id_locataire,
     id_lot: identification.id_lot?.trim() || null
   }
-  if (!lots_present(db)) return fromForm
+  if (!baux_present(db)) return fromForm
   return {
     id_client: facets.id_client ?? fromForm.id_client,
     id_locataire: facets.id_locataire ?? fromForm.id_locataire,

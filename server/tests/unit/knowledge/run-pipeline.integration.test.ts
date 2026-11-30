@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
+import { mkdir } from 'node:fs/promises'
 
 import * as XLSX from 'xlsx'
 
@@ -11,11 +11,10 @@ import { create_intake, publish_intake } from '../../../utils/intakes/store'
 import { importKnowledgeFiles } from '../../../utils/knowledge/import-files'
 import { updateKnowledgeSourceMetadata } from '../../../utils/knowledge/knowledge-sources'
 import { runKnowledgePipeline } from '../../../utils/knowledge/run-pipeline'
-import { migrate_datastore } from '../../../utils/migrations'
-import { datastorePaths, setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
+import { datastorePaths } from '../../../utils/paths'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 
-const paths = testDatastorePaths('pipeline')
 const TEST_PROFILE = 'default'
 const PROFILES = new Set(['default', 'repayment', 'about', 'report', 'replies'])
 
@@ -44,22 +43,13 @@ const upload = async (
   )!
 }
 
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(() => {
-  setDatastoreRoot(null)
-})
-
-beforeEach(async () => {
-  await mkdir(paths.knowledge, { recursive: true })
-  await migrate_datastore(paths.database)
-  await seedInstanceSetup()
-})
-
-afterEach(async () => {
-  await rm(datastorePaths().root, { recursive: true, force: true })
+const paths = withTestDatastore('pipeline', {
+  scope: 'each',
+  init: 'migrate',
+  afterInit: async (p) => {
+    await mkdir(p.knowledge, { recursive: true })
+    await seedInstanceSetup()
+  }
 })
 
 describe('knowledge pipeline', () => {
@@ -85,11 +75,11 @@ describe('knowledge pipeline', () => {
   }, 20_000)
 
   it('publishes Core CSV PII only to the datastore', async () => {
-    const contract = CORE_DATA_CONTRACT.find(({ table }) => table === 'lots_locatifs')!
+    const contract = CORE_DATA_CONTRACT.find(({ table }) => table === 'baux')!
     await upload(
       contract.filename,
-      'id_lot;email_locataire;telephone_locataire;demande_sne\n' +
-        'LOT-1;locataire@example.org;06 11 56 39 59;SNE-1',
+      'id_locataire;id_lot;email_locataire;telephone_locataire;numero_allocataire_caf\n' +
+        'LOC-1;LOT-1;locataire@example.org;06 11 56 39 59;0012345',
       { profileIds: [TEST_PROFILE] }
     )
 
@@ -99,7 +89,7 @@ describe('knowledge pipeline', () => {
     expect(
       datastore
         .query<{ email_locataire: string; telephone_locataire: string }, []>(
-          'SELECT email_locataire, telephone_locataire FROM lots_locatifs'
+          'SELECT email_locataire, telephone_locataire FROM baux'
         )
         .get()
     ).toEqual({
@@ -116,13 +106,13 @@ describe('knowledge pipeline', () => {
     datastore.close()
     const knowledge = new Database(knowledgeDatabase(), { readonly: true })
     const columns = knowledge
-      .query<{ name: string }, []>('PRAGMA table_info("lots_locatifs")')
+      .query<{ name: string }, []>('PRAGMA table_info("baux")')
       .all()
       .map(({ name }) => name)
     knowledge.close()
     expect(columns).not.toContain('email_locataire')
     expect(columns).not.toContain('telephone_locataire')
-    expect(columns).not.toContain('demande_sne')
+    expect(columns).not.toContain('numero_allocataire_caf')
   }, 20_000)
 
   it('publishes an unassigned Core CSV to the datastore only', async () => {
@@ -139,7 +129,7 @@ describe('knowledge pipeline', () => {
           'SELECT id_travaux, contexte FROM travaux'
         )
         .get()
-    ).toEqual({ id_travaux: 'trv-1', contexte: 'toiture' })
+    ).toEqual({ id_travaux: 'TRV-1', contexte: 'toiture' })
     datastore.close()
     const knowledge = new Database(knowledgeDatabase(), { readonly: true })
     const tables = knowledge
@@ -152,7 +142,7 @@ describe('knowledge pipeline', () => {
   }, 20_000)
 
   it('publishes Core CSV assigned only to a module without skills', async () => {
-    const contract = CORE_DATA_CONTRACT.find(({ table }) => table === 'comptes_locataires')!
+    const contract = CORE_DATA_CONTRACT.find(({ table }) => table === 'comptes')!
     await upload(contract.filename, 'id_locataire;id_client;montant_en_euros\nLOC-1;CLI-1;120', {
       moduleIds: ['repayment']
     })
@@ -162,14 +152,14 @@ describe('knowledge pipeline', () => {
     const datastore = new Database(paths.database, { readonly: true })
     expect(
       datastore
-        .query<{ montant_en_euros: number }, []>('SELECT montant_en_euros FROM comptes_locataires')
+        .query<{ montant_en_euros: number }, []>('SELECT montant_en_euros FROM comptes')
         .get()
     ).toEqual({ montant_en_euros: 120 })
     datastore.close()
     const knowledge = new Database(knowledgeDatabase(), { readonly: true })
     const tables = knowledge
       .query<{ name: string }, []>(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'comptes_locataires'"
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'comptes'"
       )
       .all()
     knowledge.close()
@@ -374,7 +364,7 @@ describe('knowledge pipeline', () => {
     const first = await importKnowledgeFiles([new File([bytes], 'Carnet.xlsx')], 'ui', {
       sheetName: 'Patrimoine',
       headerRow: 2,
-      title: 'Patrimoine'
+      title: 'Inventaire'
     })
     const second = await importKnowledgeFiles([new File([bytes], 'Carnet.xlsx')], 'ui', {
       sheetName: 'Contacts',
@@ -393,7 +383,7 @@ describe('knowledge pipeline', () => {
 
     const db = new Database(knowledgeDatabase(), { readonly: true })
     expect(
-      db.query<{ categorie: string; residence: string }, []>('SELECT * FROM patrimoine').all()
+      db.query<{ categorie: string; residence: string }, []>('SELECT * FROM inventaire').all()
     ).toEqual([
       { categorie: 'collectif', residence: 'les lilas' },
       { categorie: 'collectif', residence: 'les acacias' }

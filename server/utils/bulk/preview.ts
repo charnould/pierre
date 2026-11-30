@@ -7,9 +7,14 @@ import type {
   PreviewQueryResult,
   PreviewRow
 } from '../../../shared/bulk-operations'
-import { latest_repayment_states, repayment_action_history } from '../activities/repayment'
-import { openDatastore } from '../datastore-db'
-import { resolveStoredRepaymentPhase } from '../setup-store'
+import { resolveRepaymentPhase } from '../../../shared/repayment-phases'
+import {
+  latest_repayment_states,
+  repayment_action_history,
+  repayment_task_signals
+} from '../activities/repayment'
+import { readDatastore } from '../datastore-db'
+import { repaymentPhases } from '../setup-store'
 import { render_docx_pdf } from './docx'
 import {
   BulkPlaceholderError,
@@ -44,9 +49,10 @@ const in_audience = (
   id: string,
   states: ReturnType<typeof latest_repayment_states>,
   actions: Map<string, Set<string>>,
-  definition: BulkOperationDefinition
+  definition: BulkOperationDefinition,
+  phases: readonly string[]
 ): boolean => {
-  const bucket = resolveStoredRepaymentPhase(states.get(id)?.bucket)
+  const bucket = resolveRepaymentPhase(states.get(id)?.bucket, phases)
   const history = actions.get(id) ?? new Set<string>()
   return (
     (definition.requiredBuckets.length === 0 || definition.requiredBuckets.includes(bucket)) &&
@@ -64,9 +70,9 @@ const preview_row = (
   const row: PreviewRow = {
     id_locataire: idLocataire,
     id_client: text_from_row(sqlRow, ['id_client']),
-    nom: text_from_row(sqlRow, ['nom_locataire', 'nom']),
-    email: text_from_row(sqlRow, ['email_client', 'email_locataire', 'email']),
-    telephone: text_from_row(sqlRow, ['telephone_client', 'telephone_locataire', 'telephone']),
+    nom: text_from_row(sqlRow, ['nom_locataire']),
+    email: text_from_row(sqlRow, ['email_locataire']),
+    telephone: text_from_row(sqlRow, ['telephone_locataire']),
     adresse: text_from_row(sqlRow, ['adresse']),
     gestionnaire: state?.gestionnaire ?? null,
     gestionnaire_email: state?.gestionnaire_email ?? null,
@@ -129,20 +135,22 @@ const walk_audience = (
   const totals = { total: 0, eligible: 0, noUsableRoute: 0, channels }
   const offset = options.offset ?? 0
   const limit = options.limit ?? BULK_PREVIEW_LIMIT
+  const phases = repaymentPhases()
   let index = 0
   let batch: Record<string, unknown>[] = []
 
   const flush = () => {
     if (batch.length === 0) return
     const ids = batch.map((row) => String(row['id_locataire']))
-    const states = latest_repayment_states(db, ids)
-    const actions =
-      definition.requiredActions.length > 0
-        ? repayment_action_history(db, ids)
-        : new Map<string, Set<string>>()
+    const needsActions = definition.requiredActions.length > 0
+    const signals = needsActions ? repayment_task_signals(db, ids) : undefined
+    const states = latest_repayment_states(db, ids, signals)
+    const actions = needsActions
+      ? repayment_action_history(db, ids, signals)
+      : new Map<string, Set<string>>()
     for (const sqlRow of batch) {
       const id = String(sqlRow['id_locataire'])
-      if (!in_audience(id, states, actions, definition)) continue
+      if (!in_audience(id, states, actions, definition, phases)) continue
       const row = preview_row(sqlRow, states, definition)
       totals.total += 1
       if (row.status === 'eligible') totals.eligible += 1
@@ -178,12 +186,8 @@ export const preview_query = (input: {
   confirmedAt?: Date
   offset?: number
 }): PreviewQueryResult => {
-  const db = openDatastore({ readonly: true })
-  try {
-    return preview_query_with_db(db, input)
-  } finally {
-    db.close()
-  }
+  const { db } = readDatastore()
+  return preview_query_with_db(db, input)
 }
 
 export const preview_query_with_db = (
@@ -213,18 +217,13 @@ export const preview_message = async (input: {
   nodeId?: string
 }): Promise<PreviewMessageResult> => {
   const now = new Date()
-  const db = openDatastore({ readonly: true })
-  let row: PreviewRow
-  try {
-    const found = walk_audience(db, input.definition, {
-      idLocataire: input.id_locataire,
-      limit: 1
-    }).rows[0]
-    if (!found) throw new BulkQueryError(`Locataire absent du résultat : ${input.id_locataire}`)
-    row = found
-  } finally {
-    db.close()
-  }
+  const { db } = readDatastore()
+  const found = walk_audience(db, input.definition, {
+    idLocataire: input.id_locataire,
+    limit: 1
+  }).rows[0]
+  if (!found) throw new BulkQueryError(`Locataire absent du résultat : ${input.id_locataire}`)
+  const row = found
   if (!row.route) throw new BulkQueryError('Aucune route exploitable pour ce locataire')
   try {
     if (input.definition.delivery.kind === 'rich_rcs') {

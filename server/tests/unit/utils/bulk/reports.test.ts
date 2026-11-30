@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { emptyBulkOperationDefinition } from '../../../../../shared/bulk-operations'
 import { get_activity_by_idempotency_key } from '../../../../utils/activities/rows'
@@ -25,13 +24,24 @@ import {
 import { create_outbound } from '../../../../utils/communications/storage'
 import { insert_contact_if_absent } from '../../../../utils/contacts'
 import { update_status } from '../../../../utils/delivery-status'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
-import { setup } from '../../../../utils/setup'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 
-const paths = testDatastorePaths('bulk_reports')
-const DB_PATH = `${paths.root}/datastore.sqlite`
 let now = new Date(Date.now() - 60_000)
+const paths = withTestDatastore('bulk_reports', {
+  scope: 'each',
+  afterInit: async () => {
+    now = new Date(Date.now() - 60_000)
+    set_bulk_clock_for_tests({ now: () => now })
+    await seedInstanceSetup()
+  },
+  beforeCleanup: () => {
+    stop_bulk_scheduler()
+    set_bulk_transport_for_tests(null)
+    set_bulk_clock_for_tests(null)
+  }
+})
+const DB_PATH = paths.database
 
 const drainAll = async (): Promise<void> => {
   for (let index = 0; index < 8; index += 1) {
@@ -66,49 +76,37 @@ const operation = (reportsToKeep = 10) =>
 const seed = (withRows: boolean): void => {
   const db = new Database(DB_PATH)
   db.run(`
-    CREATE TABLE comptes_locataires (
+    CREATE TABLE comptes (
       id_locataire TEXT,
       id_client TEXT,
       montant_en_euros REAL,
-      email_client TEXT,
-      telephone_client TEXT
+      date_exigibilite TEXT,
+      date_extraction TEXT
+    )
+  `)
+  db.run(`
+    CREATE TABLE baux (
+      id_locataire TEXT,
+      id_client TEXT,
+      email_locataire TEXT,
+      telephone_locataire TEXT
     )
   `)
   if (withRows) {
     db.run(
-      `INSERT INTO comptes_locataires VALUES
-       ('LOC-OK', 'CLI-1', 40, 'ok@example.org', NULL),
-       ('LOC-NONE', 'CLI-2', 30, NULL, NULL)`
+      `INSERT INTO comptes VALUES
+       ('LOC-OK', 'CLI-1', 40, '2026-01-01', '2026-01-31'),
+       ('LOC-NONE', 'CLI-2', 30, '2026-01-01', '2026-01-31')`
+    )
+    db.run(
+      `INSERT INTO baux VALUES
+       ('LOC-OK', 'CLI-1', 'ok@example.org', NULL),
+       ('LOC-NONE', 'CLI-2', NULL, NULL)`
     )
     insert_contact_if_absent(db, 'ok@example.org', 'ok')
   }
   db.close()
 }
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  now = new Date(Date.now() - 60_000)
-  set_bulk_clock_for_tests({ now: () => now })
-  await rm(paths.root, { recursive: true, force: true })
-  await mkdir(paths.root, { recursive: true })
-  await setup()
-  await seedInstanceSetup()
-})
-
-afterEach(async () => {
-  stop_bulk_scheduler()
-  set_bulk_transport_for_tests(null)
-  set_bulk_clock_for_tests(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('bulk reports', () => {
   it('conserve un rapport vide terminal sans item', async () => {
@@ -163,7 +161,7 @@ describe('bulk reports', () => {
          id, bulk_operation_id, execution_id, item_id, source, mode,
          report_status, outcome, completed_at, run_at, payload
        )
-       SELECT 'item-' || n, ?, ?, 'LOC-' || n, 'comptes_locataires',
+       SELECT 'item-' || n, ?, ?, 'LOC-' || n, 'comptes',
               'apply_without_send', 'ok',
               json_object('code', 'applied', 'activity_id', n, 'created', json('true')),
               '2026-08-28T12:00:00Z', NULL,

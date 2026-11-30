@@ -15,7 +15,7 @@ import {
   desktopAgentMentionHandle
 } from '../../../shared/agent-identity'
 import { isRepaymentPlanEventType } from '../../../shared/repayment-case-file'
-import { openDatastore } from '../datastore-db'
+import { readDatastore } from '../datastore-db'
 import { send_telemetry } from '../send-telemetry'
 import { name } from '../setup-store'
 import { ActivitiesError, ActivityRowSchema, AUTHOR_RE, MENTION_RE, parse_mentions } from './schema'
@@ -167,11 +167,23 @@ const table_columns = (db: Database, table: string): Set<string> =>
 
 const resolve_client_from_lot = (db: Database, id_lot: string | null): string | null => {
   if (!id_lot) return null
-  const columns = table_columns(db, 'lots_locatifs')
-  if (!columns.has('id_lot') || !columns.has('id_client')) return null
+  const patrimoine = table_columns(db, 'patrimoine')
+  const baux = table_columns(db, 'baux')
+  if (
+    !patrimoine.has('id_lot') ||
+    !patrimoine.has('id_locataire') ||
+    !baux.has('id_locataire') ||
+    !baux.has('id_client')
+  ) {
+    return null
+  }
   const row = db
     .query<{ id_client: string | null }, [string]>(
-      'SELECT id_client FROM lots_locatifs WHERE id_lot = ? LIMIT 1'
+      `SELECT b.id_client
+       FROM patrimoine p
+       JOIN baux b ON b.id_locataire = p.id_locataire
+       WHERE p.id_lot = ?
+       LIMIT 1`
     )
     .get(id_lot)
   return row?.id_client ? String(row.id_client) : null
@@ -214,42 +226,50 @@ export const resolve_activity_facets = (
     }
   }
 
-  const columns = table_columns(db, 'lots_locatifs')
+  const columns = table_columns(db, 'baux')
   if (!columns.has('id_locataire')) {
     return { id_client: null, id_locataire: ref, id_lot: null }
   }
   const selected = ['id_lot', 'id_client'].filter((column) => columns.has(column))
-  const rows =
+  const row =
     selected.length === 0
-      ? []
+      ? null
       : db
           .query<Record<string, string | null>, [string]>(
             `SELECT ${selected.map((column) => `"${column}"`).join(', ')}
-             FROM lots_locatifs WHERE id_locataire = ?`
+             FROM baux WHERE id_locataire = ? LIMIT 1`
           )
-          .all(ref)
-  const lots = new Set(
-    rows
-      .map((row) => row['id_lot'])
-      .filter(Boolean)
-      .map(String)
-  )
-  const clients = new Set(
-    rows
-      .map((row) => row['id_client'])
-      .filter(Boolean)
-      .map(String)
-  )
+          .get(ref)
   return {
-    id_client: clients.size === 1 ? [...clients][0]! : null,
+    id_client: row?.['id_client'] ? String(row['id_client']) : null,
     id_locataire: ref,
-    id_lot: lots.size === 1 ? [...lots][0]! : null
+    id_lot: row?.['id_lot'] ? String(row['id_lot']) : null
   }
 }
 
-export const org_email_index = (
-  db: Database
-): { byEmail: Map<string, string>; byLogin: Map<string, string> } => {
+type OrgEmailIndex = { byEmail: Map<string, string>; byLogin: Map<string, string> }
+let orgEmailCache: { version: string; index: OrgEmailIndex } | null = null
+
+export const org_email_index = (db: Database): OrgEmailIndex => {
+  const filename = db.filename
+  if (filename && filename !== ':memory:' && !db.inTransaction) {
+    const { db: roDb, version } = readDatastore(filename)
+    if (orgEmailCache && orgEmailCache.version === version) return orgEmailCache.index
+    const byEmail = new Map<string, string>()
+    const byLogin = new Map<string, string>()
+    if (table_columns(roDb, 'users').has('email')) {
+      const rows = roDb.query<{ email: string }, []>('SELECT email FROM users').all()
+      for (const row of rows) {
+        const email = row.email.trim().toLowerCase()
+        if (!email) continue
+        byEmail.set(email, email)
+        byLogin.set(login_from_email(email), email)
+      }
+    }
+    const index = { byEmail, byLogin }
+    orgEmailCache = { version, index }
+    return index
+  }
   const byEmail = new Map<string, string>()
   const byLogin = new Map<string, string>()
   if (!table_columns(db, 'users').has('email')) return { byEmail, byLogin }
@@ -320,22 +340,14 @@ export const get_activity_with_db = (db: Database, id: number): Activity | null 
 }
 
 export const get_activity = (id: number): Activity | null => {
-  const db = openDatastore({ readonly: true })
-  try {
-    return get_activity_with_db(db, id)
-  } finally {
-    db.close()
-  }
+  const { db } = readDatastore()
+  return get_activity_with_db(db, id)
 }
 
 export const get_activity_by_idempotency_key = (key: string): Activity | null => {
-  const db = openDatastore({ readonly: true })
-  try {
-    const row = db
-      .query<ActivityDbRow, [string]>('SELECT * FROM activites WHERE idempotency_key = ? LIMIT 1')
-      .get(key)
-    return row ? row_to_activity(row) : null
-  } finally {
-    db.close()
-  }
+  const { db } = readDatastore()
+  const row = db
+    .query<ActivityDbRow, [string]>('SELECT * FROM activites WHERE idempotency_key = ? LIMIT 1')
+    .get(key)
+  return row ? row_to_activity(row) : null
 }

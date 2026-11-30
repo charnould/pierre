@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import {
   type BulkOperationQueryDefinition,
@@ -13,23 +12,12 @@ import {
 } from '../../../../utils/bulk/query'
 import type { LedgerColumnMeta } from '../../../../utils/ledger/schema'
 import { build_ledger_view_sql } from '../../../../utils/ledger/view'
-import { migrate_datastore } from '../../../../utils/migrations'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 
-const paths = testDatastorePaths('bulk_query_schema')
-
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await rm(paths.root, { recursive: true, force: true })
-  await mkdir(paths.root, { recursive: true })
-  await migrate_datastore(paths.database)
-  await seedInstanceSetup()
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
+withTestDatastore('bulk_query_schema', {
+  init: 'migrate',
+  afterInit: () => seedInstanceSetup()
 })
 
 const movementColumns = [
@@ -37,35 +25,48 @@ const movementColumns = [
   'id_client',
   'id_lot',
   'date_exigibilite',
-  'montant_en_euros',
-  'email_client',
-  'telephone_client',
-  'adresse'
+  'date_extraction',
+  'montant_en_euros'
 ]
 const movementColumnSet = new Set(movementColumns)
-const movementColumnMeta: LedgerColumnMeta[] = movementColumns.map((name) => ({
-  name,
-  type: name === 'montant_en_euros' ? 'REAL' : 'TEXT'
-}))
-const lotColumns = new Set([
+const bauxColumns = [
   'id_locataire',
+  'id_client',
   'id_lot',
-  'loyer_mensuel_en_euros',
+  'email_locataire',
+  'telephone_locataire',
   'debut_bail',
   'fin_bail'
-])
+]
+const bauxColumnSet = new Set(bauxColumns)
+const patrimoineColumns = [
+  'id_lot',
+  'id_locataire',
+  'adresse',
+  'loyer_mensuel_hors_charges_en_euros',
+  'charges_mensuelles_en_euros'
+]
+const patrimoineColumnSet = new Set(patrimoineColumns)
+
+const toMeta = (names: string[]): LedgerColumnMeta[] =>
+  names.map((name) => ({ name, type: 'TEXT' }))
 
 const base = (): BulkOperationQueryDefinition => emptyBulkOperationQueryDefinition()
 
 const database = (): Database => {
   const db = new Database(':memory:')
-  db.run(`CREATE TABLE comptes_locataires (
+  db.run(`CREATE TABLE comptes (
     id_locataire TEXT, id_client TEXT, id_lot TEXT, date_exigibilite TEXT,
-    montant_en_euros REAL, email_client TEXT, telephone_client TEXT, adresse TEXT
+    date_extraction TEXT, montant_en_euros REAL
   )`)
-  db.run(`CREATE TABLE lots_locatifs (
-    id_locataire TEXT, id_lot TEXT, loyer_mensuel_en_euros REAL,
+  db.run(`CREATE TABLE baux (
+    id_locataire TEXT, id_client TEXT, id_lot TEXT,
+    email_locataire TEXT, telephone_locataire TEXT,
     debut_bail TEXT, fin_bail TEXT
+  )`)
+  db.run(`CREATE TABLE patrimoine (
+    id_lot TEXT, id_locataire TEXT, adresse TEXT,
+    loyer_mensuel_hors_charges_en_euros REAL, charges_mensuelles_en_euros REAL
   )`)
   db.run('CREATE TABLE contacts (value TEXT PRIMARY KEY, status TEXT, checked_at TEXT)')
   db.run(`CREATE TABLE activites (
@@ -76,7 +77,10 @@ const database = (): Database => {
 }
 
 const run = (db: Database, definition: BulkOperationQueryDefinition) =>
-  execute_query(db, compile_query(definition, movementColumnSet, true, lotColumns, true))
+  execute_query(
+    db,
+    compile_query(definition, movementColumnSet, true, bauxColumnSet, patrimoineColumnSet, true)
+  )
 
 describe('BulkOperationQueryDefinitionSchema', () => {
   it('valide strictement les bornes', () => {
@@ -115,19 +119,33 @@ describe('BulkOperationQueryDefinitionSchema', () => {
 
 describe('compile_query', () => {
   it('encapsule exactement le builder SQL de la vue Impayés', () => {
-    const ledger = build_ledger_view_sql(movementColumnMeta, true, lotColumns, true)
-    const compiled = compile_query(base(), movementColumnSet, true, lotColumns)
+    const ledger = build_ledger_view_sql(
+      toMeta(movementColumns),
+      toMeta(bauxColumns),
+      toMeta(patrimoineColumns),
+      true
+    )
+    const compiled = compile_query(
+      base(),
+      movementColumnSet,
+      true,
+      bauxColumnSet,
+      patrimoineColumnSet
+    )
     expect(compiled.sql).toContain(`FROM (${ledger}) ledger`)
     expect(compiled.sql.replace(ledger, '')).not.toContain('LIMIT')
   })
 
   it('conserve solde positif, dernier mouvement, lot, coordonnées et ratio arrondi', () => {
     const db = database()
-    db.run(`INSERT INTO comptes_locataires VALUES
-      ('LOC-1', 'CLI-1', 'LOT-1', '2026-01-01', 300, 'old@example.org', '+33600000000', 'Ancienne'),
-      ('LOC-1', 'CLI-1', 'LOT-1', '2026-02-01', 155, 'new@example.org', '+33612345678', '1 rue Neuve'),
-      ('LOC-0', 'CLI-0', 'LOT-0', '2026-01-01', 0, NULL, NULL, NULL)`)
-    db.run(`INSERT INTO lots_locatifs VALUES ('LOC-1', 'LOT-1', 300, '2025-01-01', NULL)`)
+    db.run(`INSERT INTO comptes VALUES
+      ('LOC-1', 'CLI-1', 'LOT-1', '2026-01-01', '2026-02-28', 300),
+      ('LOC-1', 'CLI-1', 'LOT-1', '2026-02-01', '2026-02-28', 155),
+      ('LOC-0', 'CLI-0', 'LOT-0', '2026-01-01', '2026-02-28', 0)`)
+    db.run(`INSERT INTO baux VALUES
+      ('LOC-1', 'CLI-1', 'LOT-1', 'new@example.org', '+33612345678', '2025-01-01', NULL)`)
+    db.run(`INSERT INTO patrimoine VALUES
+      ('LOT-1', 'LOC-1', '1 rue Neuve', 250, 50)`)
     db.run(`INSERT INTO contacts VALUES
       ('new@example.org', 'ok', ''), ('+33612345678', 'rcs_compatible', '')`)
 
@@ -138,8 +156,8 @@ describe('compile_query', () => {
         solde_locataire: 455,
         ratio_dette_loyer: 1.5,
         id_client: 'CLI-1',
-        email_client: 'new@example.org',
-        telephone_client: '+33612345678',
+        email_locataire: 'new@example.org',
+        telephone_locataire: '+33612345678',
         adresse: '1 rue Neuve',
         email_status: 'ok',
         telephone_status: 'rcs_compatible'
@@ -150,12 +168,12 @@ describe('compile_query', () => {
 
   it('applique les deux ranges inclusivement et exclut un ratio NULL quand actif', () => {
     const db = database()
-    db.run(`INSERT INTO comptes_locataires VALUES
-      ('MIN', 'C1', 'L1', '2026-01-01', 100, NULL, NULL, NULL),
-      ('MAX', 'C2', 'L2', '2026-01-01', 200, NULL, NULL, NULL),
-      ('NULL-RATIO', 'C3', 'L3', '2026-01-01', 150, NULL, NULL, NULL)`)
-    db.run(`INSERT INTO lots_locatifs VALUES
-      ('MIN', 'L1', 100, NULL, NULL), ('MAX', 'L2', 100, NULL, NULL)`)
+    db.run(`INSERT INTO comptes VALUES
+      ('MIN', 'C1', 'L1', '2026-01-01', '2026-01-31', 100),
+      ('MAX', 'C2', 'L2', '2026-01-01', '2026-01-31', 200),
+      ('NULL-RATIO', 'C3', 'L3', '2026-01-01', '2026-01-31', 150)`)
+    db.run(`INSERT INTO patrimoine VALUES
+      ('L1', 'MIN', NULL, 80, 20), ('L2', 'MAX', NULL, 100, 0)`)
 
     expect(
       run(db, {
@@ -170,10 +188,7 @@ describe('compile_query', () => {
   it('applique requiredTags en ALL et excludedTags en NONE sur le dernier snapshot', () => {
     const db = database()
     for (const id of ['ALL', 'OLD', 'NONE']) {
-      db.run(
-        `INSERT INTO comptes_locataires VALUES (?, ?, NULL, '2026-01-01', 100, NULL, NULL, NULL)`,
-        [id, id]
-      )
+      db.run(`INSERT INTO comptes VALUES (?, ?, NULL, '2026-01-01', '2026-01-31', 100)`, [id, id])
     }
     db.run(`INSERT INTO activites
       (id, id_locataire, type, date_creation, contenu, rattachement) VALUES
@@ -200,8 +215,8 @@ describe('compile_query', () => {
     db.run(`WITH RECURSIVE ids(n) AS (
       SELECT 1 UNION ALL SELECT n + 1 FROM ids WHERE n < 2005
     )
-    INSERT INTO comptes_locataires
-    SELECT 'LOC-' || n, 'CLI-' || n, NULL, '2026-01-01', 1, NULL, NULL, NULL FROM ids`)
+    INSERT INTO comptes
+    SELECT 'LOC-' || n, 'CLI-' || n, NULL, '2026-01-01', '2026-01-31', 1 FROM ids`)
     expect(run(db, base())).toHaveLength(2005)
     db.close()
   })
