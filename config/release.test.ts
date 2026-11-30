@@ -21,11 +21,12 @@ appendFileSync(logPath, args.join(' ') + '\\n')
 
 if (args[0] !== 'release') process.exit(2)
 if (args[1] === 'view') {
-  if (!state.release) {
+  const release = state.releases ? state.releases[args[2]] : state.release
+  if (!release) {
     console.error('release not found')
     process.exit(1)
   }
-  console.log(JSON.stringify(state.release))
+  console.log(JSON.stringify(release))
   process.exit(0)
 }
 if (args[1] === 'create') {
@@ -343,5 +344,98 @@ describe('release reconciliation', () => {
     )
     expect(promoted.exitCode).toBe(1)
     expect(promoted.stderr).toContain('attestation mismatch')
+  })
+
+  it('reuses the previous stable microVM when server/microvm is unchanged', async () => {
+    const repo = await repository()
+    const first = await must(['git', 'rev-list', '--max-parents=0', 'HEAD'], repo.root)
+    await must(['git', 'tag', 'server-1.0.0', first], repo.root)
+    await writeFile(
+      repo.state,
+      JSON.stringify({
+        releases: {
+          'server-1.0.0': {
+            assets: [{ digest: 'sha256:abc123', name: 'pierre-linux-amd64.smolmachine' }],
+            body: '',
+            isDraft: false,
+            isPrerelease: false,
+            name: 'server-1.0.0'
+          }
+        }
+      })
+    )
+    const result = await run(
+      ['bun', RELEASE_SCRIPT, 'prepare', 'server'],
+      repo.root,
+      releaseEnv(repo)
+    )
+    expect(result.exitCode).toBe(0)
+    const out = await readFile(repo.output, 'utf8')
+    expect(out).toContain('microvm_reuse_tag=server-1.0.0\n')
+    expect(out).toContain('microvm_reuse_digest=sha256:abc123\n')
+  })
+
+  it('rebuilds the microVM when server/microvm changed since the previous tag', async () => {
+    const repo = await repository()
+    const first = await must(['git', 'rev-list', '--max-parents=0', 'HEAD'], repo.root)
+    await must(['git', 'tag', 'server-1.0.0', first], repo.root)
+    await mkdir(join(repo.root, 'server/microvm'), { recursive: true })
+    await writeFile(join(repo.root, 'server/microvm/versions.json'), '{}\n')
+    await writeServerVersion(repo.root, '1.2.0')
+    await must(['git', 'add', '.'], repo.root)
+    await must(['git', 'commit', '-m', 'update microvm and bump'], repo.root)
+    await writeFile(
+      repo.state,
+      JSON.stringify({
+        releases: {
+          'server-1.0.0': {
+            assets: [{ digest: 'sha256:abc123', name: 'pierre-linux-amd64.smolmachine' }],
+            body: '',
+            isDraft: false,
+            isPrerelease: false,
+            name: 'server-1.0.0'
+          }
+        }
+      })
+    )
+    const result = await run(
+      ['bun', RELEASE_SCRIPT, 'prepare', 'server'],
+      repo.root,
+      releaseEnv(repo)
+    )
+    expect(result.exitCode).toBe(0)
+    const out = await readFile(repo.output, 'utf8')
+    expect(out).toContain('microvm_reuse_tag=\n')
+    expect(out).toContain('microvm_reuse_digest=\n')
+    expect(await readFile(repo.log, 'utf8')).not.toContain('release view server-1.0.0')
+  })
+
+  it('does not reuse a microVM from a previous draft release', async () => {
+    const repo = await repository()
+    const first = await must(['git', 'rev-list', '--max-parents=0', 'HEAD'], repo.root)
+    await must(['git', 'tag', 'server-1.0.0', first], repo.root)
+    await writeFile(
+      repo.state,
+      JSON.stringify({
+        releases: {
+          'server-1.0.0': {
+            assets: [{ digest: 'sha256:abc123', name: 'pierre-linux-amd64.smolmachine' }],
+            body: '',
+            isDraft: true,
+            isPrerelease: false,
+            name: 'server-1.0.0'
+          }
+        }
+      })
+    )
+    const result = await run(
+      ['bun', RELEASE_SCRIPT, 'prepare', 'server'],
+      repo.root,
+      releaseEnv(repo)
+    )
+    expect(result.exitCode).toBe(0)
+    const out = await readFile(repo.output, 'utf8')
+    expect(out).toContain('microvm_reuse_tag=\n')
+    expect(out).toContain('microvm_reuse_digest=\n')
   })
 })

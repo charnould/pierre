@@ -238,6 +238,20 @@ async function currentVersion(policy: ReleasePolicy): Promise<string> {
   return version
 }
 
+function reusableMicrovm(previous: string, ref: string): { digest: string; tag: string } | null {
+  if (previous === '0.0.0') return null
+  const tag = `server-${previous}`
+  if (command(['git', 'diff', '--quiet', tag, ref, '--', 'server/microvm']).exitCode !== 0) {
+    return null
+  }
+  const release = releaseInfo(tag)
+  if (!release || release.isDraft || release.isPrerelease) return null
+  const digest = release.assets.find(
+    (asset) => asset.name === 'pierre-linux-amd64.smolmachine'
+  )?.digest
+  return digest?.startsWith('sha256:') ? { digest, tag } : null
+}
+
 async function prepare(product: Product) {
   const policy = POLICIES[product]
   const version = await currentVersion(policy)
@@ -285,13 +299,17 @@ async function prepare(product: Product) {
   const release = releaseInfo(tag)
   const expectedAssets = policy.assets(version).sort()
   const expectedTitle = policy.title(tag)
-  if (release && !release.isDraft) {
+  const publish = !(release && !release.isDraft)
+  if (!publish) {
     if (!tagRef) throw new Error(`${tag} has a public release but no git tag`)
     if (release.isPrerelease) throw new Error(`${tag} is unexpectedly a prerelease`)
     assertRelease(release, expectedAssets, expectedTitle)
-    output('publish', 'false')
-  } else {
-    output('publish', 'true')
+  }
+  output('publish', publish ? 'true' : 'false')
+  if (product === 'server') {
+    const reuse = publish ? reusableMicrovm(previous, ref) : null
+    output('microvm_reuse_tag', reuse?.tag ?? '')
+    output('microvm_reuse_digest', reuse?.digest ?? '')
   }
   output('previous', previous)
   output('ref', ref)

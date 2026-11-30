@@ -29,6 +29,8 @@ jobs:
     if: github.event_name == 'push' || inputs.action == 'stage'
     runs-on: ubuntu-24.04
     outputs:
+      microvm_reuse_digest: ${{ steps.release.outputs.microvm_reuse_digest }}
+      microvm_reuse_tag: ${{ steps.release.outputs.microvm_reuse_tag }}
       publish: ${{ steps.release.outputs.publish }}
       ref: ${{ steps.release.outputs.ref }}
       tag: ${{ steps.release.outputs.tag }}
@@ -79,7 +81,7 @@ jobs:
   build-microvm:
     name: Build microVM (linux-amd64)
     needs: prepare
-    if: needs.prepare.outputs.publish == 'true'
+    if: needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.microvm_reuse_tag == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -102,7 +104,12 @@ jobs:
   stage:
     name: Stage draft release
     needs: [prepare, build-server, build-microvm]
-    if: needs.prepare.outputs.publish == 'true'
+    if: >-
+      !cancelled() &&
+      needs.prepare.outputs.publish == 'true' &&
+      needs.build-server.result == 'success' &&
+      (needs.build-microvm.result == 'success' ||
+        (needs.build-microvm.result == 'skipped' && needs.prepare.outputs.microvm_reuse_tag != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -124,6 +131,18 @@ jobs:
           pattern: server-*
           path: release-assets
           merge-multiple: true
+
+      - name: Reuse verified microVM
+        if: needs.prepare.outputs.microvm_reuse_tag != ''
+        env:
+          MICROVM_DIGEST: ${{ needs.prepare.outputs.microvm_reuse_digest }}
+          MICROVM_TAG: ${{ needs.prepare.outputs.microvm_reuse_tag }}
+        run: |
+          gh release download "$MICROVM_TAG" \
+            --pattern pierre-linux-amd64.smolmachine \
+            --dir release-assets
+          ACTUAL="sha256:$(sha256sum release-assets/pierre-linux-amd64.smolmachine | awk '{print $1}')"
+          test "$ACTUAL" = "$MICROVM_DIGEST"
 
       - name: Verify assembled bundle
         run: |
