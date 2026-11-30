@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
+import { rm } from 'node:fs/promises'
 
 import {
   CORE_DATA_CONTRACT,
@@ -9,32 +9,13 @@ import {
   get_datastore_tables
 } from '../../../utils/datastore-tables'
 import { import_rows } from '../../../utils/knowledge/sqlite-table-import'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
-import { setup } from '../../../utils/setup'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('datastore_tables')
-const DATASTORE_SQLITE = `${paths.root}/datastore.sqlite`
+const paths = withTestDatastore('datastore_tables', { scope: 'each' })
+const DATASTORE_SQLITE = paths.database
 
 const all_missing = (): DatastoreTableStatus[] =>
   [...DATASTORE_TABLES].sort((a, b) => a.localeCompare(b)).map((name) => ({ name, exists: false }))
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  await mkdir(paths.root, { recursive: true })
-  await setup()
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('get_datastore_tables', () => {
   it('exposes the canonical Core Data contract in business order', () => {
@@ -42,9 +23,19 @@ describe('get_datastore_tables', () => {
       CORE_DATA_CONTRACT.map(({ table, filename, label }) => ({ table, filename, label }))
     ).toEqual([
       {
-        table: 'lots_locatifs',
-        filename: 'core.lots_locatifs.csv',
-        label: 'Patrimoine locatif et occupation courante'
+        table: 'patrimoine',
+        filename: 'core.patrimoine.csv',
+        label: 'Patrimoine physique en gestion et pointeur occupant'
+      },
+      {
+        table: 'baux',
+        filename: 'core.baux.csv',
+        label: 'Baux et dossiers locataires'
+      },
+      {
+        table: 'comptes',
+        filename: 'core.comptes.csv',
+        label: 'Écritures comptables des comptes locataires'
       },
       {
         table: 'reclamations',
@@ -52,19 +43,14 @@ describe('get_datastore_tables', () => {
         label: 'Réclamations, demandes et relation client'
       },
       {
-        table: 'comptes_locataires',
-        filename: 'core.comptes_locataires.csv',
-        label: 'Écritures comptables des locataires'
+        table: 'candidatures',
+        filename: 'core.candidatures.csv',
+        label: 'Candidatures et propositions de logement'
       },
       {
         table: 'travaux',
         filename: 'core.travaux.csv',
-        label: 'Bons de travaux et interventions'
-      },
-      {
-        table: 'candidats',
-        filename: 'core.candidats.csv',
-        label: 'Candidats à l’attribution'
+        label: 'Bons de commande de travaux et diagnostics'
       }
     ])
   })
@@ -90,7 +76,7 @@ describe('get_datastore_tables', () => {
       await import_rows(db, 'reclamations', [
         { id_reclamation: 'REQ-1', id_locataire: 'LOC-A', id_lot: 'LOT-1' }
       ])
-      await import_rows(db, 'comptes_locataires', [
+      await import_rows(db, 'comptes', [
         {
           id_locataire: 'LOC-A',
           id_client: 'CLI-A',
@@ -104,14 +90,15 @@ describe('get_datastore_tables', () => {
     const result = get_datastore_tables()
 
     expect(result.tables.map((t) => t.name)).toEqual([
-      'comptes_locataires',
+      'comptes',
       'reclamations',
-      'candidats',
-      'lots_locatifs',
+      'baux',
+      'candidatures',
+      'patrimoine',
       'travaux'
     ])
     expect(result.tables.filter((t) => t.exists).map((t) => t.name)).toEqual([
-      'comptes_locataires',
+      'comptes',
       'reclamations'
     ])
   })

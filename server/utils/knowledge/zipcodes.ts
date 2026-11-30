@@ -3,13 +3,20 @@ import { join } from 'node:path'
 
 import { type CsvRecord, CsvRecordParser } from '../../../shared/csv'
 import { normalize_knowledge_name } from '../../../shared/knowledge'
-import { validateZipcodeRow, type ZipcodeColumn, ZIPCODES_COLUMNS } from '../../../shared/zipcodes'
+import {
+  type CommuneColumn,
+  COMMUNES_COLUMNS,
+  validateZipcodeRow,
+  type ZipcodeColumn,
+  ZIPCODES_COLUMNS
+} from '../../../shared/zipcodes'
 import { SERVER_ROOT } from '../paths'
 
-/** Stable table name exposed in knowledge and datastore databases. */
-export const COMMUNES_PAR_CODE_POSTAL_TABLE = 'communes_par_code_postal'
+/** Stable geographic reference table exposed in knowledge and datastore databases. */
+export const COMMUNES_TABLE = 'communes'
 
 export type ZipcodeRow = Record<ZipcodeColumn, string | null>
+type CommuneRow = Record<CommuneColumn, string | null>
 
 export const ZIPCODES_CSV_PATH = join(
   SERVER_ROOT,
@@ -19,11 +26,39 @@ export const ZIPCODES_CSV_PATH = join(
   'zipcodes.csv'
 )
 
-/** Identifier columns whose leading zeros or letters are significant. */
-const KEEP_AS_TEXT_COLUMNS = new Set(['code_postal', 'code_insee', 'code_departement'])
+/**
+ * Mother communes for Paris, Lyon and Marseille, synthesized from their first
+ * arrondissement so Core Data HLM exports using either arrondissement or mother
+ * INSEE codes resolve uniformly.
+ */
+const PLM_MOTHER_COMMUNES: ReadonlyArray<{
+  code_insee: string
+  nom_commune: string
+  sample_arrondissement: string
+}> = [
+  { code_insee: '75056', nom_commune: 'Paris', sample_arrondissement: '75101' },
+  { code_insee: '69123', nom_commune: 'Lyon', sample_arrondissement: '69381' },
+  { code_insee: '13055', nom_commune: 'Marseille', sample_arrondissement: '13201' }
+]
 
-export const is_keep_as_text_column = (column_key: string): boolean =>
-  KEEP_AS_TEXT_COLUMNS.has(normalize_knowledge_name(column_key))
+/** Exact identifier columns whose leading zeros or letters are significant. */
+const KEEP_AS_TEXT_COLUMNS = new Set([
+  'code_postal',
+  'code_insee',
+  'code_departement',
+  'siren_prestataire',
+  'numero_allocataire_caf',
+  'numero_demande_sne'
+])
+
+export const is_keep_as_text_column = (column_key: string): boolean => {
+  const normalized = normalize_knowledge_name(column_key)
+  return (
+    normalized.startsWith('id_') ||
+    normalized.startsWith('ids_') ||
+    KEEP_AS_TEXT_COLUMNS.has(normalized)
+  )
+}
 
 export const is_code_postal_column = (column_key: string): boolean =>
   normalize_knowledge_name(column_key) === 'code_postal'
@@ -147,18 +182,16 @@ const create_staging_table = (db: Database, table: string): void => {
   db.run(`DROP TABLE IF EXISTS "${table}"`)
   db.run(
     `CREATE TABLE "${table}" (
-      code_postal TEXT NOT NULL,
-      code_insee TEXT NOT NULL,
+      code_insee TEXT PRIMARY KEY NOT NULL,
       nom_commune TEXT NOT NULL,
       nom_epci TEXT,
-      nom_departement TEXT NOT NULL,
       code_departement TEXT NOT NULL,
+      nom_departement TEXT NOT NULL,
       nom_region TEXT NOT NULL,
       zonage_abc TEXT,
       zonage_123 TEXT,
       est_zone_tendue TEXT,
-      est_frr_zrr TEXT,
-      UNIQUE(code_postal, code_insee)
+      est_frr_zrr TEXT
     )`
   )
 }
@@ -166,31 +199,32 @@ const create_staging_table = (db: Database, table: string): void => {
 const import_queues = new WeakMap<Database, Promise<void>>()
 
 /**
- * Atomically replaces the postal-code reference table from the versioned CSV.
- * Parsing and inserts are streaming; a malformed or duplicate source leaves the
- * previously published table untouched. Imports sharing one connection are
- * serialized because bun:sqlite transactions and DDL are synchronous per connection.
+ * Atomically replaces the `communes` reference table (keyed by `code_insee`) from the
+ * versioned CSV, deduplicating multi-postal-code communes and synthesizing PLM mother
+ * communes (`75056`, `69123`, `13055`).
  */
-const import_communes_par_code_postal_table_unqueued = async (
+const import_communes_table_unqueued = async (
   db: Database,
   source_path = ZIPCODES_CSV_PATH
 ): Promise<number> => {
-  const staging = `${COMMUNES_PAR_CODE_POSTAL_TABLE}__import_${Bun.randomUUIDv7().replaceAll('-', '')}`
+  const staging = `${COMMUNES_TABLE}__import_${Bun.randomUUIDv7().replaceAll('-', '')}`
   create_staging_table(db, staging)
   const insert = db.prepare(
-    `INSERT INTO "${staging}" (${ZIPCODES_COLUMNS.map((column) => `"${column}"`).join(', ')})
-     VALUES (${ZIPCODES_COLUMNS.map(() => '?').join(', ')})`
+    `INSERT INTO "${staging}" (${COMMUNES_COLUMNS.map((column) => `"${column}"`).join(', ')})
+     VALUES (${COMMUNES_COLUMNS.map(() => '?').join(', ')})`
   )
   const parser = new CsvRecordParser()
   const decoder = new TextDecoder('utf-8', { fatal: true })
-  const seen = new Set<string>()
-  const pending_rows: ZipcodeRow[] = []
+  const seenPairs = new Set<string>()
+  const seenInsee = new Set<string>()
+  const plmSamples = new Map<string, CommuneRow>()
+  const pending_rows: CommuneRow[] = []
   let header_seen = false
   let count = 0
 
   const flush = db.transaction(() => {
     for (const row of pending_rows) {
-      insert.run(...ZIPCODES_COLUMNS.map((column) => row[column]))
+      insert.run(...COMMUNES_COLUMNS.map((column) => row[column]))
     }
     pending_rows.length = 0
   })
@@ -202,8 +236,26 @@ const import_communes_par_code_postal_table_unqueued = async (
         header_seen = true
         continue
       }
-      const row = validate_record(record, seen)
-      pending_rows.push(row)
+      const row = validate_record(record, seenPairs)
+      const codeInsee = row.code_insee!
+      if (seenInsee.has(codeInsee)) continue
+      seenInsee.add(codeInsee)
+      const commune: CommuneRow = {
+        code_insee: codeInsee,
+        nom_commune: row.nom_commune,
+        nom_epci: row.nom_epci,
+        code_departement: row.code_departement,
+        nom_departement: row.nom_departement,
+        nom_region: row.nom_region,
+        zonage_abc: row.zonage_abc,
+        zonage_123: row.zonage_123,
+        est_zone_tendue: row.est_zone_tendue,
+        est_frr_zrr: row.est_frr_zrr
+      }
+      if (PLM_MOTHER_COMMUNES.some((plm) => plm.sample_arrondissement === codeInsee)) {
+        plmSamples.set(codeInsee, commune)
+      }
+      pending_rows.push(commune)
       count++
       if (pending_rows.length === 1000) flush.immediate()
     }
@@ -220,15 +272,24 @@ const import_communes_par_code_postal_table_unqueued = async (
     consume(parser.finish())
     if (!header_seen) throw new Error('zipcodes CSV is empty')
     if (count === 0) throw new Error('zipcodes CSV has no data rows')
+
+    for (const plm of PLM_MOTHER_COMMUNES) {
+      if (seenInsee.has(plm.code_insee)) continue
+      const sample = plmSamples.get(plm.sample_arrondissement)
+      if (!sample) continue
+      seenInsee.add(plm.code_insee)
+      pending_rows.push({
+        ...sample,
+        code_insee: plm.code_insee,
+        nom_commune: plm.nom_commune
+      })
+      count++
+    }
     if (pending_rows.length > 0) flush.immediate()
 
     db.transaction(() => {
-      db.run(`DROP TABLE IF EXISTS "${COMMUNES_PAR_CODE_POSTAL_TABLE}"`)
-      db.run(`ALTER TABLE "${staging}" RENAME TO "${COMMUNES_PAR_CODE_POSTAL_TABLE}"`)
-      db.run(
-        `CREATE INDEX idx_communes_par_code_postal_code_postal
-         ON "${COMMUNES_PAR_CODE_POSTAL_TABLE}"(code_postal)`
-      )
+      db.run(`DROP TABLE IF EXISTS "${COMMUNES_TABLE}"`)
+      db.run(`ALTER TABLE "${staging}" RENAME TO "${COMMUNES_TABLE}"`)
     }).immediate()
   } catch (error) {
     db.transaction(() => {
@@ -240,14 +301,14 @@ const import_communes_par_code_postal_table_unqueued = async (
   return count
 }
 
-export const import_communes_par_code_postal_table = (
+export const import_communes_table = (
   db: Database,
   source_path = ZIPCODES_CSV_PATH
 ): Promise<number> => {
   const previous = import_queues.get(db) ?? Promise.resolve()
   const current = previous
     .catch(() => {})
-    .then(() => import_communes_par_code_postal_table_unqueued(db, source_path))
+    .then(() => import_communes_table_unqueued(db, source_path))
   const settled = current.then(
     () => {},
     () => {}

@@ -1,10 +1,7 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { import_rows } from '../../../utils/knowledge/sqlite-table-import'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
-import { setup } from '../../../utils/setup'
 import { writeSetup } from '../../../utils/setup-store'
 import {
   DEFAULT_TICKETS_SORT,
@@ -14,10 +11,14 @@ import {
   TicketsQueryError,
   TicketsSchemaError
 } from '../../../utils/tickets-query'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 
-const paths = testDatastorePaths('tickets_query')
-const DATASTORE_SQLITE = `${paths.root}/datastore.sqlite`
+const paths = withTestDatastore('tickets_query', {
+  scope: 'each',
+  afterInit: () => seedInstanceSetup()
+})
+const DATASTORE_SQLITE = paths.database
 
 export const FIXTURE_ROWS = [
   {
@@ -108,26 +109,7 @@ const insert_ticket_tags = (idReclamation: string, tags: string[], dateCreation:
   }
 }
 
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
-
 describe('list_tickets', () => {
-  beforeEach(async () => {
-    await mkdir(paths.root, { recursive: true })
-    await setup()
-    await seedInstanceSetup()
-  })
-
   it('returns empty list when tickets table is missing', () => {
     new Database(DATASTORE_SQLITE).close()
     const result = list_tickets({ ...TicketsPaginationQuery.parse({}), filters: {} })
@@ -326,24 +308,22 @@ describe('list_tickets', () => {
     await seed_tickets()
     const db = new Database(DATASTORE_SQLITE)
     db.run(
-      `CREATE TABLE lots_locatifs (
-         id_lot TEXT, adresse TEXT, code_postal TEXT
+      `CREATE TABLE patrimoine (
+         id_lot TEXT PRIMARY KEY, adresse TEXT, code_postal TEXT, code_insee TEXT
        )`
     )
     db.run(
-      `INSERT INTO lots_locatifs (id_lot, adresse, code_postal) VALUES
-         ('LOT-1', '20, rue des Pyramides', '21000'),
-         ('LOT-1', 'ancienne adresse', '75001')`
+      `INSERT INTO patrimoine (id_lot, adresse, code_postal, code_insee) VALUES
+         ('LOT-1', '20, rue des Pyramides', '21000', '21231')`
     )
     db.run(
-      `CREATE TABLE communes_par_code_postal (
-         code_postal TEXT, nom_commune TEXT
+      `CREATE TABLE communes (
+         code_insee TEXT PRIMARY KEY, nom_commune TEXT
        )`
     )
     db.run(
-      `INSERT INTO communes_par_code_postal (code_postal, nom_commune) VALUES
-         ('21000', 'Dijon'),
-         ('21000', 'Ahuy')`
+      `INSERT INTO communes (code_insee, nom_commune) VALUES
+         ('21231', 'Dijon')`
     )
     db.close()
 
@@ -353,7 +333,7 @@ describe('list_tickets', () => {
     expect(lot1).toMatchObject({
       pierre_adresse: '20, rue des Pyramides',
       pierre_code_postal: '21000',
-      pierre_ville: 'Ahuy'
+      pierre_ville: 'Dijon'
     })
     expect(missing).toMatchObject({
       pierre_adresse: '',
@@ -395,10 +375,6 @@ describe('list_tickets', () => {
 })
 
 describe('get_ticket_column_facets', () => {
-  beforeEach(async () => {
-    await mkdir(paths.root, { recursive: true })
-  })
-
   it('returns distinct motif values from full table', async () => {
     await seed_tickets()
     const result = get_ticket_column_facets({ column: 'motif' })
@@ -471,20 +447,13 @@ describe('get_ticket_column_facets', () => {
 })
 
 describe('TicketsPaginationQuery validation', () => {
-  it('rejects limit=0', () => {
-    expect(TicketsPaginationQuery.safeParse({ limit: 0 }).success).toBe(false)
-  })
-
-  it('rejects limit=1001', () => {
-    expect(TicketsPaginationQuery.safeParse({ limit: 1001 }).success).toBe(false)
-  })
-
-  it('accepts limit=378', () => {
-    expect(TicketsPaginationQuery.safeParse({ limit: 378 }).success).toBe(true)
-  })
-
-  it('rejects negative offset', () => {
-    expect(TicketsPaginationQuery.safeParse({ offset: -1 }).success).toBe(false)
+  it.each<[string, Record<string, unknown>, boolean]>([
+    ['rejects limit=0', { limit: 0 }, false],
+    ['rejects limit=1001', { limit: 1001 }, false],
+    ['accepts limit=378', { limit: 378 }, true],
+    ['rejects negative offset', { offset: -1 }, false]
+  ])('%s', (_label, input, expected) => {
+    expect(TicketsPaginationQuery.safeParse(input).success).toBe(expected)
   })
 
   it('applies pagination defaults when params are omitted', () => {

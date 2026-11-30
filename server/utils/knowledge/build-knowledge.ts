@@ -5,7 +5,7 @@ import { openDatastore } from '../datastore-db'
 import { ensure_datastore_ledger_indexes } from '../datastore-indexes'
 import { DATASTORE_TABLES } from '../datastore-tables'
 import { type DataRow, import_rows } from './sqlite-table-import'
-import { COMMUNES_PAR_CODE_POSTAL_TABLE, import_communes_par_code_postal_table } from './zipcodes'
+import { COMMUNES_TABLE, import_communes_table } from './zipcodes'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -148,19 +148,18 @@ const build_readme = (
   schema['tables'] = tables.map(({ name }) => {
     const rows = db.query<{ n: number }, []>(`SELECT COUNT(*) as n FROM "${name}"`).get()!.n
 
-    if (name === COMMUNES_PAR_CODE_POSTAL_TABLE) {
+    if (name === COMMUNES_TABLE) {
       return {
         name,
         description:
-          'Référentiel géographique français. Un code postal peut correspondre à plusieurs communes.',
+          'Référentiel géographique français indexé par code INSEE (arrondissements PLM et communes mères 75056, 69123, 13055 inclus).',
         rows,
         columns: [
-          { name: 'code_postal', type: 'TEXT', not_null: true, indexed: true },
-          { name: 'code_insee', type: 'TEXT', not_null: true },
+          { name: 'code_insee', type: 'TEXT', not_null: true, indexed: true },
           { name: 'nom_commune', type: 'TEXT', not_null: true },
           { name: 'nom_epci', type: 'TEXT', not_null: false },
-          { name: 'nom_departement', type: 'TEXT', not_null: true },
           { name: 'code_departement', type: 'TEXT', not_null: true },
+          { name: 'nom_departement', type: 'TEXT', not_null: true },
           { name: 'nom_region', type: 'TEXT', not_null: true },
           { name: 'zonage_abc', type: 'TEXT', not_null: false },
           { name: 'zonage_123', type: 'TEXT', not_null: false },
@@ -250,14 +249,14 @@ export const ensurePostalReference = async (): Promise<void> => {
       .query<{ n: number }, [string]>(
         `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?`
       )
-      .get(COMMUNES_PAR_CODE_POSTAL_TABLE)?.n
+      .get(COMMUNES_TABLE)?.n
     if (present === 1) {
       const rows = db
-        .query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM "${COMMUNES_PAR_CODE_POSTAL_TABLE}"`)
+        .query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM "${COMMUNES_TABLE}"`)
         .get()?.n
       if (rows) return
     }
-    await import_communes_par_code_postal_table(db)
+    await import_communes_table(db)
   } finally {
     db.close()
   }

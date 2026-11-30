@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { emptyBulkOperationDefinition } from '../../../../../shared/bulk-operations'
 import { get_activity_by_idempotency_key } from '../../../../utils/activities/rows'
@@ -25,57 +24,49 @@ import {
   set_delivery_status_hook_for_tests,
   update_status
 } from '../../../../utils/delivery-status'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
+import { setDatastoreRoot } from '../../../../utils/paths'
 import { emptyProviders, writeProviders } from '../../../../utils/providers'
 import { TELEMETRY_URL } from '../../../../utils/send-telemetry'
-import { setup } from '../../../../utils/setup'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 
-const paths = testDatastorePaths('bulk_operations_send')
 const ORIGINAL_FETCH = globalThis.fetch
 let now = new Date()
 
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  globalThis.fetch = ORIGINAL_FETCH
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  now = new Date(Date.now() + 60_000)
-  set_bulk_clock_for_tests({ now: () => now })
-  await mkdir(paths.root, { recursive: true })
-  await setup()
-  await seedInstanceSetup()
-  await writeProviders(emptyProviders())
-  const db = new Database(`${paths.root}/datastore.sqlite`)
-  db.run(`
-    CREATE TABLE comptes_locataires (
-      id_locataire TEXT, id_client TEXT, montant_en_euros REAL,
-      nom_locataire TEXT, email_client TEXT, telephone_client TEXT
-    )
-  `)
-  db.run(
-    `INSERT INTO comptes_locataires VALUES
-      ('LOC-1', 'CLI-1', 40, 'Ada', 'ada@example.org', '+33612345678')`
-  )
-  insert_contact_if_absent(db, 'ada@example.org', 'ok')
-  insert_contact_if_absent(db, '+33612345678', 'rcs_compatible')
-  db.close()
-})
-
-afterEach(async () => {
-  stop_bulk_scheduler()
-  set_delivery_status_hook_for_tests(null)
-  set_bulk_transaction_hook_for_tests(null)
-  set_bulk_transport_for_tests(null)
-  set_bulk_clock_for_tests(null)
-  globalThis.fetch = ORIGINAL_FETCH
-  await rm(paths.root, { recursive: true, force: true })
+const paths = withTestDatastore('bulk_operations_send', {
+  scope: 'each',
+  afterInit: async (p) => {
+    now = new Date(Date.now() + 60_000)
+    set_bulk_clock_for_tests({ now: () => now })
+    await seedInstanceSetup()
+    await writeProviders(emptyProviders())
+    const db = new Database(p.database)
+    db.run(`
+      CREATE TABLE comptes (
+        id_locataire TEXT, id_client TEXT, montant_en_euros REAL,
+        date_exigibilite TEXT, date_extraction TEXT
+      )
+    `)
+    db.run(`
+      CREATE TABLE baux (
+        id_locataire TEXT, id_client TEXT, nom_locataire TEXT,
+        email_locataire TEXT, telephone_locataire TEXT
+      )
+    `)
+    db.run(`INSERT INTO comptes VALUES ('LOC-1', 'CLI-1', 40, '2026-01-01', '2026-01-31')`)
+    db.run(`INSERT INTO baux VALUES ('LOC-1', 'CLI-1', 'Ada', 'ada@example.org', '+33612345678')`)
+    insert_contact_if_absent(db, 'ada@example.org', 'ok')
+    insert_contact_if_absent(db, '+33612345678', 'rcs_compatible')
+    db.close()
+  },
+  beforeCleanup: () => {
+    stop_bulk_scheduler()
+    set_delivery_status_hook_for_tests(null)
+    set_bulk_transaction_hook_for_tests(null)
+    set_bulk_transport_for_tests(null)
+    set_bulk_clock_for_tests(null)
+    globalThis.fetch = ORIGINAL_FETCH
+  }
 })
 
 describe('bulk execution', () => {

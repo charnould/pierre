@@ -37,9 +37,11 @@ describe('create_activity', () => {
     await seed_users(ALICE, JEAN, BOB, CLAIRE)
     const db = new Database(DATASTORE_PATH)
     db.run('CREATE TABLE reclamations (id_reclamation TEXT, id_locataire TEXT, id_lot TEXT)')
-    db.run('CREATE TABLE lots_locatifs (id_lot TEXT, id_client TEXT)')
+    db.run('CREATE TABLE patrimoine (id_lot TEXT, id_locataire TEXT)')
+    db.run('CREATE TABLE baux (id_locataire TEXT, id_client TEXT, id_lot TEXT)')
     db.run("INSERT INTO reclamations VALUES ('REQ-1', 'LOC-1', 'LOT-1')")
-    db.run("INSERT INTO lots_locatifs VALUES ('LOT-1', 'CLI-1')")
+    db.run("INSERT INTO patrimoine VALUES ('LOT-1', 'LOC-1')")
+    db.run("INSERT INTO baux VALUES ('LOC-1', 'CLI-1', 'LOT-1')")
     db.close()
 
     const created = create_activity(ALICE, {

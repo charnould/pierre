@@ -4,9 +4,10 @@ import { isHierarchyColumn, normalizeHierarchyValue } from '../../../shared/hier
 import { normalize_knowledge_name } from '../../../shared/knowledge'
 import { insert_activity_row } from '../activities/rows'
 import { insert_contacts_from_rows } from '../contacts'
+import { ensure_datastore_ledger_indexes } from '../datastore-indexes'
 import {
-  COMMUNES_PAR_CODE_POSTAL_TABLE,
-  import_communes_par_code_postal_table,
+  COMMUNES_TABLE,
+  import_communes_table,
   is_code_postal_column,
   is_keep_as_text_column,
   normalize_code_postal,
@@ -61,17 +62,8 @@ const HISTORIZED_RECLAMATION_FIELDS = [
   'dernier_evenement_le',
   'dernier_evenement_type',
   'dernier_evenement_contenu',
-  'email_collaborateur_en_charge',
   'unite_organisationnelle_en_charge_hierarchie'
 ] as const
-
-const to_sql_value = (column: string, value: unknown): string | number | null => {
-  if (isHierarchyColumn(column)) return normalizeHierarchyValue(value)
-  if (is_code_postal_column(column)) return normalize_code_postal(value)
-  if (is_keep_as_text_column(column)) return stringify_identifier(value)
-  if (value == null) return null
-  return typeof value === 'number' ? value : String(value)
-}
 
 const emit_reclamation_changes = (
   db: Database,
@@ -137,14 +129,21 @@ export const import_rows = (
   rows: DataRow[],
   options: {
     columns?: string[]
+    restrictToColumns?: boolean
     transaction?: boolean
     refreshPostalReference?: boolean
   } = {}
 ): Promise<void> => {
-  const all_keys = Array.from(
-    new Set([...(options.columns ?? []), ...rows.flatMap((row) => Object.keys(row))])
-  )
-  const keys = all_keys.filter((key) => !key.startsWith('__empty'))
+  const key_set = new Set<string>(options.columns ?? [])
+  if (!options.restrictToColumns) {
+    for (const row of rows) {
+      for (const key in row) key_set.add(key)
+    }
+  }
+  const keys: string[] = []
+  for (const key of key_set) {
+    if (!key.startsWith('__empty')) keys.push(key)
+  }
   if (keys.length === 0) return Promise.resolve()
 
   const table = normalize_knowledge_name(table_name)
@@ -154,51 +153,86 @@ export const import_rows = (
   const quoted_staging = quote_identifier(staging)
   const sanitized_keys = build_unique_sql_identifiers(keys)
   const quoted_keys = sanitized_keys.map(quote_identifier)
-  const stored_rows = rows.map((row) =>
-    Object.fromEntries(
-      keys.map((key, index) => [
-        sanitized_keys[index]!,
-        to_sql_value(sanitized_keys[index]!, row[key])
-      ])
-    )
-  )
+  const colCount = keys.length
+  const rowCount = rows.length
 
-  const col_types = sanitized_keys.map((key) => {
-    if (is_keep_as_text_column(key)) return 'TEXT'
-    const non_null = stored_rows.map((row) => row[key]).filter((value) => value != null)
-    return non_null.length > 0 && non_null.every((value) => typeof value === 'number')
-      ? 'INTEGER'
-      : 'TEXT'
+  // Pre-classify column converters once instead of per-cell.
+  const converters = sanitized_keys.map((column) => {
+    if (isHierarchyColumn(column)) return normalizeHierarchyValue
+    if (is_code_postal_column(column)) return normalize_code_postal
+    if (is_keep_as_text_column(column)) return stringify_identifier
+    return (value: unknown): string | number | null => {
+      if (value == null) return null
+      return typeof value === 'number' ? value : String(value)
+    }
   })
+  const keepText = sanitized_keys.map((column) => is_keep_as_text_column(column))
+  const hasNonNull = new Uint8Array(colCount)
+  const allNumbers = new Uint8Array(colCount)
+  allNumbers.fill(1)
+
+  const flat = Array.from<string | number | null>({ length: rowCount * colCount })
+  for (let r = 0; r < rowCount; r++) {
+    const row = rows[r]!
+    const base = r * colCount
+    for (let c = 0; c < colCount; c++) {
+      const value = converters[c]!(row[keys[c]!])
+      flat[base + c] = value
+      if (value != null) {
+        hasNonNull[c] = 1
+        if (typeof value !== 'number') allNumbers[c] = 0
+      }
+    }
+  }
+
+  const col_types = sanitized_keys.map((_, c) =>
+    !keepText[c] && hasNonNull[c] === 1 && allNumbers[c] === 1 ? 'INTEGER' : 'TEXT'
+  )
   const col_defs = quoted_keys.map((key, index) => `${key} ${col_types[index]}`).join(', ')
   const placeholders = sanitized_keys.map(() => '?').join(', ')
 
   const replace_table = () => {
     const previous = existing_reclamations(db, table)
+    const hasContacts = table_exists(db, 'contacts')
     db.run(`CREATE TABLE ${quoted_staging} (${col_defs})`)
     const insert = db.prepare(
       `INSERT INTO ${quoted_staging} (${quoted_keys.join(', ')}) VALUES (${placeholders})`
     )
-    for (const row of stored_rows) {
-      insert.run(...sanitized_keys.map((key) => row[key] ?? null))
+    const params = Array.from<string | number | null>({ length: colCount })
+    for (let r = 0; r < rowCount; r++) {
+      const base = r * colCount
+      for (let c = 0; c < colCount; c++) params[c] = flat[base + c] ?? null
+      insert.run(...params)
     }
     db.run(`DROP TABLE IF EXISTS ${quoted_table}`)
     db.run(`ALTER TABLE ${quoted_staging} RENAME TO ${quoted_table}`)
     if (table === 'reclamations' && sanitized_keys.includes('id_reclamation')) {
       db.run('CREATE UNIQUE INDEX idx_reclamations_id_reclamation ON reclamations(id_reclamation)')
     }
-    if (table_exists(db, 'contacts')) insert_contacts_from_rows(db, stored_rows)
-    emit_reclamation_changes(db, previous, stored_rows)
+    if (table === 'comptes' || table === 'baux' || table === 'patrimoine') {
+      ensure_datastore_ledger_indexes(db)
+    }
+    if (hasContacts || previous.size > 0) {
+      const stored_rows = Array.from<DataRow>({ length: rowCount })
+      for (let r = 0; r < rowCount; r++) {
+        const base = r * colCount
+        const obj: DataRow = {}
+        for (let c = 0; c < colCount; c++) obj[sanitized_keys[c]!] = flat[base + c]
+        stored_rows[r] = obj
+      }
+      if (hasContacts) insert_contacts_from_rows(db, stored_rows)
+      if (previous.size > 0) emit_reclamation_changes(db, previous, stored_rows)
+    }
   }
   if (options.transaction === false) replace_table()
   else db.transaction(replace_table).immediate()
 
   if (
     options.refreshPostalReference !== false &&
-    table !== COMMUNES_PAR_CODE_POSTAL_TABLE &&
-    sanitized_keys.includes('code_postal')
+    table !== COMMUNES_TABLE &&
+    sanitized_keys.includes('code_insee')
   ) {
-    return import_communes_par_code_postal_table(db).then(() => {})
+    return import_communes_table(db).then(() => {})
   }
   return Promise.resolve()
 }

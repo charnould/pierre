@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { beforeEach, describe, expect, it } from 'bun:test'
 import { existsSync, mkdirSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
@@ -9,17 +9,23 @@ import { normalize_knowledge_name } from '../../../../shared/knowledge'
 import { publishCoreTables } from '../../../utils/knowledge/build-knowledge'
 import { buildProfileDatabase, documentParts } from '../../../utils/knowledge/project-profile'
 import { import_rows } from '../../../utils/knowledge/sqlite-table-import'
-import { import_communes_par_code_postal_table } from '../../../utils/knowledge/zipcodes'
+import { import_communes_table } from '../../../utils/knowledge/zipcodes'
 import { migrate_datastore } from '../../../utils/migrations'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 // ─── Isolated test environment ────────────────────────────────────────────────
 //
 // Isolated datastore under datastores/.test-knowledge/
 
-const paths = testDatastorePaths('knowledge')
-const KNOWLEDGE_ROOT = paths.knowledge
 const CONFIG_ID = 'cfg'
+const paths = withTestDatastore('knowledge', {
+  scope: 'each',
+  init: 'none',
+  afterInit: (p) => {
+    mkdirSync(join(p.knowledge, CONFIG_ID), { recursive: true })
+  }
+})
+const KNOWLEDGE_ROOT = paths.knowledge
 const SOURCE_DIR = `${KNOWLEDGE_ROOT}/${CONFIG_ID}`
 const DB_PATH = `${SOURCE_DIR}/db.sqlite`
 
@@ -78,7 +84,7 @@ const build_knowledge_databases = async () => {
     }
     sqlTables.push({ source, target })
   }
-  await import_communes_par_code_postal_table(db)
+  await import_communes_table(db)
   db.close()
   const documents = []
   for await (const path of new Bun.Glob('**/*.md').scan({ cwd: SOURCE_DIR, onlyFiles: true })) {
@@ -120,26 +126,6 @@ const build_and_publish = async () => {
   publishKnowledgeMirrors(artifacts)
 }
 
-// ─── Lifecycle ───────────────────────────────────────────────────────────────
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(() => {
-  mkdirSync(SOURCE_DIR, { recursive: true })
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  mkdirSync(KNOWLEDGE_ROOT, { recursive: true })
-})
-
 // ─── Tests ───────────────────────────────────────────────────────────────────
 
 describe('build_knowledge_databases', () => {
@@ -153,7 +139,7 @@ describe('build_knowledge_databases', () => {
 
   describe('JSON files → SQLite tables', () => {
     it('creates a table with correct columns and rows', async () => {
-      await write_json('communes.json', [
+      await write_json('villes.json', [
         { nom: 'Paris', code: '75056' },
         { nom: 'Lyon', code: '69123' }
       ])
@@ -161,7 +147,7 @@ describe('build_knowledge_databases', () => {
       await build_knowledge_databases()
 
       const db = open_db()
-      const rows = db.query<{ nom: string; code: string }, []>('SELECT * FROM communes').all()
+      const rows = db.query<{ nom: string; code: string }, []>('SELECT * FROM villes').all()
       const tables = db
         .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type='table'")
         .all()
@@ -171,7 +157,7 @@ describe('build_knowledge_databases', () => {
       expect(rows).toHaveLength(2)
       expect(rows[0]).toMatchObject({ nom: 'Paris', code: '75056' })
       expect(rows[1]).toMatchObject({ nom: 'Lyon', code: '69123' })
-      expect(tables).toContain('communes_par_code_postal')
+      expect(tables).toContain('communes')
     })
 
     it('sanitizes column names (accents, spaces → snake_case)', async () => {
@@ -337,35 +323,39 @@ describe('build_knowledge_databases', () => {
     })
 
     it('mirrors ledger tables with lookup indexes while keeping PII out of knowledge', async () => {
-      await write_json('comptes_locataires.json', [
+      await write_json('comptes.json', [
         {
           id_locataire: 'LOC-A',
           id_client: 'CLI-A',
           date_exigibilite: '2026-08-01',
-          montant_en_euros: 120,
-          email_client: 'client@example.org'
+          date_extraction: '2026-08-31',
+          montant_en_euros: 120
         }
       ])
-      await write_json('lots_locatifs.json', [
-        { id_lot: 'LOT-1', id_locataire: 'LOC-A', id_client: 'CLI-A' }
+      await write_json('baux.json', [
+        {
+          id_locataire: 'LOC-A',
+          id_client: 'CLI-A',
+          id_lot: 'LOT-1',
+          email_locataire: 'client@example.org'
+        }
       ])
-      await mark_core_tables('comptes_locataires', 'lots_locatifs')
+      await write_json('patrimoine.json', [{ id_lot: 'LOT-1', id_locataire: 'LOC-A' }])
+      await mark_core_tables('comptes', 'baux', 'patrimoine')
 
       await build_and_publish()
 
       const knowledgeDb = open_db()
       const knowledgeColumns = knowledgeDb
-        .query<{ name: string }, []>('PRAGMA table_info("comptes_locataires")')
+        .query<{ name: string }, []>('PRAGMA table_info("baux")')
         .all()
         .map(({ name }) => name)
       knowledgeDb.close()
 
       const datastoreDb = new Database(DATASTORE_PATH)
       expect(
-        datastoreDb
-          .query<{ email_client: string }, []>('SELECT email_client FROM comptes_locataires')
-          .get()
-      ).toEqual({ email_client: 'client@example.org' })
+        datastoreDb.query<{ email_locataire: string }, []>('SELECT email_locataire FROM baux').get()
+      ).toEqual({ email_locataire: 'client@example.org' })
       const indexes = datastoreDb
         .query<{ name: string }, []>(
           `SELECT name FROM sqlite_master
@@ -383,25 +373,27 @@ describe('build_knowledge_databases', () => {
       ).toEqual({ status: 'ok' })
       datastoreDb.close()
 
-      expect(knowledgeColumns).not.toContain('email_client')
-      expect(indexes).toContain('idx_comptes_locataires_locataire_date')
-      expect(indexes).toContain('idx_lots_id_locataire')
-      expect(indexes).toContain('idx_lots_id_lot_id_locataire')
-      expect(indexes).not.toContain('idx_comptes_locataires_id_locataire')
-      expect(indexes).not.toContain('idx_lots_id_lot')
+      expect(knowledgeColumns).not.toContain('email_locataire')
+      expect(indexes).toContain('idx_comptes_locataire_date')
+      expect(indexes).toContain('idx_baux_id_locataire')
+      expect(indexes).toContain('idx_patrimoine_id_lot')
+      expect(indexes).toContain('idx_patrimoine_id_locataire')
+      expect(indexes).not.toContain('idx_comptes_id_locataire')
     })
 
-    it('imports communes_par_code_postal into knowledge and datastore when lots have code_postal', async () => {
-      await write_json('lots_locatifs.json', [{ id_lot: 'LOT-A', code_postal: 1000 }])
-      await mark_core_tables('lots_locatifs')
+    it('imports communes into knowledge and datastore when patrimoine has code_insee', async () => {
+      await write_json('patrimoine.json', [
+        { id_lot: 'LOT-A', code_postal: 1000, code_insee: '01053' }
+      ])
+      await mark_core_tables('patrimoine')
 
       await build_and_publish()
 
       const knowledgeDb = open_db()
       const knowledgeCommunes = knowledgeDb
         .query<{ nom_commune: string }, []>(
-          `SELECT c.nom_commune FROM lots_locatifs l
-           JOIN communes_par_code_postal c ON c.code_postal = l.code_postal
+          `SELECT c.nom_commune FROM patrimoine p
+           JOIN communes c ON c.code_insee = p.code_insee
            ORDER BY c.nom_commune`
         )
         .all()
@@ -410,15 +402,15 @@ describe('build_knowledge_databases', () => {
 
       const datastoreDb = new Database(DATASTORE_PATH)
       const datastoreCount = datastoreDb
-        .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM communes_par_code_postal')
+        .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM communes')
         .get()!.n
       const datastoreCode = datastoreDb
-        .query<{ code_postal: string }, []>('SELECT code_postal FROM lots_locatifs')
+        .query<{ code_postal: string }, []>('SELECT code_postal FROM patrimoine')
         .get()!.code_postal
       datastoreDb.close()
 
-      expect(knowledgeCommunes).toEqual(['Bourg-en-Bresse', 'Saint-Denis-lès-Bourg'])
-      expect(datastoreCount).toBe(35_510)
+      expect(knowledgeCommunes).toEqual(['Bourg-en-Bresse'])
+      expect(datastoreCount).toBe(35_009)
       expect(datastoreCode).toBe('01000')
     })
 
@@ -426,7 +418,7 @@ describe('build_knowledge_databases', () => {
       await write_json('reclamations.json', [{ id_reclamation: 'REQ-OLD' }])
       await mark_core_tables('reclamations')
       await build_and_publish()
-      await write_json('communes.json', [{ nom: 'Paris', code: '75056' }])
+      await write_json('villes.json', [{ nom: 'Paris', code: '75056' }])
 
       const artifacts = await build_knowledge_databases()
       await publishKnowledgeMirrors(artifacts, ['reclamations'])
@@ -899,16 +891,12 @@ describe('build_knowledge_databases', () => {
 
       const db = open_db()
       const row = db.query<{ content: string | null }, []>('SELECT content FROM _readme').get()
-      const postalCount = db
-        .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM communes_par_code_postal')
-        .get()!.n
+      const postalCount = db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM communes').get()!.n
       db.close()
 
       const schema = parse_readme(row!.content!)
-      expect(postalCount).toBe(35_510)
-      expect(
-        schema.tables.some((table: { name: string }) => table.name === 'communes_par_code_postal')
-      ).toBe(true)
+      expect(postalCount).toBe(35_009)
+      expect(schema.tables.some((table: { name: string }) => table.name === 'communes')).toBe(true)
     })
   })
 

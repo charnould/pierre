@@ -5,8 +5,8 @@ import { parseCsvLine } from '../../../../shared/csv'
 import { ZIPCODES_COLUMNS } from '../../../../shared/zipcodes'
 import { import_rows } from '../../../utils/knowledge/sqlite-table-import'
 import {
-  COMMUNES_PAR_CODE_POSTAL_TABLE,
-  import_communes_par_code_postal_table,
+  COMMUNES_TABLE,
+  import_communes_table,
   is_code_postal_column,
   is_keep_as_text_column,
   normalize_code_postal,
@@ -40,43 +40,70 @@ describe('normalize_code_postal', () => {
   })
 })
 
-describe('postal identifier columns', () => {
-  it('recognizes normalized postal, INSEE, and department headers', () => {
+describe('identifier text columns', () => {
+  it('recognizes postal, INSEE, department, id_*, SIREN, CAF, and SNE headers', () => {
     expect(is_code_postal_column('Code Postal')).toBe(true)
     expect(is_code_postal_column('code_insee')).toBe(false)
     expect(is_keep_as_text_column('code_postal')).toBe(true)
     expect(is_keep_as_text_column('Code Insee')).toBe(true)
     expect(is_keep_as_text_column('code_departement')).toBe(true)
-    expect(is_keep_as_text_column('loyer_mensuel_en_euros')).toBe(false)
+    expect(is_keep_as_text_column('id_lot')).toBe(true)
+    expect(is_keep_as_text_column('ids_lots_candidats')).toBe(true)
+    expect(is_keep_as_text_column('siren_prestataire')).toBe(true)
+    expect(is_keep_as_text_column('numero_allocataire_caf')).toBe(true)
+    expect(is_keep_as_text_column('numero_demande_sne')).toBe(true)
+    expect(is_keep_as_text_column('loyer_mensuel_hors_charges_en_euros')).toBe(false)
   })
 
-  it('keeps identifiers as TEXT and imports the reference for a direct consumer', async () => {
+  it('keeps identifiers as TEXT and imports communes when code_insee is present', async () => {
     const db = new Database(':memory:')
-    await import_rows(db, 'lots', [{ code_postal: 1000, code_insee: 1053, code_departement: 1 }])
+    await import_rows(db, 'patrimoine', [
+      {
+        id_lot: '00123',
+        code_postal: 1000,
+        code_insee: '01053',
+        code_departement: '01',
+        siren_prestataire: '012345678',
+        numero_allocataire_caf: '0004567',
+        numero_demande_sne: '012345678901234567'
+      }
+    ])
 
     const types = Object.fromEntries(
       db
-        .query<{ name: string; type: string }, []>('PRAGMA table_info("lots")')
+        .query<{ name: string; type: string }, []>('PRAGMA table_info("patrimoine")')
         .all()
         .map(({ name, type }) => [name, type])
     )
     const row = db
-      .query<{ code_postal: string; code_insee: string; code_departement: string }, []>(
-        'SELECT code_postal, code_insee, code_departement FROM lots'
+      .query<Record<string, unknown>, []>(
+        'SELECT id_lot, code_postal, code_insee, code_departement, siren_prestataire, numero_allocataire_caf, numero_demande_sne FROM patrimoine'
       )
       .get()
     const reference_count = db
-      .query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM ${COMMUNES_PAR_CODE_POSTAL_TABLE}`)
+      .query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM ${COMMUNES_TABLE}`)
       .get()!.n
     db.close()
 
     expect(types).toMatchObject({
+      id_lot: 'TEXT',
       code_postal: 'TEXT',
       code_insee: 'TEXT',
-      code_departement: 'TEXT'
+      code_departement: 'TEXT',
+      siren_prestataire: 'TEXT',
+      numero_allocataire_caf: 'TEXT',
+      numero_demande_sne: 'TEXT'
     })
-    expect(row).toEqual({ code_postal: '01000', code_insee: '1053', code_departement: '1' })
-    expect(reference_count).toBe(35_510)
+    expect(row).toEqual({
+      id_lot: '00123',
+      code_postal: '01000',
+      code_insee: '01053',
+      code_departement: '01',
+      siren_prestataire: '012345678',
+      numero_allocataire_caf: '0004567',
+      numero_demande_sne: '012345678901234567'
+    })
+    expect(reference_count).toBe(35_009)
   })
 })
 
@@ -132,97 +159,101 @@ describe('zipcodes CSV parsing', () => {
   })
 })
 
-describe('communes_par_code_postal import', () => {
-  it('streams the versioned source with multiple communes, accents, Corsica, and overseas rows', async () => {
+describe('communes import', () => {
+  it('streams the versioned source with unique code_insee, accents, Corsica, overseas, and PLM mother communes', async () => {
     const db = new Database(':memory:')
-    const imported = await import_communes_par_code_postal_table(db)
-    const communes = db
+    const imported = await import_communes_table(db)
+    const bourg = db
       .query<{ nom_commune: string }, []>(
-        `SELECT nom_commune FROM ${COMMUNES_PAR_CODE_POSTAL_TABLE}
-         WHERE code_postal = '01000' ORDER BY nom_commune`
-      )
-      .all()
-      .map(({ nom_commune }) => nom_commune)
-    const edge_rows = db
-      .query<{ n: number }, []>(
-        `SELECT COUNT(*) AS n FROM ${COMMUNES_PAR_CODE_POSTAL_TABLE}
-         WHERE nom_commune = 'Saint-Denis-lès-Bourg'
-            OR code_insee = '2A004'
-            OR code_postal = '97133'`
-      )
-      .get()!.n
-    const paris = db
-      .query<{ est_zone_tendue: string; est_frr_zrr: string }, []>(
-        `SELECT est_zone_tendue, est_frr_zrr FROM ${COMMUNES_PAR_CODE_POSTAL_TABLE}
-         WHERE code_postal = '75001' AND code_insee = '75101'`
+        `SELECT nom_commune FROM ${COMMUNES_TABLE} WHERE code_insee = '01053'`
       )
       .get()
+    const edge_rows = db
+      .query<{ n: number }, []>(
+        `SELECT COUNT(*) AS n FROM ${COMMUNES_TABLE}
+         WHERE nom_commune = 'Saint-Denis-lès-Bourg'
+            OR code_insee = '2A004'
+            OR code_insee = '97701'`
+      )
+      .get()!.n
+    const paris_1er = db
+      .query<{ nom_commune: string; est_zone_tendue: string; est_frr_zrr: string }, []>(
+        `SELECT nom_commune, est_zone_tendue, est_frr_zrr FROM ${COMMUNES_TABLE}
+         WHERE code_insee = '75101'`
+      )
+      .get()
+    const plm_mothers = db
+      .query<{ code_insee: string; nom_commune: string; code_departement: string }, []>(
+        `SELECT code_insee, nom_commune, code_departement FROM ${COMMUNES_TABLE}
+         WHERE code_insee IN ('75056', '69123', '13055') ORDER BY code_insee`
+      )
+      .all()
     const saint_barthelemy = db
       .query<{ est_zone_tendue: string | null; est_frr_zrr: string | null }, []>(
-        `SELECT est_zone_tendue, est_frr_zrr FROM ${COMMUNES_PAR_CODE_POSTAL_TABLE}
+        `SELECT est_zone_tendue, est_frr_zrr FROM ${COMMUNES_TABLE}
          WHERE code_insee = '97701'`
       )
       .get()
     db.close()
 
     expect(Bun.file(ZIPCODES_CSV_PATH).size).toBe(3_257_602)
-    expect(imported).toBe(35_510)
-    expect(communes).toEqual(['Bourg-en-Bresse', 'Saint-Denis-lès-Bourg'])
-    expect(edge_rows).toBe(5)
-    expect(paris).toEqual({ est_zone_tendue: 'oui', est_frr_zrr: 'non' })
+    expect(imported).toBe(35_009)
+    expect(bourg).toEqual({ nom_commune: 'Bourg-en-Bresse' })
+    expect(edge_rows).toBe(3)
+    expect(paris_1er).toMatchObject({ est_zone_tendue: 'oui', est_frr_zrr: 'non' })
+    expect(plm_mothers).toEqual([
+      { code_insee: '13055', nom_commune: 'Marseille', code_departement: '13' },
+      { code_insee: '69123', nom_commune: 'Lyon', code_departement: '69' },
+      { code_insee: '75056', nom_commune: 'Paris', code_departement: '75' }
+    ])
     expect(saint_barthelemy).toEqual({ est_zone_tendue: null, est_frr_zrr: null })
   })
 
-  it('is idempotent, has no duplicate locality keys, and provides a postal-code index', async () => {
+  it('is idempotent and enforces PRIMARY KEY uniqueness on code_insee', async () => {
     const db = new Database(':memory:')
-    await import_communes_par_code_postal_table(db)
-    await import_communes_par_code_postal_table(db)
+    await import_communes_table(db)
+    await import_communes_table(db)
 
     const counts = db
       .query<{ total: number; distinct_keys: number }, []>(
-        `SELECT COUNT(*) AS total,
-                COUNT(DISTINCT code_postal || char(0) || code_insee) AS distinct_keys
-         FROM ${COMMUNES_PAR_CODE_POSTAL_TABLE}`
+        `SELECT COUNT(*) AS total, COUNT(DISTINCT code_insee) AS distinct_keys
+         FROM ${COMMUNES_TABLE}`
       )
       .get()!
-    const indexed = db
-      .query<{ n: number }, []>(
-        `SELECT COUNT(*) AS n FROM sqlite_master
-         WHERE type = 'index' AND tbl_name = '${COMMUNES_PAR_CODE_POSTAL_TABLE}'
-           AND sql LIKE '%(code_postal)%'`
-      )
-      .get()!.n
+    const pk_col = db
+      .query<{ name: string; pk: number }, []>(`PRAGMA table_info("${COMMUNES_TABLE}")`)
+      .all()
+      .find((col) => col.pk === 1)?.name
     db.close()
 
-    expect(counts).toEqual({ total: 35_510, distinct_keys: 35_510 })
-    expect(indexed).toBe(1)
+    expect(counts).toEqual({ total: 35_009, distinct_keys: 35_009 })
+    expect(pk_col).toBe('code_insee')
   })
 
   it('serializes concurrent imports on one connection and converges without staging tables', async () => {
     const db = new Database(':memory:')
     const counts = await Promise.all([
-      import_communes_par_code_postal_table(db),
-      import_communes_par_code_postal_table(db),
-      import_communes_par_code_postal_table(db)
+      import_communes_table(db),
+      import_communes_table(db),
+      import_communes_table(db)
     ])
 
     const published = db
       .query<{ total: number; distinct_keys: number }, []>(
-        `SELECT COUNT(*) AS total,
-                COUNT(DISTINCT code_postal || char(0) || code_insee) AS distinct_keys
-         FROM ${COMMUNES_PAR_CODE_POSTAL_TABLE}`
+        `SELECT COUNT(*) AS total, COUNT(DISTINCT code_insee) AS distinct_keys
+         FROM ${COMMUNES_TABLE}`
       )
       .get()!
     const staging_tables = db
       .query<{ n: number }, []>(
         `SELECT COUNT(*) AS n FROM sqlite_master
-         WHERE type = 'table' AND name LIKE '${COMMUNES_PAR_CODE_POSTAL_TABLE}__import_%'`
+         WHERE type = 'table' AND name LIKE '${COMMUNES_TABLE}__import_%'`
       )
       .get()!.n
     db.close()
 
-    expect(counts).toEqual([35_510, 35_510, 35_510])
-    expect(published).toEqual({ total: 35_510, distinct_keys: 35_510 })
+    expect(counts).toEqual([35_009, 35_009, 35_009])
+    expect(published).toEqual({ total: 35_009, distinct_keys: 35_009 })
     expect(staging_tables).toBe(0)
   })
 
@@ -232,7 +263,7 @@ describe('communes_par_code_postal import', () => {
       TEST_CSV,
       csv('01000;01053;Bourg-en-Bresse;CA du Bassin;Ain;01;Auvergne-Rhône-Alpes;B2;3;non;non')
     )
-    await import_communes_par_code_postal_table(db, TEST_CSV)
+    await import_communes_table(db, TEST_CSV)
 
     await Bun.write(
       TEST_CSV,
@@ -241,20 +272,16 @@ describe('communes_par_code_postal import', () => {
         '01000;01053;Doublon;CA du Bassin;Ain;01;Auvergne-Rhône-Alpes;B2;3;non;non'
       )
     )
-    await expect(import_communes_par_code_postal_table(db, TEST_CSV)).rejects.toThrow(/duplicate/)
+    await expect(import_communes_table(db, TEST_CSV)).rejects.toThrow(/duplicate/)
 
     expect(
-      db
-        .query<{ nom_commune: string }, []>(
-          `SELECT nom_commune FROM ${COMMUNES_PAR_CODE_POSTAL_TABLE}`
-        )
-        .get()
+      db.query<{ nom_commune: string }, []>(`SELECT nom_commune FROM ${COMMUNES_TABLE}`).get()
     ).toEqual({ nom_commune: 'Bourg-en-Bresse' })
     expect(
       db
         .query<{ n: number }, []>(
           `SELECT COUNT(*) AS n FROM sqlite_master
-           WHERE type = 'table' AND name LIKE '${COMMUNES_PAR_CODE_POSTAL_TABLE}__import_%'`
+           WHERE type = 'table' AND name LIKE '${COMMUNES_TABLE}__import_%'`
         )
         .get()!.n
     ).toBe(0)

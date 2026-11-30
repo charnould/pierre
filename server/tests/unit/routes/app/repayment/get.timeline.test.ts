@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
@@ -8,11 +7,9 @@ import { listRepayment as controller } from '../../../../../routes/repayment'
 import type { User } from '../../../../../utils/_schema'
 import { create_activity, create_trusted_activity } from '../../../../../utils/activities/write'
 import { import_rows } from '../../../../../utils/knowledge/sqlite-table-import'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../../utils/paths'
-import { setup } from '../../../../../utils/setup'
+import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { createTestUser } from '../../../../test-user'
 
-const paths = testDatastorePaths('repayment_timeline')
 const user: User = {
   email: 'alice@example.org',
   isAdministrator: false,
@@ -27,39 +24,29 @@ app.use('*', async (context, next) => {
 })
 app.get('/repayment', controller)
 
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-beforeEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  await mkdir(paths.root, { recursive: true })
-  await setup()
-  await createTestUser(user)
-  const db = new Database(paths.database)
-  await import_rows(db, 'comptes_locataires', [
-    {
-      id_client: 'CLIENT-1',
-      id_locataire: 'LOC-1',
-      montant_en_euros: 420,
-      date_exigibilite: '2030-01-05'
-    },
-    {
-      id_client: 'CLIENT-1',
-      id_locataire: 'LOC-2',
-      montant_en_euros: 900,
-      date_exigibilite: '2030-01-06'
-    }
-  ])
-  db.close()
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-afterAll(() => {
-  setDatastoreRoot(null)
+const paths = withTestDatastore('repayment_timeline', {
+  scope: 'each',
+  afterInit: async (p) => {
+    await createTestUser(user)
+    const db = new Database(p.database)
+    await import_rows(db, 'comptes', [
+      {
+        id_client: 'CLIENT-1',
+        id_locataire: 'LOC-1',
+        montant_en_euros: 420,
+        date_exigibilite: '2030-01-05',
+        date_extraction: '2030-01-31'
+      },
+      {
+        id_client: 'CLIENT-1',
+        id_locataire: 'LOC-2',
+        montant_en_euros: 900,
+        date_exigibilite: '2030-01-06',
+        date_extraction: '2030-01-31'
+      }
+    ])
+    db.close()
+  }
 })
 
 const request = (query: string, authenticated = true) =>
@@ -148,7 +135,7 @@ describe('GET /repayment', () => {
 
   it('keeps activity data when the optional ledger table is absent', async () => {
     const db = new Database(paths.database)
-    db.run('DROP TABLE comptes_locataires')
+    db.run('DROP TABLE comptes')
     db.close()
     create_trusted_activity(user.email, {
       contexte: 'repayment',
@@ -169,12 +156,13 @@ describe('GET /repayment', () => {
     const db = new Database(paths.database)
     await import_rows(
       db,
-      'comptes_locataires',
+      'comptes',
       Array.from({ length: 501 }, (_, index) => ({
         id_client: 'CLIENT-1',
         id_locataire: 'LOC-1',
         montant_en_euros: index % 2 === 0 ? 10 : -5,
         date_exigibilite: new Date(Date.UTC(2030, 0, 1, 0, 0, index)).toISOString(),
+        date_extraction: '2030-01-31',
         sequence: index
       }))
     )

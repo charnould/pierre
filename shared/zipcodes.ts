@@ -14,6 +14,21 @@ export const ZIPCODES_COLUMNS = [
 
 export type ZipcodeColumn = (typeof ZIPCODES_COLUMNS)[number]
 
+export const COMMUNES_COLUMNS = [
+  'code_insee',
+  'nom_commune',
+  'nom_epci',
+  'code_departement',
+  'nom_departement',
+  'nom_region',
+  'zonage_abc',
+  'zonage_123',
+  'est_zone_tendue',
+  'est_frr_zrr'
+] as const
+
+export type CommuneColumn = (typeof COMMUNES_COLUMNS)[number]
+
 export const POSTAL_CODE = /^\d{5}$/
 const INSEE_CODE = /^(?:\d{5}|2[AB]\d{3})$/
 const DEPARTMENT_CODE = /^(?:\d{2,3}|2[AB])$/

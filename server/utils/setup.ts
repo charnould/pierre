@@ -6,7 +6,7 @@ import { datastorePaths } from './paths'
 
 /**
  * Initialise le datastore applicatif PIERRE (`datastore.sqlite`).
- * Distinct des tables HLM importées (reclamations, lots_locatifs, …).
+ * Distinct des tables HLM importées (patrimoine, baux, comptes, reclamations, …).
  */
 export const setup = async () => {
   const paths = datastorePaths()

@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import {
   type BulkOperationDefinition,
@@ -14,27 +13,39 @@ import {
   list_bulk_operations,
   update_bulk_operation
 } from '../../../../utils/bulk/store'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
-import { setup } from '../../../../utils/setup'
 import { writeSetup } from '../../../../utils/setup-store'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { repaymentSchedule, seedInstanceSetup } from '../../../seed-setup'
 
-const paths = testDatastorePaths('bulk_operations_store')
+const paths = withTestDatastore('bulk_operations_store', {
+  scope: 'each',
+  afterInit: async () => {
+    await seedInstanceSetup()
+    seed_mouvements()
+  }
+})
 
 function seed_mouvements() {
   const db = new Database(`${paths.root}/datastore.sqlite`)
   db.run(`
-    CREATE TABLE comptes_locataires (
+    CREATE TABLE comptes (
       id_locataire TEXT,
       id_client TEXT,
       montant_en_euros REAL,
-      email_client TEXT,
-      telephone_client TEXT
+      date_exigibilite TEXT,
+      date_extraction TEXT
     )
   `)
-  db.run(
-    `INSERT INTO comptes_locataires VALUES ('LOC-1', 'CLI-1', 120, 'ada@exemple.fr', '+33612345678')`
-  )
+  db.run(`
+    CREATE TABLE baux (
+      id_locataire TEXT,
+      id_client TEXT,
+      email_locataire TEXT,
+      telephone_locataire TEXT
+    )
+  `)
+  db.run(`INSERT INTO comptes VALUES ('LOC-1', 'CLI-1', 120, '2026-01-01', '2026-01-31')`)
+  db.run(`INSERT INTO baux VALUES ('LOC-1', 'CLI-1', 'ada@exemple.fr', '+33612345678')`)
   db.close()
 }
 
@@ -43,7 +54,7 @@ const insert_job = (bulkOperationId: string, status = 'in_progress') => {
   db.run(
     `INSERT INTO bulk_jobs (
        id, bulk_operation_id, execution_id, item_id, source, mode, report_status, payload
-     ) VALUES (?, ?, ?, ?, 'comptes_locataires', 'send', ?, '{}')`,
+     ) VALUES (?, ?, ?, ?, 'comptes', 'send', ?, '{}')`,
     [Bun.randomUUIDv7(), bulkOperationId, Bun.randomUUIDv7(), Bun.randomUUIDv7(), status]
   )
 }
@@ -68,26 +79,6 @@ const body = {
   description: 'Lot amiable',
   definition
 }
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  await mkdir(paths.root, { recursive: true })
-  await setup()
-  await seedInstanceSetup()
-  seed_mouvements()
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('bulk store', () => {
   it('crée, liste, met à jour et supprime', () => {

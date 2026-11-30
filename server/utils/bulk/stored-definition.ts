@@ -1,9 +1,10 @@
 import { z } from 'zod'
 
-import type {
-  BulkDelivery,
-  BulkOperationDefinition,
-  SimpleDeliveryStep
+import {
+  BULK_SOURCES,
+  type BulkDelivery,
+  type BulkOperationDefinition,
+  type SimpleDeliveryStep
 } from '../../../shared/bulk-operations'
 
 const AmountRangeSchema = z
@@ -81,7 +82,7 @@ const DeliverySchema = z.discriminatedUnion('kind', [
 
 const DefinitionSchema = z
   .object({
-    source: z.enum(['comptes_locataires', 'lots_locatifs', 'candidats', 'reclamations']),
+    source: z.enum(BULK_SOURCES),
     bucket_id: z.string(),
     delivery: DeliverySchema,
     notify_manager: z.boolean(),

@@ -26,12 +26,12 @@ const value_label = (value: unknown): string | null => {
   return null
 }
 
-type TaskSignal = {
+export type TaskSignal = {
   actions: { id_locataire: string; label: string; date: string }[]
   history: { id_locataire: string; label: string }[]
 }
 
-const taskSignals = (db: Database, tenantIds: string[]): TaskSignal => {
+export const repayment_task_signals = (db: Database, tenantIds: string[]): TaskSignal => {
   const actions: TaskSignal['actions'] = []
   const history: TaskSignal['history'] = []
   const ids = [...new Set(tenantIds.filter(Boolean))]
@@ -108,7 +108,8 @@ const taskSignals = (db: Database, tenantIds: string[]): TaskSignal => {
 
 export const latest_repayment_states = (
   db: Database,
-  tenantIds: string[]
+  tenantIds: string[],
+  signals?: TaskSignal
 ): Map<string, RepaymentActivityState> => {
   const result = new Map<string, RepaymentActivityState>()
   const ids = [...new Set(tenantIds.filter(Boolean))]
@@ -214,7 +215,7 @@ export const latest_repayment_states = (
     }
     result.set(row.id_locataire, state)
   }
-  for (const action of taskSignals(db, ids).actions) {
+  for (const action of (signals ?? repayment_task_signals(db, ids)).actions) {
     const actionDateKey = chronological_date_key(action.date)
     const latestActionDateKey = actionDates.get(action.id_locataire)
     if (!actionDateKey || (latestActionDateKey && actionDateKey <= latestActionDateKey)) continue
@@ -237,7 +238,8 @@ export const latest_repayment_states = (
 /** Latest repayment tag snapshot per tenant; tenants without a snapshot have no tags. */
 export const repayment_action_history = (
   db: Database,
-  tenantIds: string[]
+  tenantIds: string[],
+  signals?: TaskSignal
 ): Map<string, Set<string>> => {
   const result = new Map<string, Set<string>>()
   const ids = [...new Set(tenantIds.filter(Boolean))]
@@ -276,7 +278,7 @@ export const repayment_action_history = (
     set.add(row.label)
     result.set(row.id_locataire, set)
   }
-  for (const row of taskSignals(db, ids).history) {
+  for (const row of (signals ?? repayment_task_signals(db, ids)).history) {
     const set = result.get(row.id_locataire) ?? new Set<string>()
     set.add(row.label)
     result.set(row.id_locataire, set)

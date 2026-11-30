@@ -27,130 +27,101 @@ const open_contacts_db = (): Database => {
 }
 
 describe('clean_phone_digits', () => {
-  it('strips spaces', () => {
-    expect(clean_phone_digits('06 11 56 39 59')).toBe('0611563959')
-  })
-
-  it('strips dots, dashes and parentheses', () => {
-    expect(clean_phone_digits('+33 6 11-56.39.59')).toBe('+33611563959')
-  })
-
-  it('converts 00 prefix to +', () => {
-    expect(clean_phone_digits('0033611563959')).toBe('+33611563959')
-  })
-
-  it('preserves unexpected characters', () => {
-    expect(clean_phone_digits('06abc11563959')).toBe('06abc11563959')
+  it.each([
+    ['strips spaces', '06 11 56 39 59', '0611563959'],
+    ['strips dots, dashes and parentheses', '+33 6 11-56.39.59', '+33611563959'],
+    ['converts 00 prefix to +', '0033611563959', '+33611563959'],
+    ['preserves unexpected characters', '06abc11563959', '06abc11563959']
+  ])('%s', (_label, input, expected) => {
+    expect(clean_phone_digits(input)).toBe(expected)
   })
 })
 
 describe('phone_raw_from_cell', () => {
-  it('returns null for empty', () => {
-    expect(phone_raw_from_cell(null)).toBeNull()
-    expect(phone_raw_from_cell('')).toBeNull()
-    expect(phone_raw_from_cell('   ')).toBeNull()
-  })
-
-  it('restores leading 0 when Excel stored a phone as a 9-digit number', () => {
-    expect(phone_raw_from_cell(142000000)).toBe('0142000000')
-    expect(phone_raw_from_cell(611563959)).toBe('0611563959')
-    expect(phone_raw_from_cell(711563959)).toBe('0711563959')
-  })
-
-  it('keeps other numbers as digit strings', () => {
-    expect(phone_raw_from_cell(12345)).toBe('12345')
-  })
-
-  it('keeps string phones as-is (trimmed)', () => {
-    expect(phone_raw_from_cell(' 06 11 56 39 59 ')).toBe('06 11 56 39 59')
+  it.each<[string, unknown, string | null]>([
+    ['null', null, null],
+    ['empty string', '', null],
+    ['blank string', '   ', null],
+    ['Excel 9-digit landline', 142000000, '0142000000'],
+    ['Excel 9-digit 06 mobile', 611563959, '0611563959'],
+    ['Excel 9-digit 07 mobile', 711563959, '0711563959'],
+    ['other numbers as digit strings', 12345, '12345'],
+    ['trimmed string phone', ' 06 11 56 39 59 ', '06 11 56 39 59']
+  ])('handles %s', (_label, input, expected) => {
+    expect(phone_raw_from_cell(input)).toBe(expected)
   })
 })
 
 describe('normalize_telephone', () => {
-  it('normalizes FR mobile with spaces to E.164 rcs_compatible', () => {
-    expect(normalize_telephone('06 11 56 39 59')).toEqual({
-      value: '+33611563959',
-      status: 'rcs_compatible'
-    })
-  })
-
-  it('normalizes already-E.164 mobile', () => {
-    expect(normalize_telephone('+33611563959')).toEqual({
-      value: '+33611563959',
-      status: 'rcs_compatible'
-    })
-  })
-
-  it('recovers Excel number then normalizes to E.164', () => {
-    expect(normalize_telephone(611563959)).toEqual({
-      value: '+33611563959',
-      status: 'rcs_compatible'
-    })
-  })
-
-  it('marks FR landline as invalid (not SMS/RCS usable)', () => {
-    expect(normalize_telephone('01 42 00 00 00')).toEqual({
-      value: '+33142000000',
-      status: 'invalid'
-    })
+  it.each([
+    [
+      'FR mobile with spaces to E.164 rcs_compatible',
+      '06 11 56 39 59',
+      { value: '+33611563959', status: 'rcs_compatible' as const }
+    ],
+    [
+      'already-E.164 mobile',
+      '+33611563959',
+      { value: '+33611563959', status: 'rcs_compatible' as const }
+    ],
+    [
+      'Excel number to E.164',
+      611563959,
+      { value: '+33611563959', status: 'rcs_compatible' as const }
+    ],
+    [
+      'FR landline as invalid',
+      '01 42 00 00 00',
+      { value: '+33142000000', status: 'invalid' as const }
+    ],
+    ['malformed value as invalid', '06abc', { value: '06abc', status: 'invalid' as const }],
+    [
+      'overseas mobile with country calling code',
+      '+262692123456',
+      { value: '+262692123456', status: 'rcs_compatible' as const }
+    ]
+  ])('normalizes %s', (_label, input, expected) => {
+    expect(normalize_telephone(input)).toEqual(expected)
   })
 
   it('keeps malformed values invalid across repeated normalization', () => {
-    expect(normalize_telephone('06abc')).toEqual({
-      value: '06abc',
-      status: 'invalid'
-    })
     expect(normalize_telephone(normalize_telephone('06abc11563959').value)).toEqual({
       value: '06abc11563959',
       status: 'invalid'
     })
   })
-
-  it('accepts overseas mobile with country calling code', () => {
-    expect(normalize_telephone('+262692123456')).toEqual({
-      value: '+262692123456',
-      status: 'rcs_compatible'
-    })
-  })
 })
 
 describe('normalize_email', () => {
-  it('lowercases and trims valid email to ok', () => {
-    expect(normalize_email('  Henri.Becquerel@Gmail.COM ')).toEqual({
-      value: 'henri.becquerel@gmail.com',
-      status: 'ok'
-    })
-  })
-
-  it('marks malformed email as invalid but keeps normalized value', () => {
-    expect(normalize_email('pas-un-email')).toEqual({
-      value: 'pas-un-email',
-      status: 'invalid'
-    })
+  it.each([
+    [
+      'lowercases and trims valid email to ok',
+      '  Henri.Becquerel@Gmail.COM ',
+      { value: 'henri.becquerel@gmail.com', status: 'ok' as const }
+    ],
+    [
+      'marks malformed email as invalid but keeps normalized value',
+      'pas-un-email',
+      { value: 'pas-un-email', status: 'invalid' as const }
+    ]
+  ])('%s', (_label, input, expected) => {
+    expect(normalize_email(input)).toEqual(expected)
   })
 })
 
 describe('parse_contact_row', () => {
-  it('accepts phone statuses', () => {
-    expect(parse_contact_row({ value: '+33611563959', status: 'sms_compatible' })).toEqual({
-      value: '+33611563959',
-      status: 'sms_compatible'
-    })
+  it.each([
+    ['phone statuses', { value: '+33611563959', status: 'sms_compatible' as const }],
+    ['email statuses', { value: 'a@b.co', status: 'soft_bounce' as const }]
+  ])('accepts %s', (_label, row) => {
+    expect(parse_contact_row(row)).toEqual(row)
   })
 
-  it('accepts email statuses', () => {
-    expect(parse_contact_row({ value: 'a@b.co', status: 'soft_bounce' })).toEqual({
-      value: 'a@b.co',
-      status: 'soft_bounce'
-    })
-  })
-
-  it('rejects phone status on email value', () => {
-    expect(() => parse_contact_row({ value: 'a@b.co', status: 'sms_compatible' })).toThrow()
-  })
-
-  it('rejects email status on phone value', () => {
-    expect(() => parse_contact_row({ value: '+33611563959', status: 'soft_bounce' })).toThrow()
+  it.each([
+    ['phone status on email value', { value: 'a@b.co', status: 'sms_compatible' }],
+    ['email status on phone value', { value: '+33611563959', status: 'soft_bounce' }]
+  ])('rejects %s', (_label, row) => {
+    expect(() => parse_contact_row(row)).toThrow()
   })
 })
 
@@ -202,8 +173,8 @@ describe('contacts registry insert-only', () => {
 
   it('adds a new email when the tenant changes address', () => {
     const db = open_contacts_db()
-    insert_contacts_from_rows(db, [{ email_client: 'old@example.com' }])
-    insert_contacts_from_rows(db, [{ email_client: 'new@example.com' }])
+    insert_contacts_from_rows(db, [{ email_locataire: 'old@example.com' }])
+    insert_contacts_from_rows(db, [{ email_locataire: 'new@example.com' }])
     expect(read(db, 'old@example.com')?.status).toBe('ok')
     expect(read(db, 'new@example.com')?.status).toBe('ok')
   })

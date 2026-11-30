@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
@@ -23,11 +22,10 @@ import {
 } from '../../../utils/activities/repayment'
 import { create_activity, delete_activity, patch_activity } from '../../../utils/activities/write'
 import { import_rows } from '../../../utils/knowledge/sqlite-table-import'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
-import { setup } from '../../../utils/setup'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 
-const paths = testDatastorePaths('repayment_plan_activities')
+const paths = withTestDatastore('repayment_plan_activities', { scope: 'each' })
 const DATABASE = paths.database
 const ALICE = 'alice@example.org'
 
@@ -57,20 +55,6 @@ const snapshots = (threadId: string) =>
   thread_rows(threadId).filter(
     (row) => parseRepaymentCaseFileContent(row.type, row.contenu)?.donnees_communes != null
   )
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  setDatastoreRoot(null)
-})
-
-beforeEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-})
 
 describe('repayment plan activity lifecycle', () => {
   it('keeps one dossier through create and update', () => {
@@ -195,7 +179,7 @@ describe('repayment plan activity lifecycle', () => {
 
   it('keeps the typed client when the tenant is absent from the housing stock', async () => {
     const db = new Database(DATABASE)
-    await import_rows(db, 'lots_locatifs', [
+    await import_rows(db, 'baux', [
       { id_client: 'OTHER', id_locataire: 'OTHER', id_lot: 'LOT-OTHER' }
     ])
     db.close()

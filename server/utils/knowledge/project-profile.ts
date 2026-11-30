@@ -7,7 +7,7 @@ import { SERVER_ROOT } from '../paths'
 import { is_knowledge_pii_column } from '../pii-columns'
 import { finishProfileDatabase } from './build-knowledge'
 import { type DataRow, import_rows } from './sqlite-table-import'
-import { COMMUNES_PAR_CODE_POSTAL_TABLE } from './zipcodes'
+import { COMMUNES_TABLE } from './zipcodes'
 
 const quote = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
 
@@ -115,7 +115,7 @@ export const buildProfileDatabase = (options: {
   try {
     db.run('PRAGMA busy_timeout = 5000')
     db.run('PRAGMA journal_mode = OFF')
-    db.run('PRAGMA synchronous = FULL')
+    db.run('PRAGMA synchronous = OFF')
     db.run('PRAGMA temp_store = MEMORY')
     db.run('PRAGMA cache_size = -65536')
     const attached = options.datastorePath.replaceAll("'", "''")
@@ -124,23 +124,22 @@ export const buildProfileDatabase = (options: {
       for (const table of options.sqlTables) copySqlTable(db, table)
       for (const table of options.rowTables) {
         const columns = table.columns.filter((column) => !is_knowledge_pii_column(column))
-        const rows = table.rows.map((row) =>
-          Object.fromEntries(columns.map((column) => [column, row[column]]))
-        )
-        void import_rows(db, table.target, rows, {
+        void import_rows(db, table.target, table.rows, {
           columns,
+          restrictToColumns: true,
           transaction: false,
           refreshPostalReference: false
         })
       }
       const communes = db
         .query<{ n: number }, [string, string]>(`SELECT COUNT(*) AS n FROM pragma_table_info(?, ?)`)
-        .get(COMMUNES_PAR_CODE_POSTAL_TABLE, 'canonical')?.n
+        .get(COMMUNES_TABLE, 'canonical')?.n
       if (communes) {
         copySqlTable(db, {
-          source: COMMUNES_PAR_CODE_POSTAL_TABLE,
-          target: COMMUNES_PAR_CODE_POSTAL_TABLE
+          source: COMMUNES_TABLE,
+          target: COMMUNES_TABLE
         })
+        db.run(`CREATE UNIQUE INDEX idx_communes_code_insee ON "${COMMUNES_TABLE}"("code_insee")`)
       }
       db.run('DROP TABLE IF EXISTS documents')
       db.run(

@@ -198,11 +198,11 @@ export const create_outbound_with_db = (db: Database, input: CreateOutboundInput
     input.type === 'rcs' &&
     input.contexte === 'repayment' &&
     facets.id_locataire &&
-    table_has_column(db, 'lots_locatifs', 'telephone_locataire')
+    table_has_column(db, 'baux', 'telephone_locataire')
   ) {
     const participant = db
       .query<{ telephone_locataire: string | null }, [string]>(
-        `SELECT telephone_locataire FROM lots_locatifs
+        `SELECT telephone_locataire FROM baux
            WHERE id_locataire = ? LIMIT 1`
       )
       .get(facets.id_locataire)

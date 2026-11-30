@@ -10,7 +10,7 @@ import {
   type KnowledgeSource
 } from './catalog-schema'
 
-const PROFILE_BUILD_EPOCH = `${version}:direct-import-2`
+const PROFILE_BUILD_EPOCH = `${version}:direct-import-3`
 
 export const knowledgePublishTargets = (
   source: Pick<KnowledgeSource, 'profileIds' | 'moduleIds'>,

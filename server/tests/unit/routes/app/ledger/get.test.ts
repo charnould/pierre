@@ -1,16 +1,12 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
 import { listLedger as getLedger } from '../../../../../routes/ledger'
 import { authenticate } from '../../../../../utils/authenticate-user'
 import { import_rows } from '../../../../../utils/knowledge/sqlite-table-import'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../../utils/paths'
-import { setup } from '../../../../../utils/setup'
-
-const paths = testDatastorePaths('ledger_controller')
+import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 
 const route = new Hono()
 route.get('/ledger', authenticate, getLedger)
@@ -19,32 +15,21 @@ const controller = new Hono()
 controller.get('/ledger', getLedger)
 controller.get('/ledger/meta', getLedger)
 
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-beforeEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  await mkdir(paths.root, { recursive: true })
-  await setup()
-  const db = new Database(paths.database)
-  await import_rows(db, 'comptes_locataires', [
-    {
-      id_client: 'CLIENT-1',
-      id_locataire: 'LOC-1',
-      montant_en_euros: 150,
-      date_extraction: '2030-01-31'
-    }
-  ])
-  db.close()
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-afterAll(() => {
-  setDatastoreRoot(null)
+withTestDatastore('ledger_controller', {
+  scope: 'each',
+  afterInit: async (p) => {
+    const db = new Database(p.database)
+    await import_rows(db, 'comptes', [
+      {
+        id_client: 'CLIENT-1',
+        id_locataire: 'LOC-1',
+        montant_en_euros: 150,
+        date_exigibilite: '2030-01-15',
+        date_extraction: '2030-01-31'
+      }
+    ])
+    db.close()
+  }
 })
 
 describe('GET /ledger', () => {
