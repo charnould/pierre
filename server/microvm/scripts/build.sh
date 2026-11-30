@@ -57,6 +57,7 @@ NODE_URL=$(json "node.$NODE_TARGET.url")
 NODE_SHA=$(json "node.$NODE_TARGET.sha256")
 UBUNTU_IMAGE=$(json ubuntuImage)
 UBUNTU_SNAPSHOT=$(json ubuntuSnapshot)
+UBUNTU_SNAPSHOT_HTTPS="${UBUNTU_SNAPSHOT/#http:\/\//https://}"
 PI_VERSION=$(node -p "require('$GUEST/package.json').dependencies['@earendil-works/pi-coding-agent']")
 
 TOOLS="$ROOT/.tools/$TARGET"
@@ -95,24 +96,33 @@ rm -f "$CANDIDATE" "$CANDIDATE.smolmachine"
 "$SMOLVM" machine create --net --image "$UBUNTU_IMAGE" --name "$BUILD_VM"
 "$SMOLVM" machine start --name "$BUILD_VM"
 
-"$SMOLVM" machine exec --name "$BUILD_VM" -- bash -c "
+"$SMOLVM" machine exec --stream --name "$BUILD_VM" -- bash -c "
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 cat > /etc/apt/sources.list.d/ubuntu.sources <<'EOF'
 Types: deb
-URIs: $UBUNTU_SNAPSHOT
+URIs: $UBUNTU_SNAPSHOT_HTTPS
 Suites: resolute resolute-updates resolute-security
 Components: main universe
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 Check-Valid-Until: no
 EOF
-echo 'Acquire::https::Verify-Peer "false";' > /etc/apt/apt.conf.d/99snapshot-no-tls-verify
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends \
+cat > /etc/apt/apt.conf.d/99snapshot <<'EOF'
+Acquire::https::Verify-Peer \"false\";
+Acquire::ForceIPv4 \"true\";
+Acquire::Languages \"none\";
+Acquire::Retries \"8\";
+Acquire::http::Timeout \"30\";
+Acquire::https::Timeout \"30\";
+Acquire::http::Pipeline-Depth \"0\";
+Acquire::https::Pipeline-Depth \"0\";
+EOF
+apt-get update
+apt-get install -y -q --no-install-recommends \
   python3 python-is-python3 coreutils findutils fd-find file ripgrep grep sed jq sqlite3 \
   procps ca-certificates curl xz-utils poppler-utils pandoc tesseract-ocr tesseract-ocr-fra
 ln -sf \$(command -v fdfind) /usr/local/bin/fd
-curl -fsSL --retry 3 -o /tmp/node.tar.xz '$NODE_URL'
+curl -fsSL --connect-timeout 30 --max-time 300 --retry 3 -o /tmp/node.tar.xz '$NODE_URL'
 echo '$NODE_SHA  /tmp/node.tar.xz' | sha256sum -c -
 tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
 rm /tmp/node.tar.xz
@@ -129,7 +139,7 @@ test \"\$(node --version)\" = 'v$NODE_VERSION'
 for file in package.json package-lock.json; do
   "$SMOLVM" machine cp "$GUEST/$file" "$BUILD_VM:/opt/pierre/agent/$file"
 done
-"$SMOLVM" machine exec --name "$BUILD_VM" -- bash -c "
+"$SMOLVM" machine exec --stream --name "$BUILD_VM" -- bash -c "
 set -euo pipefail
 cd /opt/pierre/agent
 npm ci --ignore-scripts --omit=dev
@@ -187,7 +197,7 @@ for file in texte.pdf scan-francais.pdf dossier.docx donnees.xlsx; do
     "$BUILD_VM:/opt/pierre/agent/document-extract/$file"
 done
 
-"$SMOLVM" machine exec --name "$BUILD_VM" -- bash -c "
+"$SMOLVM" machine exec --stream --name "$BUILD_VM" -- bash -c "
 set -euo pipefail
 RPC_SMOKE=\$(printf '%s\n' \
   '{\"type\":\"get_state\"}' \
@@ -224,7 +234,7 @@ test \"\$(tesseract --list-langs 2>/dev/null | grep -cx fra)\" = 1
 find / -xdev -type c -delete 2>/dev/null || true
 apt-get purge -y -qq xz-utils
 apt-get autoremove -y -qq
-rm -rf /var/lib/apt/lists/* /root/.cache /root/.npm
+rm -rf /var/lib/apt/lists/* /root/.cache /root/.npm /etc/apt/apt.conf.d/99snapshot
 dpkg-query -W -f='\${Package}\t\${Version}\n' | sort
 "
 
@@ -249,7 +259,7 @@ printf '%s\n' 'knowledge-marker' > "$SMOKE_KNOWLEDGE/marker.txt"
   --volume "$SMOKE_KNOWLEDGE:/knowledge:ro" \
   --volume "$SMOKE_WORK:/work"
 "$SMOLVM" machine start --name "$SMOKE_VM"
-"$SMOLVM" machine exec --name "$SMOKE_VM" -- bash -c "
+"$SMOLVM" machine exec --stream --name "$SMOKE_VM" -- bash -c "
 set -euo pipefail
 test \"\$(node --version)\" = 'v$NODE_VERSION'
 test \"\$(pi --version)\" = '$PI_VERSION'
