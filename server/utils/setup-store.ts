@@ -2,7 +2,7 @@ import { TRACE_MODES } from '../../shared/chat'
 import { validateExternalApplication } from '../../shared/external-application'
 import { MAX_SCHEDULE_MONTHS } from '../../shared/repayment-case-file'
 import { RECLASSIFY_PHASE, resolveRepaymentPhase } from '../../shared/repayment-phases'
-import { openDatastore } from './datastore-db'
+import { openDatastore, readDatastore } from './datastore-db'
 import { formatMarkdown } from './format-markdown'
 import { PROVIDERS_SETUP_ID } from './providers'
 import { MAX_REPAYMENT_TEMPLATE_BYTES, repaymentTemplateIssue } from './repayment-documents'
@@ -35,23 +35,76 @@ export class SetupError extends Error {
 
 type Row = { id: string; content: Uint8Array }
 
-const textOf = (content: Uint8Array): string => new TextDecoder().decode(content)
+const textDecoder = new TextDecoder()
+const textEncoder = new TextEncoder()
 
-const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text)
+const textOf = (content: Uint8Array): string => textDecoder.decode(content)
+
+const bytesOf = (text: string): Uint8Array => textEncoder.encode(text)
+
+type SetupCache = {
+  version: string
+  rows: Map<string, Uint8Array | null>
+  texts: Map<string, string | null>
+  lengths: Map<string, number>
+  jsons: Map<string, Record<string, unknown> | null>
+  prefixes: Map<string, string[]>
+  ticketsReady?: { value: any | null }
+  repaymentGaps?: string[]
+  repaymentReady?: { value: any | null }
+  defaultChatbotReady?: { value: any | null }
+}
+
+let setupCache: SetupCache | null = null
+
+function currentCache(): { db: ReturnType<typeof readDatastore>['db']; cache: SetupCache } {
+  const { db, version } = readDatastore()
+  if (!setupCache || setupCache.version !== version) {
+    setupCache = {
+      version,
+      rows: new Map(),
+      texts: new Map(),
+      lengths: new Map(),
+      jsons: new Map(),
+      prefixes: new Map()
+    }
+  }
+  return { db, cache: setupCache }
+}
+
+function rowByteLength(id: string): number {
+  const { db, cache } = currentCache()
+  const cached = cache.lengths.get(id)
+  if (cached !== undefined) return cached
+  const row = db
+    .query<{ n: number | null }, [string]>('SELECT length(content) AS n FROM setup WHERE id = ?')
+    .get(id)
+  const length = row?.n ?? -1
+  cache.lengths.set(id, length)
+  return length
+}
+
+function hasRow(id: string): boolean {
+  return rowByteLength(id) >= 0
+}
 
 function readRow(id: string): Uint8Array | null {
-  const db = openDatastore()
-  try {
-    const row = db.query<Row, [string]>('SELECT id, content FROM setup WHERE id = ?').get(id)
-    return row ? new Uint8Array(row.content) : null
-  } finally {
-    db.close()
-  }
+  const { db, cache } = currentCache()
+  if (cache.rows.has(id)) return cache.rows.get(id) ?? null
+  const row = db.query<Row, [string]>('SELECT id, content FROM setup WHERE id = ?').get(id)
+  const bytes = row ? new Uint8Array(row.content) : null
+  cache.rows.set(id, bytes)
+  cache.lengths.set(id, bytes ? bytes.byteLength : -1)
+  return bytes
 }
 
 function readText(id: string): string | null {
+  const { cache } = currentCache()
+  if (cache.texts.has(id)) return cache.texts.get(id) ?? null
   const content = readRow(id)
-  return content ? textOf(content) : null
+  const text = content ? textOf(content) : null
+  cache.texts.set(id, text)
+  return text
 }
 
 function writeRow(id: string, content: Uint8Array): void {
@@ -67,15 +120,15 @@ function writeRow(id: string, content: Uint8Array): void {
 }
 
 function listIds(prefix: string): string[] {
-  const db = openDatastore()
-  try {
-    return db
-      .query<{ id: string }, [string]>('SELECT id FROM setup WHERE id LIKE ? ORDER BY id')
-      .all(`${prefix}%`)
-      .map((row) => row.id)
-  } finally {
-    db.close()
-  }
+  const { db, cache } = currentCache()
+  const cached = cache.prefixes.get(prefix)
+  if (cached) return cached
+  const ids = db
+    .query<{ id: string }, [string]>('SELECT id FROM setup WHERE id LIKE ? ORDER BY id')
+    .all(`${prefix}%`)
+    .map((row) => row.id)
+  cache.prefixes.set(prefix, ids)
+  return ids
 }
 
 const formatJson = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
@@ -229,6 +282,20 @@ function parseRepayment(root: any): any {
   return root
 }
 
+function parseAllowedDays(value: unknown): void {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new SetupError('schedule.allowedDays requis.')
+  }
+  const seen = new Set<number>()
+  for (const [index, day] of value.entries()) {
+    if (typeof day !== 'number' || !Number.isInteger(day) || day < 1 || day > 31) {
+      throw new SetupError(`schedule.allowedDays[${index}] doit être un entier de 1 à 31.`)
+    }
+    if (seen.has(day)) throw new SetupError(`schedule.allowedDays « ${day} » en double.`)
+    seen.add(day)
+  }
+}
+
 function parseSchedule(value: unknown): void {
   if (value == null || typeof value !== 'object' || Array.isArray(value)) {
     throw new SetupError('repayment.schedule requis.')
@@ -237,6 +304,7 @@ function parseSchedule(value: unknown): void {
     value,
     [
       'defaultInstallments',
+      'allowedDays',
       'maxEffortPercent',
       'minDailyRemainderEuros',
       'confirmAfterInstallments'
@@ -245,10 +313,12 @@ function parseSchedule(value: unknown): void {
   )
   const row = value as {
     defaultInstallments?: unknown
+    allowedDays?: unknown
     maxEffortPercent?: unknown
     minDailyRemainderEuros?: unknown
     confirmAfterInstallments?: unknown
   }
+  parseAllowedDays(row.allowedDays)
   const defaultInstallments = row.defaultInstallments
   if (
     typeof defaultInstallments !== 'number' ||
@@ -324,13 +394,19 @@ function parseInternalChatbot(root: Record<string, unknown>, id: string): Record
 }
 
 function jsonText(id: string): any | null {
+  const { cache } = currentCache()
+  if (cache.jsons.has(id)) return cache.jsons.get(id) ?? null
   const text = readText(id)
-  if (!text) return null
-  try {
-    return objectOf(text)
-  } catch {
-    return null
+  let parsed: Record<string, unknown> | null = null
+  if (text) {
+    try {
+      parsed = objectOf(text)
+    } catch {
+      parsed = null
+    }
   }
+  cache.jsons.set(id, parsed)
+  return parsed
 }
 
 export function repaymentPhases(): string[] {
@@ -359,16 +435,20 @@ export function moduleEmailFrom(context: 'tickets' | 'repayment'): string | null
 }
 
 export function ticketsReady(): any | null {
+  const { cache } = currentCache()
+  if (cache.ticketsReady) return cache.ticketsReady.value
   const root = jsonText('tickets')
-  if (!root) return null
-  try {
-    parseTickets(root)
-  } catch {
-    return null
+  let ready: any | null = null
+  if (root) {
+    try {
+      parseTickets(root)
+      if (hasRow('tickets/letter.docx') && agentsText('tickets/AGENTS.md')) ready = root
+    } catch {
+      ready = null
+    }
   }
-  if (!readRow('tickets/letter.docx')) return null
-  if (!agentsText('tickets/AGENTS.md')) return null
-  return root
+  cache.ticketsReady = { value: ready }
+  return ready
 }
 
 const REPAYMENT_DOCUMENT_LABELS = {
@@ -379,6 +459,8 @@ const REPAYMENT_DOCUMENT_LABELS = {
 } as const satisfies Record<(typeof REPAYMENT_DOCUMENT_IDS)[number], string>
 
 export function repaymentGaps(): string[] {
+  const { cache } = currentCache()
+  if (cache.repaymentGaps) return [...cache.repaymentGaps]
   const gaps: string[] = []
   const root = jsonText('repayment')
   if (!root) gaps.push('Configuration')
@@ -390,15 +472,19 @@ export function repaymentGaps(): string[] {
     }
   }
   for (const id of REPAYMENT_DOCUMENT_IDS) {
-    if (!readRow(id)) gaps.push(REPAYMENT_DOCUMENT_LABELS[id])
+    if (!hasRow(id)) gaps.push(REPAYMENT_DOCUMENT_LABELS[id])
   }
   if (!agentsText('repayment/AGENTS.md')) gaps.push('Prompt système')
-  return gaps
+  cache.repaymentGaps = gaps
+  return [...gaps]
 }
 
 export function repaymentReady(): any | null {
-  if (repaymentGaps().length > 0) return null
-  return jsonText('repayment')
+  const { cache } = currentCache()
+  if (cache.repaymentReady) return cache.repaymentReady.value
+  const ready = repaymentGaps().length === 0 ? jsonText('repayment') : null
+  cache.repaymentReady = { value: ready }
+  return ready
 }
 
 export function repaymentMessages() {
@@ -424,23 +510,25 @@ export function automationsReady(): { prompt: string } | null {
 export function emailReady(): boolean {
   const html = readText('email/html') ?? ''
   if (!html.trim() || EMAIL_FIELDS.some((field) => !html.includes(`{{ ${field} }}`))) return false
-  const logo = readRow('email/logo.png')
-  return logo != null && logo.byteLength > 0
+  return rowByteLength('email/logo.png') > 0
 }
 
 export function defaultChatbotReady(): any | null {
+  const { cache } = currentCache()
+  if (cache.defaultChatbotReady) return cache.defaultChatbotReady.value
   const root = jsonText('chatbots/default')
-  if (!root) return null
-  let chatbot: Record<string, unknown>
-  try {
-    chatbot = parseDefaultChatbot(root)
-  } catch {
-    return null
+  let ready: Record<string, unknown> | null = null
+  if (root) {
+    try {
+      const chatbot = parseDefaultChatbot(root)
+      const icon = readText('chatbots/icons/icon.svg') ?? ''
+      if (icon.includes('<svg') && agentsText('chatbots/default/AGENTS.md')) ready = chatbot
+    } catch {
+      ready = null
+    }
   }
-  const icon = readText('chatbots/icons/icon.svg') ?? ''
-  if (!icon.includes('<svg')) return null
-  if (!agentsText('chatbots/default/AGENTS.md')) return null
-  return chatbot
+  cache.defaultChatbotReady = { value: ready }
+  return ready
 }
 
 export function name(): string {

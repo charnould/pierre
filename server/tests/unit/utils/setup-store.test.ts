@@ -1,9 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { openDatastore } from '../../../utils/datastore-db'
-import { migrate_datastore } from '../../../utils/migrations'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
 import {
   anyChatbotReady,
   automationsReady,
@@ -19,9 +16,10 @@ import {
   timezone,
   writeSetup
 } from '../../../utils/setup-store'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { repaymentSchedule } from '../../seed-setup'
 
-const paths = testDatastorePaths('setup_store')
+withTestDatastore('setup_store', { scope: 'each', init: 'migrate' })
 
 function repaymentBody(schedule?: object): string {
   return JSON.stringify({
@@ -32,18 +30,6 @@ function repaymentBody(schedule?: object): string {
     ...(schedule ? { schedule } : {})
   })
 }
-
-beforeEach(async () => {
-  setDatastoreRoot(paths.root)
-  await rm(paths.root, { recursive: true, force: true })
-  await mkdir(paths.root, { recursive: true })
-  await migrate_datastore(paths.database)
-})
-
-afterEach(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('setup store', () => {
   it('stores a valid tickets document before the docx, without marking the entry ready', async () => {
@@ -142,6 +128,23 @@ describe('setup store', () => {
     await expect(
       writeSetup('repayment', new TextEncoder().encode(repaymentBody()))
     ).rejects.toThrow('repayment.schedule requis.')
+  })
+
+  it('rejects schedule days that are missing, empty, out of range, or repeated', async () => {
+    const invalid: [unknown, string][] = [
+      [undefined, 'schedule.allowedDays requis.'],
+      [[], 'schedule.allowedDays requis.'],
+      [[0], 'schedule.allowedDays[0]'],
+      [[32], 'schedule.allowedDays[0]'],
+      [[1, 1], 'schedule.allowedDays « 1 » en double.']
+    ]
+    for (const [allowedDays, message] of invalid) {
+      const schedule = { ...repaymentSchedule, allowedDays }
+      if (allowedDays === undefined) delete schedule.allowedDays
+      await expect(
+        writeSetup('repayment', new TextEncoder().encode(repaymentBody(schedule)))
+      ).rejects.toThrow(message)
+    }
   })
 
   it('rejects a repayment threshold that cannot be confirmed', async () => {
