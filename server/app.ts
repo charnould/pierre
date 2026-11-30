@@ -63,8 +63,35 @@ const smallJsonLimit = bodyLimit({
     c.json({ error: { code: 'body_too_large', message: 'Request body is too large' } }, 413)
 })
 
+const GZIP_MIN_BYTES = 4096
+
+const compressLargeJson = async (c: Context, next: () => Promise<void>) => {
+  await next()
+  if (c.req.method === 'HEAD') return
+  const accept = c.req.header('accept-encoding')
+  if (!accept || !accept.includes('gzip')) return
+  const res = c.res
+  if (res.status < 200 || res.status >= 300 || res.status === 204) return
+  if (res.headers.has('content-encoding')) return
+  const contentType = res.headers.get('content-type') ?? ''
+  if (!contentType.includes('application/json')) return
+  const raw = new Uint8Array(await res.arrayBuffer())
+  if (raw.byteLength < GZIP_MIN_BYTES) {
+    c.res = new Response(raw, { status: res.status, headers: res.headers })
+    return
+  }
+  const compressed = Bun.gzipSync(raw)
+  const headers = new Headers(res.headers)
+  headers.set('content-encoding', 'gzip')
+  headers.set('content-length', String(compressed.byteLength))
+  headers.append('vary', 'Accept-Encoding')
+  c.res = new Response(compressed, { status: res.status, headers })
+}
+
 export const createApp = () => {
   const app = new Hono()
+
+  app.use('*', compressLargeJson)
 
   const defaultSecureHeaders = secureHeaders({
     crossOriginResourcePolicy: false,
@@ -95,6 +122,12 @@ export const createApp = () => {
   })
 
   app.use('/assets/*', cors())
+  app.use('/assets/dist/*', async (c, next) => {
+    await next()
+    if (c.res.status === 200) {
+      c.res.headers.set('cache-control', 'public, max-age=31536000, immutable')
+    }
+  })
   app.use('/assets/*', serveStatic({ root: SERVER_ROOT }))
   app.get('/branding/icons/:file', (c) => {
     const file = c.req.param('file')
@@ -111,17 +144,16 @@ export const createApp = () => {
     if (!id) return c.notFound()
     const bytes = readSetupBytes(id)
     if (!bytes) return c.notFound()
-    const copy = new ArrayBuffer(bytes.byteLength)
-    new Uint8Array(copy).set(bytes)
     const isSvg = file.endsWith('.svg')
     const headers: Record<string, string> = {
       'content-type': isSvg ? 'image/svg+xml' : 'image/png',
+      'cache-control': 'public, max-age=300',
       'x-content-type-options': 'nosniff'
     }
     if (isSvg) {
       headers['content-security-policy'] = "default-src 'none'; sandbox"
     }
-    return new Response(new Blob([copy]), { headers })
+    return new Response(new Uint8Array(bytes), { headers })
   })
   app.get('/branding/manifest.webmanifest', (c) =>
     c.json({
