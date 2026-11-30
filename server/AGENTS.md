@@ -27,5 +27,5 @@ cannot find the executable automatically.
 ## Verification
 
 Run commands from the repository root. Use targeted tests while iterating, then run `bun check`, `bun run test:server`, `bun fmt --check`,
-`bun oxlint`, `bun knip`, `bun knip:production`,
+`bun oxlint`, `bun knip`,
 and `bun run test:e2e` for browser flows. `bun test` does not start the server or seed the datastore; `server/tests/e2e/run.ts` does, then runs `bun test tests/e2e`.

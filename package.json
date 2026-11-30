@@ -38,7 +38,6 @@
     "desktop:make": "bun desktop:build && bun run --cwd desktop make",
     "docs": "bun run --cwd docs generate",
     "knip": "knip --config ./config/knip.jsonc --no-config-hints",
-    "knip:production": "knip --config ./config/knip.jsonc --no-config-hints --production --include files,dependencies",
     "server:build": "bun config/build-server.ts",
     "server:dev": "cd server && bun run ./utils/ensure-carl.ts && bun run ./utils/ensure-speech.ts && DEBUG=true bun --env-file=datastores/pierre.env --watch run serve.ts",
     "server:embed": "cd server && BUN_PORT=3001 bun --watch tests/e2e/host-demo.html",
