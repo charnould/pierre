@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -42,6 +42,28 @@ type VmEntry = {
   timer: ReturnType<typeof setTimeout> | null
   activeRequests: number
   pendingUiRequest: PendingUiRequest | null
+  uploadsSignature: string
+}
+
+function uploadsDirSignature(uploadsDir: string): string {
+  if (!existsSync(uploadsDir)) return ''
+  try {
+    const entries = readdirSync(uploadsDir, { withFileTypes: true })
+    if (entries.length === 0) return ''
+    return entries
+      .map((entry) => {
+        try {
+          const stat = statSync(join(uploadsDir, entry.name))
+          return `${entry.name}:${stat.size}:${stat.mtimeMs}`
+        } catch {
+          return entry.name
+        }
+      })
+      .sort()
+      .join('|')
+  } catch {
+    return ''
+  }
 }
 
 export type UiResponseCapability = {
@@ -190,10 +212,12 @@ export async function acquireVm(
       }
       entry.activeRequests++
       if (entry.instance.slotWorkPath) {
-        syncDirectoryToSlot(
-          getConversationUploadsPath(configId, convId),
-          join(entry.instance.slotWorkPath, '_uploads')
-        )
+        const uploadsPath = getConversationUploadsPath(configId, convId)
+        const signature = uploadsDirSignature(uploadsPath)
+        if (signature !== entry.uploadsSignature) {
+          syncDirectoryToSlot(uploadsPath, join(entry.instance.slotWorkPath, '_uploads'))
+          entry.uploadsSignature = signature
+        }
       }
       return entry
     }
@@ -273,7 +297,10 @@ export async function acquireVm(
     destroyColdMachine: dependencies.destroyColdMachine,
     timer: null,
     activeRequests: 1,
-    pendingUiRequest: null
+    pendingUiRequest: null,
+    uploadsSignature: instance.slotWorkPath
+      ? uploadsDirSignature(getConversationUploadsPath(configId, convId))
+      : ''
   }
   registry.set(convId, entry)
   readyClient.onClose(() => {
