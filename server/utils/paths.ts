@@ -23,9 +23,15 @@ export const SPEECH_DIR = PIERRE_HOME
   : join(SERVER_ROOT, 'models', 'speech')
 
 let datastoreRoot = DATASTORES_ROOT
+const rootChangeListeners = new Set<() => void>()
+
+export function onDatastoreRootChange(listener: () => void): void {
+  rootChangeListeners.add(listener)
+}
 
 export function setDatastoreRoot(root: string | null): void {
   datastoreRoot = root ?? DATASTORES_ROOT
+  for (const listener of rootChangeListeners) listener()
 }
 
 export function testDatastoreRoot(label: string): string {
