@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite'
 
 import { type User, User as UserSchema } from './_schema'
 import { hashPassword } from './auth'
-import { openDatastore } from './datastore-db'
+import { openDatastore, readDatastore } from './datastore-db'
 
 type UserRow = {
   id: string
@@ -207,9 +207,24 @@ function setPassword(db: Database, userId: string, passwordHash: string): void {
   db.run('DELETE FROM session WHERE userId = ?', [userId])
 }
 
+type StoredUserCache = {
+  version: string
+  byEmail: Map<string, StoredUser | undefined>
+}
+
+let storedUserCache: StoredUserCache | null = null
+
 export const getStoredUser = async (email: string): Promise<StoredUser | undefined> => {
-  using db = openDatastore()
-  return getStoredUserFromDatabase(db, email)
+  const normalized = email.trim().toLowerCase()
+  const { db, version } = readDatastore()
+  if (!storedUserCache || storedUserCache.version !== version) {
+    storedUserCache = { version, byEmail: new Map() }
+  }
+  if (storedUserCache.byEmail.has(normalized)) return storedUserCache.byEmail.get(normalized)
+  const stored = getStoredUserFromDatabase(db, email)
+  if (storedUserCache.byEmail.size >= 512) storedUserCache.byEmail.clear()
+  storedUserCache.byEmail.set(normalized, stored)
+  return stored
 }
 
 export const getUser = async (email: string): Promise<User | undefined> => {
