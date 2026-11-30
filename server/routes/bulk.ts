@@ -19,6 +19,7 @@ import {
   PatchBulkOperationBodySchema,
   update_bulk_operation
 } from '../utils/bulk/store'
+import { readJsonBody } from '../utils/http-body'
 
 const PreviewQueryBodySchema = z.object({
   definition: BulkOperationDefinitionSchema,
@@ -41,12 +42,9 @@ const ExecuteBodySchema = z
   .strict()
 
 export const previewBulkQuery = async (c: AuthContext) => {
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
-    return c.json({ error: { code: 'invalid_body', message: 'Invalid JSON body' } }, 400)
-  }
+  const raw = await readJsonBody(c, 'Invalid JSON body')
+  if (!raw.ok) return raw.response
+  const body = raw.data
   const parsed = PreviewQueryBodySchema.safeParse(body)
   if (!parsed.success) {
     return c.json(
@@ -80,12 +78,9 @@ export const previewBulkQuery = async (c: AuthContext) => {
 }
 
 export const previewBulkMessage = async (c: AuthContext) => {
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
-    return c.json({ error: { code: 'invalid_body', message: 'Invalid JSON body' } }, 400)
-  }
+  const raw = await readJsonBody(c, 'Invalid JSON body')
+  if (!raw.ok) return raw.response
+  const body = raw.data
   const parsed = PreviewMessageBodySchema.safeParse(body)
   if (!parsed.success) {
     return c.json(
@@ -128,12 +123,9 @@ export const listBulkOperations = async (c: AuthContext) => {
 
 export const createBulkOperation = async (c: AuthContext) => {
   const user = c.get('user')
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
-    return c.json({ error: { code: 'invalid_body', message: 'Invalid JSON body' } }, 400)
-  }
+  const raw = await readJsonBody(c, 'Invalid JSON body')
+  if (!raw.ok) return raw.response
+  const body = raw.data
   const parsed = CreateBulkOperationBodySchema.safeParse(body)
   if (!parsed.success) {
     return c.json(
@@ -175,12 +167,9 @@ export const getBulkOperation = async (c: AuthContext) => {
 
 export const patchBulkOperation = async (c: AuthContext) => {
   const user = c.get('user')
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
-    return c.json({ error: { code: 'invalid_body', message: 'Invalid JSON body' } }, 400)
-  }
+  const raw = await readJsonBody(c, 'Invalid JSON body')
+  if (!raw.ok) return raw.response
+  const body = raw.data
   const parsed = PatchBulkOperationBodySchema.safeParse(body)
   if (!parsed.success) {
     return c.json(
@@ -238,12 +227,9 @@ export const deleteBulkOperation = async (c: AuthContext) => {
 
 export const executeBulkOperation = async (c: AuthContext) => {
   const user = c.get('user')
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
-    return c.json({ error: { code: 'invalid_body', message: 'Invalid JSON body' } }, 400)
-  }
+  const raw = await readJsonBody(c, 'Invalid JSON body')
+  if (!raw.ok) return raw.response
+  const body = raw.data
   const parsed = ExecuteBodySchema.safeParse(body)
   if (!parsed.success) {
     return c.json(

@@ -1,18 +1,15 @@
 import { z } from 'zod'
 
 import { ACTIVITY_CONTEXTS, SUBMITTABLE_CHANNELS } from '../../../shared/activities'
-import { businessModuleForActivityContext } from '../../../shared/modules'
 import { parse_rcs_contenu } from '../../../shared/rcs-message'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { userCanAccessModule } from '../../utils/authorize-role'
-import { CommunicationsError, create_outbound } from '../../utils/communications/storage'
-
-const envelope = {
-  contexte: z.enum(ACTIVITY_CONTEXTS),
-  ref: z.string().trim().min(1),
-  destinataire: z.string().trim().min(1).optional(),
-  imported: z.literal(true).optional()
-}
+import { create_outbound } from '../../utils/communications/storage'
+import {
+  assertModuleAccess,
+  parseValidatedBody,
+  requireIdempotencyKey,
+  respondCommunicationsError
+} from './shared'
 
 const journal_meta = z
   .object({
@@ -46,50 +43,28 @@ const email_like_contenu = journal_meta
 const Body = z
   .object({
     channel: z.enum(SUBMITTABLE_CHANNELS),
-    ...envelope,
+    contexte: z.enum(ACTIVITY_CONTEXTS),
+    ref: z.string().trim().min(1),
+    destinataire: z.string().trim().min(1).optional(),
+    imported: z.literal(true).optional(),
     contenu: z.unknown()
   })
   .strict()
-
-const error_status = (error: CommunicationsError): 400 | 403 | 404 | 409 =>
-  error.code === 'forbidden'
-    ? 403
-    : error.code === 'not_found'
-      ? 404
-      : error.code === 'conflict'
-        ? 409
-        : 400
 
 const zod_message = (error: z.ZodError) => error.issues.map((issue) => issue.message).join('; ')
 
 /** Journalise une communication déjà envoyée hors Pierre, sans appeler de fournisseur. */
 export const postExternal = async (c: AuthContext) => {
-  const user = c.get('user')
-  const idempotencyKey = c.req.header('Idempotency-Key')?.trim() ?? ''
-  if (!z.uuid().safeParse(idempotencyKey).success) {
-    return c.json(
-      { error: { code: 'invalid_idempotency_key', message: 'Idempotency-Key UUID requis' } },
-      400
-    )
-  }
-
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
-    return c.json({ error: { code: 'invalid_body', message: 'JSON requis' } }, 400)
-  }
-  const parsed = Body.safeParse(body)
-  if (!parsed.success) {
-    return c.json({ error: { code: 'invalid_body', message: zod_message(parsed.error) } }, 400)
-  }
-  if (!userCanAccessModule(user, businessModuleForActivityContext(parsed.data.contexte))) {
-    return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
-  }
+  const idempotencyKey = requireIdempotencyKey(c)
+  if (idempotencyKey instanceof Response) return idempotencyKey
+  const data = await parseValidatedBody(c, Body)
+  if (data instanceof Response) return data
+  const denied = assertModuleAccess(c, data.contexte)
+  if (denied) return denied
 
   let contenu: Record<string, unknown>
-  if (parsed.data.channel === 'rcs') {
-    const input = rcs_journal_contenu.safeParse(parsed.data.contenu)
+  if (data.channel === 'rcs') {
+    const input = rcs_journal_contenu.safeParse(data.contenu)
     const rcs = input.success ? parse_rcs_contenu(input.data) : null
     if (!input.success || !rcs) {
       return c.json({ error: { code: 'invalid_body', message: 'Contenu RCS invalide' } }, 400)
@@ -100,7 +75,7 @@ export const postExternal = async (c: AuthContext) => {
       ...(input.data.externalApplication ? { provider: input.data.externalApplication.name } : {})
     }
   } else {
-    const email = email_like_contenu.safeParse(parsed.data.contenu)
+    const email = email_like_contenu.safeParse(data.contenu)
     if (!email.success) {
       return c.json({ error: { code: 'invalid_body', message: zod_message(email.error) } }, 400)
     }
@@ -115,21 +90,18 @@ export const postExternal = async (c: AuthContext) => {
 
   try {
     const activity = create_outbound({
-      actor: user.email,
-      contexte: parsed.data.contexte,
-      ref: parsed.data.ref,
-      type: parsed.data.channel,
-      destinataire: parsed.data.destinataire,
+      actor: c.get('user').email,
+      contexte: data.contexte,
+      ref: data.ref,
+      type: data.channel,
+      destinataire: data.destinataire,
       allow_missing_destination: true,
-      imported: parsed.data.imported,
+      imported: data.imported,
       contenu: JSON.stringify(contenu),
       idempotency_key: idempotencyKey
     })
     return c.json({ data: activity }, 201)
   } catch (error) {
-    if (error instanceof CommunicationsError) {
-      return c.json({ error: { code: error.code, message: error.message } }, error_status(error))
-    }
-    throw error
+    return respondCommunicationsError(c, error)
   }
 }
