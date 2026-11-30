@@ -307,7 +307,7 @@ describe('formulaires', () => {
     expect(read.value.compte_locataire.motifs_contestation).toEqual(['Loyer', 'Aide au logement'])
   })
 
-  test('complète un bail ancien sans retrait de dettes', () => {
+  test('complète un bail ancien sans effacement de dettes', () => {
     const legacy = structuredClone(common)
     delete (legacy.bail as { retrait_dettes?: null }).retrait_dettes
     const read = readCommonData(legacy)

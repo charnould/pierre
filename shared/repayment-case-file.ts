@@ -882,13 +882,13 @@ function debtWithdrawal(value: unknown): DebtWithdrawal {
   const record = object(
     value,
     ['montant_en_euros', 'en_cours_de_regularisation'],
-    'Retrait de dettes'
+    'Effacement de dettes'
   )
   return {
-    montant_en_euros: euros(record['montant_en_euros'], 'Montant du retrait de dettes'),
+    montant_en_euros: euros(record['montant_en_euros'], 'Montant de l’effacement de dettes'),
     en_cours_de_regularisation: flag(
       record['en_cours_de_regularisation'],
-      'Régularisation du retrait de dettes'
+      'Régularisation de l’effacement de dettes'
     )
   }
 }

@@ -455,7 +455,7 @@ export function missingRepaymentDocumentFields(
     add({
       targetId: 'retrait_dettes_montant',
       section: LEASE,
-      label: 'Montant du retrait de dettes'
+      label: 'Montant de l’effacement de dettes'
     })
   }
   if (has('ANCIENNE_DETTE') && account.ancienne_dette_hors_solde_en_euros == null) {
