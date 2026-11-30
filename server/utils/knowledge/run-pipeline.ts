@@ -95,11 +95,12 @@ const publishDatabases = async (
 
 const documentsFor = (
   projections: readonly KnowledgeProjection[],
-  community: readonly ProfileDocument[]
+  community: readonly ProfileDocument[],
+  sourcesById: ReadonlyMap<string, ReturnType<typeof listKnowledgeSourceContents>[number]>
 ): ProfileDocument[] => {
   const documents = projections.flatMap((projection) => {
     if (projection.fileType !== 'md' && projection.fileType !== 'docx') return []
-    const source = listKnowledgeSourceContents().find((item) => item.id === projection.sourceId)
+    const source = sourcesById.get(projection.sourceId)
     if (!source?.content) {
       throw new Error(`Contenu introuvable : ${projection.title}`)
     }
@@ -158,6 +159,7 @@ export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePi
     await ensurePostalReference()
     const needsCommunity = profiles.some((profile) => profile.communityKnowledge)
     const community = needsCommunity ? await communityDocuments() : []
+    const sourcesById = new Map(listKnowledgeSourceContents().map((item) => [item.id, item]))
     const candidates: Array<{ profileId: string; path: string }> = []
     for (const profile of profiles) {
       const assigned = projections.filter((projection) => projection.access === profile.id)
@@ -199,7 +201,7 @@ export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePi
         datastorePath: paths.database,
         sqlTables,
         rowTables,
-        documents: documentsFor(assigned, profile.communityKnowledge ? community : []),
+        documents: documentsFor(assigned, profile.communityKnowledge ? community : [], sourcesById),
         fingerprint,
         tableDescriptions: profileDescriptions
       })
