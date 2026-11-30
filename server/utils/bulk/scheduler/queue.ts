@@ -1,4 +1,4 @@
-import { openDatastore } from '../../datastore-db'
+import { readDatastore } from '../../datastore-db'
 import {
   bulk_clock_overridden,
   bulk_now,
@@ -9,6 +9,22 @@ import {
 } from './transport'
 
 const RETRY_MS = 60_000
+const BULK_CONCURRENCY = 6
+
+const runPool = async <T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<void>
+) => {
+  let cursor = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const item = items[cursor++]!
+      await worker(item)
+    }
+  })
+  await Promise.all(workers)
+}
 
 let timer: ReturnType<typeof setTimeout> | null = null
 let drainPromise: Promise<void> | null = null
@@ -27,7 +43,7 @@ export const drain_bulk_jobs = async (now?: Date): Promise<void> => {
     while (true) {
       let jobs: Job[]
       try {
-        using db = openDatastore({ readonly: true })
+        const { db } = readDatastore()
         jobs = db
           .query<Job, [string]>(
             `SELECT id, bulk_operation_id, execution_id, item_id, attempts,
@@ -45,7 +61,7 @@ export const drain_bulk_jobs = async (now?: Date): Promise<void> => {
         return
       }
       if (jobs.length === 0) break
-      for (const job of jobs) await process_job(job)
+      await runPool(jobs, BULK_CONCURRENCY, (job) => process_job(job))
     }
   }
   drainPromise = run()
@@ -62,7 +78,7 @@ export const arm_bulk_scheduler = (): void => {
   timer = null
   if (stopped || bulk_clock_overridden()) return
   try {
-    using db = openDatastore({ readonly: true })
+    const { db } = readDatastore()
     const next =
       db
         .query<{ run_at: string }, []>(
