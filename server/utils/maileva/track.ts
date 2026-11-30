@@ -1,11 +1,13 @@
 import type { CommunicationChannel } from '../../../shared/activities'
-import { get_activity } from '../activities/rows'
+import { get_activity_with_db } from '../activities/rows'
 import { next_status_timestamp } from '../communications/parsing'
-import { openDatastore } from '../datastore-db'
+import { readDatastore } from '../datastore-db'
 import { update_status } from '../delivery-status'
 import { mailevaTarget, readProviders } from '../providers'
 import { asRecord, type MailevaAuth, MailevaError, mailevaRequest } from './http'
 import { mailevaAccount, remoteStatus } from './send'
+
+const MAILEVA_CONCURRENCY = 4
 
 async function reconcileMaileva(): Promise<void> {
   const providers = readProviders()
@@ -20,7 +22,7 @@ async function reconcileMaileva(): Promise<void> {
   }
   const account = mailevaAccount(providers.mailevaClientId, providers.mailevaUsername)
   const cutoff = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString()
-  const db = openDatastore({ readonly: true })
+  const { db } = readDatastore()
   const rows = db
     .query<
       { activity_id: number; sending_id: string; product: string; target: string; account: string },
@@ -38,44 +40,57 @@ async function reconcileMaileva(): Promise<void> {
            WHERE later.thread_id = sent.thread_id
              AND (
                later.type = 'communication.failed'
-               OR later.contenu LIKE '%"result":"delivered"%'
-               OR later.contenu LIKE '%"result":"opened"%'
+               OR (
+                 json_valid(later.contenu)
+                 AND json_extract(later.contenu, '$.result') IN ('delivered', 'opened')
+               )
              )
          )
        ORDER BY operation.updated_at
        LIMIT 20`
     )
     .all(target, account, cutoff)
-  db.close()
-  for (const row of rows) {
-    const activity = get_activity(row.activity_id)
-    if (!activity?.channel) continue
-    try {
-      const base = productPath(row.product)
-      if (!base) continue
-      const sending = await mailevaRequest(auth, `${base}/sendings/${row.sending_id}`)
-      const recipients = await mailevaRequest(auth, `${base}/sendings/${row.sending_id}/recipients`)
-      const medium = mediumFor(activity.channel)
-      if (!medium) continue
-      const statut =
-        mailevaResourceStatus(activity.channel, firstRecipient(recipients.body)) ??
-        (remoteStatus(sending.body) === 'REJECTED' || remoteStatus(sending.body) === 'ERROR'
-          ? 'failed'
-          : null)
-      if (!statut || statut === 'sent') continue
-      update_status({
-        activity_id: activity.id,
-        type: medium,
-        statut,
-        occurred_at: next_status_timestamp(activity),
-        idempotency_key: `maileva:poll:${row.sending_id}:${statut}`
-      })
-    } catch (error) {
-      if (!(error instanceof MailevaError) || !error.retryable) {
-        console.error(`[maileva.reconcile] ${row.activity_id}`)
+
+  const items = rows.flatMap((row) => {
+    const activity = get_activity_with_db(db, row.activity_id)
+    const base = activity?.channel ? productPath(row.product) : null
+    const medium = activity?.channel ? mediumFor(activity.channel) : null
+    return activity && activity.channel && base && medium
+      ? [{ row, activity, channel: activity.channel, base, medium }]
+      : []
+  })
+
+  let cursor = 0
+  await Promise.all(
+    Array.from({ length: Math.min(MAILEVA_CONCURRENCY, items.length) }, async () => {
+      while (cursor < items.length) {
+        const { row, activity, channel, base, medium } = items[cursor++]!
+        try {
+          const [sending, recipients] = await Promise.all([
+            mailevaRequest(auth, `${base}/sendings/${row.sending_id}`),
+            mailevaRequest(auth, `${base}/sendings/${row.sending_id}/recipients`)
+          ])
+          const statut =
+            mailevaResourceStatus(channel, firstRecipient(recipients.body)) ??
+            (remoteStatus(sending.body) === 'REJECTED' || remoteStatus(sending.body) === 'ERROR'
+              ? 'failed'
+              : null)
+          if (!statut || statut === 'sent') continue
+          update_status({
+            activity_id: activity.id,
+            type: medium,
+            statut,
+            occurred_at: next_status_timestamp(activity),
+            idempotency_key: `maileva:poll:${row.sending_id}:${statut}`
+          })
+        } catch (error) {
+          if (!(error instanceof MailevaError) || !error.retryable) {
+            console.error(`[maileva.reconcile] ${row.activity_id}`)
+          }
+        }
       }
-    }
-  }
+    })
+  )
 }
 
 let started = false
