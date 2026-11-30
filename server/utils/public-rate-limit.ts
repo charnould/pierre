@@ -5,19 +5,19 @@ const MAX_TRACKED_KEYS = 4_096
 
 const LOCAL_ADDRESSES = new Set(['local', '127.0.0.1', '::1', '100.96.0.1'])
 
-const positiveInteger = (name: string, fallback: number): number => {
+export const positiveInteger = (name: string, fallback: number): number => {
   const value = Number(Bun.env[name] ?? fallback)
   return Number.isSafeInteger(value) && value > 0 ? value : fallback
 }
 
 type RateLimitDecision = { ok: true } | { ok: false; retryAfter: number }
 
-function createWindowLimiter(envName: string, defaultLimit: number) {
+export function createWindowLimiter(envName: string, defaultLimit: number) {
   const hits = new Map<string, number>()
   let windowStartedAt = 0
 
   return {
-    check(address: string, now = Date.now()): RateLimitDecision {
+    check(address: string, now = Date.now(), commit = true): RateLimitDecision {
       if (windowStartedAt === 0 || now < windowStartedAt || now - windowStartedAt >= WINDOW_MS) {
         hits.clear()
         windowStartedAt = now
@@ -30,12 +30,16 @@ function createWindowLimiter(envName: string, defaultLimit: number) {
           retryAfter: Math.max(1, Math.ceil((windowStartedAt + WINDOW_MS - now) / 1000))
         }
       }
+      if (commit) this.record(address)
+      return { ok: true }
+    },
+    record(address: string): void {
+      const count = hits.get(address) ?? 0
       if (hits.size >= MAX_TRACKED_KEYS && !hits.has(address)) {
         const oldest = hits.keys().next().value
         if (oldest !== undefined) hits.delete(oldest)
       }
       hits.set(address, count + 1)
-      return { ok: true }
     },
     reset(): void {
       hits.clear()
