@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import type { CommunicationChannel } from '../../../../shared/activities'
 import { create_activity, delete_activity, patch_activity } from '../../../utils/activities/write'
@@ -18,22 +17,10 @@ import {
   create_unmatched_inbound
 } from '../../../utils/communications/storage'
 import { update_status } from '../../../utils/delivery-status'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
 import { emptyProviders, writeProviders } from '../../../utils/providers'
-import { setup } from '../../../utils/setup'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('communications')
-
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-})
-
-afterAll(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  setDatastoreRoot(null)
-})
+const paths = withTestDatastore('communications')
 
 describe('communications', () => {
   it('crée un thread distinct pour chaque communication', () => {

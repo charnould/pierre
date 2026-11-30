@@ -1,20 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
 import { getAdminSetup } from '../../../../routes/setup/admin'
 import { getSetup } from '../../../../routes/setup/get'
 import type { User } from '../../../../utils/_schema'
-import { migrate_datastore } from '../../../../utils/migrations'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
 import {
   defaultChatbotReady,
   deleteInternalChatbot,
   writeSetup
 } from '../../../../utils/setup-store'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('setup_chatbot_readiness')
+withTestDatastore('setup_chatbot_readiness', { scope: 'each', init: 'migrate' })
 
 function app() {
   const routed = new Hono<{ Variables: { user: User } }>()
@@ -31,18 +29,6 @@ function app() {
   routed.get('/admin/setup', getAdminSetup)
   return routed
 }
-
-beforeEach(async () => {
-  setDatastoreRoot(paths.root)
-  await rm(paths.root, { recursive: true, force: true })
-  await mkdir(paths.root, { recursive: true })
-  await migrate_datastore(paths.database)
-})
-
-afterEach(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('setup chatbot readiness routes', () => {
   it('marks chatbot ready in /setup and /admin/setup with only an internal agent configured', async () => {

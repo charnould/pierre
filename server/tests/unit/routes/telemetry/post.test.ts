@@ -1,34 +1,15 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
 import { postTelemetry as controller } from '../../../../routes/telemetry'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
-import { setup } from '../../../../utils/setup'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('telemetry_post')
+const paths = withTestDatastore('telemetry_post', { scope: 'each' })
 
 const app = new Hono()
 app.post('/telemetry', controller)
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  await setup()
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('POST /telemetry', () => {
   it('persists host and event in the telemetry table', async () => {

@@ -1,14 +1,12 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
 import { listTickets as get_app_tickets } from '../../../../../routes/tickets'
 import { import_rows } from '../../../../../utils/knowledge/sqlite-table-import'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../../utils/paths'
-import { setup } from '../../../../../utils/setup'
 import { DEFAULT_TICKETS_SORT } from '../../../../../utils/tickets-query'
+import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../../seed-setup'
 
 const FIXTURE_ROWS = [
@@ -42,7 +40,10 @@ const FIXTURE_ROWS = [
   }
 ]
 
-const paths = testDatastorePaths('tickets_api')
+const paths = withTestDatastore('tickets_api', {
+  scope: 'each',
+  afterInit: () => seedInstanceSetup()
+})
 const DATASTORE_SQLITE = paths.database
 
 const app = new Hono()
@@ -60,25 +61,6 @@ const seed_tickets = async (): Promise<void> => {
 
 const fetch_tickets = (query = ''): Promise<Response> =>
   Promise.resolve(app.fetch(new Request(`http://localhost/tickets${query}`)))
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  await mkdir(paths.root, { recursive: true })
-  await setup()
-  await seedInstanceSetup()
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('GET /tickets', () => {
   it('returns 200 with data, schema meta and defaultSort', async () => {

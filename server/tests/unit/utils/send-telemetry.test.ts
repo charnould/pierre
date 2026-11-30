@@ -1,13 +1,11 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it, spyOn } from 'bun:test'
 
 import { insert_activity_row, user_destinataire } from '../../../utils/activities/rows'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
 import { send_telemetry, TELEMETRY_URL } from '../../../utils/send-telemetry'
-import { setup } from '../../../utils/setup'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('send_telemetry')
+const paths = withTestDatastore('send_telemetry', { scope: 'each' })
 
 const telemetry_rows = (db: Database) =>
   db
@@ -44,23 +42,6 @@ const forwarded = (spy: ReturnType<typeof spyOn>) => {
   const [url, init] = spy.mock.calls[0] ?? []
   return { url, body: JSON.parse(String((init as RequestInit | undefined)?.body)) }
 }
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  await setup()
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('send_telemetry', () => {
   it('does not throw when the local write fails', () => {

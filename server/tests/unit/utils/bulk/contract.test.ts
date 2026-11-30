@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import {
   type BulkOperationDefinition,
@@ -7,23 +6,12 @@ import {
   emptyBulkOperationDefinition
 } from '../../../../../shared/bulk-operations'
 import { BulkOperationDefinitionSchema } from '../../../../utils/bulk/query'
-import { migrate_datastore } from '../../../../utils/migrations'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 
-const paths = testDatastorePaths('bulk_contract')
-
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await rm(paths.root, { recursive: true, force: true })
-  await mkdir(paths.root, { recursive: true })
-  await migrate_datastore(paths.database)
-  await seedInstanceSetup()
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
+withTestDatastore('bulk_contract', {
+  init: 'migrate',
+  afterInit: () => seedInstanceSetup()
 })
 
 describe('BulkOperationDefinitionSchema', () => {

@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import {
   type CreateIntakeBody,
@@ -19,13 +18,11 @@ import {
   publish_intake,
   update_intake
 } from '../../../../utils/intakes/store'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
-import { setup } from '../../../../utils/setup'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 import { createTestUser } from '../../../test-user'
 import { makeTestPng } from './png-fixture'
 
-const paths = testDatastorePaths('intakes_logo')
 const alice = { email: 'alice@pierre-ia.org', isAdministrator: false }
 const carol = { email: 'carol@pierre-ia.org', isAdministrator: false }
 
@@ -49,29 +46,23 @@ function baseBody(overrides: Partial<CreateIntakeBody> = {}): CreateIntakeBody {
 }
 
 describe('intake logos', () => {
-  beforeAll(async () => {
-    setDatastoreRoot(paths.root)
-    setIntakeKnowledgeDebounceForTests(60_000)
-    await rm(paths.root, { recursive: true, force: true })
-  })
-
-  afterAll(async () => {
-    cancelPendingIntakeKnowledgeRebuild()
-    await rm(paths.root, { recursive: true, force: true })
-  })
-
-  beforeEach(async () => {
-    cancelPendingIntakeKnowledgeRebuild()
-    await rm(paths.root, { recursive: true, force: true })
-    await setup()
-    await seedInstanceSetup()
-    for (const email of [alice.email, carol.email]) {
-      await createTestUser({
-        email,
-        isAdministrator: false,
-        moduleIds: ['intake'],
-        chatbotIds: []
-      })
+  withTestDatastore('intakes_logo', {
+    scope: 'each',
+    afterInit: async () => {
+      cancelPendingIntakeKnowledgeRebuild()
+      setIntakeKnowledgeDebounceForTests(60_000)
+      await seedInstanceSetup()
+      for (const email of [alice.email, carol.email]) {
+        await createTestUser({
+          email,
+          isAdministrator: false,
+          moduleIds: ['intake'],
+          chatbotIds: []
+        })
+      }
+    },
+    beforeCleanup: () => {
+      cancelPendingIntakeKnowledgeRebuild()
     }
   })
 

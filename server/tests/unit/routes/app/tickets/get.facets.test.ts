@@ -1,12 +1,11 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
 import { listTicketFacets as get_app_tickets_facets } from '../../../../../routes/tickets'
 import { import_rows } from '../../../../../utils/knowledge/sqlite-table-import'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../../utils/paths'
+import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 
 const FIXTURE_ROWS = [
   {
@@ -25,8 +24,8 @@ const FIXTURE_ROWS = [
   }
 ]
 
-const paths = testDatastorePaths('tickets_facets_api')
-const DATASTORE_SQLITE = `${paths.root}/datastore.sqlite`
+const paths = withTestDatastore('tickets_facets_api', { scope: 'each', init: 'none' })
+const DATASTORE_SQLITE = paths.database
 
 const app = new Hono()
 app.get('/tickets/facets', get_app_tickets_facets)
@@ -39,23 +38,6 @@ const seed_tickets = async (): Promise<void> => {
     db.close()
   }
 }
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  await mkdir(paths.root, { recursive: true })
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('GET /tickets/facets', () => {
   it('returns distinct values for a column', async () => {

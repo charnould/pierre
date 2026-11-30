@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { isKnowledgeSourceAssigned } from '../../../../shared/knowledge'
 import {
@@ -21,21 +20,10 @@ import {
   listKnowledgeSources,
   updateKnowledgeSourceMetadata
 } from '../../../utils/knowledge/knowledge-sources'
-import { migrate_datastore } from '../../../utils/migrations'
-import { datastorePaths, setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
+import { datastorePaths } from '../../../utils/paths'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('knowledge_catalog')
-
-beforeEach(async () => {
-  setDatastoreRoot(paths.root)
-  await mkdir(paths.root, { recursive: true })
-  await migrate_datastore(datastorePaths().database)
-})
-
-afterEach(async () => {
-  await rm(datastorePaths().root, { recursive: true, force: true })
-  setDatastoreRoot(null)
-})
+withTestDatastore('knowledge_catalog', { scope: 'each', init: 'migrate' })
 
 describe('knowledge catalog', () => {
   it('stores an unassigned flat source as a strict JSON document', () => {

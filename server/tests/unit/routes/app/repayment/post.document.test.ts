@@ -1,6 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { Hono } from 'hono'
@@ -9,12 +8,11 @@ import { emptyRepaymentCaseFile } from '../../../../../../shared/repayment-case-
 import { exportRepaymentDocument } from '../../../../../routes/repayment'
 import type { AuthEnv } from '../../../../../utils/authenticate-user'
 import { authorizeModule } from '../../../../../utils/authorize-role'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../../utils/paths'
-import { setup } from '../../../../../utils/setup'
 import { writeSetup } from '../../../../../utils/setup-store'
+import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { filledChronology, filledRepaymentCaseFile } from '../../../../repayment-document-fixture'
 
-const paths = testDatastorePaths('repayment_document_export')
+withTestDatastore('repayment_document_export', { scope: 'each' })
 const dossier = emptyRepaymentCaseFile()
 const filled = filledRepaymentCaseFile()
 
@@ -39,16 +37,6 @@ const request = (body: unknown, email = 'ada@example.org') =>
     headers: { 'content-type': 'application/json', 'x-user': email },
     body: JSON.stringify(body)
   })
-
-beforeAll(() => setDatastoreRoot(paths.root))
-beforeEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-})
-afterAll(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  setDatastoreRoot(null)
-})
 
 describe('POST /repayment/documents', () => {
   it('refuse un dossier illisible ou un module absent', async () => {

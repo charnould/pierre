@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { beforeEach, describe, expect, it, spyOn } from 'bun:test'
 
 import { Hono } from 'hono'
 import * as XLSX from 'xlsx'
@@ -24,11 +23,10 @@ import {
   createKnowledgeBuild
 } from '../../../../../utils/knowledge/knowledge-builds'
 import { getKnowledgeCatalogSnapshot } from '../../../../../utils/knowledge/knowledge-sources'
-import { datastorePaths, setDatastoreRoot, testDatastorePaths } from '../../../../../utils/paths'
-import { setup } from '../../../../../utils/setup'
+import { datastorePaths } from '../../../../../utils/paths'
+import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../../seed-setup'
 
-const paths = testDatastorePaths('admin_knowledge')
 const originalBearer = Bun.env['AUTH_BEARER']
 const ADMIN: User = {
   email: 'admin@example.org',
@@ -83,24 +81,20 @@ const request = (path: string, init: RequestInit = {}, actor: 'admin' | 'user' |
     }
   })
 
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  Bun.env['AUTH_BEARER'] = 'knowledge-api-test-token'
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-  await seedInstanceSetup()
+withTestDatastore('admin_knowledge', {
+  afterInit: async () => {
+    Bun.env['AUTH_BEARER'] = 'knowledge-api-test-token'
+    await seedInstanceSetup()
+  },
+  beforeCleanup: () => {
+    Bun.env['AUTH_BEARER'] = originalBearer
+  }
 })
 
 beforeEach(() => {
   const db = new Database(datastorePaths().database)
   db.run('DELETE FROM knowledge_records')
   db.close()
-})
-
-afterAll(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-  setDatastoreRoot(null)
-  Bun.env['AUTH_BEARER'] = originalBearer
 })
 
 describe('administrator knowledge API', () => {

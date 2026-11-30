@@ -1,14 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { cm_signature_valid } from '../../../utils/email/cm'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
 import { emptyProviders, writeProviders } from '../../../utils/providers'
-import { setup } from '../../../utils/setup'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const SECRET = 'email-webhook-secret'
 const encoder = new TextEncoder()
-const paths = testDatastorePaths('email_signature')
 
 const sign = async (id: string, timestamp: string, body: Uint8Array): Promise<string> => {
   const key = await crypto.subtle.importKey(
@@ -25,15 +22,10 @@ const sign = async (id: string, timestamp: string, body: Uint8Array): Promise<st
   return new Uint8Array(await crypto.subtle.sign('HMAC', key, data)).toBase64()
 }
 
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await setup()
-  await writeProviders({ ...emptyProviders(), emailSecret: SECRET })
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
+withTestDatastore('email_signature', {
+  afterInit: async () => {
+    await writeProviders({ ...emptyProviders(), emailSecret: SECRET })
+  }
 })
 
 describe('signature email CM.com', () => {

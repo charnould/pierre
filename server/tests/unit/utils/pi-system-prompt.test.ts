@@ -1,16 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
+import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { buildConversationAgentsFile } from '../../../utils/copilot-agent'
-import {
-  datastorePaths,
-  setDatastoreRoot,
-  SMOLVM_BIN,
-  testDatastorePaths
-} from '../../../utils/paths'
+import { datastorePaths, SMOLVM_BIN } from '../../../utils/paths'
 import { emptyProviders } from '../../../utils/providers'
-import { setup } from '../../../utils/setup'
 import {
   buildPiCommand,
   getConversationWorkspacePath,
@@ -19,24 +13,22 @@ import {
   piLaunch,
   providerFingerprint
 } from '../../../utils/smolvm'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 
-const paths = testDatastorePaths('pi_system_prompt')
 const convId = '0198f1a0-7b6c-7000-8000-000000000001'
 const originalBunPort = Bun.env['BUN_PORT']
 
-beforeEach(async () => {
-  setDatastoreRoot(paths.root)
-  await setup()
-  await seedInstanceSetup()
-  await mkdir(join(paths.knowledge, 'default'), { recursive: true })
-})
-
-afterEach(async () => {
-  if (originalBunPort === undefined) delete Bun.env['BUN_PORT']
-  else Bun.env['BUN_PORT'] = originalBunPort
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
+const paths = withTestDatastore('pi_system_prompt', {
+  scope: 'each',
+  afterInit: async (p) => {
+    await seedInstanceSetup()
+    await mkdir(join(p.knowledge, 'default'), { recursive: true })
+  },
+  beforeCleanup: () => {
+    if (originalBunPort === undefined) delete Bun.env['BUN_PORT']
+    else Bun.env['BUN_PORT'] = originalBunPort
+  }
 })
 
 describe('Pi native system prompt and launch args', () => {

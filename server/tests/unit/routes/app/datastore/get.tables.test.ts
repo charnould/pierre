@@ -1,41 +1,21 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { mkdir, rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
 import { listDatastoreTables as get_app_datastore_tables } from '../../../../../routes/datastore'
 import { DATASTORE_TABLES, type DatastoreTablesResult } from '../../../../../utils/datastore-tables'
 import { import_rows } from '../../../../../utils/knowledge/sqlite-table-import'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../../utils/paths'
-import { setup } from '../../../../../utils/setup'
+import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('datastore_tables_api')
-const DATASTORE_SQLITE = `${paths.root}/datastore.sqlite`
+const paths = withTestDatastore('datastore_tables_api', { scope: 'each' })
+const DATASTORE_SQLITE = paths.database
 
 const app = new Hono()
 app.get('/datastore', get_app_datastore_tables)
 
 const fetch_tables = (): Promise<Response> =>
   Promise.resolve(app.fetch(new Request('http://localhost/datastore')))
-
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-afterAll(async () => {
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
-
-beforeEach(async () => {
-  await mkdir(paths.root, { recursive: true })
-  await setup()
-})
-
-afterEach(async () => {
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('GET /datastore', () => {
   it('returns 200 with every canonical table and presence flags', async () => {

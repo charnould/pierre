@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it } from 'bun:test'
 
 import PizZip from 'pizzip'
 
@@ -43,12 +42,9 @@ import {
 import { validateIntakeSubmission } from '../../../../utils/intakes/submit'
 import { findKnowledgeSourcesByFilename } from '../../../../utils/knowledge/knowledge-sources'
 import { buildProfileDatabase } from '../../../../utils/knowledge/project-profile'
-import { setDatastoreRoot, testDatastorePaths } from '../../../../utils/paths'
-import { setup } from '../../../../utils/setup'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 import { createTestUser } from '../../../test-user'
-
-const paths = testDatastorePaths('intakes_core')
 
 const PDF_BYTES = new TextEncoder().encode('%PDF-1.7\nhello-intake\n')
 
@@ -105,38 +101,29 @@ const baseBody = (overrides: Partial<CreateIntakeBody> = {}): CreateIntakeBody =
   ...overrides
 })
 
-beforeAll(() => {
-  setDatastoreRoot(paths.root)
-})
-
-beforeEach(async () => {
-  cancelPendingIntakeKnowledgeRebuild()
-  setIntakeKnowledgeDebounceForTests(60_000)
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-  await seedInstanceSetup()
-  for (const [email, isAdministrator] of [
-    ['alice@example.org', false],
-    ['bob@example.org', false],
-    ['carol@example.org', false],
-    ['admin@example.org', true]
-  ] as const) {
-    await createTestUser({
-      email,
-      isAdministrator,
-      moduleIds: ['intake', 'automations'],
-      chatbotIds: ['default']
-    })
+const paths = withTestDatastore('intakes_core', {
+  scope: 'each',
+  afterInit: async () => {
+    cancelPendingIntakeKnowledgeRebuild()
+    setIntakeKnowledgeDebounceForTests(60_000)
+    await seedInstanceSetup()
+    for (const [email, isAdministrator] of [
+      ['alice@example.org', false],
+      ['bob@example.org', false],
+      ['carol@example.org', false],
+      ['admin@example.org', true]
+    ] as const) {
+      await createTestUser({
+        email,
+        isAdministrator,
+        moduleIds: ['intake', 'automations'],
+        chatbotIds: ['default']
+      })
+    }
+  },
+  beforeCleanup: () => {
+    cancelPendingIntakeKnowledgeRebuild()
   }
-})
-
-afterEach(() => {
-  cancelPendingIntakeKnowledgeRebuild()
-})
-
-afterAll(async () => {
-  cancelPendingIntakeKnowledgeRebuild()
-  await rm(paths.root, { recursive: true, force: true })
 })
 
 const alice = { email: 'alice@example.org', isAdministrator: false }

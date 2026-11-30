@@ -1,13 +1,15 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, describe, expect, it, setSystemTime } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { describe, expect, it, setSystemTime } from 'bun:test'
 
 import { AIContext, type ChatbotConfig } from '../../../utils/_schema'
 import { save_reply } from '../../../utils/handle-conversation'
-import { setDatastoreRoot, testDatastorePaths } from '../../../utils/paths'
-import { setup } from '../../../utils/setup'
+import { withTestDatastore } from '../../helpers/with-test-datastore'
 
-const paths = testDatastorePaths('handle_conversation')
+const paths = withTestDatastore('handle_conversation', {
+  beforeCleanup: () => {
+    setSystemTime()
+  }
+})
 const config: ChatbotConfig = {
   id: 'default',
   display: 'PIERRE',
@@ -18,18 +20,6 @@ const config: ChatbotConfig = {
   examples: ['Question'],
   disclaimer: 'Vérifier.'
 }
-
-beforeAll(async () => {
-  setDatastoreRoot(paths.root)
-  await rm(paths.root, { recursive: true, force: true })
-  await setup()
-})
-
-afterAll(async () => {
-  setSystemTime()
-  setDatastoreRoot(null)
-  await rm(paths.root, { recursive: true, force: true })
-})
 
 describe('save_reply', () => {
   it('stores each turn on one conversation row', async () => {
