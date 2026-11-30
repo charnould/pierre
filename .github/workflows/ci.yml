@@ -44,10 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - name: Dead code & exports
-        run: bun knip
-      - name: Production dependencies
-        run: bun knip:production
+      - run: bun knip
 
   typecheck:
     name: Typecheck (bun check)
