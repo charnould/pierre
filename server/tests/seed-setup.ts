@@ -6,6 +6,7 @@ const agents = (body: string) => new TextEncoder().encode(body)
 
 export const repaymentSchedule = {
   defaultInstallments: 6,
+  allowedDays: [1, 5, 9],
   maxEffortPercent: 35,
   minDailyRemainderEuros: 15,
   confirmAfterInstallments: {
