@@ -47,7 +47,10 @@ describe('datastore migrations', () => {
           'SELECT version, name FROM schema_migrations ORDER BY version'
         )
         .all()
-    ).toEqual([{ version: 1, name: 'baseline' }])
+    ).toEqual([
+      { version: 1, name: 'baseline' },
+      { version: 2, name: 'activites-perf-indexes' }
+    ])
     expect(
       db
         .query<{ n: number }, []>("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'setup'")
@@ -132,11 +135,15 @@ describe('datastore migrations', () => {
       .all()
       .map((row) => row.name)
     expect(explicitIndexes).toEqual([
+      'idx_activites_auteur_date',
+      'idx_activites_bulk_type',
       'idx_activites_idempotency',
       'idx_activites_locataire',
       'idx_activites_rattachement',
       'idx_activites_repayment_plan_snapshot',
+      'idx_activites_thread_rev',
       'idx_activites_type',
+      'idx_activites_type_rattachement',
       'idx_bulk_jobs_due',
       'idx_conversations_updated_at',
       'idx_knowledge_records_active_build',
