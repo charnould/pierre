@@ -13,6 +13,8 @@ import {
 import { create_activity, delete_activity, patch_activity } from '../utils/activities/write'
 import { type AuthContext, authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { activityContextsForUser, userCanAccessModule } from '../utils/authorize-role'
+import { readDatastore } from '../utils/datastore-db'
+import { readJsonBody } from '../utils/http-body'
 
 export const ActivityFeedQuery = z.object({
   auteurs: z
@@ -83,6 +85,20 @@ export const ListActivitiesQuery = z
 export const etagForActivityFeed = (data: ActivityFeedSyncData): string =>
   `"activity-feed-${Bun.hash(JSON.stringify(data)).toString(36)}"`
 
+type FeedEtagCache = {
+  version: string
+  etags: Map<string, string>
+}
+
+let feedEtagCache: FeedEtagCache | null = null
+
+const currentFeedEtags = (version: string): Map<string, string> => {
+  if (!feedEtagCache || feedEtagCache.version !== version) {
+    feedEtagCache = { version, etags: new Map() }
+  }
+  return feedEtagCache.etags
+}
+
 const activityErrorResponse = (c: AuthContext, error: ActivitiesError) => {
   const status =
     error.code === 'not_found'
@@ -115,9 +131,21 @@ const syncActivityFeed = async (c: AuthContext) => {
     )
   }
 
+  const contexts = activityContextsForUser(user)
+  const { version } = readDatastore()
+  const etags = currentFeedEtags(version)
+  const feedKey = `${user.email}|${contexts.join(',')}|${parsed.data.unreadOnly ? 1 : 0}|${parsed.data.inboxLimit}|${parsed.data.authoredLimit}|${parsed.data.auteurs.join(',')}`
+  const ifNoneMatch = c.req.header('If-None-Match')
+  const cachedEtag = etags.get(feedKey)
+  if (cachedEtag && ifNoneMatch === cachedEtag) {
+    c.header('ETag', cachedEtag)
+    c.header('Cache-Control', 'private, no-cache')
+    return c.body(null, 304)
+  }
+
   const data: ActivityFeedSyncData = {
     notifications: list_activities(user.email, {
-      contexts: activityContextsForUser(user),
+      contexts,
       inbox: true,
       unreadOnly: parsed.data.unreadOnly,
       limit: parsed.data.inboxLimit,
@@ -127,16 +155,18 @@ const syncActivityFeed = async (c: AuthContext) => {
       parsed.data.auteurs.length === 0
         ? []
         : list_activities(user.email, {
-            contexts: activityContextsForUser(user),
+            contexts,
             auteurs: parsed.data.auteurs,
             limit: parsed.data.authoredLimit,
             offset: 0
           })
   }
   const etag = etagForActivityFeed(data)
+  if (etags.size >= 256) etags.clear()
+  etags.set(feedKey, etag)
   c.header('ETag', etag)
   c.header('Cache-Control', 'private, no-cache')
-  if (c.req.header('If-None-Match') === etag) return c.body(null, 304)
+  if (ifNoneMatch === etag) return c.body(null, 304)
   return c.json({ data })
 }
 
@@ -181,12 +211,9 @@ const listActivities = async (c: AuthContext) => {
 
 export const createActivity = async (c: AuthContext) => {
   const user = c.get('user')
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
-    return c.json({ error: { code: 'invalid_body', message: 'Invalid JSON body' } }, 400)
-  }
+  const raw = await readJsonBody(c, 'Invalid JSON body')
+  if (!raw.ok) return raw.response
+  const body = raw.data
   const parsed = CreateActivityInput.safeParse(body)
   if (!parsed.success) {
     return c.json(
@@ -239,12 +266,9 @@ export const patchActivity = async (c: AuthContext) => {
   ) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
-    return c.json({ error: { code: 'invalid_body', message: 'Invalid JSON body' } }, 400)
-  }
+  const raw = await readJsonBody(c, 'Invalid JSON body')
+  if (!raw.ok) return raw.response
+  const body = raw.data
   const parsed = ActivityPatchInput.safeParse(body)
   if (!parsed.success) {
     return c.json(
