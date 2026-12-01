@@ -17,7 +17,6 @@ import {
 import type { KnowledgeDiagnostic, KnowledgeProjection } from './catalog-schema'
 import { listKnowledgeBuilds } from './knowledge-builds'
 import { getKnowledgeCatalogSnapshot, listKnowledgeSourceContents } from './knowledge-sources'
-import { writeProfileFiles } from './profile-files'
 import { listKnowledgeProfiles } from './profiles'
 import {
   assertProfileDatabase,
@@ -109,6 +108,35 @@ const documentsFor = (
       : []
   })
   return [...documents, ...community]
+}
+
+const pruneKnowledgeDirectories = async (
+  knowledgeRoot: string,
+  activeProfileIds: ReadonlySet<string>
+): Promise<void> => {
+  const liveEntries = await readdir(knowledgeRoot, { withFileTypes: true }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return []
+      throw error
+    }
+  )
+  await Promise.all(
+    liveEntries
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+      .map(async (entry) => {
+        const dir = join(knowledgeRoot, entry.name)
+        if (!activeProfileIds.has(entry.name)) {
+          await rm(dir, { recursive: true, force: true })
+          return
+        }
+        const entries = await readdir(dir)
+        await Promise.all(
+          entries
+            .filter((name) => name !== 'db.sqlite')
+            .map((name) => rm(join(dir, name), { recursive: true, force: true }))
+        )
+      })
+  )
 }
 
 export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePipelineResult> => {
@@ -220,22 +248,7 @@ export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePi
       await publication.rollback()
       throw error
     }
-    const publishedIds = new Set(profiles.map((profile) => profile.id))
-    const liveEntries = await readdir(paths.knowledge, { withFileTypes: true }).catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return []
-        throw error
-      }
-    )
-    await Promise.all(
-      liveEntries
-        .filter(
-          (entry) =>
-            entry.isDirectory() && !entry.name.startsWith('.') && !publishedIds.has(entry.name)
-        )
-        .map((entry) => rm(join(paths.knowledge, entry.name), { recursive: true, force: true }))
-    )
-    await Promise.all(profiles.map((profile) => writeProfileFiles(profile.id)))
+    await pruneKnowledgeDirectories(paths.knowledge, new Set(profiles.map((profile) => profile.id)))
     return {
       catalogFingerprint: snapshot.fingerprint,
       coreFingerprint: nextCore,

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'bun:test'
 import { openDatastore } from '../../../utils/datastore-db'
 import {
   anyChatbotReady,
-  automationsReady,
   defaultChatbotReady,
   deleteInternalChatbot,
   readSetupBytes,
@@ -12,6 +11,7 @@ import {
   repaymentMessages,
   repaymentReady,
   SetupError,
+  skillPrompt,
   ticketsReady,
   timezone,
   writeSetup
@@ -42,16 +42,14 @@ describe('setup store', () => {
     expect(ticketsReady()).toBeNull()
   })
 
-  it('opens automations when the report prompt is set', async () => {
-    expect(automationsReady()).toBeNull()
+  it('serves the built-in report prompt and rejects writing automations/AGENTS.md', async () => {
+    const prompt = skillPrompt('report')
+    expect(prompt).toContain('{{automation-prompt}}')
+    expect(prompt).toContain('{{knowledge-schema}}')
+    expect(prompt).toContain('<article class="report">')
     await expect(
-      writeSetup('automations/AGENTS.md', new TextEncoder().encode('  \n\n  '))
-    ).rejects.toThrow('AGENTS.md vide.')
-    await writeSetup(
-      'automations/AGENTS.md',
-      new TextEncoder().encode('#   Rapport\n\n\n\n-  un\n-   deux\n')
-    )
-    expect(automationsReady()?.prompt).toBe('# Rapport\n\n- un\n- deux')
+      writeSetup('automations/AGENTS.md', new TextEncoder().encode('# Rapport'))
+    ).rejects.toThrow('pièce inconnue.')
   })
 
   it('rejects empty or malformed JSON with French SetupError messages', async () => {

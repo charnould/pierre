@@ -2,6 +2,7 @@ import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { datastorePaths } from '../paths'
+import { knowledgeProjections, profileBuildFingerprint } from './catalog-rules'
 import type { KnowledgeBuild, KnowledgeBuildTrigger, KnowledgeDiagnostic } from './catalog-schema'
 import {
   completeKnowledgeBuild,
@@ -13,6 +14,9 @@ import {
   purgeOldKnowledgeBuilds,
   updateKnowledgeBuild
 } from './knowledge-builds'
+import { getKnowledgeCatalogSnapshot } from './knowledge-sources'
+import { listKnowledgeProfiles } from './profiles'
+import { publishedProfileFingerprint } from './project-profile'
 import {
   KnowledgeCatalogChangedError,
   KnowledgePipelineError,
@@ -142,6 +146,24 @@ export async function awaitKnowledgeBuild(
   if (latest?.status === 'failed') {
     throw new Error(latest.diagnostics.at(-1)?.message ?? 'Knowledge build failed')
   }
+}
+
+/** Build uniquement si au moins un profil actif n’a pas encore de base à jour. */
+export async function syncKnowledgeProfiles(): Promise<void> {
+  const profiles = await listKnowledgeProfiles()
+  if (profiles.length === 0) return
+  const snapshot = getKnowledgeCatalogSnapshot()
+  const projections = knowledgeProjections(
+    snapshot,
+    profiles.map((profile) => profile.id)
+  )
+  const knowledgeRoot = datastorePaths().knowledge
+  const needsBuild = profiles.some((profile) => {
+    const assigned = projections.filter((projection) => projection.access === profile.id)
+    const expected = profileBuildFingerprint(profile, assigned)
+    return publishedProfileFingerprint(join(knowledgeRoot, profile.id, 'db.sqlite')) !== expected
+  })
+  if (needsBuild) await awaitKnowledgeBuild('chatbot', null)
 }
 
 export const cleanupKnowledgeStaging = async (): Promise<void> => {
