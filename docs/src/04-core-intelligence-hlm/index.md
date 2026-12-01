@@ -39,7 +39,6 @@ Ces prompts procéduraux — généralement rédigés en « français contrôlé
 
 Ces paramétrages sont nécessaires au fonctionnement de PIERRE. Ceux proposés ci-dessous accélèrent la mise en route et sont parfaitement personnalisables par chaque organisme (consulter la [documentation](../06-installation/index.md) de PIERRE).
 
-- `automations.md` — consigne du module « Générer un rapport »
 - `tickets.json` — paramétrage du module « Réclamations »
 - `repayment.json` — paramétrage du module « Impayés »
 - `logo.png` — logo de votre organisme au format PNG, impérativement sur fond transparent sans fonds perdus (= bord à bord). C'est ce logo qui s'affichera systématiquement sur les emails transactionnels envoyés depuis PIERRE. Il conviendra d'ajuster sa taille dans `email.html`.
