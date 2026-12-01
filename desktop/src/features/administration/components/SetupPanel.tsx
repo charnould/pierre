@@ -59,14 +59,7 @@ export const ENTRIES = [
     prose: 'repayment/AGENTS.md',
     file: null
   },
-  { id: 'about/AGENTS.md', label: 'Synthèses', json: null, prose: 'about/AGENTS.md', file: null },
-  {
-    id: 'automations/AGENTS.md',
-    label: 'Générer un rapport',
-    json: null,
-    prose: 'automations/AGENTS.md',
-    file: null
-  }
+  { id: 'about/AGENTS.md', label: 'Synthèses', json: null, prose: 'about/AGENTS.md', file: null }
 ] as const
 
 export type EntryId = (typeof ENTRIES)[number]['id']
@@ -842,8 +835,7 @@ export function SetupPanel({
 const MODULE_PROSE_HELP: Record<string, ReactNode> = {
   repayment: 'Insérer ci-dessous un prompt système valide et conforme à la documentation.',
   'about/AGENTS.md':
-    'Texte suivi pour rédiger un briefing : quoi retenir, dans quel ordre, et quoi signaler s’il manque une donnée.',
-  'automations/AGENTS.md': 'Texte suivi quand une automatisation rédige un rapport.'
+    'Texte suivi pour rédiger un briefing : quoi retenir, dans quel ordre, et quoi signaler s’il manque une donnée.'
 }
 
 function ModuleSetup({

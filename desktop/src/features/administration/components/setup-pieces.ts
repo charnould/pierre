@@ -100,6 +100,5 @@ export function setupPieces(
     ]
   }
   if (entry === 'about/AGENTS.md') return [consigne('about/AGENTS.md', texts)]
-  if (entry === 'automations/AGENTS.md') return [consigne('automations/AGENTS.md', texts)]
   return []
 }

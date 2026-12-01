@@ -80,8 +80,7 @@ const SETUP_HINT: Record<EntryId, string> = {
   tickets: 'Paramétrer le module « Réclamations ».',
   repayment: 'Phases du recouvrement, prompt système de l’agent, documents Word et messages.',
   'about/AGENTS.md':
-    'Prompt système du briefing d’un locataire, d’un client, d’un lot ou d’un bâtiment.',
-  'automations/AGENTS.md': 'Prompt système suivi quand une automatisation rédige un rapport.'
+    'Prompt système du briefing d’un locataire, d’un client, d’un lot ou d’un bâtiment.'
 }
 
 const SCREEN_FROM_REQUEST: Record<AdminRequestTarget, Screen> = {
@@ -89,7 +88,6 @@ const SCREEN_FROM_REQUEST: Record<AdminRequestTarget, Screen> = {
   tickets: 'tickets',
   repayment: 'repayment',
   about: 'about/AGENTS.md',
-  automations: 'automations/AGENTS.md',
   knowledge: 'knowledge'
 }
 

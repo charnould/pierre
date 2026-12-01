@@ -475,7 +475,6 @@ describe('SetupPanel chatbots', () => {
             repayments: null,
             docxSkillIds: [],
             about: null,
-            automations: null,
             chatbot: Object.keys(texts).some(
               (key) => key.startsWith('chatbots/') && texts[key] !== null
             )

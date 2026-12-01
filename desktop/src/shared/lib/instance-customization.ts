@@ -39,11 +39,10 @@ export type InstanceCustomization = {
   docxSkillIds: string[]
   repaymentGaps?: string[]
   about: { prompt: string } | null
-  automations: { prompt: string } | null
   chatbot: boolean
 }
 
-export type SetupEntry = 'tickets' | 'repayment' | 'about' | 'automations' | 'chatbot'
+export type SetupEntry = 'tickets' | 'repayment' | 'about' | 'chatbot'
 
 const listeners = new Set<() => void>()
 
@@ -109,7 +108,6 @@ export function moduleReady(entry: SetupEntry): boolean {
   if (entry === 'tickets') return data.tickets != null
   if (entry === 'repayment') return data.repayments != null
   if (entry === 'about') return data.about != null
-  if (entry === 'automations') return data.automations != null
   return data.chatbot
 }
 
