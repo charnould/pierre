@@ -1,6 +1,6 @@
 {
   "name": "@pierre/server",
-  "version": "0.40.26",
+  "version": "0.40.27",
   "private": true,
   "license": "SEE LICENSE IN ../LICENSE.md",
   "type": "module",
