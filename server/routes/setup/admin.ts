@@ -1,19 +1,11 @@
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-
 import type { AuthContext } from '../../utils/authenticate-user'
 import { openDatastore } from '../../utils/datastore-db'
-import { awaitKnowledgeBuild } from '../../utils/knowledge/build-coordinator'
-import { writeProfileFiles } from '../../utils/knowledge/profile-files'
-import { datastorePaths } from '../../utils/paths'
+import { syncKnowledgeProfiles } from '../../utils/knowledge/build-coordinator'
 import {
   aboutReady,
   anyChatbotReady,
-  automationsReady,
-  defaultChatbotReady,
   deleteInternalChatbot,
   emailReady,
-  internalChatbot,
   readSetupBytes,
   repaymentReady,
   SetupError,
@@ -26,7 +18,6 @@ const TEXT = new Set([
   'global',
   'email/html',
   'about/AGENTS.md',
-  'automations/AGENTS.md',
   'tickets',
   'tickets/AGENTS.md',
   'repayment',
@@ -84,39 +75,19 @@ export const getAdminSetup = (c: AuthContext) =>
       'chatbots/default': anyChatbotReady(),
       tickets: ticketsReady() != null,
       repayment: repaymentReady() != null,
-      'about/AGENTS.md': aboutReady() != null,
-      'automations/AGENTS.md': automationsReady() != null
+      'about/AGENTS.md': aboutReady() != null
     }
   })
 
-function setupChatbotId(id: string): string | null {
-  if (id === 'chatbots/icons/icon.svg') return 'default'
-  const match = CHATBOT_SETUP.exec(id)
-  if (!match || match[1] === 'icons') return null
-  return match[1] ?? null
-}
-
-function communityKnowledge(id: string): boolean | null {
-  const root = id === 'default' ? defaultChatbotReady() : internalChatbot(id)
-  if (!root) return null
-  return root.community_knowledge === true
-}
-
-/** Build si la base manque ou si community_knowledge change. Sinon, la consigne seule réécrit AGENTS.md. */
-export async function syncChatbotKnowledge(
-  chatbotId: string,
-  setupId: string,
-  before: boolean | null
-): Promise<void> {
-  const after = communityKnowledge(chatbotId)
-  if (after == null) return
-  const hasDb = existsSync(join(datastorePaths().knowledge, chatbotId, 'db.sqlite'))
-  const flagChanged = before !== null && before !== after
-  if (hasDb && !flagChanged && setupId.endsWith('/AGENTS.md')) {
-    await writeProfileFiles(chatbotId)
-    return
-  }
-  if (!hasDb || flagChanged) await awaitKnowledgeBuild('chatbot', null)
+function affectsKnowledgeProfiles(id: string): boolean {
+  return (
+    id === 'about/AGENTS.md' ||
+    id === 'tickets' ||
+    id.startsWith('tickets/') ||
+    id === 'repayment' ||
+    (id.startsWith('repayment/') && id !== 'repayment/messages') ||
+    id.startsWith('chatbots/')
+  )
 }
 
 export const putAdminSetup = async (c: AuthContext) => {
@@ -124,12 +95,9 @@ export const putAdminSetup = async (c: AuthContext) => {
   if (!id || id.includes('..')) {
     return c.json({ error: { code: 'invalid', message: 'Pièce inconnue.' } }, 400)
   }
-  const chatbotId = setupChatbotId(id)
-  const before = chatbotId ? communityKnowledge(chatbotId) : null
   try {
     await writeSetup(id, new Uint8Array(await c.req.arrayBuffer()))
-    if (chatbotId) await syncChatbotKnowledge(chatbotId, id, before)
-    if (id === 'automations/AGENTS.md') await writeProfileFiles('report')
+    if (affectsKnowledgeProfiles(id)) await syncKnowledgeProfiles()
   } catch (error) {
     if (error instanceof SetupError) {
       return c.json({ error: { code: 'invalid', message: error.message } }, 400)

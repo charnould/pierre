@@ -120,6 +120,20 @@ describe('Pi native system prompt and launch args', () => {
     expect(agents).toContain('<session>')
     expect(agents).not.toContain('<environment>')
     expect(agents).not.toContain('Do not install apt')
+    expect(agents).not.toContain('<article class="report">')
     expect(datastorePaths().knowledge).toBe(paths.knowledge)
+  })
+
+  it('injects the built-in report prompt, automation prompt, and HTML/ECharts reference for report runs only', async () => {
+    await mkdir(join(paths.knowledge, 'report'), { recursive: true })
+    await buildConversationAgentsFile(convId, 'report', undefined, 'Analyser les impayés.')
+
+    const agents = await Bun.file(
+      join(getConversationWorkspacePath('report', convId), 'AGENTS.md')
+    ).text()
+    expect(agents).toContain('Analyser les impayés.')
+    expect(agents).toContain('/knowledge/db.sqlite')
+    expect(agents).toContain('<article class="report">')
+    expect(agents).toContain('data-echarts')
   })
 })

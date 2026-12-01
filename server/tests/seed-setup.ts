@@ -21,7 +21,6 @@ export async function seedInstanceSetup(): Promise<void> {
   await writeSetup('email/html', agents('{{ logo_inline_cid }} {{ message }}'))
   await writeSetup('email/logo.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]))
   await writeSetup('about/AGENTS.md', agents('Synthèse.'))
-  await writeSetup('automations/AGENTS.md', agents('Rapport.'))
   await writeSetup(
     'tickets',
     text({

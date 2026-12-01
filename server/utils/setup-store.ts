@@ -2,6 +2,7 @@ import { TRACE_MODES } from '../../shared/chat'
 import { validateExternalApplication } from '../../shared/external-application'
 import { MAX_SCHEDULE_MONTHS } from '../../shared/repayment-case-file'
 import { RECLASSIFY_PHASE, resolveRepaymentPhase } from '../../shared/repayment-phases'
+import reportPrompt from './automations/report-prompt.md' with { type: 'text' }
 import { openDatastore, readDatastore } from './datastore-db'
 import { formatMarkdown } from './format-markdown'
 import { PROVIDERS_SETUP_ID } from './providers'
@@ -373,7 +374,7 @@ function parseGlobal(root: any): { name: string; timezone: string } {
 }
 
 const AGENTS_MD =
-  /^(?:about|automations|tickets|repayment)\/AGENTS\.md$|^chatbots\/[a-z0-9][a-z0-9_-]{0,63}\/AGENTS\.md$/
+  /^(?:about|tickets|repayment)\/AGENTS\.md$|^chatbots\/[a-z0-9][a-z0-9_-]{0,63}\/AGENTS\.md$/
 
 function agentsText(id: string): string | null {
   const text = readText(id)?.trim()
@@ -502,10 +503,7 @@ export function aboutReady(): { prompt: string } | null {
   return prompt ? { prompt } : null
 }
 
-export function automationsReady(): { prompt: string } | null {
-  const prompt = agentsText('automations/AGENTS.md')
-  return prompt ? { prompt } : null
-}
+const REPORT_PROMPT = reportPrompt.trim()
 
 export function emailReady(): boolean {
   const html = readText('email/html') ?? ''
@@ -575,7 +573,7 @@ export function anyChatbotReady(): boolean {
 
 export function skillPrompt(id: string): string | null {
   if (id === 'about') return aboutReady()?.prompt ?? null
-  if (id === 'report') return agentsText('automations/AGENTS.md')
+  if (id === 'report') return REPORT_PROMPT
   if (id === 'replies') return ticketsReady() ? agentsText('tickets/AGENTS.md') : null
   if (id === 'repayment') return repaymentReady() ? agentsText('repayment/AGENTS.md') : null
   return null

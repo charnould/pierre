@@ -3,7 +3,6 @@ import { repaymentDocumentTags } from '../../utils/repayment-documents'
 import {
   aboutReady,
   anyChatbotReady,
-  automationsReady,
   name,
   readSetupBytes,
   repaymentGaps,
@@ -36,7 +35,6 @@ export const getSetup = (c: AuthContext) => {
       repaymentGaps: repayment ? [] : repaymentGaps(),
       docxSkillIds: tickets ? ['replies'] : [],
       about: aboutReady(),
-      automations: automationsReady(),
       chatbot: anyChatbotReady()
     }
   })

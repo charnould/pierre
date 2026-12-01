@@ -29,6 +29,7 @@ import type {
 } from '../../shared/llm-usage'
 import { isPromptId } from '../../shared/prompts'
 import type { PiImageContent } from './ai-attachments'
+import reportExample from './automations/report-example.html' with { type: 'text' }
 import { chatbotInstructions } from './chatbot-config'
 import { neutralError, parseSessionCounters, recordLlmRun, type SessionCounters } from './llm-runs'
 import { datastorePaths } from './paths'
@@ -70,12 +71,21 @@ const locks = new Map<string, Promise<void>>()
 // ---------------------------------------------------------------------------
 
 /**
- * Writes an AGENTS.md file into the knowledge directory on the host.
- * Pi reads this file from its working directory (`/knowledge`) at startup.
- * Content: current date + AGENTS.md sections + SQLite schema.
+ * Writes an AGENTS.md file into the conversation workspace on the host.
+ * Pi reads this file from its working directory (`/work`) at startup.
+ * Content: current date + AGENTS.md sections + SQLite schema (+ report HTML reference).
  */
 const AUTOMATION_PROMPT_SLOT = '{{automation-prompt}}'
 const KNOWLEDGE_SCHEMA_SLOT = '{{knowledge-schema}}'
+
+function loadReportExample(asset: unknown): string {
+  if (typeof asset !== 'string') {
+    throw new Error('[AGENT] Built-in report HTML reference must be imported as text')
+  }
+  return asset.trim()
+}
+
+const REPORT_EXAMPLE = loadReportExample(reportExample)
 
 const readmeCache = new Map<string, { mtimeMs: number; size: number; content: string }>()
 
@@ -134,6 +144,12 @@ export async function buildConversationAgentsFile(
     raw = insertAutomationPrompt(raw, automationPrompt)
 
     if (raw) parts.push(raw)
+  }
+
+  if (configId === 'report') {
+    parts.push(
+      `## Référence HTML — balises, classes et graphiques ECharts autorisés\n\n\`\`\`html\n${REPORT_EXAMPLE}\n\`\`\``
+    )
   }
 
   mkdirSync(workspacePath, { recursive: true })

@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readdir } from 'node:fs/promises'
 
 import * as XLSX from 'xlsx'
 
@@ -53,7 +53,9 @@ const paths = withTestDatastore('pipeline', {
 })
 
 describe('knowledge pipeline', () => {
-  it('indexes an assigned Markdown source', async () => {
+  it('indexes an assigned Markdown source and keeps only db.sqlite in the profile directory', async () => {
+    await mkdir(`${datastorePaths().knowledge}/${TEST_PROFILE}`, { recursive: true })
+    await Bun.write(`${datastorePaths().knowledge}/${TEST_PROFILE}/stale.txt`, 'old')
     await upload('Guide.md', '# Guide test\n\nContenu propriétaire.', {
       title: 'Guide test',
       profileIds: [TEST_PROFILE]
@@ -69,9 +71,7 @@ describe('knowledge pipeline', () => {
       .get('%Contenu propriétaire%')
     db.close()
     expect(row?.content).toContain('Contenu propriétaire')
-    const agents = await Bun.file(`${datastorePaths().knowledge}/default/AGENTS.md`).text()
-    expect(agents).toContain('Agent.')
-    expect(agents).not.toContain('Current date')
+    expect(await readdir(`${datastorePaths().knowledge}/${TEST_PROFILE}`)).toEqual(['db.sqlite'])
   }, 20_000)
 
   it('publishes Core CSV PII only to the datastore', async () => {

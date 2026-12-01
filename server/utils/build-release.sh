@@ -14,7 +14,6 @@ bun build --compile --target=bun \
   --no-compile-autoload-bunfig \
   --asset ./assets \
   --asset ./knowledge \
-  --asset ./utils/automations \
   ./serve.ts --outfile "$OUT/pierre"
 
 ONNX=$(dirname "$(node -p "require.resolve('onnxruntime-node/package.json')")")
