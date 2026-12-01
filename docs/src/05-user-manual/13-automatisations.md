@@ -65,6 +65,12 @@ Chaque ligne montre le nom, la description, les avatars des collaborateurs prév
 - `Rapports conservés` : combien d’éditions garder.
 - `Instructions` : ce que PIERRE doit produire (texte mis en forme : titres, listes, tableaux).
 
+À chaque exécution, PIERRE assemble automatiquement trois éléments sans paramétrage admin préalable :
+
+- son socle intégré (accès SQLite en lecture seule, qualification `carl`, mise en forme HTML et graphiques ECharts) ;
+- les données et documents affectés au profil `Générer un rapport` dans [Administration · Encyclopédie](./20-admin-encyclopedie.md) ;
+- le champ `Instructions` propre à l’automatisation.
+
 ### Actions du propriétaire
 
 | Bouton                        | Effet                                                       |

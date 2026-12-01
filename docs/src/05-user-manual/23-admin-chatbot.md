@@ -2,7 +2,7 @@
 
 L’écran `Agents conversationnels` règle les assistants de l’organisme : l’agent public, accessible aux collaborateurs et aux tiers externes, et les autres agents, réservés aux collaborateurs auxquels on les attribue. L’agent public a un JSON, un prompt système et une icône. Chaque autre agent a un JSON et un prompt système.
 
-Cette page décrit uniquement la porte `Agents conversationnels` de `Administration`. Les prompts système de `Réclamations`, `Impayés`, `Synthèses` et `Générer un rapport` sont les portes voisines. Qui peut interroger un agent interne se règle dans [Administration · Utilisateurs](./21-admin-utilisateurs.md). Les documents qu’il a le droit de lire se règlent dans [Administration · Encyclopédie](./20-admin-encyclopedie.md). Le modèle de langage, le même pour tous les assistants, se règle dans [Administration · Prestataires](./22-admin-prestataires.md). La conversation est l’écran [Discuter](./10-discuter.md).
+Cette page décrit uniquement la porte `Agents conversationnels` de `Administration`. Les prompts système de `Réclamations`, `Impayés` et `Synthèses` sont les portes voisines. Qui peut interroger un agent interne se règle dans [Administration · Utilisateurs](./21-admin-utilisateurs.md). Les documents qu’il a le droit de lire se règlent dans [Administration · Encyclopédie](./20-admin-encyclopedie.md). Le modèle de langage, le même pour tous les assistants, se règle dans [Administration · Prestataires](./22-admin-prestataires.md). La conversation est l’écran [Discuter](./10-discuter.md).
 
 ## Sommaire
 
