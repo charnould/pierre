@@ -16,7 +16,6 @@ import {
 } from '@/features/automations/lib/automation-types'
 import { openAutomationRun } from '@/features/automations/lib/open-automation-run'
 import { serverApi } from '@/shared/api'
-import { ModuleGate } from '@/shared/components/ModuleGate'
 import { toast } from '@/shared/components/ui/toast'
 import { authenticatedScopeKey } from '@/shared/lib/authenticated-scope'
 import { ipcErrorMessage, isIpcData } from '@/shared/lib/ipc-error'
@@ -301,44 +300,42 @@ export function AutomationsView({
   }
 
   return (
-    <ModuleGate entry="automations" hidden={hidden}>
-      <div
-        data-tab-panel
-        className={cn(
-          'bg-background relative min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
-          hidden ? 'hidden' : 'flex'
-        )}
-      >
-        {panelReady ? (
-          <div className="flex min-h-0 w-full min-w-0 flex-1 scroll-pb-4 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pb-6">
-            <AutomationsList
-              automations={sortedAutomations}
-              loading={loadingList}
-              url={settings.url}
-              agentName={agentName}
-              query={query}
-              normalizedQuery={normalizedQuery}
-              onQueryChange={setQuery}
-              sortKey={sortKey}
-              onSortKeyChange={setSortKey}
-              selectedAutomationId={selectedAutomationId}
-              onSelectAutomation={handleSelectAutomation}
-              onTogglePin={(automation) => void handleTogglePin(automation)}
-              onStopRun={(automation) => void handleStopRun(automation.id)}
-              onNewAutomation={handleNewAutomation}
-              onOpenRun={openAutomationRun}
-            />
-          </div>
-        ) : null}
+    <div
+      data-tab-panel
+      className={cn(
+        'bg-background relative min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+        hidden ? 'hidden' : 'flex'
+      )}
+    >
+      {panelReady ? (
+        <div className="flex min-h-0 w-full min-w-0 flex-1 scroll-pb-4 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pb-6">
+          <AutomationsList
+            automations={sortedAutomations}
+            loading={loadingList}
+            url={settings.url}
+            agentName={agentName}
+            query={query}
+            normalizedQuery={normalizedQuery}
+            onQueryChange={setQuery}
+            sortKey={sortKey}
+            onSortKeyChange={setSortKey}
+            selectedAutomationId={selectedAutomationId}
+            onSelectAutomation={handleSelectAutomation}
+            onTogglePin={(automation) => void handleTogglePin(automation)}
+            onStopRun={(automation) => void handleStopRun(automation.id)}
+            onNewAutomation={handleNewAutomation}
+            onOpenRun={openAutomationRun}
+          />
+        </div>
+      ) : null}
 
-        <AutomationFormDialog
-          open={sheetOpen}
-          title={automationsSheetTitle(isCreatingNew)}
-          onClose={closeSheet}
-        >
-          {renderDialogContent()}
-        </AutomationFormDialog>
-      </div>
-    </ModuleGate>
+      <AutomationFormDialog
+        open={sheetOpen}
+        title={automationsSheetTitle(isCreatingNew)}
+        onClose={closeSheet}
+      >
+        {renderDialogContent()}
+      </AutomationFormDialog>
+    </div>
   )
 }

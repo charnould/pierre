@@ -68,6 +68,6 @@ describe('setupPieces', () => {
     expect(setupPieces('about/AGENTS.md', { 'about/AGENTS.md': 'Synthèse.' }, [])[0]?.done).toBe(
       true
     )
-    expect(setupPieces('automations/AGENTS.md', {}, [])[0]?.label).toBe('Prompt système')
+    expect(setupPieces('automations/AGENTS.md', {}, [])).toEqual([])
   })
 })

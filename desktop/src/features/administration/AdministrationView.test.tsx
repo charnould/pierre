@@ -34,7 +34,7 @@ describe('AdministrationView', () => {
     expect(html).toContain('max-w-document')
     expect(html).not.toContain('max-w-7xl')
     expect(html.match(/data-slot="card"(?=[\s>])/g)?.length).toBe(3)
-    expect(html.match(/bg-control/g)?.length).toBe(11)
+    expect(html.match(/bg-control/g)?.length).toBe(10)
     expect(html).toContain('border-border')
     expect(html).toContain('border-border/60')
     expect(html).not.toContain('text-primary underline-offset-4')
@@ -72,8 +72,7 @@ describe('AdministrationView readiness', () => {
           'chatbots/default': true,
           tickets: false,
           repayment: true,
-          'about/AGENTS.md': false,
-          'automations/AGENTS.md': true
+          'about/AGENTS.md': false
         }
       })
     })
@@ -102,7 +101,7 @@ describe('AdministrationView readiness', () => {
     expect(row('repayment')?.querySelector('.lucide-check')).not.toBeNull()
     expect(row('about/AGENTS.md')?.querySelector('.lucide-circle')).not.toBeNull()
     expect(row('about/AGENTS.md')?.querySelector('.lucide-check')).toBeNull()
-    expect(row('automations/AGENTS.md')?.querySelector('.lucide-check')).not.toBeNull()
+    expect(row('automations/AGENTS.md')).toBeNull()
     expect(document.querySelector('[data-slot="badge"]')).toBeNull()
 
     restoreApi()
