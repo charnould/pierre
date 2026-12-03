@@ -23,11 +23,11 @@ export default {
     // into an "unidentified developer" warning that users can bypass via right-click > Open.
     // A proper Apple Developer ID certificate + notarization would remove this warning entirely.
     ...(process.platform === 'darwin' && { osxSign: { identity: '-' } }),
-    extraResources: [
-      { from: 'src/assets/icons/windows/icon.ico', to: 'icons/windows/icon.ico' },
-      { from: 'src/assets/icons/linux/icons/512x512.png', to: 'icons/linux/icons/512x512.png' },
-      { from: 'dist/report', to: 'report' },
-      { from: 'src/assets/fonts', to: 'fonts' }
+    extraResource: [
+      'dist/report',
+      'src/assets/fonts',
+      ...(process.platform === 'win32' ? ['src/assets/icons/windows/icon.ico'] : []),
+      ...(process.platform === 'linux' ? ['src/assets/icons/linux/icons/512x512.png'] : [])
     ],
     ignore: [
       /node_modules/,

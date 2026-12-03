@@ -61,14 +61,33 @@ export function extractReportArticle(html: string): string {
 }
 
 /**
- * Injects sanitized report HTML into `#report-root`, adds a close button,
- * then mounts ECharts. Returns a JS expression evaluating to `true`/`false`.
+ * Injects sanitized report HTML into `#report-root`, adds platform chrome
+ * (floating close button on macOS sheets, or 32px drag strip for native
+ * Windows/Linux `titleBarOverlay` controls), then mounts ECharts.
+ * Returns a JS expression evaluating to `true`/`false`.
  */
-export function buildReportInjectScript(html: string): string {
+export function buildReportInjectScript(
+  html: string,
+  options?: { nativeWindowControls?: boolean }
+): string {
   const article = extractReportArticle(html)
-  return `(function(){
-    if (!document.body) return false;
-
+  const chromeScript = options?.nativeWindowControls
+    ? `
+    var bar = document.createElement('div');
+    bar.id = '__report_titlebar__';
+    Object.assign(bar.style, {
+      position: 'fixed',
+      top: '0',
+      left: '0',
+      right: '0',
+      height: '32px',
+      zIndex: '2147483647',
+      background: '#ffffff',
+      WebkitAppRegion: 'drag'
+    });
+    document.body.appendChild(bar);
+    document.body.style.paddingTop = '32px';`
+    : `
     var btn = document.createElement('button');
     btn.id = '__report_close__';
     btn.textContent = '\\u2715  Fermer';
@@ -90,7 +109,11 @@ export function buildReportInjectScript(html: string): string {
       boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
       lineHeight: '1.4'
     });
-    document.body.appendChild(btn);
+    document.body.appendChild(btn);`
+
+  return `(function(){
+    if (!document.body) return false;
+${chromeScript}
 
     var root = document.getElementById('report-root');
     if (!root) return false;

@@ -47,7 +47,7 @@ type SystemHandlersContext = {
 
 function reportShellPath(): string {
   return app.isPackaged
-    ? join(process.resourcesPath, 'report/shell.html')
+    ? join(process.resourcesPath, 'report', 'shell.html')
     : join(__dirname, '../report/shell.html')
 }
 
@@ -223,24 +223,41 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
     }
 
     const [w, h] = parent.getSize()
+    const isDarwin = process.platform === 'darwin'
     const child = new BrowserWindow({
       parent,
       modal: true,
       width: w,
       height: h,
-      backgroundColor: SURFACE_BASE_HEX,
+      backgroundColor: isDarwin ? SURFACE_BASE_HEX : '#ffffff',
+      ...(isDarwin
+        ? {}
+        : {
+            titleBarStyle: 'hidden' as const,
+            titleBarOverlay: { color: '#ffffff', symbolColor: '#141414', height: 32 },
+            minimizable: false,
+            autoHideMenuBar: true
+          }),
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false
       },
       show: false
     })
+    if (!isDarwin) child.removeMenu()
 
     attachWindowGuards(child.webContents, { allowedOrigins: ['file:'] })
 
+    child.webContents.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && input.key === 'Escape') {
+        event.preventDefault()
+        child.close()
+      }
+    })
+
     child.webContents.on('did-finish-load', () => {
       void child.webContents
-        .executeJavaScript(buildReportInjectScript(html))
+        .executeJavaScript(buildReportInjectScript(html, { nativeWindowControls: !isDarwin }))
         .then(() => {
           child.show()
         })
