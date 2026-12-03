@@ -33,6 +33,12 @@ describe('forge config release invariants', () => {
     expect(prunesNodeModules).toBe(true)
   })
 
+  it('declares report assets and fonts via packager extraResource', () => {
+    expect('extraResources' in forgeConfig.packagerConfig).toBe(false)
+    expect(forgeConfig.packagerConfig.extraResource).toContain('dist/report')
+    expect(forgeConfig.packagerConfig.extraResource).toContain('src/assets/fonts')
+  })
+
   it('declares the desktop package directory for update.electronjs.org', () => {
     const pkg = JSON.parse(
       readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')

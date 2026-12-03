@@ -60,12 +60,12 @@ function createWindow() {
   const iconPath = (() => {
     if (process.platform === 'win32') {
       return app.isPackaged
-        ? join(process.resourcesPath, 'icons/windows/icon.ico')
+        ? join(process.resourcesPath, 'icon.ico')
         : join(__dirname, '../../src/assets/icons/windows/icon.ico')
     }
     if (process.platform === 'linux') {
       return app.isPackaged
-        ? join(process.resourcesPath, 'icons/linux/icons/512x512.png')
+        ? join(process.resourcesPath, '512x512.png')
         : join(__dirname, '../../src/assets/icons/linux/icons/512x512.png')
     }
     return undefined

@@ -33,10 +33,21 @@ describe('extractReportArticle', () => {
 })
 
 describe('buildReportInjectScript', () => {
-  test('embeds article and mounts charts', () => {
+  test('embeds article and mounts charts with macOS floating close button by default', () => {
     const js = buildReportInjectScript('<article class="report"><h1>A</h1></article>')
     expect(js).toContain('report-root')
     expect(js).toContain('<article class=\\"report\\"><h1>A</h1></article>')
     expect(js).toContain('__reportMountCharts')
+    expect(js).toContain('__report_close__')
+    expect(js).not.toContain('__report_titlebar__')
+  })
+
+  test('injects drag strip instead of duplicate close button when native controls are used', () => {
+    const js = buildReportInjectScript('<article class="report"><h1>A</h1></article>', {
+      nativeWindowControls: true
+    })
+    expect(js).toContain('__report_titlebar__')
+    expect(js).toContain("WebkitAppRegion: 'drag'")
+    expect(js).not.toContain('__report_close__')
   })
 })
