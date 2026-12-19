@@ -13,23 +13,19 @@ jobs:
     name: Verify published installer
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      GH_TOKEN: ${{ github.token }}
-      REPO: ${{ github.repository }}
     steps:
-      - name: Resolve latest stable CLI release
+      - name: Resolve latest stable CLI channel
         run: |
-          TAG=$(gh api "repos/$REPO/releases?per_page=100" \
-            --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | startswith("cli-")))][0].tag_name')
-          test -n "$TAG"
+          TAG=$(curl -fsSL --retry 6 --retry-delay 3 \
+            "https://github.com/charnould/pierre/releases/download/channels/cli.json" | jq -r .tag)
+          test -n "$TAG" && test "$TAG" != "null"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
 
-      - name: Run published installer
+      - name: Run published channel installer
         run: |
           mkdir -p "$RUNNER_TEMP/pierre-bin"
           sudo env \
             PIERRE_BOOTSTRAP_ONLY=1 \
             PIERRE_CLI_DEST="$RUNNER_TEMP/pierre-bin/pierre" \
-            TAG="$TAG" \
-            bash -c 'curl -fsSL --retry 12 --retry-delay 5 "https://github.com/charnould/pierre/releases/download/$TAG/install.sh" | sh'
+            bash -c 'curl -fsSL --retry 12 --retry-delay 5 "https://github.com/charnould/pierre/releases/download/channels/cli-install.sh" | sh'
           test "$("$RUNNER_TEMP/pierre-bin/pierre" --version)" = "$TAG"

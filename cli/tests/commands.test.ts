@@ -15,6 +15,7 @@ import { update } from '../src/commands/update.ts'
 import {
   configuredText,
   recordChecksum,
+  SMOLVM_VERSION,
   tempRoot,
   testContext,
   writeCarlZip,
@@ -48,7 +49,7 @@ describe('environment and health', () => {
         'HOST=example.org',
         'AUTH_PASSWORD=password1',
         `AUTH_SECRET=${'s'.repeat(32)}`,
-        'AUTH_BEARER=bearer',
+        'OTTO_TOKEN=bearer',
         'AI_TYPE=anthropic',
         'AI_BASE_URL=https://api.anthropic.com',
         'CM_RCS_PRODUCT_TOKEN=00000000-0000-0000-0000-000000000000',
@@ -67,7 +68,7 @@ describe('environment and health', () => {
         'HOST=example.org',
         'AUTH_PASSWORD=password1',
         `AUTH_SECRET=${'s'.repeat(32)}`,
-        'AUTH_BEARER=bearer',
+        'OTTO_TOKEN=bearer',
         'PUBLIC_CHAT_PER_MINUTE=',
         'SMOLVM_MAX_ACTIVE=',
         'SMOLVM_POOL_SIZE=',
@@ -104,7 +105,7 @@ describe('environment and health', () => {
     await writeServerBundle(root, 'server-0.40.6')
     const healthy = testContext(root, {
       request: async (url) => {
-        if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         if (url.includes('127.0.0.1:3000/carl')) return { status: 200, body: '{}', url }
         if (url.includes('api.anthropic.com')) return { status: 200, body: '', url }
         return { status: 200, body: 'ok', url }
@@ -131,7 +132,7 @@ describe('environment and health', () => {
         kill: () => undefined
       }),
       request: async (url) => {
-        if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         return { status: 200, body: 'ok', url }
       }
     })
@@ -184,7 +185,11 @@ describe('atomic installation', () => {
         }
         if (name === 'smolvm' && args[0] === '--version') {
           return {
-            finished: Promise.resolve({ code: 0, stdout: 'smolvm 1.36.1\n', stderr: '' }),
+            finished: Promise.resolve({
+              code: 0,
+              stdout: `smolvm ${SMOLVM_VERSION}\n`,
+              stderr: ''
+            }),
             kill: () => undefined
           }
         }
@@ -207,7 +212,11 @@ describe('atomic installation', () => {
         const name = command.split('/').pop()
         if (name === 'smolvm' && args[0] === '--version') {
           return {
-            finished: Promise.resolve({ code: 0, stdout: 'smolvm 1.36.1\n', stderr: '' }),
+            finished: Promise.resolve({
+              code: 0,
+              stdout: `smolvm ${SMOLVM_VERSION}\n`,
+              stderr: ''
+            }),
             kill: () => undefined
           }
         }
@@ -236,22 +245,16 @@ describe('atomic installation', () => {
     const root = await tempRoot('pierre-stdin-')
     const ctx = testContext(root, {
       request: async (url) => {
-        if (url.includes('api.github.com')) {
-          return {
-            status: 200,
-            body: JSON.stringify([
-              {
-                tag_name: 'server-0.41.0',
-                draft: false,
-                prerelease: false,
-                assets: []
-              },
-              { tag_name: 'carl-1.2.0', draft: false, prerelease: false, assets: [] },
-              { tag_name: 'speech-1.0.0', draft: false, prerelease: false, assets: [] }
-            ]),
-            url
-          }
+        if (url.endsWith('/channels/server.json')) {
+          return { status: 200, body: JSON.stringify({ tag: 'server-0.41.0', assets: {} }), url }
         }
+        if (url.endsWith('/channels/carl.json')) {
+          return { status: 200, body: JSON.stringify({ tag: 'carl-1.2.0', assets: {} }), url }
+        }
+        if (url.endsWith('/channels/speech.json')) {
+          return { status: 200, body: JSON.stringify({ tag: 'speech-1.0.0', assets: {} }), url }
+        }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         return { status: 200, body: url.includes('api.anthropic.com') ? '' : 'ok', url }
       }
     })
@@ -324,7 +327,7 @@ describe('configuration', () => {
     await readyInstallation(root)
     const ctx = testContext(root, {
       request: async (url) => {
-        if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         if (url.includes('api.anthropic.com')) return { status: 200, body: '', url }
         if (url.startsWith('https://')) return { status: 0, body: '', url }
         return { status: 200, body: 'ok', url }
@@ -346,7 +349,7 @@ describe('configuration', () => {
     const ctx = testContext(root, {
       commandExists: (name) => name === 'caddy',
       request: async (url) => {
-        if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         if (url === 'https://new.example.org/up') return { status: 0, body: '', url }
         return { status: 200, body: 'ok', url }
       }
@@ -370,7 +373,7 @@ describe('configuration', () => {
     const ctx = testContext(root, {
       commandExists: (name) => name === 'caddy',
       request: async (url) => {
-        if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         if (url === 'https://new.example.org/up') return { status: 0, body: '', url }
         return { status: 200, body: 'ok', url }
       },
@@ -378,7 +381,11 @@ describe('configuration', () => {
         const name = command.split('/').pop()
         if (name === 'smolvm') {
           return {
-            finished: Promise.resolve({ code: 0, stdout: 'smolvm 1.36.1\n', stderr: '' }),
+            finished: Promise.resolve({
+              code: 0,
+              stdout: `smolvm ${SMOLVM_VERSION}\n`,
+              stderr: ''
+            }),
             kill: () => undefined
           }
         }
@@ -459,7 +466,11 @@ describe('configuration', () => {
         if (name === 'apt-get' && args[0] === 'install') present = true
         if (name === 'smolvm') {
           return {
-            finished: Promise.resolve({ code: 0, stdout: 'smolvm 1.36.1\n', stderr: '' }),
+            finished: Promise.resolve({
+              code: 0,
+              stdout: `smolvm ${SMOLVM_VERSION}\n`,
+              stderr: ''
+            }),
             kill: () => undefined
           }
         }
@@ -527,20 +538,14 @@ async function writeInstalledCarl(root: string, tag: string) {
 
 function carlReleases(tag: string) {
   return async (url: string) => {
-    if (url.includes('api.github.com')) {
+    if (url.endsWith('/channels/carl.json')) {
       return {
         status: 200,
-        body: JSON.stringify([
-          {
-            tag_name: tag,
-            draft: false,
-            prerelease: false,
-            assets: [{ name: 'model.zip', digest: `sha256:${'ab'.repeat(32)}` }]
-          }
-        ]),
+        body: JSON.stringify({ tag, assets: { 'model.zip': 'ab'.repeat(32) } }),
         url
       }
     }
+    if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
     return { status: 200, body: 'ok', url }
   }
 }
@@ -739,7 +744,7 @@ describe('separate updates', () => {
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.41.0', PIERRE_ASSET_DIR: assets },
       request: async (url) => {
-        if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         healthRequests += 1
         return healthRequests <= 120
           ? { status: 0, body: '', url: '' }

@@ -11,8 +11,8 @@ import {
 import { join } from 'node:path'
 
 import { CARL_MODEL_FILES, carlInstalled } from '../../../shared/carl-model.ts'
-import type { Release } from '../../../shared/github-releases.ts'
-import { assetSha256, expectSha256, fetchReleases, fetchTo, selectCarlRelease } from './github.ts'
+import type { Channel } from '../../../shared/github-releases.ts'
+import { assetSha256, expectSha256, fetchProductChannel, fetchTo } from './github.ts'
 import { CommandFailed, type Context, must } from './system.ts'
 
 export type CarlInstall = {
@@ -27,7 +27,7 @@ function installedTag(dir: string): string {
   return tag && carlInstalled(dir, tag) ? tag : ''
 }
 
-async function installModel(ctx: Context, release: Release) {
+async function installModel(ctx: Context, release: Channel) {
   const dir = join(ctx.runtime.paths.home, 'models', 'carl')
   if (carlInstalled(dir, release.tag)) return
   const parent = join(ctx.runtime.paths.home, 'models')
@@ -67,7 +67,7 @@ async function installModel(ctx: Context, release: Release) {
 
 export async function ensureLatestCarl(ctx: Context): Promise<CarlInstall> {
   const dir = join(ctx.runtime.paths.home, 'models', 'carl')
-  const release = selectCarlRelease(await fetchReleases(ctx))
+  const release = await fetchProductChannel(ctx, 'carl')
   if (!release) {
     const tag = installedTag(dir)
     return { status: tag ? 'unchanged' : 'unavailable', tag }

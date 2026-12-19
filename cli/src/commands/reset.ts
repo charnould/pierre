@@ -11,7 +11,9 @@ import { confirm, done, failed, say, sayError, spin } from '../lib/text.ts'
 const CORE_DATA_SET = new Set<string>(DATASTORE_TABLES)
 
 function isKnowledgeDerivedTable(name: string): boolean {
-  return name.startsWith('knowledge_source_') || CORE_DATA_SET.has(name) || name === 'communes'
+  return (
+    name.startsWith('knowledge_source_') || CORE_DATA_SET.has(name) || name === 'lease_balances'
+  )
 }
 
 function isIntakeDerivedTable(name: string): boolean {
@@ -26,6 +28,7 @@ type TableSummary = {
 type ResetPlan = {
   tables: string[]
   detachUserProfiles: boolean
+  detachBulkJobActivities: boolean
   removeKnowledge: boolean
   removeWorkspaces: boolean
   recreatesAdmin: boolean
@@ -71,9 +74,11 @@ function buildPlan(requested: string[], allTables: string[]): ResetPlan {
     addIfPresent('session')
     addIfPresent('account')
   }
-  if (selected.has('activites')) {
-    addIfPresent('communication_dispatch_claims')
-    addIfPresent('communication_provider_operations')
+  if (selected.has('activities')) {
+    addIfPresent('cases')
+    addIfPresent('activity_mentions')
+    addIfPresent('activity_user_states')
+    addIfPresent('communication_deliveries')
   }
   if (selected.has('bulk_operations')) {
     addIfPresent('bulk_jobs')
@@ -95,9 +100,12 @@ function buildPlan(requested: string[], allTables: string[]): ResetPlan {
   const recreatesAdmin = selected.has('users')
   const detachUserProfiles =
     selected.has('user_profiles') && !selected.has('users') && existing.has('users')
+  const detachBulkJobActivities =
+    selected.has('activities') && !selected.has('bulk_jobs') && existing.has('bulk_jobs')
   return {
     tables: [...selected],
     detachUserProfiles,
+    detachBulkJobActivities,
     removeKnowledge,
     removeWorkspaces,
     recreatesAdmin
@@ -112,6 +120,9 @@ function dropTables(live: string, plan: ResetPlan): void {
     try {
       if (plan.detachUserProfiles) {
         db.run('UPDATE users SET profile_id = NULL WHERE profile_id IS NOT NULL')
+      }
+      if (plan.detachBulkJobActivities) {
+        db.run('UPDATE bulk_jobs SET activity_id = NULL WHERE activity_id IS NOT NULL')
       }
       for (const table of plan.tables) {
         db.run(`DROP TABLE IF EXISTS ${quoteIdent(table)}`)
@@ -257,10 +268,13 @@ export async function reset(ctx: Context, argv: string[] = []): Promise<number> 
   if (plan.detachUserProfiles) {
     say(ctx, 'Détachement : users.profile_id = NULL')
   }
+  if (plan.detachBulkJobActivities) {
+    say(ctx, 'Détachement : bulk_jobs.activity_id = NULL')
+  }
   if (plan.recreatesAdmin) {
     say(ctx, 'Compte admin@pierre-ia.org recréé au redémarrage.')
   }
-  if (plan.tables.includes('setup')) {
+  if (plan.tables.includes('settings')) {
     say(ctx, 'Configuration applicative et prestataires supprimés.')
   }
   const dirs: string[] = []

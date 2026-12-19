@@ -19,9 +19,36 @@ const state = JSON.parse(await Bun.file(statePath).text())
 const args = Bun.argv.slice(2)
 appendFileSync(logPath, args.join(' ') + '\\n')
 
+const getRelease = (tag) => {
+  if (tag === 'channels') return state.channels ?? null
+  if (state.releases && Object.prototype.hasOwnProperty.call(state.releases, tag)) {
+    return state.releases[tag]
+  }
+  return state.release ?? null
+}
+
+const setRelease = (tag, value) => {
+  if (tag === 'channels') {
+    state.channels = value
+    return
+  }
+  if (state.releases && Object.prototype.hasOwnProperty.call(state.releases, tag)) {
+    state.releases[tag] = value
+    return
+  }
+  state.release = value
+}
+
+if (args[0] === 'api') {
+  console.log(JSON.stringify(state.apiReleases ?? []))
+  process.exit(0)
+}
+
 if (args[0] !== 'release') process.exit(2)
+const tag = args[2]
+
 if (args[1] === 'view') {
-  const release = state.releases ? state.releases[args[2]] : state.release
+  const release = getRelease(tag)
   if (!release) {
     console.error('release not found')
     process.exit(1)
@@ -32,28 +59,55 @@ if (args[1] === 'view') {
 if (args[1] === 'create') {
   const title = args[args.indexOf('--title') + 1]
   const body = args[args.indexOf('--notes') + 1]
-  state.release = { assets: [], body, isDraft: true, isPrerelease: false, name: title }
+  setRelease(tag, {
+    assets: [],
+    body,
+    isDraft: args.includes('--draft'),
+    isLatest: args.includes('--latest=true'),
+    isPrerelease: args.includes('--prerelease'),
+    name: title
+  })
 }
 if (args[1] === 'delete-asset') {
+  const release = getRelease(tag)
   const name = args[3]
-  state.release.assets = state.release.assets.filter((asset) => asset.name !== name)
+  release.assets = release.assets.filter((asset) => asset.name !== name)
+  setRelease(tag, release)
 }
 if (args[1] === 'upload') {
+  const release = getRelease(tag)
   const paths = args.slice(3, args.indexOf('--clobber'))
   for (const path of paths) {
     const name = basename(path)
+    const content = await Bun.file(path).text()
     const hasher = new Bun.CryptoHasher('sha256')
     hasher.update(await Bun.file(path).arrayBuffer())
     const digest = 'sha256:' + hasher.digest('hex')
-    state.release.assets = state.release.assets.filter((asset) => asset.name !== name)
-    state.release.assets.push({ name, digest })
+    release.assets = release.assets.filter((asset) => asset.name !== name)
+    release.assets.push({ name, digest, content })
   }
+  setRelease(tag, release)
+}
+if (args[1] === 'download') {
+  const release = getRelease(tag)
+  const pattern = args[args.indexOf('--pattern') + 1]
+  const output = args[args.indexOf('--output') + 1]
+  const asset = release?.assets.find((entry) => entry.name === pattern)
+  if (!asset) {
+    console.error('asset not found')
+    process.exit(1)
+  }
+  await Bun.write(output, asset.content ?? ('downloaded:' + pattern))
 }
 if (args[1] === 'edit') {
-  if (args.includes('--draft=false')) state.release.isDraft = false
-  if (args.includes('--prerelease=false')) state.release.isPrerelease = false
-  if (args.includes('--title')) state.release.name = args[args.indexOf('--title') + 1]
-  if (args.includes('--notes')) state.release.body = args[args.indexOf('--notes') + 1]
+  const release = getRelease(tag)
+  if (args.includes('--draft=false')) release.isDraft = false
+  if (args.includes('--prerelease=false')) release.isPrerelease = false
+  if (args.includes('--latest=true')) release.isLatest = true
+  if (args.includes('--latest=false')) release.isLatest = false
+  if (args.includes('--title')) release.name = args[args.indexOf('--title') + 1]
+  if (args.includes('--notes')) release.body = args[args.indexOf('--notes') + 1]
+  setRelease(tag, release)
 }
 await Bun.write(statePath, JSON.stringify(state))
 `
@@ -437,5 +491,207 @@ describe('release reconciliation', () => {
     const out = await readFile(repo.output, 'utf8')
     expect(out).toContain('microvm_reuse_tag=\n')
     expect(out).toContain('microvm_reuse_digest=\n')
+  })
+
+  it('reconciles and publishes otto from package.json with all 7 assets', async () => {
+    const repo = await repository()
+    await mkdir(join(repo.root, 'etl'), { recursive: true })
+    await writeFile(
+      join(repo.root, 'etl/package.json'),
+      `${JSON.stringify({ name: '@pierre/etl', version: '0.1.0' }, null, 2)}\n`
+    )
+    await must(['git', 'add', '.'], repo.root)
+    await must(['git', 'commit', '-m', 'otto 0.1.0'], repo.root)
+    const head = await must(['git', 'rev-parse', 'HEAD'], repo.root)
+
+    const prepared = await run(
+      ['bun', RELEASE_SCRIPT, 'prepare', 'otto'],
+      repo.root,
+      releaseEnv(repo)
+    )
+    expect(prepared.exitCode).toBe(0)
+    const out = await readFile(repo.output, 'utf8')
+    expect(out).toContain('publish=true\n')
+    expect(out).toContain('tag=otto-0.1.0\n')
+    expect(out).toContain(`ref=${head}\n`)
+
+    await must(['git', 'tag', 'otto-0.1.0', head], repo.root)
+    const assets = join(repo.root, 'otto-assets')
+    await mkdir(assets)
+    for (const name of [
+      'checksums.txt',
+      'otto-linux-arm64',
+      'otto-linux-x64',
+      'otto-macos-arm64',
+      'otto-windows-x64.exe',
+      'install.ps1',
+      'install.sh'
+    ]) {
+      await writeFile(join(assets, name), `content:${name}`)
+    }
+
+    const published = await run(
+      ['bun', RELEASE_SCRIPT, 'publish', 'otto', head, assets],
+      repo.root,
+      releaseEnv(repo)
+    )
+    expect(published.exitCode).toBe(0)
+    const state = JSON.parse(await readFile(repo.state, 'utf8'))
+    expect(state.release.isDraft).toBe(false)
+    expect(state.release.isLatest).toBe(false)
+    expect(state.release.name).toBe('otto-0.1.0')
+    expect(state.release.assets.map((a: { name: string }) => a.name).sort()).toEqual([
+      'checksums.txt',
+      'install.ps1',
+      'install.sh',
+      'otto-linux-arm64',
+      'otto-linux-x64',
+      'otto-macos-arm64',
+      'otto-windows-x64.exe'
+    ])
+    const channels = state.channels
+    expect(channels.isPrerelease).toBe(true)
+    expect(channels.isLatest).toBe(false)
+    expect(channels.assets.map((a: { name: string }) => a.name).sort()).toEqual([
+      'otto-install.ps1',
+      'otto-install.sh',
+      'otto.json'
+    ])
+    const ottoChannel = JSON.parse(
+      channels.assets.find((a: { name: string }) => a.name === 'otto.json').content
+    )
+    expect(ottoChannel.tag).toBe('otto-0.1.0')
+    expect(Object.keys(ottoChannel.assets).sort()).toEqual([
+      'checksums.txt',
+      'install.ps1',
+      'install.sh',
+      'otto-linux-arm64',
+      'otto-linux-x64',
+      'otto-macos-arm64',
+      'otto-windows-x64.exe'
+    ])
+  })
+
+  it('keeps Latest on desktop without writing a channel', async () => {
+    const repo = await repository()
+    await mkdir(join(repo.root, 'desktop'), { recursive: true })
+    await writeFile(
+      join(repo.root, 'desktop/package.json'),
+      `${JSON.stringify({ name: '@pierre/desktop', version: '0.42.0' }, null, 2)}\n`
+    )
+    await must(['git', 'add', '.'], repo.root)
+    await must(['git', 'commit', '-m', 'desktop 0.42.0'], repo.root)
+    const head = await must(['git', 'rev-parse', 'HEAD'], repo.root)
+    await must(['git', 'tag', '0.42.0', head], repo.root)
+
+    const assets = join(repo.root, 'desktop-assets')
+    await mkdir(assets)
+    for (const name of [
+      'RELEASES',
+      'pierre-0.42.0-full.nupkg',
+      'pierre-macos-arm64.zip',
+      'pierre-macos.dmg',
+      'pierre-win32-setup.exe'
+    ]) {
+      await writeFile(join(assets, name), `desktop:${name}`)
+    }
+
+    const published = await run(
+      ['bun', RELEASE_SCRIPT, 'publish', 'desktop', head, assets],
+      repo.root,
+      releaseEnv(repo)
+    )
+    expect(published.exitCode).toBe(0)
+    const state = JSON.parse(await readFile(repo.state, 'utf8'))
+    expect(state.release.isLatest).toBe(true)
+    expect(state.channels).toBeUndefined()
+  })
+
+  it('sync-channels reconciles all published products and skips absent ones', async () => {
+    const repo = await repository()
+    const digest = `sha256:${'ab'.repeat(32)}`
+    await writeFile(
+      repo.state,
+      JSON.stringify({
+        apiReleases: [
+          [
+            {
+              tag_name: 'cli-0.9.25',
+              draft: false,
+              prerelease: false,
+              assets: [
+                { name: 'pierre-cli-linux-x64', digest },
+                { name: 'install.sh', digest }
+              ]
+            },
+            {
+              tag_name: 'cli-0.9.99',
+              draft: false,
+              prerelease: true,
+              assets: [{ name: 'pierre-cli-linux-x64', digest }]
+            },
+            {
+              tag_name: 'server-0.41.0',
+              draft: false,
+              prerelease: false,
+              assets: [{ name: 'pierre', digest }]
+            },
+            {
+              tag_name: 'carl-2.0.0',
+              draft: false,
+              prerelease: true,
+              assets: [{ name: 'model.zip', digest }]
+            },
+            {
+              tag_name: 'speech-1.1.0',
+              draft: false,
+              prerelease: false,
+              assets: [{ name: 'model.gguf', digest }]
+            },
+            {
+              tag_name: 'speech-9.9.9',
+              draft: true,
+              prerelease: false,
+              assets: [{ name: 'model.gguf', digest }]
+            }
+          ]
+        ],
+        releases: {
+          'cli-0.9.25': {
+            assets: [{ name: 'install.sh', digest, content: '#!/bin/sh\nTAG=cli-0.9.25\n' }],
+            body: '',
+            isDraft: false,
+            isPrerelease: false,
+            name: 'cli-0.9.25'
+          }
+        }
+      })
+    )
+
+    const synced = await run(['bun', RELEASE_SCRIPT, 'sync-channels'], repo.root, releaseEnv(repo))
+    expect(synced.exitCode).toBe(0)
+    const state = JSON.parse(await readFile(repo.state, 'utf8'))
+    const channels = state.channels
+    expect(channels.isPrerelease).toBe(true)
+    expect(channels.isLatest).toBe(false)
+    expect(channels.assets.map((a: { name: string }) => a.name).sort()).toEqual([
+      'carl.json',
+      'cli-install.sh',
+      'cli.json',
+      'server.json',
+      'speech.json'
+    ])
+    const readChannel = (name: string) =>
+      JSON.parse(channels.assets.find((a: { name: string }) => a.name === name).content)
+    expect(readChannel('cli.json').tag).toBe('cli-0.9.25')
+    expect(readChannel('server.json').tag).toBe('server-0.41.0')
+    expect(readChannel('carl.json')).toEqual({
+      tag: 'carl-2.0.0',
+      assets: { 'model.zip': 'ab'.repeat(32) }
+    })
+    expect(readChannel('speech.json')).toEqual({
+      tag: 'speech-1.1.0',
+      assets: { 'model.gguf': 'ab'.repeat(32) }
+    })
   })
 })

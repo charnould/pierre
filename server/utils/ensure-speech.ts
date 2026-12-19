@@ -3,25 +3,18 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { listGitHubReleases, type Release } from '../../shared/github-releases'
-import { latestSpeechTag, SPEECH_MODEL_FILE, speechInstalled } from '../../shared/speech-model'
+import { type Channel, fetchChannel } from '../../shared/github-releases'
+import { SPEECH_MODEL_FILE, speechInstalled } from '../../shared/speech-model'
 import { SPEECH_DIR } from './paths'
 
 const ARCHIVE = 'https://github.com/charnould/pierre/releases/download'
 const SHA256 = /^[a-f0-9]{64}$/
 
-async function latestRelease(): Promise<Release | null> {
-  const releases = await listGitHubReleases(async (url) => {
-    const response = await fetch(url, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'pierre' }
-    })
+async function latestRelease(): Promise<Channel | null> {
+  return fetchChannel('speech', async (url) => {
+    const response = await fetch(url, { headers: { 'user-agent': 'pierre' } })
     return { status: response.status, body: await response.text() }
   })
-  const tag = latestSpeechTag(
-    releases.filter((release) => !release.draft).map((release) => release.tag)
-  )
-  if (!tag) return null
-  return releases.find((release) => release.tag === tag && !release.draft) ?? null
 }
 
 async function sha256(file: string): Promise<string> {
@@ -30,8 +23,8 @@ async function sha256(file: string): Promise<string> {
   return hasher.digest('hex')
 }
 
-async function installRelease(dir: string, release: Release): Promise<void> {
-  const digest = release.assets.find((asset) => asset.name === SPEECH_MODEL_FILE)?.sha256 ?? ''
+async function installRelease(dir: string, release: Channel): Promise<void> {
+  const digest = release.assets[SPEECH_MODEL_FILE] ?? ''
   if (!SHA256.test(digest)) throw new Error(`Empreinte absente pour ${SPEECH_MODEL_FILE}.`)
   const parent = join(dir, '..')
   mkdirSync(parent, { recursive: true })
@@ -66,7 +59,7 @@ async function installRelease(dir: string, release: Release): Promise<void> {
 }
 
 export async function ensureSpeech(dir = SPEECH_DIR): Promise<void> {
-  let release: Release | null
+  let release: Channel | null
   try {
     release = await latestRelease()
   } catch (error) {

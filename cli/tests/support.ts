@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32 } from 'node:zlib'
 
+import microvmVersions from '../../server/microvm/versions.json' with { type: 'json' }
 import { CARL_MODEL_FILES } from '../../shared/carl-model.ts'
 import { SPEECH_MODEL_FILE } from '../../shared/speech-model.ts'
 import { TRANSCRIBE_ARCHIVE } from '../src/lib/server-bundle.ts'
@@ -17,12 +18,14 @@ import {
 } from '../src/lib/system.ts'
 import { CLI_VERSION } from '../src/version.ts'
 
+export const SMOLVM_VERSION = microvmVersions.smolvm.version
+
 export const configuredText = (changes: Record<string, string> = {}) =>
   [
     `HOST=${changes['HOST'] ?? 'example.org'}`,
     `AUTH_PASSWORD=${changes['AUTH_PASSWORD'] ?? 'password-1234'}`,
     `AUTH_SECRET=${changes['AUTH_SECRET'] ?? 'ab'.repeat(32)}`,
-    `AUTH_BEARER=${changes['AUTH_BEARER'] ?? 'cd'.repeat(32)}`,
+    `OTTO_TOKEN=${changes['OTTO_TOKEN'] ?? 'cd'.repeat(32)}`,
     `PUBLIC_CHAT_PER_MINUTE=${changes['PUBLIC_CHAT_PER_MINUTE'] ?? '600'}`,
     `SMOLVM_MAX_ACTIVE=${changes['SMOLVM_MAX_ACTIVE'] ?? '96'}`,
     `SMOLVM_POOL_SIZE=${changes['SMOLVM_POOL_SIZE'] ?? '4'}`,
@@ -39,9 +42,9 @@ export const writeExe = async (path: string, body: string) => {
 export async function tempRoot(prefix: string) {
   const root = await mkdtemp(join(tmpdir(), prefix))
   await mkdir(join(root, 'home'), { recursive: true })
-  const smolvmRelease = join(root, 'smolvm-runtime', 'releases', '1.36.1')
+  const smolvmRelease = join(root, 'smolvm-runtime', 'releases', SMOLVM_VERSION)
   await mkdir(smolvmRelease, { recursive: true })
-  await writeExe(join(smolvmRelease, 'smolvm'), '#!/bin/sh\necho "smolvm 1.36.1"\n')
+  await writeExe(join(smolvmRelease, 'smolvm'), `#!/bin/sh\necho "smolvm ${SMOLVM_VERSION}"\n`)
   const smolvm = await Bun.file(join(smolvmRelease, 'smolvm')).arrayBuffer()
   const digest = new Bun.CryptoHasher('sha256').update(smolvm).digest('hex')
   await writeFile(join(smolvmRelease, 'checksums.txt'), `${digest}  smolvm\n`)
@@ -186,7 +189,7 @@ export function testContext(root: string, overrides: RuntimeOverrides = {}) {
       await writeFile(dest, url)
     },
     request: async (url) => {
-      if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+      if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
       return { status: 200, body: 'ok', url }
     },
     start: (command, args, options) => {

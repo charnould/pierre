@@ -1,55 +1,24 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-import { latestCarlTag } from '../../../shared/carl-model.ts'
 import {
-  listGitHubReleases,
+  type Channel,
+  type ChannelProduct,
+  fetchChannel,
   parseGitHubRelease,
   type Release
 } from '../../../shared/github-releases.ts'
 import { releaseParts, versionGreater } from '../../../shared/release-tag.ts'
-import { latestSpeechTag } from '../../../shared/speech-model.ts'
 import { CommandFailed, type Context, runCommand } from './system.ts'
 
 const REPO = 'https://github.com/charnould/pierre'
 const API = 'https://api.github.com/repos/charnould/pierre'
-const HEADERS = { accept: 'application/vnd.github+json', 'user-agent': 'pierre-cli' }
+const API_HEADERS = { accept: 'application/vnd.github+json', 'user-agent': 'pierre-cli' }
+const CHANNEL_HEADERS = { 'user-agent': 'pierre-cli' }
 const SHA256 = /^[a-f0-9]{64}$/
-const SERVER_TAG = /^server-\d+\.\d+\.\d+$/
-const CLI_TAG = /^cli-\d+\.\d+\.\d+$/
 
-export type { Release }
+export type { Channel, ChannelProduct, Release }
 export { releaseParts, versionGreater }
-
-export function selectServerRelease(releases: Release[]): Release | null {
-  return maxRelease(
-    releases.filter(
-      (release) => !release.draft && !release.prerelease && SERVER_TAG.test(release.tag)
-    )
-  )
-}
-
-export function selectCarlRelease(releases: Release[]): Release | null {
-  const tag = latestCarlTag(
-    releases.filter((release) => !release.draft).map((release) => release.tag)
-  )
-  if (!tag) return null
-  return releases.find((release) => release.tag === tag && !release.draft) ?? null
-}
-
-export function selectSpeechRelease(releases: Release[]): Release | null {
-  const tag = latestSpeechTag(
-    releases.filter((release) => !release.draft).map((release) => release.tag)
-  )
-  if (!tag) return null
-  return releases.find((release) => release.tag === tag && !release.draft) ?? null
-}
-
-export function selectCliRelease(releases: Release[]): Release | null {
-  return maxRelease(
-    releases.filter((release) => !release.draft && !release.prerelease && CLI_TAG.test(release.tag))
-  )
-}
 
 export function assetDirectory(ctx: Context): string {
   const fromEnv = ctx.runtime.env['PIERRE_ASSET_DIR']
@@ -59,18 +28,26 @@ export function assetDirectory(ctx: Context): string {
   return readFileSync(file, 'utf8').split('\n')[0]?.trim() ?? ''
 }
 
-export async function fetchReleases(ctx: Context): Promise<Release[]> {
+export async function fetchProductChannel(
+  ctx: Context,
+  product: ChannelProduct
+): Promise<Channel | null> {
   try {
-    return await listGitHubReleases((url) => request(ctx, url))
+    return await fetchChannel(product, (url) =>
+      ctx.runtime.request(url, { headers: CHANNEL_HEADERS, timeoutMs: 10_000 })
+    )
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : 'Impossible de lire les releases GitHub.'
+      error instanceof Error ? error.message : 'Impossible de lire le canal de release.'
     throw new CommandFailed(1, message)
   }
 }
 
 export async function fetchRelease(ctx: Context, tag: string): Promise<Release> {
-  const response = await request(ctx, `${API}/releases/tags/${tag}`)
+  const response = await ctx.runtime.request(`${API}/releases/tags/${tag}`, {
+    headers: API_HEADERS,
+    timeoutMs: 10_000
+  })
   if (response.status !== 200) throw new CommandFailed(1, `Impossible de lire la release ${tag}.`)
   let parsed: unknown
   try {
@@ -88,11 +65,11 @@ export async function assetSha256(
   ctx: Context,
   tag: string,
   name: string,
-  release?: Release
+  source?: Channel | Release
 ): Promise<string> {
   const local = assetDirectory(ctx)
   if (local) return checksumFor(await Bun.file(join(local, 'checksums.txt')).text(), name)
-  const listed = sha256Of(release, name)
+  const listed = sha256Of(source, name)
   if (listed) return listed
   const fetched = sha256Of(await fetchRelease(ctx, tag), name)
   if (!fetched) throw new CommandFailed(1, `Empreinte absente pour ${name}.`)
@@ -152,21 +129,12 @@ export async function commandVersion(ctx: Context, file: string): Promise<string
   return result.stdout.trim().split(/\s+/)[0] ?? ''
 }
 
-function sha256Of(release: Release | undefined, name: string): string {
-  const sha256 = release?.assets.find((asset) => asset.name === name)?.sha256 ?? ''
+function sha256Of(source: Channel | Release | undefined, name: string): string {
+  if (!source) return ''
+  const sha256 = Array.isArray(source.assets)
+    ? (source.assets.find((asset) => asset.name === name)?.sha256 ?? '')
+    : (source.assets[name] ?? '')
   return SHA256.test(sha256) ? sha256 : ''
-}
-
-function request(ctx: Context, url: string) {
-  return ctx.runtime.request(url, { headers: HEADERS, timeoutMs: 10_000 })
-}
-
-function maxRelease(releases: Release[]): Release | null {
-  let best: Release | null = null
-  for (const release of releases) {
-    if (!best || versionGreater(release.tag, best.tag)) best = release
-  }
-  return best
 }
 
 function checksumEntries(checksums: string): Array<{ name: string; sha256: string }> {

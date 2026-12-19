@@ -7,8 +7,21 @@ export type Release = {
   assets: ReleaseAsset[]
 }
 
-const RELEASES = 'https://api.github.com/repos/charnould/pierre/releases'
+export type ChannelProduct = 'carl' | 'cli' | 'otto' | 'server' | 'speech'
+
+export type Channel = {
+  tag: string
+  assets: Record<string, string>
+}
+
+export const CHANNEL_BASE_URL = 'https://github.com/charnould/pierre/releases/download/channels'
+
 const SHA256 = /^[a-f0-9]{64}$/
+const SEMVER_SUFFIX = /^\d+\.\d+\.\d+$/
+
+export function channelUrl(product: ChannelProduct): string {
+  return `${CHANNEL_BASE_URL}/${product}.json`
+}
 
 export function parseGitHubRelease(value: unknown): Release | null {
   if (!value || typeof value !== 'object') return null
@@ -23,35 +36,41 @@ export function parseGitHubRelease(value: unknown): Release | null {
   }
 }
 
-export async function listGitHubReleases(
-  load: (url: string) => Promise<{ status: number; body: string }>
-): Promise<Release[]> {
-  const releases: Release[] = []
-  for (let page = 1; page <= 5; page += 1) {
-    const response = await load(`${RELEASES}?per_page=100&page=${page}`)
-    if (response.status !== 200) {
-      if (releases.length > 0) break
-      throw new Error(`Impossible de lire les releases GitHub (${response.status}).`)
-    }
-    const parsed = parseJson(response.body)
-    if (!Array.isArray(parsed)) throw new Error('Les releases GitHub sont illisibles.')
-    if (parsed.length === 0) break
-    for (const item of parsed) {
-      const release = parseGitHubRelease(item)
-      if (release) releases.push(release)
-    }
-    if (parsed.length < 100) break
-    if (page === 5) throw new Error('Le catalogue GitHub est tronqué.')
+export function parseChannel(body: string, product: ChannelProduct): Channel | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(body)
+  } catch {
+    return null
   }
-  return releases
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const record = parsed as Record<string, unknown>
+  const tag = record['tag']
+  const prefix = `${product}-`
+  if (typeof tag !== 'string' || !tag.startsWith(prefix)) return null
+  if (!SEMVER_SUFFIX.test(tag.slice(prefix.length))) return null
+  const rawAssets = record['assets']
+  if (!rawAssets || typeof rawAssets !== 'object' || Array.isArray(rawAssets)) return null
+  const assets: Record<string, string> = {}
+  for (const [name, digest] of Object.entries(rawAssets as Record<string, unknown>)) {
+    if (!name || typeof digest !== 'string' || !SHA256.test(digest)) return null
+    assets[name] = digest
+  }
+  return { tag, assets }
 }
 
-function parseJson(body: string): unknown {
-  try {
-    return JSON.parse(body)
-  } catch {
-    throw new Error('Les releases GitHub sont illisibles.')
+export async function fetchChannel(
+  product: ChannelProduct,
+  load: (url: string) => Promise<{ status: number; body: string }>
+): Promise<Channel | null> {
+  const response = await load(channelUrl(product))
+  if (response.status === 404) return null
+  if (response.status !== 200) {
+    throw new Error(`Impossible de lire le canal ${product} (${response.status}).`)
   }
+  const channel = parseChannel(response.body, product)
+  if (!channel) throw new Error(`Le canal ${product} est illisible.`)
+  return channel
 }
 
 function parseAssets(value: unknown): ReleaseAsset[] {

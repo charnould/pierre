@@ -11,25 +11,18 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { CARL_MODEL_FILES, carlInstalled, latestCarlTag } from '../../shared/carl-model'
-import { listGitHubReleases, type Release } from '../../shared/github-releases'
+import { CARL_MODEL_FILES, carlInstalled } from '../../shared/carl-model'
+import { type Channel, fetchChannel } from '../../shared/github-releases'
 import { CARL_DIR } from './paths'
 
 const ARCHIVE = 'https://github.com/charnould/pierre/releases/download'
 const SHA256 = /^[a-f0-9]{64}$/
 
-async function latestRelease(): Promise<Release | null> {
-  const releases = await listGitHubReleases(async (url) => {
-    const response = await fetch(url, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'pierre' }
-    })
+async function latestRelease(): Promise<Channel | null> {
+  return fetchChannel('carl', async (url) => {
+    const response = await fetch(url, { headers: { 'user-agent': 'pierre' } })
     return { status: response.status, body: await response.text() }
   })
-  const tag = latestCarlTag(
-    releases.filter((release) => !release.draft).map((release) => release.tag)
-  )
-  if (!tag) return null
-  return releases.find((release) => release.tag === tag && !release.draft) ?? null
 }
 
 async function sha256(file: string): Promise<string> {
@@ -38,8 +31,8 @@ async function sha256(file: string): Promise<string> {
   return hasher.digest('hex')
 }
 
-async function installRelease(dir: string, release: Release): Promise<void> {
-  const digest = release.assets.find((asset) => asset.name === 'model.zip')?.sha256 ?? ''
+async function installRelease(dir: string, release: Channel): Promise<void> {
+  const digest = release.assets['model.zip'] ?? ''
   if (!SHA256.test(digest)) throw new Error('Empreinte absente pour model.zip.')
   const temp = await mkdtemp(join(tmpdir(), 'pierre-carl-'))
   try {
@@ -77,7 +70,7 @@ async function installRelease(dir: string, release: Release): Promise<void> {
 }
 
 export async function ensureCarl(dir = CARL_DIR): Promise<void> {
-  let release: Release | null
+  let release: Channel | null
   try {
     release = await latestRelease()
   } catch (error) {

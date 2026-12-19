@@ -3,28 +3,12 @@ import { join } from 'node:path'
 
 import { cleanHost, type EnvMap, mergeConfiguration, parseHostArgs } from '../src/lib/config.ts'
 import { acquireFileLock } from '../src/lib/file-lock.ts'
-import {
-  fetchReleases,
-  type Release,
-  selectCarlRelease,
-  selectCliRelease,
-  selectServerRelease,
-  selectSpeechRelease,
-  versionGreater
-} from '../src/lib/github.ts'
+import { fetchProductChannel, versionGreater } from '../src/lib/github.ts'
 import { renderStatus } from '../src/lib/output.ts'
 import { createRuntime, Interrupted, runCommand } from '../src/lib/system.ts'
 import { run } from '../src/main.ts'
 import { CLI_VERSION } from '../src/version.ts'
 import { tempRoot, testContext } from './support.ts'
-
-const release = (tag: string, extra: Partial<Release> = {}): Release => ({
-  tag,
-  draft: false,
-  prerelease: false,
-  assets: [],
-  ...extra
-})
 
 describe('commands and privileges', () => {
   it('lists the commands', async () => {
@@ -217,52 +201,39 @@ describe('status display', () => {
   })
 })
 
-describe('release selection', () => {
-  const releases = [
-    release('0.41.0'),
-    release('server-0.40.6'),
-    release('server-0.41.0'),
-    release('0.42.0-rc.1', { prerelease: true }),
-    release('carl-1.2.0'),
-    release('carl-1.10.0'),
-    release('carl-2.0.0'),
-    release('speech-1.0.0'),
-    release('speech-1.1.0'),
-    release('SPEECH-9.9.9'),
-    release('cli-0.9.0'),
-    release('cli-0.9.1'),
-    release('cli-2.0.0', { prerelease: true }),
-    release('SERVER-9.9.9'),
-    release('CLI-9.9.9'),
-    release('CARL-9.9.9'),
-    release('9.9.9', { draft: true })
-  ]
-
-  it('keeps the highest lowercase server, carl and cli release', () => {
-    expect(selectServerRelease(releases)?.tag).toBe('server-0.41.0')
-    expect(selectCarlRelease(releases)?.tag).toBe('carl-2.0.0')
-    expect(selectSpeechRelease(releases)?.tag).toBe('speech-1.1.0')
-    expect(selectCliRelease(releases)?.tag).toBe('cli-0.9.1')
+describe('release channel resolution', () => {
+  it('compares lowercase product tags', () => {
     expect(versionGreater('cli-0.9.2', 'cli-0.9.1')).toBe(true)
     expect(() => versionGreater('cli-0.9.2', 'CLI-0.9.1')).toThrow('Version illisible.')
   })
 
-  it('rejects an incomplete GitHub catalog', async () => {
+  it('reads product channels and rejects invalid responses', async () => {
     const root = await tempRoot('pierre-catalog-')
+    const ok = testContext(root, {
+      request: async (url) => ({
+        status: 200,
+        body: JSON.stringify({ tag: 'server-0.41.0', assets: { pierre: 'a'.repeat(64) } }),
+        url
+      })
+    })
+    expect(await fetchProductChannel(ok.ctx, 'server')).toEqual({
+      tag: 'server-0.41.0',
+      assets: { pierre: 'a'.repeat(64) }
+    })
     const failed = testContext(root, {
       request: async () => ({ status: 500, body: '', url: '' })
     })
-    await expect(fetchReleases(failed.ctx)).rejects.toThrow(
-      'Impossible de lire les releases GitHub (500).'
+    await expect(fetchProductChannel(failed.ctx, 'server')).rejects.toThrow(
+      'Impossible de lire le canal server (500).'
     )
-    const empty = testContext(root, {
-      request: async () => ({ status: 200, body: '[]', url: '' })
+    const absent = testContext(root, {
+      request: async () => ({ status: 404, body: '', url: '' })
     })
-    expect(await fetchReleases(empty.ctx)).toEqual([])
+    expect(await fetchProductChannel(absent.ctx, 'server')).toBeNull()
     const broken = testContext(root, {
       request: async () => ({ status: 200, body: 'ok', url: '' })
     })
-    await expect(fetchReleases(broken.ctx)).rejects.toThrow('illisibles')
+    await expect(fetchProductChannel(broken.ctx, 'server')).rejects.toThrow('illisible')
   })
 })
 
@@ -293,7 +264,7 @@ describe('configuration parsing', () => {
       HOST: 'example.org',
       AUTH_PASSWORD: 'password-1234',
       AUTH_SECRET: 'ab'.repeat(32),
-      AUTH_BEARER: 'bearer'
+      OTTO_TOKEN: 'bearer'
     }
     const next = mergeConfiguration(current, { host: 'autre.exemple.org' })
     expect(next.ok).toBe(true)

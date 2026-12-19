@@ -10,9 +10,9 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 
-import type { Release } from '../../../shared/github-releases.ts'
+import type { Channel } from '../../../shared/github-releases.ts'
 import { SPEECH_MODEL_FILE, speechInstalled } from '../../../shared/speech-model.ts'
-import { assetSha256, expectSha256, fetchReleases, fetchTo, selectSpeechRelease } from './github.ts'
+import { assetSha256, expectSha256, fetchProductChannel, fetchTo } from './github.ts'
 import type { Context } from './system.ts'
 
 export type SpeechInstall = {
@@ -27,7 +27,7 @@ function installedTag(dir: string): string {
   return tag && speechInstalled(dir, tag) ? tag : ''
 }
 
-async function installModel(ctx: Context, release: Release) {
+async function installModel(ctx: Context, release: Channel) {
   const dir = join(ctx.runtime.paths.home, 'models', 'speech')
   if (speechInstalled(dir, release.tag)) return
   const parent = join(ctx.runtime.paths.home, 'models')
@@ -59,7 +59,7 @@ async function installModel(ctx: Context, release: Release) {
 
 export async function ensureLatestSpeech(ctx: Context): Promise<SpeechInstall> {
   const dir = join(ctx.runtime.paths.home, 'models', 'speech')
-  const release = selectSpeechRelease(await fetchReleases(ctx))
+  const release = await fetchProductChannel(ctx, 'speech')
   if (!release) {
     const tag = installedTag(dir)
     return { status: tag ? 'unchanged' : 'unavailable', tag }

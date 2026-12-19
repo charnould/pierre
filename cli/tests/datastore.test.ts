@@ -37,10 +37,10 @@ function seedResetDatabase(path: string) {
   try {
     db.run('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL)')
     db.run("INSERT INTO schema_migrations VALUES (1, 'baseline')")
-    db.run('CREATE TABLE conversations (conv_id TEXT PRIMARY KEY)')
+    db.run('CREATE TABLE conversations (id TEXT PRIMARY KEY)')
     db.run("INSERT INTO conversations VALUES ('c1')")
-    db.run('CREATE TABLE setup (id TEXT PRIMARY KEY, content BLOB NOT NULL)')
-    db.run("INSERT INTO setup VALUES ('providers', X'7631')")
+    db.run('CREATE TABLE settings (key TEXT PRIMARY KEY, value BLOB NOT NULL)')
+    db.run("INSERT INTO settings VALUES ('providers', X'7631')")
     db.run('CREATE TABLE user_profiles (id TEXT PRIMARY KEY)')
     db.run("INSERT INTO user_profiles VALUES ('p1')")
     db.run('CREATE TABLE users (id TEXT PRIMARY KEY, profile_id TEXT REFERENCES user_profiles(id))')
@@ -49,25 +49,32 @@ function seedResetDatabase(path: string) {
     db.run("INSERT INTO session VALUES ('s1', 'u1')")
     db.run('CREATE TABLE account (id TEXT PRIMARY KEY, userId TEXT REFERENCES users(id))')
     db.run("INSERT INTO account VALUES ('a1', 'u1')")
-    db.run('CREATE TABLE telemetry (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT)')
-    db.run("INSERT INTO telemetry (event) VALUES ('boot')")
-    db.run('CREATE TABLE activites (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT)')
+    db.run('CREATE TABLE telemetry_events (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT)')
+    db.run("INSERT INTO telemetry_events (event) VALUES ('boot')")
+    db.run('CREATE TABLE activities (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT)')
+    db.run("INSERT INTO activities (body) VALUES ('hello')")
     db.run(
-      "CREATE TRIGGER activites_no_delete BEFORE DELETE ON activites BEGIN SELECT RAISE(ABORT, 'append-only'); END"
+      'CREATE TABLE cases (module TEXT NOT NULL, target_ref TEXT NOT NULL, last_activity_id INTEGER REFERENCES activities(id) ON DELETE SET NULL, PRIMARY KEY (module, target_ref))'
     )
-    db.run("INSERT INTO activites (body) VALUES ('hello')")
+    db.run("INSERT INTO cases VALUES ('repayment', 'LOC-1', 1)")
     db.run(
-      'CREATE TABLE communication_dispatch_claims (activity_id INTEGER PRIMARY KEY REFERENCES activites(id))'
+      'CREATE TABLE activity_mentions (recipient TEXT NOT NULL, activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE, PRIMARY KEY (recipient, activity_id))'
     )
-    db.run('INSERT INTO communication_dispatch_claims VALUES (1)')
+    db.run("INSERT INTO activity_mentions VALUES ('user:a@example.org', 1)")
     db.run(
-      'CREATE TABLE communication_provider_operations (activity_id INTEGER PRIMARY KEY REFERENCES activites(id))'
+      'CREATE TABLE activity_user_states (actor TEXT NOT NULL, activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE, PRIMARY KEY (actor, activity_id))'
     )
-    db.run('INSERT INTO communication_provider_operations VALUES (1)')
+    db.run("INSERT INTO activity_user_states VALUES ('user:a@example.org', 1)")
+    db.run(
+      'CREATE TABLE communication_deliveries (activity_id INTEGER PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE)'
+    )
+    db.run('INSERT INTO communication_deliveries VALUES (1)')
     db.run('CREATE TABLE bulk_operations (id TEXT PRIMARY KEY)')
     db.run("INSERT INTO bulk_operations VALUES ('b1')")
-    db.run('CREATE TABLE bulk_jobs (id TEXT PRIMARY KEY, bulk_operation_id TEXT NOT NULL)')
-    db.run("INSERT INTO bulk_jobs VALUES ('j1', 'b1')")
+    db.run(
+      'CREATE TABLE bulk_jobs (id TEXT PRIMARY KEY, bulk_operation_id TEXT NOT NULL, activity_id INTEGER REFERENCES activities(id) ON DELETE SET NULL)'
+    )
+    db.run("INSERT INTO bulk_jobs VALUES ('j1', 'b1', 1)")
     db.run('CREATE TABLE intakes (id TEXT PRIMARY KEY)')
     db.run("INSERT INTO intakes VALUES ('i1')")
     db.run('CREATE TABLE intake_attestations (id TEXT PRIMARY KEY)')
@@ -78,6 +85,8 @@ function seedResetDatabase(path: string) {
     db.run("INSERT INTO knowledge_source_docs VALUES ('d1')")
     db.run('CREATE TABLE reclamations (id TEXT PRIMARY KEY)')
     db.run("INSERT INTO reclamations VALUES ('r1')")
+    db.run('CREATE TABLE lease_balances (id_locataire TEXT PRIMARY KEY, balance_cents INTEGER)')
+    db.run("INSERT INTO lease_balances VALUES ('LOC-1', 1000)")
     db.run('CREATE TABLE communes (code_insee TEXT PRIMARY KEY)')
     db.run("INSERT INTO communes VALUES ('75056')")
   } finally {
@@ -249,12 +258,13 @@ describe('datastore backup, restore and reset', () => {
 
     const cancelled = testContext(root, { canPrompt: true, readLine: answers(['']) })
     expect(await reset(cancelled.ctx, [])).toBe(0)
-    expect(cancelled.out()).toContain('activites')
+    expect(cancelled.out()).toContain('activities')
     expect(cancelled.out()).toContain('bulk_operations')
     expect(cancelled.out()).toContain('intakes')
     expect(cancelled.out()).not.toContain('intake_attestations')
     expect(cancelled.out()).not.toContain('knowledge_source_docs')
     expect(cancelled.out()).not.toContain('reclamations')
+    expect(cancelled.out()).not.toContain('lease_balances')
     expect(cancelled.out()).not.toContain('communes')
     expect(cancelled.out()).not.toContain('schema_migrations')
     expect(cancelled.calls.some((call) => call.command === 'systemctl')).toBe(false)
@@ -297,39 +307,47 @@ describe('datastore backup, restore and reset', () => {
     })
     expect(await reset(convCtx.ctx, [])).toBe(0)
     expect(listTables(live)).not.toContain('conversations')
-    expect(listTables(live)).toContain('activites')
+    expect(listTables(live)).toContain('activities')
     expect(existsSync(join(root, 'home', 'workspaces'))).toBe(false)
     expect(existsSync(join(root, 'home', 'knowledge'))).toBe(true)
 
-    // setup -> warns that providers are dropped too
+    // settings -> warns that providers are dropped too
     const setupCtx = testContext(root, {
       canPrompt: true,
-      readLine: answers(['setup', 'oui'])
+      readLine: answers(['settings', 'oui'])
     })
     expect(await reset(setupCtx.ctx, [])).toBe(0)
     expect(setupCtx.out()).toContain('prestataires supprimés')
-    expect(listTables(live)).not.toContain('setup')
+    expect(listTables(live)).not.toContain('settings')
 
-    // activites -> drops dependent communication tables despite append-only trigger
+    // activities -> drops dependent satellites and detaches bulk_jobs.activity_id
     const actCtx = testContext(root, {
       canPrompt: true,
-      readLine: answers(['activites', 'oui'])
+      readLine: answers(['activities', 'oui'])
     })
     expect(await reset(actCtx.ctx, [])).toBe(0)
-    expect(actCtx.out()).toContain('communication_dispatch_claims')
-    expect(actCtx.out()).toContain('communication_provider_operations')
-    expect(listTables(live)).not.toContain('activites')
-    expect(listTables(live)).not.toContain('communication_dispatch_claims')
-    expect(listTables(live)).not.toContain('communication_provider_operations')
+    expect(actCtx.out()).toContain('cases')
+    expect(actCtx.out()).toContain('activity_mentions')
+    expect(actCtx.out()).toContain('activity_user_states')
+    expect(actCtx.out()).toContain('communication_deliveries')
+    expect(actCtx.out()).toContain('bulk_jobs.activity_id = NULL')
+    expect(listTables(live)).not.toContain('activities')
+    expect(listTables(live)).not.toContain('cases')
+    expect(listTables(live)).not.toContain('activity_mentions')
+    expect(listTables(live)).not.toContain('activity_user_states')
+    expect(listTables(live)).not.toContain('communication_deliveries')
     const seqDb = new Database(live, { readonly: true })
     try {
       expect(
         seqDb
           .query<{ n: number }, []>(
-            "SELECT COUNT(*) AS n FROM sqlite_sequence WHERE name = 'activites'"
+            "SELECT COUNT(*) AS n FROM sqlite_sequence WHERE name = 'activities'"
           )
           .get()?.n
       ).toBe(0)
+      expect(
+        seqDb.query<{ activity_id: number | null }, []>('SELECT activity_id FROM bulk_jobs').get()
+      ).toEqual({ activity_id: null })
     } finally {
       seqDb.close()
     }
@@ -386,6 +404,7 @@ describe('datastore backup, restore and reset', () => {
     expect(listTables(live)).not.toContain('knowledge_records')
     expect(listTables(live)).not.toContain('knowledge_source_docs')
     expect(listTables(live)).not.toContain('reclamations')
+    expect(listTables(live)).not.toContain('lease_balances')
     expect(listTables(live)).not.toContain('communes')
     expect(existsSync(join(root, 'home', 'knowledge'))).toBe(false)
   })

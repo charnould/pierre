@@ -2,16 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { isConfigured, readEnvValue } from '../lib/config.ts'
-import {
-  commandVersion,
-  fetchReleases,
-  releaseParts,
-  selectCarlRelease,
-  selectCliRelease,
-  selectServerRelease,
-  selectSpeechRelease,
-  versionGreater
-} from '../lib/github.ts'
+import { commandVersion, fetchProductChannel, releaseParts, versionGreater } from '../lib/github.ts'
 import { renderStatus, type StatusLine } from '../lib/output.ts'
 import { serverInstalled } from '../lib/server-bundle.ts'
 import { isHealthyResponse } from '../lib/server-service.ts'
@@ -26,14 +17,19 @@ export async function showStatus(ctx: Context): Promise<number> {
 export async function collectStatus(ctx: Context): Promise<StatusLine[]> {
   if (!serverInstalled(ctx)) return []
   const configured = isConfigured(ctx.runtime)
-  const releases = await fetchReleases(ctx).catch(() => null)
+  const [cliChannel, serverChannel, carlChannel, speechChannel] = await Promise.all([
+    fetchProductChannel(ctx, 'cli').catch(() => null),
+    fetchProductChannel(ctx, 'server').catch(() => null),
+    fetchProductChannel(ctx, 'carl').catch(() => null),
+    fetchProductChannel(ctx, 'speech').catch(() => null)
+  ])
   const serverVersion = await installedServer(ctx)
-  const serverLatest = releases ? (selectServerRelease(releases)?.tag ?? '') : ''
+  const serverLatest = serverChannel?.tag ?? ''
   const carlVersion = installedCarl(ctx)
-  const carlLatest = releases ? (selectCarlRelease(releases)?.tag ?? '') : ''
+  const carlLatest = carlChannel?.tag ?? ''
   const speechVersion = installedSpeech(ctx)
-  const speechLatest = releases ? (selectSpeechRelease(releases)?.tag ?? '') : ''
-  const cliLatest = releases ? (selectCliRelease(releases)?.tag ?? '') : ''
+  const speechLatest = speechChannel?.tag ?? ''
+  const cliLatest = cliChannel?.tag ?? ''
   const lines: StatusLine[] = [versionLine('cli', ctx.version, cliLatest, true)]
   if (!configured) {
     lines.unshift({

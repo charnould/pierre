@@ -14,14 +14,15 @@ import { fsyncPath, replaceSymlink } from './fs.ts'
 import {
   assetDirectory,
   assetSha256,
+  type Channel,
   commandVersion,
   expectSha256,
+  fetchProductChannel,
   fetchRelease,
-  fetchReleases,
   fetchTo,
   fileSha256,
-  releaseParts,
-  selectServerRelease
+  type Release,
+  releaseParts
 } from './github.ts'
 import { CommandFailed, type Context, must } from './system.ts'
 
@@ -48,7 +49,7 @@ export async function findServerRelease(ctx: Context): Promise<string | null> {
     if (!releaseParts(forced)) throw new CommandFailed(1, 'La version demandée est illisible.')
     return forced
   }
-  return selectServerRelease(await fetchReleases(ctx))?.tag ?? null
+  return (await fetchProductChannel(ctx, 'server'))?.tag ?? null
 }
 
 async function stageServerBundle(ctx: Context, tag: string, directory: string) {
@@ -129,7 +130,11 @@ export function activateServerRelease(ctx: Context, release: string) {
 }
 
 async function serverDigests(ctx: Context, tag: string): Promise<Map<string, string>> {
-  const known = assetDirectory(ctx) ? undefined : await fetchRelease(ctx, tag)
+  let known: Channel | Release | undefined
+  if (!assetDirectory(ctx)) {
+    const channel = await fetchProductChannel(ctx, 'server').catch(() => null)
+    known = channel?.tag === tag ? channel : await fetchRelease(ctx, tag)
+  }
   const digests = new Map<string, string>()
   for (const name of SERVER_ASSETS) digests.set(name, await assetSha256(ctx, tag, name, known))
   return digests

@@ -1,8 +1,22 @@
 import { createHash } from 'node:crypto'
-import { appendFileSync, createReadStream } from 'node:fs'
+import {
+  appendFileSync,
+  createReadStream,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
-export type Product = 'cli' | 'desktop' | 'server'
+import { latestCarlTag } from '../shared/carl-model.ts'
+import { type ChannelProduct, parseGitHubRelease, type Release } from '../shared/github-releases.ts'
+import { releaseParts, versionGreater } from '../shared/release-tag.ts'
+import { latestSpeechTag } from '../shared/speech-model.ts'
+
+export type Product = 'cli' | 'otto' | 'desktop' | 'server'
 
 type ReleaseAsset = { name: string; digest?: string }
 type ReleaseInfo = {
@@ -12,8 +26,10 @@ type ReleaseInfo = {
   isPrerelease: boolean
   name: string
 }
+type ChannelInstaller = { asset: string; channelName: string }
 type ReleasePolicy = {
   assets: (version: string) => string[]
+  latest: boolean
   notes: string
   packagePath: string
   prefix: string
@@ -27,14 +43,50 @@ type CommandResult = {
 }
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+const SHA256_HEX = /^[a-f0-9]{64}$/
+const CHANNELS_TAG = 'channels'
+const CHANNELS_NOTES =
+  'Canaux techniques de découverte des dernières versions stables (otto, cli, server, carl, speech). Ne pas télécharger manuellement.'
+const ALL_CHANNEL_PRODUCTS: readonly ChannelProduct[] = ['cli', 'otto', 'server', 'carl', 'speech']
+const CHANNEL_INSTALLERS: Partial<Record<ChannelProduct, readonly ChannelInstaller[]>> = {
+  cli: [{ asset: 'install.sh', channelName: 'cli-install.sh' }],
+  otto: [
+    { asset: 'install.sh', channelName: 'otto-install.sh' },
+    { asset: 'install.ps1', channelName: 'otto-install.ps1' }
+  ]
+}
+
 const POLICIES: Record<Product, ReleasePolicy> = {
   cli: {
     assets: () => ['checksums.txt', 'install.sh', 'pierre-cli-linux-x64'],
+    latest: false,
     notes:
       'Binaire de l’interface en ligne de commande (CLI) nécessaire à l’installation, la configuration et la mise à jour de PIERRE (serveur) et des modèles de langage issus de « Core Models HLM ».',
     packagePath: 'cli/package.json',
     prefix: 'cli-',
     sourcePaths: ['cli/package.json', 'server/microvm/versions.json'],
+    title: (tag) => tag
+  },
+  otto: {
+    assets: () => [
+      'checksums.txt',
+      'otto-linux-arm64',
+      'otto-linux-x64',
+      'otto-macos-arm64',
+      'otto-windows-x64.exe',
+      'install.ps1',
+      'install.sh'
+    ],
+    latest: false,
+    notes:
+      'Exécutable autonome OTTO — outil ETL, audit, livraison HTTPS, jeu de démonstration Habitat Côte-d’Or et schémas SQL / Frictionless v2 pour Core Data HLM.',
+    packagePath: 'etl/package.json',
+    prefix: 'otto-',
+    sourcePaths: [
+      'etl',
+      'docs/public/core-data-hlm/otto-bench.json',
+      'docs/public/core-data-hlm/core-data-hlm.json'
+    ],
     title: (tag) => tag
   },
   desktop: {
@@ -45,6 +97,7 @@ const POLICIES: Record<Product, ReleasePolicy> = {
       'pierre-macos.dmg',
       'pierre-win32-setup.exe'
     ],
+    latest: true,
     notes: '',
     packagePath: 'desktop/package.json',
     // update.electronjs.org ignores prefixed tags.
@@ -59,6 +112,7 @@ const POLICIES: Record<Product, ReleasePolicy> = {
       'pierre',
       'pierre-linux-amd64.smolmachine'
     ],
+    latest: false,
     notes: 'Serveur PIERRE, ONNX Runtime et bibliothèque de dictée vocale',
     packagePath: 'server/package.json',
     prefix: 'server-',
@@ -148,7 +202,9 @@ export function compareVersions(left: string, right: string): number {
 }
 
 function productFor(value: string): Product {
-  if (value === 'cli' || value === 'desktop' || value === 'server') return value
+  if (value === 'cli' || value === 'otto' || value === 'desktop' || value === 'server') {
+    return value
+  }
   throw new Error(`Unknown release product: ${value}`)
 }
 
@@ -396,6 +452,116 @@ async function stage(product: Product, ref: string, assetDirectory: string) {
   must(['gh', 'release', 'edit', tag, '--notes', attestationNotes(policy.notes, digests)])
 }
 
+function channelProductFor(value: string): ChannelProduct {
+  if (
+    value === 'carl' ||
+    value === 'cli' ||
+    value === 'otto' ||
+    value === 'server' ||
+    value === 'speech'
+  ) {
+    return value
+  }
+  throw new Error(`Unknown channel product: ${value}`)
+}
+
+function ensureChannelsRelease() {
+  if (releaseInfo(CHANNELS_TAG)) return
+  const created = command([
+    'gh',
+    'release',
+    'create',
+    CHANNELS_TAG,
+    '--prerelease',
+    '--latest=false',
+    '--target',
+    'master',
+    '--title',
+    CHANNELS_TAG,
+    '--notes',
+    CHANNELS_NOTES
+  ])
+  if (created.exitCode !== 0 && !releaseInfo(CHANNELS_TAG)) {
+    throw new Error(`Unable to create ${CHANNELS_TAG} release\n${created.stderr.trim()}`)
+  }
+}
+
+function publishChannel(
+  product: ChannelProduct,
+  tag: string,
+  releaseAssets: readonly ReleaseAsset[]
+) {
+  const assets: Record<string, string> = {}
+  const sorted = [...releaseAssets].sort((left, right) => left.name.localeCompare(right.name))
+  for (const asset of sorted) {
+    if (!asset.digest?.startsWith('sha256:')) continue
+    const hex = asset.digest.slice('sha256:'.length)
+    if (SHA256_HEX.test(hex)) assets[asset.name] = hex
+  }
+  ensureChannelsRelease()
+  const dir = mkdtempSync(join(tmpdir(), 'pierre-channel-'))
+  try {
+    const manifestPath = join(dir, `${product}.json`)
+    writeFileSync(manifestPath, `${JSON.stringify({ tag, assets }, null, 2)}\n`)
+    const files = [manifestPath]
+    for (const installer of CHANNEL_INSTALLERS[product] ?? []) {
+      const target = join(dir, installer.channelName)
+      must(['gh', 'release', 'download', tag, '--pattern', installer.asset, '--output', target])
+      if (!existsSync(target) || statSync(target).size === 0) {
+        throw new Error(`Downloaded installer is missing or empty: ${installer.asset}`)
+      }
+      files.push(target)
+    }
+    must(['gh', 'release', 'upload', CHANNELS_TAG, ...files, '--clobber'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function selectChannelRelease(
+  product: ChannelProduct,
+  releases: readonly Release[]
+): Release | null {
+  if (product === 'carl') {
+    const tag = latestCarlTag(releases.filter((r) => !r.draft).map((r) => r.tag))
+    return tag ? (releases.find((r) => !r.draft && r.tag === tag) ?? null) : null
+  }
+  if (product === 'speech') {
+    const tag = latestSpeechTag(releases.filter((r) => !r.draft).map((r) => r.tag))
+    return tag ? (releases.find((r) => !r.draft && r.tag === tag) ?? null) : null
+  }
+  const prefix = `${product}-`
+  let best: Release | null = null
+  for (const release of releases) {
+    if (release.draft || release.prerelease || !release.tag.startsWith(prefix)) continue
+    if (!releaseParts(release.tag)) continue
+    if (!best || versionGreater(release.tag, best.tag)) best = release
+  }
+  return best
+}
+
+function syncChannels(products: readonly ChannelProduct[]) {
+  const raw = must(['gh', 'api', '--paginate', '--slurp', 'repos/:owner/:repo/releases'])
+  const parsed = JSON.parse(raw) as unknown
+  if (!Array.isArray(parsed)) throw new Error('Invalid GitHub releases catalog')
+  const releases = (parsed as unknown[])
+    .flat()
+    .map(parseGitHubRelease)
+    .filter((release): release is Release => release !== null)
+  for (const product of products) {
+    const best = selectChannelRelease(product, releases)
+    if (!best) continue
+    publishChannel(
+      product,
+      best.tag,
+      best.assets.map((asset) => ({
+        name: asset.name,
+        ...(asset.sha256 ? { digest: `sha256:${asset.sha256}` } : {})
+      }))
+    )
+  }
+}
+
 async function promote(product: Product) {
   const policy = POLICIES[product]
   const version = await currentVersion(policy)
@@ -407,6 +573,7 @@ async function promote(product: Product) {
   if (!release.isDraft) {
     if (release.isPrerelease) throw new Error(`${tag} is unexpectedly a prerelease`)
     assertRelease(release, assetNames, title)
+    if (product !== 'desktop') publishChannel(product, tag, release.assets)
     return
   }
   assertAssets(release, assetNames)
@@ -421,13 +588,15 @@ async function promote(product: Product) {
     '--notes',
     policy.notes,
     '--draft=false',
-    '--prerelease=false'
+    '--prerelease=false',
+    `--latest=${policy.latest ? 'true' : 'false'}`
   ])
   release = releaseInfo(tag)
   if (!release || release.isDraft || release.isPrerelease) {
     throw new Error(`${tag} was not published as a stable release`)
   }
   assertRelease(release, assetNames, title)
+  if (product !== 'desktop') publishChannel(product, tag, release.assets)
 }
 
 async function publish(product: Product, ref: string, assetDirectory: string) {
@@ -437,6 +606,13 @@ async function publish(product: Product, ref: string, assetDirectory: string) {
 
 async function main() {
   const [action, productName, ...args] = Bun.argv.slice(2)
+  if (action === 'sync-channels') {
+    const requested = [productName, ...args].filter((value): value is string => Boolean(value))
+    const products =
+      requested.length > 0 ? requested.map(channelProductFor) : [...ALL_CHANNEL_PRODUCTS]
+    syncChannels(products)
+    return
+  }
   const product = productFor(productName ?? '')
   if (action === 'prepare') {
     if (args.length !== 0) throw new Error('usage: release.ts prepare <product>')
@@ -464,7 +640,7 @@ async function main() {
     await promote(product)
     return
   }
-  throw new Error('usage: release.ts <prepare|stage|promote|publish> <product> ...')
+  throw new Error('usage: release.ts <prepare|stage|promote|publish|sync-channels> ...')
 }
 
 if (import.meta.main) await main()

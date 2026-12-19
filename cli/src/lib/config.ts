@@ -6,7 +6,7 @@ export const ENV_KEYS = [
   'HOST',
   'AUTH_PASSWORD',
   'AUTH_SECRET',
-  'AUTH_BEARER',
+  'OTTO_TOKEN',
   'PUBLIC_CHAT_PER_MINUTE',
   'SMOLVM_MAX_ACTIVE',
   'SMOLVM_POOL_SIZE',
@@ -21,7 +21,7 @@ export type ParsedEnv = {
   host: string
   password: string
   authSecret: string
-  authBearer: string
+  ottoToken: string
   publicChatPerMinute: string
   smolvmMaxActive: string
   smolvmPoolSize: string
@@ -66,7 +66,7 @@ export function formatEnv(env: ParsedEnv): string {
     `HOST=${env.host}`,
     `AUTH_PASSWORD=${env.password}`,
     `AUTH_SECRET=${env.authSecret}`,
-    `AUTH_BEARER=${env.authBearer}`,
+    `OTTO_TOKEN=${env.ottoToken}`,
     `PUBLIC_CHAT_PER_MINUTE=${env.publicChatPerMinute}`,
     `SMOLVM_MAX_ACTIVE=${env.smolvmMaxActive}`,
     `SMOLVM_POOL_SIZE=${env.smolvmPoolSize}`,
@@ -118,11 +118,11 @@ export function mergeConfiguration(current: EnvMap, flags: ConfigureFlags): Merg
     return { ok: false, error: 'AUTH_PASSWORD doit contenir entre 8 et 128 caractères.' }
   }
   const authSecret = current.AUTH_SECRET || randomHex(32)
-  const authBearer = current.AUTH_BEARER || randomHex(32)
+  const ottoToken = current.OTTO_TOKEN || randomHex(32)
   if (authSecret.length < 32) {
     return { ok: false, error: 'AUTH_SECRET doit contenir au moins 32 caractères.' }
   }
-  if (!authBearer) return { ok: false, error: 'AUTH_BEARER est obligatoire.' }
+  if (!ottoToken) return { ok: false, error: 'OTTO_TOKEN est obligatoire.' }
   const publicChatPerMinute = current.PUBLIC_CHAT_PER_MINUTE || '600'
   const smolvmMaxActive = current.SMOLVM_MAX_ACTIVE || '96'
   const smolvmPoolSize = current.SMOLVM_POOL_SIZE || '4'
@@ -141,7 +141,7 @@ export function mergeConfiguration(current: EnvMap, flags: ConfigureFlags): Merg
       host,
       password,
       authSecret,
-      authBearer,
+      ottoToken,
       publicChatPerMinute,
       smolvmMaxActive,
       smolvmPoolSize,
@@ -173,6 +173,6 @@ function requiredReady(map: EnvMap): boolean {
     password.length >= 8 &&
     password.length <= 128 &&
     (map.AUTH_SECRET ?? '').length >= 32 &&
-    map.AUTH_BEARER
+    map.OTTO_TOKEN
   )
 }
