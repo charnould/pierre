@@ -6,6 +6,33 @@ import { publishFile } from './fs.ts'
 import { type Context, must, runCommand } from './system.ts'
 
 const CADDY_HEADER = '# Managed by PIERRE\n'
+const GO_VERSION_RE = /\bgo(\d+)\.(\d+)(?:\.\d+)?\b/
+
+export type CaddyGoVersion = {
+  major: number
+  minor: number
+  raw: string
+}
+
+function parseCaddyGoVersion(output: string): CaddyGoVersion | null {
+  const match = GO_VERSION_RE.exec(output)
+  if (!match) return null
+  return { major: Number(match[1]), minor: Number(match[2]), raw: match[0] }
+}
+
+export function isCaddyPqReady(version: CaddyGoVersion | null): boolean {
+  if (!version) return false
+  return version.major > 1 || (version.major === 1 && version.minor >= 24)
+}
+
+export async function caddyGoVersion(ctx: Context): Promise<CaddyGoVersion | null> {
+  if (!ctx.runtime.commandExists('caddy')) return null
+  const buildInfo = await runCommand(ctx.runtime, 'caddy', ['build-info'])
+  const fromBuildInfo = parseCaddyGoVersion(`${buildInfo.stdout}\n${buildInfo.stderr}`)
+  if (fromBuildInfo) return fromBuildInfo
+  const version = await runCommand(ctx.runtime, 'caddy', ['version'])
+  return parseCaddyGoVersion(`${version.stdout}\n${version.stderr}`)
+}
 
 function caddyfile(host: string): string {
   return `${CADDY_HEADER}{

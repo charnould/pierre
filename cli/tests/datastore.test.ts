@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { backup } from '../src/commands/backup.ts'
 import { reset } from '../src/commands/reset.ts'
 import { restore } from '../src/commands/restore.ts'
-import { configuredText, tempRoot, testContext, writeExe, writeServerBundle } from './support.ts'
+import { tempRoot, testContext, writeConfigured, writeExe, writeServerBundle } from './support.ts'
 
 function writeSqliteBackup(path: string, label: string, withMigrations = true) {
   const db = new Database(path)
@@ -45,10 +45,8 @@ function seedResetDatabase(path: string) {
     db.run("INSERT INTO user_profiles VALUES ('p1')")
     db.run('CREATE TABLE users (id TEXT PRIMARY KEY, profile_id TEXT REFERENCES user_profiles(id))')
     db.run("INSERT INTO users VALUES ('u1', 'p1')")
-    db.run('CREATE TABLE session (id TEXT PRIMARY KEY, userId TEXT REFERENCES users(id))')
-    db.run("INSERT INTO session VALUES ('s1', 'u1')")
-    db.run('CREATE TABLE account (id TEXT PRIMARY KEY, userId TEXT REFERENCES users(id))')
-    db.run("INSERT INTO account VALUES ('a1', 'u1')")
+    db.run('CREATE TABLE sessions (token_hash BLOB PRIMARY KEY, user_id TEXT REFERENCES users(id))')
+    db.run("INSERT INTO sessions VALUES (X'01', 'u1')")
     db.run('CREATE TABLE telemetry_events (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT)')
     db.run("INSERT INTO telemetry_events (event) VALUES ('boot')")
     db.run('CREATE TABLE activities (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT)')
@@ -121,7 +119,7 @@ describe('datastore backup, restore and reset', () => {
       join(root, 'home', 'server', 'current', 'pierre'),
       "#!/bin/sh\nprintf '/var/lib/pierre/backups/datastore-20261121T100000Z.sqlite\\n'\n"
     )
-    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'gx.pierre-ia.org' }))
+    await writeConfigured(root, { HOST: 'gx.pierre-ia.org' })
     const ctx = testContext(root, { tty: true })
     expect(await backup(ctx.ctx)).toBe(0)
     expect(ctx.out()).toContain('Sauvegarde')
@@ -136,7 +134,7 @@ describe('datastore backup, restore and reset', () => {
   it('refuses to restore without a terminal and ignores non-dated backup names', async () => {
     const root = await tempRoot('pierre-restore-tty-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     writeSqliteBackup(live, 'current')
     await mkdir(join(root, 'home', 'backups'), { recursive: true })
@@ -156,7 +154,7 @@ describe('datastore backup, restore and reset', () => {
   it('validates the backup before stopping pierre', async () => {
     const root = await tempRoot('pierre-restore-invalid-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     writeSqliteBackup(live, 'current')
     const notSqlite = join(root, 'not-sqlite.sqlite')
@@ -178,7 +176,7 @@ describe('datastore backup, restore and reset', () => {
   it('restores the latest dated backup in 0600 and cleans wal, knowledge and workspaces', async () => {
     const root = await tempRoot('pierre-restore-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     writeSqliteBackup(live, 'current')
     await writeFile(`${live}-wal`, 'wal')
@@ -208,7 +206,7 @@ describe('datastore backup, restore and reset', () => {
   it('rolls back to the previous database when pierre fails to come up after restore', async () => {
     const root = await tempRoot('pierre-restore-rollback-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     writeSqliteBackup(live, 'current')
     const backupFile = join(root, 'other.sqlite')
@@ -247,7 +245,7 @@ describe('datastore backup, restore and reset', () => {
   it('refuses pierre reset outside a terminal and hides derived tables', async () => {
     const root = await tempRoot('pierre-reset-guard-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     seedResetDatabase(live)
 
@@ -273,7 +271,7 @@ describe('datastore backup, restore and reset', () => {
   it('resets the entire database with tout', async () => {
     const root = await tempRoot('pierre-reset-all-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     seedResetDatabase(live)
     await writeFile(`${live}-wal`, 'wal')
@@ -294,7 +292,7 @@ describe('datastore backup, restore and reset', () => {
   it('drops targeted tables with FK cascades, sqlite_sequence cleanup and folder cleanup', async () => {
     const root = await tempRoot('pierre-reset-targeted-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     seedResetDatabase(live)
     await mkdir(join(root, 'home', 'knowledge'), { recursive: true })

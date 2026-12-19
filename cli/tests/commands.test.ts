@@ -19,8 +19,10 @@ import {
   tempRoot,
   testContext,
   writeCarlZip,
+  writeConfigured,
   writeExe,
   writeMarioZip,
+  writeMasterKey,
   writeServerBundle,
   writeSpeechModel,
   writeTranscribeArchive
@@ -39,7 +41,7 @@ async function writeServerChecksums(directory: string) {
 }
 
 describe('environment and health', () => {
-  it('prints host and auth fields in a stable order', async () => {
+  it('prints host, sizing fields and master key kid in a stable order without secrets', async () => {
     const root = await tempRoot('pierre-env-')
     const file = join(root, 'pierre.env')
     await writeFile(
@@ -48,33 +50,24 @@ describe('environment and health', () => {
         'CM_RCS_FROM=PIERRE',
         'AI_API_KEY=sk=value',
         'HOST=example.org',
-        'AUTH_PASSWORD=password1',
+        'AUTH_PASSWORD=legacy',
         `AUTH_SECRET=${'s'.repeat(32)}`,
-        'OTTO_TOKEN=bearer',
-        'AI_TYPE=anthropic',
-        'AI_BASE_URL=https://api.anthropic.com',
-        'CM_RCS_PRODUCT_TOKEN=00000000-0000-0000-0000-000000000000',
-        'CM_RCS_WEBHOOK_SECRET=webhook',
-        'CM_EMAIL_DOMAIN=',
-        'CM_EMAIL_PRODUCT_TOKEN=',
-        'CM_EMAIL_ACCOUNT_ID=',
-        'CM_EMAIL_WEBHOOK_SECRET=',
+        'OTTO_TOKEN=legacy',
         ''
       ].join('\n')
     )
+    await writeMasterKey(root, 'k1')
     const ctx = testContext(root)
     expect(printEnv(ctx.ctx)).toBe(0)
     expect(ctx.out()).toBe(
       [
         'HOST=example.org',
-        'AUTH_PASSWORD=password1',
-        `AUTH_SECRET=${'s'.repeat(32)}`,
-        'OTTO_TOKEN=bearer',
         'PUBLIC_CHAT_PER_MINUTE=',
         'SMOLVM_MAX_ACTIVE=',
         'SMOLVM_POOL_SIZE=',
         'SMOLVM_CPUS=',
         'SMOLVM_MEMORY_MIB=',
+        'MASTER_KEY_KID=k1',
         ''
       ].join('\n')
     )
@@ -83,18 +76,23 @@ describe('environment and health', () => {
     expect(missing.err()).toContain('PIERRE n’est pas configuré.')
   })
 
-  it('creates the local env file once and refuses /etc/pierre.env', async () => {
+  it('creates the local env and key files once and refuses /etc/pierre.env', async () => {
     const root = await tempRoot('pierre-env-init-')
     const ctx = testContext(root)
     expect(initEnv(ctx.ctx)).toBe(0)
     const file = join(root, 'pierre.env')
+    const keyFile = join(root, 'pierre.key')
     const first = readFileSync(file, 'utf8')
+    const firstKey = readFileSync(keyFile, 'utf8')
     expect(first.startsWith('HOST=localhost\n')).toBe(true)
-    expect(first).toContain('AUTH_SECRET=')
+    expect(first).not.toContain('AUTH_SECRET=')
+    expect(firstKey).toMatch(/^k1:[A-Za-z0-9_-]{86}\n$/)
     expect((statSync(file).mode & 0o777) === 0o600).toBe(true)
+    expect((statSync(keyFile).mode & 0o777) === 0o600).toBe(true)
     const again = testContext(root)
     expect(initEnv(again.ctx)).toBe(0)
     expect(readFileSync(file, 'utf8')).toBe(first)
+    expect(readFileSync(keyFile, 'utf8')).toBe(firstKey)
     const etc = testContext(root, { env: { PIERRE_ENV_FILE: '/etc/pierre.env' } })
     expect(initEnv(etc.ctx)).toBe(1)
     expect(etc.err()).toContain('/etc/pierre.env')
@@ -102,7 +100,7 @@ describe('environment and health', () => {
 
   it('requires the services and the public endpoint', async () => {
     const root = await tempRoot('pierre-health-')
-    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'gx.pierre-ia.org' }))
+    await writeConfigured(root, { HOST: 'gx.pierre-ia.org' })
     await writeServerBundle(root, 'server-0.40.6')
     const healthy = testContext(root, {
       request: async (url) => {
@@ -150,7 +148,7 @@ describe('environment and health', () => {
 describe('atomic installation', () => {
   it('remembers the asset directory without touching an existing configuration', async () => {
     const root = await tempRoot('pierre-atomic-')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const ctx = testContext(root, {
       env: { PIERRE_ASSET_DIR: '/tmp/pierre-assets' },
       start: () => ({
@@ -356,6 +354,7 @@ describe('configuration', () => {
     const previousCaddy =
       '# Managed by PIERRE\nold.example.org {\n\treverse_proxy 127.0.0.1:3000\n}\n'
     await writeFile(join(root, 'pierre.env'), previousEnv)
+    await writeMasterKey(root)
     await writeFile(join(root, 'Caddyfile'), previousCaddy)
     const ctx = testContext(root, {
       commandExists: (name) => name === 'caddy',
@@ -378,6 +377,7 @@ describe('configuration', () => {
     const previousCaddy =
       '# Managed by PIERRE\nold.example.org {\n\treverse_proxy 127.0.0.1:3000\n}\n'
     await writeFile(join(root, 'pierre.env'), previousEnv)
+    await writeMasterKey(root)
     await writeFile(join(root, 'Caddyfile'), previousCaddy)
     let pierreRestarts = 0
     let caddyReloads = 0
@@ -429,7 +429,7 @@ describe('configuration', () => {
     expect(existsSync(join(root, 'Caddyfile.new'))).toBe(false)
   })
 
-  it('publishes the configuration and shows the first password once', async () => {
+  it('publishes the configuration, creates pierre.key in 0400 with LoadCredential, and shows the first password once', async () => {
     const root = await tempRoot('pierre-configure-ok-')
     await readyInstallation(root)
     const ctx = testContext(root)
@@ -438,14 +438,22 @@ describe('configuration', () => {
     expect(env).toContain('HOST=example.org')
     expect(env).not.toContain('AI_')
     expect(env).not.toContain('CM_')
+    expect(env).not.toContain('AUTH_')
+    expect(env).not.toContain('OTTO_')
+    const keyFile = join(root, 'pierre.key')
+    expect(existsSync(keyFile)).toBe(true)
+    expect(statSync(keyFile).mode & 0o777).toBe(0o400)
+    const firstKey = readFileSync(keyFile, 'utf8')
+    expect(firstKey).toMatch(/^k1:[A-Za-z0-9_-]{86}\n$/)
+    expect(readFileSync(join(root, 'pierre.service'), 'utf8')).toContain(
+      `LoadCredential=master_key:${keyFile}`
+    )
     expect(ctx.out()).toContain('admin@pierre-ia.org')
-    const password = env.match(/^AUTH_PASSWORD=(.*)$/m)?.[1] ?? ''
-    expect(password).toMatch(/^[a-kmnp-z2-9]{4}(?:-[a-kmnp-z2-9]{4}){3}$/)
-    expect(ctx.out()).toContain(password)
+    expect(ctx.out()).toContain('abcd-efgh-ijkl-mnop')
     const again = testContext(root)
     expect(await installCommand(again.ctx, ['--host', 'autre.exemple.org'])).toBe(0)
-    expect(again.out()).not.toContain(password)
-    expect(readFileSync(join(root, 'pierre.env'), 'utf8')).toContain(`AUTH_PASSWORD=${password}`)
+    expect(again.out()).not.toContain('abcd-efgh-ijkl-mnop')
+    expect(readFileSync(keyFile, 'utf8')).toBe(firstKey)
   })
 
   it('installs packages only while dpkg does not already have them', async () => {
@@ -579,7 +587,7 @@ describe('separate updates', () => {
   it('does not download when the server is current and never touches the cli', async () => {
     const root = await tempRoot('pierre-update-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     await writeFile(join(root, 'pierre'), 'old cli')
     const ctx = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
     expect(await updateServer(ctx.ctx)).toBe(0)
@@ -593,7 +601,7 @@ describe('separate updates', () => {
   it('leaves a current server and a current carl without restarting', async () => {
     const root = await tempRoot('pierre-carl-current-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     await writeInstalledCarl(root, 'carl-1.0.0')
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.40.6' },
@@ -614,7 +622,7 @@ describe('separate updates', () => {
     await mkdir(assets)
     await writeCarlZip(assets)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.40.6', PIERRE_ASSET_DIR: assets },
       request: carlReleases('carl-1.2.0')
@@ -637,7 +645,7 @@ describe('separate updates', () => {
     await mkdir(assets)
     await writeMarioZip(assets)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.40.6', PIERRE_ASSET_DIR: assets },
       request: marioReleases('mario-1.0.0')
@@ -660,7 +668,7 @@ describe('separate updates', () => {
     await mkdir(assets)
     await writeCarlZip(assets)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const dir = join(root, 'home', 'models', 'carl')
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, 'model.onnx'), 'model')
@@ -688,7 +696,7 @@ describe('separate updates', () => {
     await writeFile(join(assets, 'libonnxruntime.so.1'), 'new library')
     await writeFile(join(assets, 'pierre-linux-amd64.smolmachine'), 'new microvm')
     await writeServerChecksums(assets)
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.41.0', PIERRE_ASSET_DIR: assets },
       request: carlReleases('carl-1.2.0')
@@ -722,7 +730,7 @@ describe('separate updates', () => {
   it('keeps the running server when carl cannot be downloaded', async () => {
     const root = await tempRoot('pierre-carl-fail-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.41.0' },
       request: carlReleases('carl-1.2.0'),
@@ -764,7 +772,7 @@ describe('separate updates', () => {
     const executed = join(root, 'executed')
     await mkdir(assets)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     await writeExe(join(assets, 'pierre'), `#!/bin/sh\ntouch "${executed}"\necho server-0.41.0\n`)
     await writeFile(join(assets, 'libonnxruntime.so.1'), 'new library')
     await writeFile(join(assets, 'pierre-linux-amd64.smolmachine'), 'new microvm')
@@ -791,7 +799,7 @@ describe('separate updates', () => {
     await writeFile(join(assets, 'libonnxruntime.so.1'), 'new library')
     await writeFile(join(assets, 'pierre-linux-amd64.smolmachine'), 'new microvm')
     await writeServerChecksums(assets)
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     await writeFile(join(root, 'pierre'), 'cli stays')
     await writeFile(join(root, 'home', 'datastore.sqlite'), 'database')
     let healthRequests = 0
@@ -851,7 +859,7 @@ describe('separate updates', () => {
     await writeFile(join(assets, 'libonnxruntime.so.1'), 'new library')
     await writeFile(join(assets, 'pierre-linux-amd64.smolmachine'), 'new microvm')
     await writeServerChecksums(assets)
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     await mkdir(join(root, 'home', 'server', 'current.new'))
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.41.0', PIERRE_ASSET_DIR: assets }
@@ -939,7 +947,7 @@ describe('separate updates', () => {
   it('does not treat an unreadable server version as up to date', async () => {
     const root = await tempRoot('pierre-bad-version-')
     await writeServerBundle(root, 'server-0.40.6', 'nope')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const ctx = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
     expect(await updateServer(ctx.ctx)).toBe(1)
     expect(ctx.err()).toContain('illisible')
@@ -949,7 +957,7 @@ describe('separate updates', () => {
     const root = await tempRoot('pierre-caddy-sync-')
     await readyCaddy(root)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'example.org' }))
+    await writeConfigured(root, { HOST: 'example.org' })
     await writeFile(
       join(root, 'Caddyfile'),
       '# Managed by PIERRE\nexample.org {\n\treverse_proxy 127.0.0.1:3000\n}\n'
@@ -974,7 +982,7 @@ describe('separate updates', () => {
     const root = await tempRoot('pierre-caddy-unmanaged-')
     await readyCaddy(root)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'example.org' }))
+    await writeConfigured(root, { HOST: 'example.org' })
     const custom = 'example.org {\n\trespond "custom"\n}\n'
     await writeFile(join(root, 'Caddyfile'), custom)
     const ctx = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
@@ -989,7 +997,7 @@ describe('separate updates', () => {
     const root = await tempRoot('pierre-caddy-rollback-')
     await readyCaddy(root)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'example.org' }))
+    await writeConfigured(root, { HOST: 'example.org' })
     const previous = '# Managed by PIERRE\nexample.org {\n\treverse_proxy 127.0.0.1:3000\n}\n'
     await writeFile(join(root, 'Caddyfile'), previous)
     let reloads = 0

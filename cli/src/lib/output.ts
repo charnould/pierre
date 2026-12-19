@@ -17,7 +17,8 @@ const HELP: Array<[string, string]> = [
   ['restore', 'Restaure une sauvegarde de la base'],
   ['reset', 'Réinitialise tout ou partie de la base'],
   ['logs', 'Affiche les journaux'],
-  ['env', 'Affiche le domaine et les secrets'],
+  ['env', 'Affiche le domaine et le dimensionnement'],
+  ['rotate-key', 'Fait tourner la clé maître de chiffrement'],
   ['remove', 'Supprime les services et les données']
 ]
 

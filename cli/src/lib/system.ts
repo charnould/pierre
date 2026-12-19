@@ -27,6 +27,7 @@ type Paths = {
   home: string
   lockFile: string
   envFile: string
+  keyFile: string
   installLog: string
   assetSourceFile: string
   serverRoot: string
@@ -128,6 +129,7 @@ function resolvePaths(env: Env): Paths {
     home,
     lockFile: envOr(env, 'PIERRE_LOCK_FILE', '/run/lock/pierre.lock'),
     envFile,
+    keyFile: envOr(env, 'PIERRE_KEY_FILE', '/etc/pierre.key'),
     installLog: envOr(env, 'PIERRE_INSTALL_LOG', '/var/log/pierre-install.log'),
     assetSourceFile: envOr(env, 'PIERRE_ASSET_SOURCE_FILE', '/etc/pierre-install-source'),
     serverRoot,

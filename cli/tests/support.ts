@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import microvmVersions from '../../server/microvm/versions.json' with { type: 'json' }
+import { formatMasterKeyFile, generateMasterKeyEntry } from '../../shared/crypto.ts'
 import { MODEL_SPECS } from '../../shared/models.ts'
 import { TRANSCRIBE_ARCHIVE } from '../src/lib/server-bundle.ts'
 import {
@@ -21,9 +22,6 @@ export const SMOLVM_VERSION = microvmVersions.smolvm.version
 export const configuredText = (changes: Record<string, string> = {}) =>
   [
     `HOST=${changes['HOST'] ?? 'example.org'}`,
-    `AUTH_PASSWORD=${changes['AUTH_PASSWORD'] ?? 'password-1234'}`,
-    `AUTH_SECRET=${changes['AUTH_SECRET'] ?? 'ab'.repeat(32)}`,
-    `OTTO_TOKEN=${changes['OTTO_TOKEN'] ?? 'cd'.repeat(32)}`,
     `PUBLIC_CHAT_PER_MINUTE=${changes['PUBLIC_CHAT_PER_MINUTE'] ?? '600'}`,
     `SMOLVM_MAX_ACTIVE=${changes['SMOLVM_MAX_ACTIVE'] ?? '96'}`,
     `SMOLVM_POOL_SIZE=${changes['SMOLVM_POOL_SIZE'] ?? '4'}`,
@@ -31,6 +29,19 @@ export const configuredText = (changes: Record<string, string> = {}) =>
     `SMOLVM_MEMORY_MIB=${changes['SMOLVM_MEMORY_MIB'] ?? '512'}`,
     ''
   ].join('\n')
+
+export const writeMasterKey = async (root: string, kid = 'k1') => {
+  const entry = generateMasterKeyEntry(kid)
+  const path = join(root, 'pierre.key')
+  await writeFile(path, formatMasterKeyFile([entry]))
+  await chmod(path, 0o400)
+  return path
+}
+
+export const writeConfigured = async (root: string, changes: Record<string, string> = {}) => {
+  await writeFile(join(root, 'pierre.env'), configuredText(changes))
+  if (!existsSync(join(root, 'pierre.key'))) await writeMasterKey(root)
+}
 
 export const writeExe = async (path: string, body: string) => {
   await writeFile(path, body)
@@ -55,7 +66,19 @@ export async function writeServerBundle(root: string, tag: string, version = tag
   const serverRoot = join(root, 'home', 'server')
   const release = join(serverRoot, 'releases', tag)
   await mkdir(release, { recursive: true })
-  await writeExe(join(release, 'pierre'), `#!/bin/sh\necho ${version}\n`)
+  await writeExe(
+    join(release, 'pierre'),
+    `#!/bin/sh
+if [ "$1" = "bootstrap-admin" ]; then
+  if [ ! -f "$PIERRE_HOME/.bootstrapped" ]; then
+    touch "$PIERRE_HOME/.bootstrapped"
+    echo "abcd-efgh-ijkl-mnop"
+  fi
+  exit 0
+fi
+echo ${version}
+`
+  )
   await writeFile(join(release, 'libonnxruntime.so.1'), 'library')
   await writeFile(join(release, 'pierre-linux-amd64.smolmachine'), 'microvm')
   await writeTranscribeArchive(release)
@@ -124,6 +147,7 @@ export function testContext(root: string, overrides: RuntimeOverrides = {}) {
     PIERRE_HOME_DIR: join(root, 'home'),
     PIERRE_LOCK_FILE: join(root, 'pierre.lock'),
     PIERRE_ENV_FILE: join(root, 'pierre.env'),
+    PIERRE_KEY_FILE: join(root, 'pierre.key'),
     PIERRE_INSTALL_LOG: join(root, 'install.log'),
     PIERRE_ASSET_SOURCE_FILE: join(root, 'asset-source'),
     PIERRE_CMD: join(root, 'pierre'),
@@ -172,8 +196,15 @@ export function testContext(root: string, overrides: RuntimeOverrides = {}) {
         if (output) writeFileSync(output, 'key')
         return child({ code: 0, stdout: '', stderr: '' })
       }
+      if (name === 'caddy') {
+        return child({ code: 0, stdout: 'go1.24.2\n', stderr: '' })
+      }
       if (STUBBED.has(name)) return child({ code: 0, stdout: '', stderr: '' })
-      const proc = Bun.spawn([command, ...args], { stdout: 'pipe', stderr: 'pipe' })
+      const proc = Bun.spawn([command, ...args], {
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env: options?.env ? { ...process.env, ...options.env } : undefined
+      })
       return {
         finished: Promise.all([
           new Response(proc.stdout).text(),

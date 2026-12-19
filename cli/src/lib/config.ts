@@ -1,12 +1,12 @@
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 
+import { parseMasterKeyFile } from '../../../shared/crypto.ts'
+import { publishFile } from './fs.ts'
 import type { Runtime } from './system.ts'
 
 export const ENV_KEYS = [
   'HOST',
-  'AUTH_PASSWORD',
-  'AUTH_SECRET',
-  'OTTO_TOKEN',
   'PUBLIC_CHAT_PER_MINUTE',
   'SMOLVM_MAX_ACTIVE',
   'SMOLVM_POOL_SIZE',
@@ -19,9 +19,6 @@ export type EnvMap = Partial<Record<EnvKey, string>>
 
 export type ParsedEnv = {
   host: string
-  password: string
-  authSecret: string
-  ottoToken: string
   publicChatPerMinute: string
   smolvmMaxActive: string
   smolvmPoolSize: string
@@ -64,9 +61,6 @@ export function readEnvValue(file: string, key: EnvKey): string {
 export function formatEnv(env: ParsedEnv): string {
   return [
     `HOST=${env.host}`,
-    `AUTH_PASSWORD=${env.password}`,
-    `AUTH_SECRET=${env.authSecret}`,
-    `OTTO_TOKEN=${env.ottoToken}`,
     `PUBLIC_CHAT_PER_MINUTE=${env.publicChatPerMinute}`,
     `SMOLVM_MAX_ACTIVE=${env.smolvmMaxActive}`,
     `SMOLVM_POOL_SIZE=${env.smolvmPoolSize}`,
@@ -76,15 +70,41 @@ export function formatEnv(env: ParsedEnv): string {
   ].join('\n')
 }
 
-export function writePrivate(file: string, content: string) {
+export function writePrivate(file: string, content: string, mode = 0o600): void {
+  mkdirSync(dirname(file), { recursive: true })
   const temporary = `${file}.${process.pid}.${randomHex(4)}.tmp`
   writeFileSync(temporary, content, { mode: 0o600 })
-  chmodSync(temporary, 0o600)
+  chmodSync(temporary, mode)
   renameSync(temporary, file)
 }
 
+export function writeMasterKeyAtomic(file: string, content: string, mode = 0o400): void {
+  mkdirSync(dirname(file), { recursive: true })
+  const temporary = `${file}.${process.pid}.${randomHex(4)}.tmp`
+  writeFileSync(temporary, content, { mode: 0o600 })
+  chmodSync(temporary, mode)
+  publishFile(temporary, file)
+}
+
+export function readMasterKeyInfo(file: string): { activeKid: string; count: number } | null {
+  if (!existsSync(file)) return null
+  let bytes: Uint8Array | null = null
+  let entries: ReturnType<typeof parseMasterKeyFile> = []
+  try {
+    bytes = readFileSync(file)
+    entries = parseMasterKeyFile(bytes)
+    return { activeKid: entries[0]!.kid, count: entries.length }
+  } catch {
+    return null
+  } finally {
+    bytes?.fill(0)
+    for (const entry of entries) entry.raw.fill(0)
+  }
+}
+
 export function isConfigured(runtime: Runtime): boolean {
-  return requiredReady(readEnvMap(runtime.paths.envFile))
+  const host = cleanHost(readEnvMap(runtime.paths.envFile).HOST ?? '')
+  return Boolean(host) && readMasterKeyInfo(runtime.paths.keyFile) !== null
 }
 
 export function parseHostArgs(
@@ -113,16 +133,6 @@ export function mergeConfiguration(current: EnvMap, flags: ConfigureFlags): Merg
   const host = cleanHost(flags.host ?? current.HOST ?? '')
   if (!host) return { ok: false, error: 'Le premier paramétrage exige --host.' }
   if (/\s/.test(host)) return { ok: false, error: 'Le domaine est invalide.' }
-  const password = current.AUTH_PASSWORD || readablePassword()
-  if (password.length < 8 || password.length > 128) {
-    return { ok: false, error: 'AUTH_PASSWORD doit contenir entre 8 et 128 caractères.' }
-  }
-  const authSecret = current.AUTH_SECRET || randomHex(32)
-  const ottoToken = current.OTTO_TOKEN || randomHex(32)
-  if (authSecret.length < 32) {
-    return { ok: false, error: 'AUTH_SECRET doit contenir au moins 32 caractères.' }
-  }
-  if (!ottoToken) return { ok: false, error: 'OTTO_TOKEN est obligatoire.' }
   const publicChatPerMinute = current.PUBLIC_CHAT_PER_MINUTE || '600'
   const smolvmMaxActive = current.SMOLVM_MAX_ACTIVE || '96'
   const smolvmPoolSize = current.SMOLVM_POOL_SIZE || '4'
@@ -139,9 +149,6 @@ export function mergeConfiguration(current: EnvMap, flags: ConfigureFlags): Merg
     ok: true,
     env: {
       host,
-      password,
-      authSecret,
-      ottoToken,
       publicChatPerMinute,
       smolvmMaxActive,
       smolvmPoolSize,
@@ -151,28 +158,8 @@ export function mergeConfiguration(current: EnvMap, flags: ConfigureFlags): Merg
   }
 }
 
-const PASSWORD_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789'
-
 function randomHex(size: number): string {
   const bytes = new Uint8Array(size)
   crypto.getRandomValues(bytes)
   return bytes.toHex()
-}
-
-function readablePassword(): string {
-  const bytes = new Uint8Array(16)
-  crypto.getRandomValues(bytes)
-  const chars = [...bytes].map((byte) => PASSWORD_ALPHABET[byte % 32] ?? 'a')
-  return [0, 4, 8, 12].map((start) => chars.slice(start, start + 4).join('')).join('-')
-}
-
-function requiredReady(map: EnvMap): boolean {
-  const password = map.AUTH_PASSWORD ?? ''
-  return Boolean(
-    cleanHost(map.HOST ?? '') &&
-    password.length >= 8 &&
-    password.length <= 128 &&
-    (map.AUTH_SECRET ?? '').length >= 32 &&
-    map.OTTO_TOKEN
-  )
 }

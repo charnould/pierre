@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { isModelName, type ModelName } from '../../../shared/models.ts'
+import { caddyGoVersion, isCaddyPqReady } from '../lib/caddy.ts'
 import { isConfigured, readEnvValue } from '../lib/config.ts'
 import { commandVersion, fetchProductChannel, releaseParts, versionGreater } from '../lib/github.ts'
 import { CLI_MODELS } from '../lib/models.ts'
@@ -46,7 +47,7 @@ export async function collectStatus(ctx: Context): Promise<StatusLine[]> {
     }
   } else {
     const host = readEnvValue(ctx.runtime.paths.envFile, 'HOST')
-    const local = await serviceUp(ctx)
+    const [local, caddyGo] = await Promise.all([serviceUp(ctx), caddyGoVersion(ctx)])
     const publicUp = host ? await endpointUp(ctx, `https://${host}/up`) : false
     const modelsUp = local
       ? await Promise.all(CLI_MODELS.map((name) => modelUpNow(ctx, name)))
@@ -57,6 +58,14 @@ export async function collectStatus(ctx: Context): Promise<StatusLine[]> {
       value: host ? `https://${host}` : 'absent',
       hint: publicUp ? undefined : 'Vérifiez le DNS, les ports 80 et 443, puis relancez pierre.'
     })
+    if (caddyGo && !isCaddyPqReady(caddyGo)) {
+      lines.push({
+        level: 'warn',
+        label: 'tls',
+        value: caddyGo.raw,
+        hint: 'Caddy compilé avec Go < 1.24 : mettez à jour Caddy pour activer TLS 1.3 X25519MLKEM768.'
+      })
+    }
     lines.push(versionLine('server', serverVersion, serverLatest, local))
     for (const [index, model] of modelVersions.entries()) {
       lines.push(versionLine(model.name, model.installed, model.latest, modelsUp[index] ?? false))

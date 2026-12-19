@@ -10,7 +10,14 @@ import {
 } from 'node:fs'
 import { dirname } from 'node:path'
 
-import { reloadCaddy, writeCaddy, writeCaddyFile } from '../lib/caddy.ts'
+import { formatMasterKeyFile, generateMasterKeyEntry } from '../../../shared/crypto.ts'
+import {
+  caddyGoVersion,
+  isCaddyPqReady,
+  reloadCaddy,
+  writeCaddy,
+  writeCaddyFile
+} from '../lib/caddy.ts'
 import {
   type ConfigureFlags,
   formatEnv,
@@ -20,6 +27,7 @@ import {
   type ParsedEnv,
   parseHostArgs,
   readEnvMap,
+  writeMasterKeyAtomic,
   writePrivate
 } from '../lib/config.ts'
 import { withPierreLock } from '../lib/file-lock.ts'
@@ -220,11 +228,14 @@ async function runInstallation(ctx: Context): Promise<number> {
 }
 
 async function activateHost(ctx: Context, flags: ConfigureFlags): Promise<number> {
-  const current = readEnvMap(ctx.runtime.paths.envFile)
+  const { bin, caddyFile, envFile, home, keyFile } = ctx.runtime.paths
+  const current = readEnvMap(envFile)
+  const hadKeyFile = existsSync(keyFile)
   const snapshot = {
     configured: isConfigured(ctx.runtime),
-    env: readOptional(ctx.runtime.paths.envFile),
-    caddy: readOptional(ctx.runtime.paths.caddyFile)
+    env: readOptional(envFile),
+    caddy: readOptional(caddyFile),
+    hadKeyFile
   }
   const merged = mergeConfiguration(current, flags)
   if (!merged.ok) {
@@ -232,7 +243,15 @@ async function activateHost(ctx: Context, flags: ConfigureFlags): Promise<number
     ctx.runtime.writeOut(`${INSTALL_USAGE}\n`)
     return 2
   }
-  writePrivate(ctx.runtime.paths.envFile, formatEnv(merged.env))
+  if (!hadKeyFile) {
+    const entry = generateMasterKeyEntry('k1')
+    try {
+      writeMasterKeyAtomic(keyFile, formatMasterKeyFile([entry]), 0o400)
+    } finally {
+      entry.raw.fill(0)
+    }
+  }
+  writePrivate(envFile, formatEnv(merged.env))
   try {
     await activateInstallation(ctx, merged.env)
     const local = await waitForBody(ctx.runtime, 'http://127.0.0.1:3000/up', 120)
@@ -248,13 +267,25 @@ async function activateHost(ctx: Context, flags: ConfigureFlags): Promise<number
     )
     return 1
   }
+  const bootstrap = await runCommand(ctx.runtime, bin, ['bootstrap-admin'], {
+    env: { ...ctx.runtime.env, PIERRE_HOME: home }
+  })
+  const initialPassword = bootstrap.code === 0 ? bootstrap.stdout.trim() : ''
+  const caddyGo = await caddyGoVersion(ctx)
   say(ctx, '')
   say(ctx, `  https://${merged.env.host}`)
-  if (!current.AUTH_PASSWORD) {
+  if (initialPassword) {
     const { bold, reset } = ctx.runtime.palette
     say(ctx, '')
     say(ctx, '  admin@pierre-ia.org')
-    say(ctx, `  ${bold}${merged.env.password}${reset}`)
+    say(ctx, `  ${bold}${initialPassword}${reset}`)
+  }
+  if (caddyGo && !isCaddyPqReady(caddyGo)) {
+    const { yellow, reset } = ctx.runtime.palette
+    say(
+      ctx,
+      `\n  ${yellow}Caddy compilé avec ${caddyGo.raw} (< go1.24) : mettez à jour Caddy pour activer TLS 1.3 X25519MLKEM768.${reset}`
+    )
   }
   return 0
 }
@@ -265,12 +296,13 @@ function readOptional(path: string): string | null {
 
 async function restoreConfiguration(
   ctx: Context,
-  snapshot: { configured: boolean; env: string | null; caddy: string | null }
+  snapshot: { configured: boolean; env: string | null; caddy: string | null; hadKeyFile: boolean }
 ): Promise<boolean> {
   let envRestored = false
   try {
     if (snapshot.env === null) rmSync(ctx.runtime.paths.envFile, { force: true })
     else writePrivate(ctx.runtime.paths.envFile, snapshot.env)
+    if (!snapshot.hadKeyFile) rmSync(ctx.runtime.paths.keyFile, { force: true })
     envRestored = true
   } catch {
     // Rollback continues so Caddy and services still attempt restoration.

@@ -23,6 +23,7 @@ describe('commands and privileges', () => {
       'reset',
       'logs',
       'env',
+      'rotate-key',
       'remove'
     ]
     expect(await run([], ctx.ctx)).toBe(0)
@@ -249,7 +250,6 @@ describe('configuration parsing', () => {
     expect(merged.ok).toBe(true)
     if (!merged.ok) return
     expect(merged.env.host).toBe('example.org')
-    expect(merged.env.password).toMatch(/^[a-kmnp-z2-9]{4}(?:-[a-kmnp-z2-9]{4}){3}$/)
     expect(merged.env).toMatchObject({
       publicChatPerMinute: '600',
       smolvmMaxActive: '96',
@@ -259,16 +259,15 @@ describe('configuration parsing', () => {
     })
   })
 
-  it('keeps the password when only the host changes', () => {
+  it('keeps sizing settings when only the host changes', () => {
     const current: EnvMap = {
       HOST: 'example.org',
-      AUTH_PASSWORD: 'password-1234',
-      AUTH_SECRET: 'ab'.repeat(32),
-      OTTO_TOKEN: 'bearer'
+      SMOLVM_POOL_SIZE: '8'
     }
     const next = mergeConfiguration(current, { host: 'autre.exemple.org' })
     expect(next.ok).toBe(true)
     if (!next.ok) return
-    expect(next.env.password).toBe('password-1234')
+    expect(next.env.host).toBe('autre.exemple.org')
+    expect(next.env.smolvmPoolSize).toBe('8')
   })
 })

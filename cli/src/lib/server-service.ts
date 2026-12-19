@@ -5,7 +5,7 @@ import { fsyncPath } from './fs.ts'
 import { CommandFailed, type Context, must, runCommand, type Runtime } from './system.ts'
 
 function serverUnit(ctx: Context): string {
-  const { bin, envFile, home, serverCurrent, smolvmCache, smolvmData, smolvmHome } =
+  const { bin, envFile, home, keyFile, serverCurrent, smolvmCache, smolvmData, smolvmHome } =
     ctx.runtime.paths
   return `[Unit]
 Description=PIERRE
@@ -20,6 +20,7 @@ Environment=XDG_CACHE_HOME=${smolvmCache}
 Environment=XDG_DATA_HOME=${smolvmData}
 Environment=LD_LIBRARY_PATH=${serverCurrent}
 EnvironmentFile=${envFile}
+LoadCredential=master_key:${keyFile}
 ExecStart=${bin}
 Restart=on-failure
 RestartSec=2

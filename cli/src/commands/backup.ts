@@ -40,7 +40,7 @@ export async function backup(ctx: Context): Promise<number> {
   }
   const { dim, reset } = ctx.runtime.palette
   ctx.runtime.writeOut(
-    `\n  ${path}\n\n  ${pull}\n  ${push}\n\n  ${dim}Autre port : scp -P 2234 / ssh -p 2234${reset}\n`
+    `\n  ${path}\n\n  ${pull}\n  ${push}\n\n  ${dim}Conservez une sauvegarde séparée de ${ctx.runtime.paths.keyFile} (clé maître des prestataires).${reset}\n  ${dim}Autre port : scp -P 2234 / ssh -p 2234${reset}\n`
   )
   return 0
 }

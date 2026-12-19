@@ -6,6 +6,7 @@ import { remove } from './commands/remove.ts'
 import { reset } from './commands/reset.ts'
 import { restart } from './commands/restart.ts'
 import { restore } from './commands/restore.ts'
+import { rotateKey } from './commands/rotate-key.ts'
 import { showStatus } from './commands/status.ts'
 import { update } from './commands/update.ts'
 import { withPierreLock } from './lib/file-lock.ts'
@@ -43,6 +44,8 @@ export async function run(argv: string[], ctx: Context): Promise<number> {
       return breathe(ctx, () => locked(ctx, () => restore(ctx, rest)))
     case 'reset':
       return breathe(ctx, () => locked(ctx, () => reset(ctx, rest)))
+    case 'rotate-key':
+      return breathe(ctx, () => locked(ctx, () => rotateKey(ctx, rest)))
     case 'logs':
       return breathe(ctx, () => logs(ctx))
     case 'env':

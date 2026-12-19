@@ -71,8 +71,7 @@ function buildPlan(requested: string[], allTables: string[]): ResetPlan {
     if (existing.has(name)) selected.add(name)
   }
   if (selected.has('users')) {
-    addIfPresent('session')
-    addIfPresent('account')
+    addIfPresent('sessions')
   }
   if (selected.has('activities')) {
     addIfPresent('cases')
@@ -236,6 +235,7 @@ export async function reset(ctx: Context, argv: string[] = []): Promise<number> 
       }
     })
     if (!ok) return 1
+    await announceBootstrappedAdmin(ctx)
     done(ctx, 'La base a été réinitialisée.')
     return 0
   }
@@ -297,6 +297,21 @@ export async function reset(ctx: Context, argv: string[] = []): Promise<number> 
     if (plan.removeWorkspaces) rmSync(join(home, 'workspaces'), { recursive: true, force: true })
   })
   if (!ok) return 1
+  if (plan.recreatesAdmin) await announceBootstrappedAdmin(ctx)
   done(ctx, 'Les tables ont été réinitialisées.')
   return 0
+}
+
+async function announceBootstrappedAdmin(ctx: Context): Promise<void> {
+  const { bin, home } = ctx.runtime.paths
+  const result = await runCommand(ctx.runtime, bin, ['bootstrap-admin'], {
+    env: { ...ctx.runtime.env, PIERRE_HOME: home }
+  })
+  const password = result.code === 0 ? result.stdout.trim() : ''
+  if (!password) return
+  const { bold, reset } = ctx.runtime.palette
+  say(ctx, '')
+  say(ctx, '  admin@pierre-ia.org')
+  say(ctx, `  ${bold}${password}${reset}`)
+  say(ctx, '')
 }
