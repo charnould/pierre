@@ -6,6 +6,7 @@ import {
   type CoreDataContract,
   coreDataContractForFilename,
   type CoreMeta,
+  type DatastoreTable,
   parseCoreMeta,
   REQUIRED_CORE_FILENAMES,
   sqlTypeForCoreColumn
@@ -28,6 +29,21 @@ import {
   writeOttoCoreMetaInDb
 } from './knowledge-sources'
 import { dropSourceTable } from './source-tables'
+
+const DEFAULT_CORE_DATA_PROFILES: Record<DatastoreTable, readonly string[]> = {
+  patrimoine: ['replies', 'repayment', 'about', 'report'],
+  communes: ['replies', 'repayment', 'about', 'report'],
+  baux: ['replies', 'repayment', 'about', 'report'],
+  reclamations: ['replies', 'repayment', 'about', 'report'],
+  bons_travaux: ['replies', 'repayment', 'about', 'report'],
+  ecritures_locataires: ['repayment', 'about', 'report'],
+  candidatures: ['about', 'report']
+}
+
+const defaultCoreDataProfiles = (
+  table: DatastoreTable,
+  validProfileIds: ReadonlySet<string>
+): string[] => DEFAULT_CORE_DATA_PROFILES[table].filter((id) => validProfileIds.has(id))
 
 export type CoreCsvInput =
   | { name: string; path: string; sha256: string; bytes: number }
@@ -483,7 +499,8 @@ export const importCoreDataSnapshot = async (options: {
         sheetName: null,
         headerRow: null,
         headerHash: null,
-        profileIds: existing?.profileIds ?? []
+        profileIds:
+          existing?.profileIds ?? defaultCoreDataProfiles(contract.table, options.validProfileIds)
       }
 
       const saved = existing

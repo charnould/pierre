@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { z } from 'zod'
 
 import {
@@ -9,18 +9,30 @@ import {
   actorToken,
   TASK_STATUSES
 } from '../../shared/activities'
+import { DESKTOP_AGENT_ACTOR } from '../../shared/agent-identity'
+import {
+  enqueueMentionReply,
+  hasAgentMention,
+  isMentionRunning
+} from '../utils/activities/mention-runner'
 import { list_activities } from '../utils/activities/query'
 import { get_activity } from '../utils/activities/rows'
 import {
   ActivitiesError,
   ActivityPatchInput,
-  CreateActivityInput
+  CreateActivityInput,
+  VmCreateActivityInput
 } from '../utils/activities/schema'
 import { create_activity, delete_activity, patch_activity } from '../utils/activities/write'
 import { type AuthContext, authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { activityModulesForUser, userCanWriteActivityModule } from '../utils/authorize-role'
 import { readDatastore } from '../utils/datastore-db'
 import { readJsonBody } from '../utils/http-body'
+import {
+  authorizeActivityGrantCall,
+  extractBearerToken,
+  resolveVmBearerGrant
+} from '../utils/vm-registry'
 
 const AuthorHandleList = z
   .string()
@@ -99,7 +111,7 @@ const currentFeedEtags = (version: string): Map<string, string> => {
   return feedEtagCache.etags
 }
 
-const activityErrorResponse = (c: AuthContext, error: ActivitiesError) => {
+const activityErrorResponse = (c: Context, error: ActivitiesError) => {
   const status =
     error.code === 'not_found'
       ? 404
@@ -197,7 +209,103 @@ const listActivities = async (c: AuthContext) => {
     createdBy,
     modules
   })
-  return c.json({ data })
+  const agentBusy = Boolean(module && targetRef && isMentionRunning(module, targetRef))
+  return c.json({ data, agentBusy })
+}
+
+const createVmActivity = async (c: Context) => {
+  const resolved = resolveVmBearerGrant(c)
+  if (!resolved.ok) {
+    return c.json({ error: { code: resolved.code, message: resolved.message } }, resolved.status)
+  }
+  const grant = resolved.grant.activity
+  if (!grant) {
+    return c.json(
+      { error: { code: 'forbidden', message: 'Activity creation not authorized' } },
+      403
+    )
+  }
+  const raw = await readJsonBody(c, 'Invalid JSON body')
+  if (!raw.ok) return raw.response
+  const parsed = VmCreateActivityInput.safeParse(raw.data)
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: {
+          code: 'invalid_body',
+          message: parsed.error.issues.map((issue) => issue.message).join('; ')
+        }
+      },
+      400
+    )
+  }
+  const body = parsed.data
+  if (body.type === 'tache') {
+    if (grant.allowedTaskActions.length === 0) {
+      return c.json(
+        {
+          error: {
+            code: 'forbidden',
+            message: 'Aucune action de tâche configurée pour ce module'
+          }
+        },
+        403
+      )
+    }
+    if (!grant.allowedTaskActions.includes(body.subject)) {
+      return c.json(
+        {
+          error: {
+            code: 'invalid_body',
+            message: `Action non autorisée : « ${body.subject} ». Actions autorisées : ${grant.allowedTaskActions.join(', ')}`
+          }
+        },
+        400
+      )
+    }
+  }
+  const quota = authorizeActivityGrantCall(grant, body.type)
+  if (!quota.ok) {
+    return c.json({ error: { code: quota.code, message: quota.message } }, quota.status)
+  }
+  try {
+    const created =
+      body.type === 'note'
+        ? create_activity(
+            DESKTOP_AGENT_ACTOR,
+            {
+              module: grant.module,
+              targetRef: grant.targetRef,
+              type: 'note',
+              content: body.content,
+              idempotencyKey: `mention:${grant.sourceActivityId}:note`
+            },
+            { conversationId: grant.convId }
+          )
+        : create_activity(
+            DESKTOP_AGENT_ACTOR,
+            {
+              module: grant.module,
+              targetRef: grant.targetRef,
+              type: 'tache',
+              status: 'ouvert',
+              subject: body.subject,
+              dueOn: body.dueOn,
+              assignees: body.assignees?.length ? body.assignees : [grant.invoker],
+              content: body.content ?? null
+            },
+            { conversationId: grant.convId }
+          )
+    return c.json({ data: { id: created.id, type: created.type } }, 201)
+  } catch (error) {
+    if (body.type === 'note') grant.notes = Math.max(0, grant.notes - 1)
+    else grant.tasks = Math.max(0, grant.tasks - 1)
+    if (error instanceof ActivitiesError) return activityErrorResponse(c, error)
+    if (error instanceof z.ZodError) {
+      return c.json({ error: { code: 'invalid_body', message: error.message } }, 400)
+    }
+    throw error
+  }
 }
 
 export const createActivity = async (c: AuthContext) => {
@@ -221,7 +329,13 @@ export const createActivity = async (c: AuthContext) => {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
   try {
-    return c.json({ data: create_activity(actor, parsed.data) }, 201)
+    const created = create_activity(actor, parsed.data)
+    if ((created.type === 'note' || created.type === 'tache') && hasAgentMention(created)) {
+      void enqueueMentionReply(user, created).catch((error) => {
+        console.error('[MENTION_RUNNER] Unexpected error:', error)
+      })
+    }
+    return c.json({ data: created }, 201)
   } catch (error) {
     if (error instanceof ActivitiesError) return activityErrorResponse(c, error)
     if (error instanceof z.ZodError) {
@@ -257,8 +371,22 @@ export const patchActivity = async (c: AuthContext) => {
       400
     )
   }
+  const hadAgentMention = Boolean(
+    activity && (activity.type === 'note' || activity.type === 'tache') && hasAgentMention(activity)
+  )
   try {
-    const data = patch_activity(actor, id.data, parsed.data)
+    const data = patch_activity(actor, id.data, parsed.data, {
+      isAdministrator: user.isAdministrator
+    })
+    if (
+      (parsed.data.operation === 'editNote' || parsed.data.operation === 'updateTask') &&
+      !hadAgentMention &&
+      hasAgentMention(data)
+    ) {
+      void enqueueMentionReply(user, data).catch((error) => {
+        console.error('[MENTION_RUNNER] Unexpected error:', error)
+      })
+    }
     return c.json({ data })
   } catch (error) {
     if (error instanceof ActivitiesError) return activityErrorResponse(c, error)
@@ -279,7 +407,7 @@ export const deleteActivity = async (c: AuthContext) => {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
   try {
-    delete_activity(actor, id.data)
+    delete_activity(actor, id.data, { isAdministrator: user.isAdministrator })
     return c.json({ data: { deleted: true } })
   } catch (error) {
     if (error instanceof ActivitiesError) return activityErrorResponse(c, error)
@@ -289,9 +417,15 @@ export const deleteActivity = async (c: AuthContext) => {
 
 export const activities = new Hono<AuthEnv>()
 
-activities.use('*', authenticate)
-activities.get('/feed', syncActivityFeed)
-activities.get('/', listActivities)
-activities.post('/', createActivity)
-activities.patch('/:id', patchActivity)
-activities.delete('/:id', deleteActivity)
+activities.get('/feed', authenticate, syncActivityFeed)
+activities.get('/', authenticate, listActivities)
+activities.post(
+  '/',
+  async (c, next) => {
+    if (extractBearerToken(c.req.header('authorization')) === null) return authenticate(c, next)
+    return createVmActivity(c)
+  },
+  createActivity
+)
+activities.patch('/:id', authenticate, patchActivity)
+activities.delete('/:id', authenticate, deleteActivity)

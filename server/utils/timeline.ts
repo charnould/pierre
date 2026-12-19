@@ -830,6 +830,7 @@ const projectActivityRows = (input: {
     }
 
     if (row.type === 'note') {
+      if (row.statut === 'signale') continue
       events.push({
         order: row.id_activite,
         event: {

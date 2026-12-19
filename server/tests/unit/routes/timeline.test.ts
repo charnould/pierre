@@ -17,7 +17,7 @@ import {
   destroyVm,
   MAX_TIMELINE_CALLS_PER_VM,
   releaseVm,
-  TIMELINE_TOKEN_FILENAME
+  VM_TOKEN_FILENAME
 } from '../../../utils/vm-registry'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
@@ -367,13 +367,15 @@ describe('GET /timeline VM Bearer capability', () => {
   it('provisions a 0600 token file per VM, enforces anchor scope + RBAC + call cap, rotates on reuse, and revokes on destroy', async () => {
     const workDir = await mkdtemp(join(tmpdir(), 'pierre-timeline-vm-'))
     const convId = '0198f1a0-7b6c-7000-8000-000000000101'
-    const tokenPath = join(workDir, TIMELINE_TOKEN_FILENAME)
+    const tokenPath = join(workDir, VM_TOKEN_FILENAME)
     try {
       await acquireVm(convId, 'about', mockVmDeps(workDir), 'rep@example.com', {
-        allowedLeaseIds: new Set(['BAIL-100']),
-        allowedReclamationIds: new Set(['REC-COMMUN']),
-        allowLedger: true,
-        allowedContexts: new Set(['impayes', 'reclamations'])
+        timeline: {
+          allowedLeaseIds: new Set(['BAIL-100']),
+          allowedReclamationIds: new Set(['REC-COMMUN']),
+          allowLedger: true,
+          allowedContexts: new Set(['impayes', 'reclamations'])
+        }
       })
       releaseVm(convId)
 
@@ -426,9 +428,11 @@ describe('GET /timeline VM Bearer capability', () => {
 
       // Reusing same convId with updated target rotates token and narrows RBAC
       await acquireVm(convId, 'about', mockVmDeps(workDir), 'tickets@example.com', {
-        allowedLeaseIds: new Set(['BAIL-101']),
-        allowLedger: false,
-        allowedContexts: new Set(['reclamations'])
+        timeline: {
+          allowedLeaseIds: new Set(['BAIL-101']),
+          allowLedger: false,
+          allowedContexts: new Set(['reclamations'])
+        }
       })
       releaseVm(convId)
 
@@ -481,13 +485,13 @@ describe('GET /timeline VM Bearer capability', () => {
     }
   })
 
-  it('writes no token file when timelineGrant is null (e.g. batiment)', async () => {
+  it('writes no token file when vmGrant is null (e.g. batiment)', async () => {
     const workDir = await mkdtemp(join(tmpdir(), 'pierre-timeline-none-'))
     const convId = '0198f1a0-7b6c-7000-8000-000000000102'
     try {
       await acquireVm(convId, 'about', mockVmDeps(workDir), 'rep@example.com', null)
       releaseVm(convId)
-      expect(existsSync(join(workDir, TIMELINE_TOKEN_FILENAME))).toBe(false)
+      expect(existsSync(join(workDir, VM_TOKEN_FILENAME))).toBe(false)
     } finally {
       await destroyVm(convId).catch(() => {})
       await rm(workDir, { recursive: true, force: true })

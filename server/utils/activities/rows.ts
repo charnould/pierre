@@ -93,6 +93,8 @@ export const serialize_technique = (technique: TechniquePayload): string | null 
     cleaned.date_heure_modification = technique.date_heure_modification
   }
   if (technique.modifie_par) cleaned.modifie_par = technique.modifie_par
+  if (technique.id_conversation) cleaned.id_conversation = technique.id_conversation
+  if (technique.signalement) cleaned.signalement = technique.signalement
   return Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned) : null
 }
 
@@ -174,7 +176,14 @@ export const row_to_activity = (row: ActiviteDbRow): Activity => {
       return {
         ...base,
         type: 'note',
-        status: null,
+        status: row.statut === 'signale' ? 'signale' : null,
+        report: technique.signalement
+          ? {
+              by: technique.signalement.par,
+              at: technique.signalement.le,
+              reason: technique.signalement.motif ?? null
+            }
+          : null,
         subject: null,
         content: row.contenu ?? '',
         details: null

@@ -11,6 +11,7 @@ import {
   getKnowledgeSourcePreview,
   patchKnowledgeSource,
   postKnowledgeSources,
+  putKnowledgeProfileSources,
   toKnowledgeSourceDto
 } from '../../../../../routes/knowledge/handlers'
 import type { User } from '../../../../../utils/_schema'
@@ -87,6 +88,7 @@ app.post('/knowledge/sources', authorizeAdministrator, postKnowledgeSources)
 app.get('/knowledge/sources/:id/preview', authorizeAdministrator, getKnowledgeSourcePreview)
 app.patch('/knowledge/sources/:id', authorizeAdministrator, patchKnowledgeSource)
 app.delete('/knowledge/sources/:id', authorizeAdministrator, deleteKnowledgeSourceController)
+app.put('/knowledge/profiles/:profileId', authorizeAdministrator, putKnowledgeProfileSources)
 
 const request = (path: string, init: RequestInit = {}, actor: 'admin' | 'user' | null = 'admin') =>
   app.request(path, {
@@ -153,11 +155,22 @@ describe('administrator knowledge API', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           updatedAt: source.updatedAt,
+          title: 'Manuel'
+        })
+      })
+      expect(patched.status).toBe(200)
+
+      // PATCH rejects profileIds (profile assignments live exclusively on PUT /knowledge/profiles/:id)
+      const rejectedPatch = await request(`/knowledge/sources/${source.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          updatedAt: source.updatedAt,
           title: 'Manuel',
           profileIds: ['default']
         })
       })
-      expect(patched.status).toBe(200)
+      expect(rejectedPatch.status).toBe(400)
 
       const replacement = new FormData()
       replacement.set('files[]', new File(['version 2'], 'Manuel.md'))
@@ -210,8 +223,7 @@ describe('administrator knowledge API', () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             updatedAt: source.updatedAt,
-            title: 'Guide renommé',
-            profileIds: []
+            title: 'Guide renommé'
           })
         })
       ).json()) as { data: { source: { id: string; updatedAt: string } } }
@@ -224,15 +236,23 @@ describe('administrator knowledge API', () => {
       ).data.needsRebuild
     ).toBe(false)
 
-    await request(`/knowledge/sources/${source.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        updatedAt: source.updatedAt,
-        title: 'Guide renommé',
-        profileIds: ['default']
+    const requestBuild = spyOn(buildCoordinator, 'requestKnowledgeBuild').mockImplementation(
+      () => null as never
+    )
+    try {
+      const assigned = await request('/knowledge/profiles/default', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceIds: [source.id] })
       })
-    })
+      expect(assigned.status).toBe(200)
+      expect(await assigned.json()).toEqual({
+        data: { profileId: 'default', sourceIds: [source.id], buildTriggered: true }
+      })
+      expect(requestBuild).toHaveBeenCalledTimes(1)
+    } finally {
+      requestBuild.mockRestore()
+    }
     expect(
       (
         (await (await request('/knowledge')).json()) as {
@@ -417,8 +437,7 @@ describe('administrator knowledge API', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         updatedAt: source.updatedAt,
-        title: 'Suivi des indicateurs',
-        profileIds: []
+        title: 'Suivi des indicateurs'
       })
     })
 
@@ -518,19 +537,15 @@ describe('administrator knowledge API', () => {
     })
 
     // Cannot assign an unconfigured sheet without a valid headerRow
-    const badAssign = await request(`/knowledge/sources/${brouillonV1.id}`, {
-      method: 'PATCH',
+    const badAssign = await request('/knowledge/profiles/default', {
+      method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        updatedAt: brouillonV1.updatedAt,
-        title: 'Brouillon',
-        profileIds: ['default']
-      })
+      body: JSON.stringify({ sourceIds: [brouillonV1.id] })
     })
     expect(badAssign.status).toBe(400)
     expect(await badAssign.json()).toMatchObject({ error: { code: 'sheet_not_configured' } })
 
-    // Configure Patrimoine title & profileIds
+    // Configure Patrimoine title via PATCH and assign to 'default' via PUT /knowledge/profiles/default
     expect(
       (
         await request(`/knowledge/sources/${patrimoineV1.id}`, {
@@ -538,12 +553,27 @@ describe('administrator knowledge API', () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             updatedAt: patrimoineV1.updatedAt,
-            title: 'Patrimoine immobilier',
-            profileIds: ['default']
+            title: 'Patrimoine immobilier'
           })
         })
       ).status
     ).toBe(200)
+    const buildSpy = spyOn(buildCoordinator, 'requestKnowledgeBuild').mockImplementation(
+      () => null as never
+    )
+    try {
+      expect(
+        (
+          await request('/knowledge/profiles/default', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceIds: [patrimoineV1.id] })
+          })
+        ).status
+      ).toBe(200)
+    } finally {
+      buildSpy.mockRestore()
+    }
 
     // Re-upload where Patrimoine data changed (and banner changed); Contacts untouched
     const v2 = buildWorkbookBytes([
@@ -610,8 +640,7 @@ describe('administrator knowledge API', () => {
       body: JSON.stringify({
         updatedAt: shiftedPat.updatedAt,
         title: 'Patrimoine immobilier',
-        headerRow: 3,
-        profileIds: ['default']
+        headerRow: 3
       })
     })
     expect(recovered.status).toBe(200)
@@ -643,8 +672,7 @@ describe('administrator knowledge API', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         updatedAt: firstSource.updatedAt,
-        title: 'Guide interne',
-        profileIds: []
+        title: 'Guide interne'
       })
     })
 
@@ -714,7 +742,6 @@ describe('administrator knowledge API', () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             title: 'Première modification',
-            profileIds: [],
             updatedAt: source.updatedAt
           })
         })
@@ -726,32 +753,41 @@ describe('administrator knowledge API', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title: 'Écrasement tardif',
-        profileIds: [],
         updatedAt: source.updatedAt
       })
     })
     expect(stale.status).toBe(409)
   })
 
-  it('rejects unknown profile assignments without changing the source', async () => {
+  it('rejects unknown profile and forbids assigning Core Data to public chatbot default', async () => {
     const form = new FormData()
-    form.set('files[]', new File(['# Guide'], 'Guide.md'))
+    form.set('files[]', buildCoreZip({}))
     const uploaded = await request('/knowledge/sources', { method: 'POST', body: form })
+    expect(uploaded.status).toBe(201)
     const uploadBody = (await uploaded.json()) as {
-      data: { sources: Array<{ source: { id: string; updatedAt: string } }> }
+      data: { sources: Array<{ source: { id: string; title: string; profileIds: string[] } }> }
     }
-    const source = uploadBody.data.sources[0]!.source
+    const baux = uploadBody.data.sources.find((s) => s.source.title === 'baux')!.source
+    expect(baux.profileIds).toEqual(['replies', 'repayment', 'about', 'report'])
 
-    const response = await request(`/knowledge/sources/${source.id}`, {
-      method: 'PATCH',
+    // Unknown profile -> 404
+    const missingRes = await request('/knowledge/profiles/missing', {
+      method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        updatedAt: source.updatedAt,
-        title: 'Guide',
-        profileIds: ['missing']
-      })
+      body: JSON.stringify({ sourceIds: [baux.id] })
     })
-    expect(response.status).toBe(409)
+    expect(missingRes.status).toBe(404)
+
+    // Core Data on public chatbot 'default' -> 400
+    const forbiddenPublic = await request('/knowledge/profiles/default', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceIds: [baux.id] })
+    })
+    expect(forbiddenPublic.status).toBe(400)
+    expect(await forbiddenPublic.json()).toMatchObject({
+      error: { code: 'core_data_public_forbidden' }
+    })
   })
 
   it('returns 400 on corrupt docx and 500 on markdown formatter failure', async () => {

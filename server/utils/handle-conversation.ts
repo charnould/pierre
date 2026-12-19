@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite'
 import { existsSync } from 'node:fs'
 
 import {
@@ -120,6 +121,77 @@ export const save_reply = async (context: AIContext): Promise<void> => {
       context.user_email ?? null
     ]
   )
+}
+
+export const init_mention_conversation = (input: {
+  convId: string
+  userEmail: string
+  userMessage: string
+}): void => {
+  const now = new Date().toISOString()
+  const message = JSON.stringify({
+    id: Bun.randomUUIDv7(),
+    role: 'user',
+    createdAt: now,
+    content: input.userMessage
+  })
+  using db = openDatastore()
+  db.run(
+    `INSERT INTO conversations (
+       id, config_id, user_email, started_at, updated_at, messages, review
+     ) VALUES (?, 'mention', ?, ?, ?, json_array(json(?)), NULL)
+     ON CONFLICT(id) DO NOTHING`,
+    [input.convId, input.userEmail, now, now, message]
+  )
+}
+
+export const append_mention_reply = (input: { convId: string; assistantMessage: string }): void => {
+  const now = new Date().toISOString()
+  const message = JSON.stringify({
+    id: Bun.randomUUIDv7(),
+    role: 'assistant',
+    createdAt: now,
+    content: input.assistantMessage
+  })
+  using db = openDatastore()
+  db.run(
+    `UPDATE conversations
+     SET messages = json_insert(messages, '$[#]', json(?)),
+         updated_at = ?
+     WHERE id = ?`,
+    [message, now, input.convId]
+  )
+}
+
+export const flag_conversation_action_required = (
+  db: Database,
+  convId: string,
+  actorHandle: string,
+  reason?: string
+): void => {
+  const row = db
+    .query<{ review: string | null }, [string]>('SELECT review FROM conversations WHERE id = ?')
+    .get(convId)
+  if (!row) return
+  const current = parseReview(row.review)
+  const now = new Date().toISOString()
+  const review: ConversationReview = {
+    status: 'action_required',
+    score: current?.score ?? null,
+    categories: current?.categories ?? [],
+    updatedBy: actorHandle,
+    updatedAt: now,
+    comments: [
+      ...(current?.comments ?? []),
+      {
+        id: Bun.randomUUIDv7(),
+        author: actorHandle,
+        body: reason?.trim() || 'Note signalée dans la frise',
+        createdAt: now
+      }
+    ]
+  }
+  db.run('UPDATE conversations SET review = ? WHERE id = ?', [JSON.stringify(review), convId])
 }
 
 const filters = (query: ConversationListQuery) => {

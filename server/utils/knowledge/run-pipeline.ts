@@ -211,10 +211,32 @@ export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePi
     await qualifyMissingReclamations()
     const carlCount = carlQualificationCount()
 
-    const needsCommunity = profiles.some((profile) => profile.communityKnowledge)
+    const needsCommunity = true
     const community = needsCommunity ? await communityDocuments() : []
     const sourcesById = new Map(listKnowledgeSourceContents().map((item) => [item.id, item]))
     const candidates: Array<{ profileId: string; path: string }> = []
+
+    const baseProfile = {
+      id: '_base',
+      label: '_base',
+      kind: 'skill' as const,
+      communityKnowledge: true
+    }
+    const baseFingerprint = profileBuildFingerprint(baseProfile, [], 0)
+    const baseLivePath = join(paths.knowledge, '_base', 'db.sqlite')
+    if (publishedProfileFingerprint(baseLivePath) !== baseFingerprint) {
+      const baseCandidate = join(stagingRoot, '_base', 'db.sqlite')
+      await mkdir(dirname(baseCandidate), { recursive: true })
+      buildProfileDatabase({
+        path: baseCandidate,
+        datastorePath: paths.database,
+        sqlTables: [],
+        documents: community,
+        fingerprint: baseFingerprint
+      })
+      assertProfileDatabase(baseCandidate)
+      candidates.push({ profileId: '_base', path: baseCandidate })
+    }
 
     const profileTimeZone = resolveProfileTimeZone()
     for (const profile of profiles) {
@@ -276,7 +298,10 @@ export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePi
       await publication.rollback()
       throw error
     }
-    await pruneKnowledgeDirectories(paths.knowledge, new Set(profiles.map((profile) => profile.id)))
+    await pruneKnowledgeDirectories(
+      paths.knowledge,
+      new Set(['_base', ...profiles.map((profile) => profile.id)])
+    )
     return {
       catalogFingerprint: snapshot.fingerprint,
       coreFingerprint: nextCore,

@@ -9,10 +9,7 @@ import {
 } from '../../../shared/knowledge'
 import type { AuthContext } from '../../utils/authenticate-user'
 import { requestKnowledgeBuild } from '../../utils/knowledge/build-coordinator'
-import {
-  KnowledgeProfileIdsSchema,
-  type KnowledgeSource
-} from '../../utils/knowledge/catalog-schema'
+import { type KnowledgeSource } from '../../utils/knowledge/catalog-schema'
 import { importKnowledgeFiles, KnowledgeImportError } from '../../utils/knowledge/import-files'
 import { KnowledgeCsvError } from '../../utils/knowledge/ingest-files'
 import { listKnowledgeBuilds } from '../../utils/knowledge/knowledge-builds'
@@ -23,6 +20,7 @@ import {
   getKnowledgeSourceWithContent,
   KnowledgeSourceError,
   readOttoCoreMeta,
+  setKnowledgeProfileSources,
   updateKnowledgeSourceMetadata
 } from '../../utils/knowledge/knowledge-sources'
 import { previewStoredSheetGrid } from '../../utils/knowledge/parse-upload'
@@ -33,9 +31,14 @@ export const MAX_KNOWLEDGE_UPLOAD_BYTES = 100 * 1024 * 1024
 const PatchSourceBody = z
   .object({
     title: z.string().trim().min(1),
-    profileIds: KnowledgeProfileIdsSchema,
     headerRow: z.number().int().positive().optional(),
     updatedAt: z.iso.datetime()
+  })
+  .strict()
+
+const PutProfileSourcesBody = z
+  .object({
+    sourceIds: z.array(z.string().trim().min(1))
   })
   .strict()
 
@@ -142,11 +145,7 @@ export const patchKnowledgeSource = async (c: AuthContext) => {
   const headerUnchanged =
     parsed.data.headerRow === undefined ||
     (parsed.data.headerRow === previous.headerRow && previous.headerHash !== null)
-  if (
-    previous.title === parsed.data.title &&
-    JSON.stringify(previous.profileIds) === JSON.stringify(parsed.data.profileIds) &&
-    headerUnchanged
-  ) {
+  if (previous.title === parsed.data.title && headerUnchanged) {
     return c.json({ data: { source: toKnowledgeSourceDto(previous) } })
   }
 
@@ -156,7 +155,6 @@ export const patchKnowledgeSource = async (c: AuthContext) => {
       id,
       {
         title: parsed.data.title,
-        profileIds: parsed.data.profileIds,
         ...(parsed.data.headerRow !== undefined ? { headerRow: parsed.data.headerRow } : {})
       },
       new Set(profiles.map((profile) => profile.id)),
@@ -164,6 +162,40 @@ export const patchKnowledgeSource = async (c: AuthContext) => {
     )
     if (!source) return apiError(c, 404, 'source_not_found', 'Source introuvable.')
     return c.json({ data: { source: toKnowledgeSourceDto(source) } })
+  } catch (error) {
+    if (error instanceof KnowledgeSourceError) {
+      return apiError(c, error.status, error.code, error.message)
+    }
+    return apiError(
+      c,
+      409,
+      'source_conflict',
+      error instanceof Error ? error.message : 'Configuration incompatible.'
+    )
+  }
+}
+
+export const putKnowledgeProfileSources = async (c: AuthContext) => {
+  const profileId = c.req.param('profileId')
+  if (!profileId) return apiError(c, 404, 'profile_not_found', 'Profil introuvable.')
+  const parsed = PutProfileSourcesBody.safeParse(await c.req.json().catch(() => null))
+  if (!parsed.success) return apiError(c, 400, 'invalid_profile_sources', 'Sélection invalide.')
+
+  try {
+    const profiles = await listKnowledgeProfiles()
+    const result = setKnowledgeProfileSources(
+      profileId,
+      parsed.data.sourceIds,
+      new Set(profiles.map((profile) => profile.id))
+    )
+    if (result.changed) requestKnowledgeBuild('patch', requester(c))
+    return c.json({
+      data: {
+        profileId: result.profileId,
+        sourceIds: result.sourceIds,
+        buildTriggered: result.changed
+      }
+    })
   } catch (error) {
     if (error instanceof KnowledgeSourceError) {
       return apiError(c, error.status, error.code, error.message)

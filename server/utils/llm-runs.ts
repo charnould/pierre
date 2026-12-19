@@ -1,3 +1,4 @@
+import type { ActivityModule } from '../../shared/activities'
 import {
   LLM_OPERATIONS,
   LLM_PAGE_SIZE,
@@ -101,6 +102,7 @@ export type NewLlmRun = {
   configId: string
   userEmail: string | null
   automationId: string | null
+  module?: ActivityModule | null
   provider: string | null
   model: string
   responseModels: string[]
@@ -122,6 +124,7 @@ export const recordLlmRun = (input: NewLlmRun): void => {
     configId: input.configId,
     userEmail: input.userEmail,
     automationId: input.automationId,
+    ...(input.module !== undefined ? { module: input.module } : {}),
     provider: input.provider,
     model: input.responseModels.at(-1) ?? input.model,
     requestedModel: input.model,

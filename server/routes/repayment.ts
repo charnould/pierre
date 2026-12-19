@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { ActivityListItem } from '../../shared/activities'
 import { readRepaymentCaseFile } from '../../shared/repayment-case-file'
 import { defaultPhase } from '../../shared/repayment-phases'
+import { isMentionRunning } from '../utils/activities/mention-runner'
 import { list_activities } from '../utils/activities/query'
 import { authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { authorizeModule } from '../utils/authorize-role'
@@ -79,7 +80,8 @@ export const listRepayment = (c: Context<AuthEnv>) => {
 
   return c.json({
     data: { movements, notifications, openActionEvents },
-    errors
+    errors,
+    agentBusy: isMentionRunning('impayes', id_bail)
   })
 }
 

@@ -226,6 +226,73 @@ const assert_current_schema_baseline = (db: Database): void => {
   }
 }
 
+const repair_baseline_constraints = (db: Database): void => {
+  const llmRuns = db
+    .query<{ sql: string | null }, []>(
+      `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'llm_runs'`
+    )
+    .get()
+  const needsLlmRunsRepair = Boolean(llmRuns?.sql && !llmRuns.sql.includes("'mention'"))
+
+  const hasKnowledgeRecords =
+    db
+      .query<{ n: number }, []>(
+        `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'knowledge_records'`
+      )
+      .get()?.n === 1
+  const staleMentionSources = hasKnowledgeRecords
+    ? db
+        .query<{ id: string; payload: string }, []>(
+          `SELECT id, payload FROM knowledge_records
+           WHERE kind = 'source'
+             AND EXISTS (
+               SELECT 1 FROM json_each(json_extract(payload, '$.profile_ids'))
+               WHERE value = 'mention'
+             )`
+        )
+        .all()
+    : []
+
+  if (!needsLlmRunsRepair && staleMentionSources.length === 0) return
+
+  db.run('BEGIN IMMEDIATE')
+  try {
+    if (needsLlmRunsRepair) {
+      db.run(`CREATE TABLE llm_runs_next (
+        id TEXT PRIMARY KEY NOT NULL,
+        started_at TEXT NOT NULL,
+        operation TEXT NOT NULL CHECK (operation IN ('chat', 'workflow', 'automation', 'mention')),
+        status TEXT NOT NULL CHECK (status IN ('success', 'error', 'aborted', 'timeout')),
+        duration_ms INTEGER NOT NULL,
+        tokens_total INTEGER,
+        payload TEXT NOT NULL CHECK (json_valid(payload) AND json_type(payload) = 'object')
+      ) STRICT`)
+      db.run(
+        `INSERT INTO llm_runs_next (id, started_at, operation, status, duration_ms, tokens_total, payload)
+         SELECT id, started_at, operation, status, duration_ms, tokens_total, payload FROM llm_runs`
+      )
+      db.run('DROP TABLE llm_runs')
+      db.run('ALTER TABLE llm_runs_next RENAME TO llm_runs')
+      db.run(
+        'CREATE INDEX idx_llm_runs_started_at ON llm_runs (started_at DESC, operation, tokens_total)'
+      )
+    }
+    for (const row of staleMentionSources) {
+      const parsed = JSON.parse(row.payload) as { profile_ids?: unknown }
+      if (!Array.isArray(parsed.profile_ids)) continue
+      parsed.profile_ids = parsed.profile_ids.filter((id) => id !== 'mention')
+      db.run('UPDATE knowledge_records SET payload = ? WHERE id = ?', [
+        JSON.stringify(parsed),
+        row.id
+      ])
+    }
+    db.run('COMMIT')
+  } catch (error) {
+    db.run('ROLLBACK')
+    throw error
+  }
+}
+
 export const migrate_datastore = async (
   path: string,
   migrations: readonly DatastoreMigration[] = APP_MIGRATIONS
@@ -241,7 +308,10 @@ export const migrate_datastore = async (
     if (isCurrentBaseline && current > 0) assert_no_obsolete_tables(db)
     const applied = apply(db, migrations.slice(current))
     recreate_missing_tables(db, migrations)
-    if (isCurrentBaseline) assert_current_schema_baseline(db)
+    if (isCurrentBaseline) {
+      repair_baseline_constraints(db)
+      assert_current_schema_baseline(db)
+    }
     return applied
   } finally {
     db.close()

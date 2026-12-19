@@ -358,6 +358,14 @@ const DispatchTrackingSchema = z
   })
   .strict()
 
+const NoteReportSchema = z
+  .object({
+    par: actorHandle,
+    le: utcTimestamp,
+    motif: nonEmptyText.optional()
+  })
+  .strict()
+
 export const TechniquePayloadSchema = z
   .object({
     interactions: z.record(z.string(), TeamInteractionSchema).optional(),
@@ -371,7 +379,9 @@ export const TechniquePayloadSchema = z
     secours_sms: z.string().optional(),
     formulaire: RepaymentCaseFileFormPiiSchema.optional(),
     date_heure_modification: utcTimestamp.optional(),
-    modifie_par: z.string().optional()
+    modifie_par: z.string().optional(),
+    id_conversation: nonEmptyText.optional(),
+    signalement: NoteReportSchema.optional()
   })
   .strict()
 export type TechniquePayload = z.infer<typeof TechniquePayloadSchema>
@@ -406,9 +416,16 @@ type ActivityBase = {
   mentions: Mention[]
 }
 
+type NoteReport = {
+  by: string
+  at: string
+  reason: string | null
+}
+
 export type NoteActivity = ActivityBase & {
   type: 'note'
-  status: null
+  status: 'signale' | null
+  report?: NoteReport | null
   subject: null
   content: string
   details: null
@@ -607,6 +624,8 @@ export type ActivityPatch =
   | { operation: 'setMentionRead'; read: boolean }
   | { operation: 'setBoost'; emoji: string | null }
   | { operation: 'setBoostRead'; reactor: string; read: boolean }
+  | { operation: 'reportAiNote'; reason?: string }
+  | { operation: 'unreportAiNote' }
 
 export type GetActivitiesParams = {
   url: string
@@ -751,7 +770,7 @@ export type RecordExternalCommunicationPayload = {
     }
 )
 
-export type ActivitiesListResponse = { data: ActivityListItem[] }
+export type ActivitiesListResponse = { data: ActivityListItem[]; agentBusy?: boolean }
 export type ActivityResponse = { data: Activity }
 export type SendCommunicationResponse =
   ActivityResponse | { error: { code: string; message: string }; data?: Activity }

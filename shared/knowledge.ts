@@ -109,6 +109,15 @@ export type KnowledgeResponse = { data: KnowledgeData } | KnowledgeApiError
 export type KnowledgeBuildsResponse = { data: { builds: KnowledgeBuild[] } } | KnowledgeApiError
 export type KnowledgeBuildResponse = { data: { build: KnowledgeBuild } } | KnowledgeApiError
 export type KnowledgeSourceResponse = { data: { source: KnowledgeSource } } | KnowledgeApiError
+export type KnowledgeProfileSourcesResponse =
+  | {
+      data: {
+        profileId: string
+        sourceIds: string[]
+        buildTriggered: boolean
+      }
+    }
+  | KnowledgeApiError
 export type KnowledgeUploadResponse =
   | {
       data: {

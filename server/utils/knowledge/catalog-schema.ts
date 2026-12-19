@@ -6,7 +6,7 @@ import { DATASTORE_TABLES, type DatastoreTable } from '../../../shared/core-data
 
 const Sha256Hex = z.string().regex(/^[a-f0-9]{64}$/)
 
-export const KnowledgeProfileIdsSchema = z
+const KnowledgeProfileIdsSchema = z
   .array(z.string().trim().min(1))
   .refine((ids) => new Set(ids).size === ids.length, {
     message: 'Duplicate profile'

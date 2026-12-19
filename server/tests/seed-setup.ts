@@ -35,21 +35,23 @@ export async function seedInstanceSetup(): Promise<void> {
     'repayment',
     text({
       phases: ['Non traités', 'Amiable', 'Partis'],
-      caseActions: [
-        'Analyser le dossier',
-        'Visiter à domicile',
-        'Saisir la CTESI',
-        'Saisir la CCPAPEX'
-      ],
-      batchActions: [
-        'Envoyer un RCS de relance',
-        'Relancer',
-        'Relancer par SMS',
-        'RCS',
-        'RCS bis',
-        'Courriel',
-        'R1'
-      ],
+      actions: {
+        dossier: [
+          'Analyser le dossier',
+          'Visiter à domicile',
+          'Saisir la CTESI',
+          'Saisir la CCPAPEX'
+        ],
+        lot: [
+          'Envoyer un RCS de relance',
+          'Relancer',
+          'Relancer par SMS',
+          'RCS',
+          'RCS bis',
+          'Courriel',
+          'R1'
+        ]
+      },
       tags: ['décès', '+65 ans', 'Redémarrage APL'],
       schedule: repaymentSchedule
     })

@@ -1,6 +1,7 @@
+import type { ActivityModule } from './activities'
 import { zonedDateParts } from './zoned-date'
 
-export const LLM_OPERATIONS = ['chat', 'workflow', 'automation'] as const
+export const LLM_OPERATIONS = ['chat', 'workflow', 'automation', 'mention'] as const
 export type LlmOperation = (typeof LLM_OPERATIONS)[number]
 
 export const LLM_RUN_STATUSES = ['success', 'error', 'aborted', 'timeout'] as const
@@ -12,7 +13,8 @@ export type UsagePeriod = (typeof USAGE_PERIODS)[number]
 export const LLM_OPERATION_LABELS: Record<LlmOperation, string> = {
   chat: 'Conversations',
   workflow: 'Générations',
-  automation: 'Automatisations'
+  automation: 'Automatisations',
+  mention: 'Mentions'
 }
 
 export const LLM_RUN_STATUS_LABELS: Record<LlmRunStatus, string> = {
@@ -56,6 +58,7 @@ export type LlmRunDetails = {
   configId: string
   userEmail: string | null
   automationId: string | null
+  module?: ActivityModule | null
   provider: string | null
   model: string
   requestedModel?: string

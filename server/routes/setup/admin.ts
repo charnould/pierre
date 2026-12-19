@@ -18,6 +18,7 @@ const TEXT = new Set([
   'global',
   'email/html',
   'about/AGENTS.md',
+  'report/AGENTS.md',
   'tickets',
   'tickets/AGENTS.md',
   'repayment',
@@ -75,13 +76,15 @@ export const getAdminSetup = (c: AuthContext) =>
       'chatbots/default': anyChatbotReady(),
       tickets: ticketsReady() != null,
       repayment: repaymentReady() != null,
-      'about/AGENTS.md': aboutReady() != null
+      'about/AGENTS.md': aboutReady() != null,
+      'report/AGENTS.md': true
     }
   })
 
 function affectsKnowledgeProfiles(id: string): boolean {
   return (
     id === 'about/AGENTS.md' ||
+    id === 'report/AGENTS.md' ||
     id === 'tickets' ||
     id.startsWith('tickets/') ||
     id === 'repayment' ||

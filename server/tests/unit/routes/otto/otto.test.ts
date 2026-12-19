@@ -16,6 +16,7 @@ import { get_datastore_tables } from '../../../../utils/datastore-tables'
 import * as buildCoordinator from '../../../../utils/knowledge/build-coordinator'
 import {
   getKnowledgeCatalogSnapshot,
+  setKnowledgeProfileSources,
   updateKnowledgeSourceMetadata
 } from '../../../../utils/knowledge/knowledge-sources'
 import { runKnowledgePipeline } from '../../../../utils/knowledge/run-pipeline'
@@ -179,11 +180,8 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       const guide = getKnowledgeCatalogSnapshot().sources.find(
         (source) => source.originalName === 'Guide.md'
       )!
-      updateKnowledgeSourceMetadata(
-        guide.id,
-        { title: 'Guide interne', profileIds: ['default'] },
-        new Set(['default'])
-      )
+      updateKnowledgeSourceMetadata(guide.id, { title: 'Guide interne' }, new Set(['default']))
+      setKnowledgeProfileSources('default', [guide.id], new Set(['default']))
       await Bun.write(join(docsDir, 'Guide.md'), '# Guide v2\n')
 
       const third = await runOttoPush(docsDir, targetUrl, 'otto-receiver-secret')
@@ -549,17 +547,10 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       })
       expect(bulkPreview.totals.total).toBeGreaterThan(0)
 
-      // 5. Assign Core Data tables to 'default' profile, run pipeline, verify cold DB + <session>
-      for (const source of getKnowledgeCatalogSnapshot().sources) {
-        updateKnowledgeSourceMetadata(
-          source.id,
-          { title: source.title, profileIds: ['default'] },
-          new Set(['default', 'repayment', 'about', 'report', 'replies'])
-        )
-      }
+      // 5. Core Data tables are pre-assigned to 'about' on first import; run pipeline and verify cold DB + <session>
       await runKnowledgePipeline(Bun.randomUUIDv7())
 
-      const profileDbPath = join(datastorePaths().knowledge, 'default', 'db.sqlite')
+      const profileDbPath = join(datastorePaths().knowledge, 'about', 'db.sqlite')
       const profileDb = new Database(profileDbPath, { readonly: true })
       const bauxCols = profileDb
         .query<{ name: string }, []>('PRAGMA table_info("baux")')

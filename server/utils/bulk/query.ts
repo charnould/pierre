@@ -19,7 +19,7 @@ import {
   PATRIMOINE_TABLE
 } from '../ledger/schema'
 import { build_ledger_view_sql } from '../ledger/view'
-import { repaymentReady } from '../setup-store'
+import { moduleActions, repaymentReady } from '../setup-store'
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/
 
@@ -48,10 +48,11 @@ function strings(value: unknown): string[] {
 
 function repaymentCatalog() {
   const repayment = repaymentReady()
+  const actions = moduleActions('impayes')
   return {
     buckets: new Set(strings(repayment?.phases)),
     tags: new Set(strings(repayment?.tags)),
-    actions: new Set([...strings(repayment?.caseActions), ...strings(repayment?.batchActions)])
+    actions: new Set([...actions.dossier, ...actions.lot])
   }
 }
 

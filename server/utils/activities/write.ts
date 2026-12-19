@@ -11,7 +11,9 @@ import {
   isMessageType,
   type TeamInteractions
 } from '../../../shared/activities'
+import { DESKTOP_AGENT_ACTOR } from '../../../shared/agent-identity'
 import { openDatastore } from '../datastore-db'
+import { flag_conversation_action_required } from '../handle-conversation'
 import { create_task_activity, patch_task_activity } from './action'
 import {
   create_repayment_case_file,
@@ -61,10 +63,12 @@ const insert_or_conflict = (
 export const create_activity = (
   actor: string,
   input: CreateActivityInput,
-  existingDb?: Database
+  options?: { existingDb?: Database; conversationId?: string }
 ): Activity => {
   const parsed = CreateActivityInput.parse(input)
   const actorHandle = to_actor_handle(actor)
+  const existingDb = options?.existingDb
+  const conversationId = options?.conversationId
   const db = existingDb ?? openDatastore()
 
   try {
@@ -79,6 +83,10 @@ export const create_activity = (
           throw new ActivitiesError('La date d’une note ne peut pas être dans le futur')
         }
         const interactions = build_interactions(db, parsed.content, parsed.recipients ?? [])
+        const technique = {
+          ...(Object.keys(interactions).length > 0 ? { interactions } : {}),
+          ...(conversationId ? { id_conversation: conversationId } : {})
+        }
         const row = insert_or_conflict(db, {
           module: parsed.module,
           type: 'note',
@@ -89,7 +97,7 @@ export const create_activity = (
           contenu: parsed.content.trim(),
           details: null,
           cle_idempotence: parsed.idempotencyKey ?? null,
-          technique: Object.keys(interactions).length > 0 ? { interactions } : undefined
+          technique: Object.keys(technique).length > 0 ? technique : undefined
         })
         return row_to_activity(row)
       }
@@ -108,7 +116,8 @@ export const create_activity = (
           result: parsed.result,
           recipients: parsed.recipients,
           createdAt: now,
-          idempotencyKey: parsed.idempotencyKey ?? null
+          idempotencyKey: parsed.idempotencyKey ?? null,
+          conversationId
         })
       }
 
@@ -380,7 +389,12 @@ const save_technique_only = (
   return updated
 }
 
-export const patch_activity = (actor: string, id: number, patch: ActivityPatch): Activity => {
+export const patch_activity = (
+  actor: string,
+  id: number,
+  patch: ActivityPatch,
+  options?: { isAdministrator?: boolean }
+): Activity => {
   const parsed = ActivityPatchInput.parse(patch)
   const actorHandle = to_actor_handle(actor)
   const db = openDatastore()
@@ -512,6 +526,53 @@ export const patch_activity = (actor: string, id: number, patch: ActivityPatch):
         return row_to_activity(updated)
       }
 
+      if (row.type === 'note' && parsed.operation === 'reportAiNote') {
+        if (row.auteur !== DESKTOP_AGENT_ACTOR) {
+          throw new ActivitiesError('Seule une note de l’assistant peut être signalée', 'forbidden')
+        }
+        if (row.statut === 'signale') {
+          throw new ActivitiesError('Cette note est déjà signalée', 'conflict')
+        }
+        const now = activityTimestamp()
+        const motif = parsed.reason?.trim() || undefined
+        const nextTechniqueJson = serialize_technique({
+          ...technique,
+          signalement: {
+            par: actorHandle,
+            le: now,
+            ...(motif ? { motif } : {})
+          }
+        })
+        const updated = db
+          .query<ActiviteDbRow, [string | null, number]>(
+            `UPDATE activites SET statut = 'signale', technique = ? WHERE id_activite = ? RETURNING *`
+          )
+          .get(nextTechniqueJson, row.id_activite)
+        if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
+        if (technique.id_conversation) {
+          flag_conversation_action_required(db, technique.id_conversation, actorHandle, motif)
+        }
+        return row_to_activity(updated)
+      }
+
+      if (row.type === 'note' && parsed.operation === 'unreportAiNote') {
+        if (!options?.isAdministrator) {
+          throw new ActivitiesError('Réservé aux administrateurs', 'forbidden')
+        }
+        if (row.auteur !== DESKTOP_AGENT_ACTOR) {
+          throw new ActivitiesError('Seule une note de l’assistant peut être rétablie', 'forbidden')
+        }
+        const { signalement: _, ...restTechnique } = technique
+        const nextTechniqueJson = serialize_technique(restTechnique)
+        const updated = db
+          .query<ActiviteDbRow, [string | null, number]>(
+            `UPDATE activites SET statut = NULL, technique = ? WHERE id_activite = ? RETURNING *`
+          )
+          .get(nextTechniqueJson, row.id_activite)
+        if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
+        return row_to_activity(updated)
+      }
+
       if (row.type === 'brouillon_ia') {
         const currentDetails = parse_details('brouillon_ia', row.details)
         const now = activityTimestamp()
@@ -585,13 +646,22 @@ export const patch_activity = (actor: string, id: number, patch: ActivityPatch):
   }
 }
 
-export const delete_activity = (actor: string, id: number): void => {
+export const delete_activity = (
+  actor: string,
+  id: number,
+  options?: { isAdministrator?: boolean }
+): void => {
   const actorHandle = to_actor_handle(actor)
   const db = openDatastore()
   try {
     const remove = () => {
       const row = get_activite_row_with_db(db, id)
       if (!row) throw new ActivitiesError('Activity not found', 'not_found')
+      if (row.type === 'note' && row.auteur === DESKTOP_AGENT_ACTOR) {
+        if (!options?.isAdministrator) throw new ActivitiesError('Forbidden', 'forbidden')
+        db.run('DELETE FROM activites WHERE id_activite = ?', [row.id_activite])
+        return
+      }
       if (row.type === 'note' || row.type === 'tache') {
         if (row.auteur !== actorHandle) throw new ActivitiesError('Forbidden', 'forbidden')
         db.run('DELETE FROM activites WHERE id_activite = ?', [row.id_activite])

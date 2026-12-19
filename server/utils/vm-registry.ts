@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } f
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import type { Context } from 'hono'
+
 import type { ActivityModule } from '../../shared/activities'
 import { promptById } from '../../shared/prompts'
 import type { TimelineAnchor } from '../../shared/timeline'
@@ -33,8 +35,9 @@ export const UI_RESPONSE_TIMEOUT_MS = Number.isFinite(configuredUiResponseTimeou
 // VM registry
 // ---------------------------------------------------------------------------
 
-export const TIMELINE_TOKEN_FILENAME = '.pierre-timeline-token'
+export const VM_TOKEN_FILENAME = '.pierre-token'
 export const MAX_TIMELINE_CALLS_PER_VM = 30
+const PROXY_HEADERS = ['x-forwarded-for', 'forwarded', 'x-real-ip', 'via'] as const
 
 export type TimelineGrantSpec = {
   allowedLeaseIds?: ReadonlySet<string>
@@ -44,8 +47,34 @@ export type TimelineGrantSpec = {
   allowedContexts: ReadonlySet<ActivityModule>
 }
 
+type ActivityGrantSpec = {
+  module: ActivityModule
+  targetRef: string
+  invoker: string
+  sourceActivityId: number
+  convId: string
+  allowedTaskActions: readonly string[]
+  maxNotes: number
+  maxTasks: number
+}
+
+export type VmGrantSpec = {
+  timeline?: TimelineGrantSpec
+  activity?: ActivityGrantSpec
+}
+
 export type ActiveTimelineGrant = TimelineGrantSpec & {
   calls: number
+}
+
+export type ActiveActivityGrant = ActivityGrantSpec & {
+  notes: number
+  tasks: number
+}
+
+export type ActiveVmGrant = {
+  timeline?: ActiveTimelineGrant
+  activity?: ActiveActivityGrant
 }
 
 type VmEntry = {
@@ -59,7 +88,7 @@ type VmEntry = {
   timer: ReturnType<typeof setTimeout> | null
   activeRequests: number
   pendingUiRequest: PendingUiRequest | null
-  timelineGrantHash: string | null
+  vmGrantHash: string | null
   uploadsSignature: string
 }
 
@@ -97,7 +126,7 @@ type PendingUiRequest = UiResponseCapability & {
 }
 
 const registry = new Map<string, VmEntry>()
-const timelineGrantsByHash = new Map<string, ActiveTimelineGrant>()
+const vmGrantsByHash = new Map<string, ActiveVmGrant>()
 const conversationReservations = new Map<string, number>()
 const deferredDestructions = new Set<string>()
 const pendingCreations = new Set<string>()
@@ -201,17 +230,19 @@ export function vmOwnerEmail(convId: string): string | null | undefined {
   return entry ? entry.ownerEmail : undefined
 }
 
-function hashTimelineToken(token: string): string {
+function hashVmToken(token: string): string {
   return new Bun.CryptoHasher('sha256').update(token).digest('hex')
 }
 
-function generateTimelineToken(): string {
+function generateVmToken(): string {
   const bytes = new Uint8Array(24)
   crypto.getRandomValues(bytes)
   return bytes.toBase64({ alphabet: 'base64url', omitPadding: true })
 }
 
-function hasTimelineGrantScope(grant: TimelineGrantSpec | null): grant is TimelineGrantSpec {
+function hasTimelineGrantScope(
+  grant: TimelineGrantSpec | null | undefined
+): grant is TimelineGrantSpec {
   if (!grant) return false
   return (
     (grant.allowedLeaseIds?.size ?? 0) > 0 ||
@@ -220,28 +251,60 @@ function hasTimelineGrantScope(grant: TimelineGrantSpec | null): grant is Timeli
   )
 }
 
-function setEntryTimelineGrant(entry: VmEntry, grant: TimelineGrantSpec | null): void {
-  if (entry.timelineGrantHash !== null) {
-    timelineGrantsByHash.delete(entry.timelineGrantHash)
-    entry.timelineGrantHash = null
+function setEntryVmGrant(entry: VmEntry, grant: VmGrantSpec | null): void {
+  if (entry.vmGrantHash !== null) {
+    vmGrantsByHash.delete(entry.vmGrantHash)
+    entry.vmGrantHash = null
   }
   const workRoot = entry.instance.slotWorkPath ?? entry.instance.workspacePath
-  const tokenPath = join(workRoot, TIMELINE_TOKEN_FILENAME)
-  if (!hasTimelineGrantScope(grant)) {
+  const tokenPath = join(workRoot, VM_TOKEN_FILENAME)
+  const timeline = hasTimelineGrantScope(grant?.timeline) ? grant.timeline : undefined
+  const activity = grant?.activity
+  if (!timeline && !activity) {
     if (existsSync(tokenPath)) rmSync(tokenPath, { force: true })
     return
   }
-  const token = generateTimelineToken()
-  const hash = hashTimelineToken(token)
+  const token = generateVmToken()
+  const hash = hashVmToken(token)
   mkdirSync(workRoot, { recursive: true })
   writeFileSync(tokenPath, `${token}\n`, { mode: 0o600 })
-  timelineGrantsByHash.set(hash, { ...grant, calls: 0 })
-  entry.timelineGrantHash = hash
+  vmGrantsByHash.set(hash, {
+    ...(timeline ? { timeline: { ...timeline, calls: 0 } } : {}),
+    ...(activity ? { activity: { ...activity, notes: 0, tasks: 0 } } : {})
+  })
+  entry.vmGrantHash = hash
 }
 
-export function findTimelineGrant(token: string): ActiveTimelineGrant | null {
+export function extractBearerToken(header: string | undefined): string | null {
+  if (!header) return null
+  const trimmed = header.trim()
+  if (trimmed.toLowerCase() === 'bearer') return ''
+  if (trimmed.slice(0, 7).toLowerCase() !== 'bearer ') return null
+  return trimmed.slice(7).trim()
+}
+
+function findVmGrant(token: string): ActiveVmGrant | null {
   if (!token) return null
-  return timelineGrantsByHash.get(hashTimelineToken(token)) ?? null
+  return vmGrantsByHash.get(hashVmToken(token)) ?? null
+}
+
+export function resolveVmBearerGrant(
+  c: Context
+):
+  | { ok: true; grant: ActiveVmGrant }
+  | { ok: false; status: 401 | 403; code: 'unauthorized' | 'forbidden'; message: string } {
+  const bearer = extractBearerToken(c.req.header('authorization'))
+  if (bearer === null) {
+    return { ok: false, status: 401, code: 'unauthorized', message: 'Authentication required' }
+  }
+  if (PROXY_HEADERS.some((header) => c.req.header(header) !== undefined)) {
+    return { ok: false, status: 403, code: 'forbidden', message: 'Direct internal access required' }
+  }
+  const grant = findVmGrant(bearer)
+  if (!grant) {
+    return { ok: false, status: 401, code: 'unauthorized', message: 'Authentication required' }
+  }
+  return { ok: true, grant }
 }
 
 export function authorizeTimelineGrantCall(
@@ -269,6 +332,41 @@ export function authorizeTimelineGrantCall(
   return { ok: true }
 }
 
+export function authorizeActivityGrantCall(
+  grant: ActiveActivityGrant,
+  type: 'note' | 'tache'
+): { ok: true } | { ok: false; status: 429; code: 'rate_limited'; message: string } {
+  if (type === 'note') {
+    if (grant.notes >= grant.maxNotes) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'rate_limited',
+        message: 'Note limit reached for this session'
+      }
+    }
+    grant.notes++
+    return { ok: true }
+  }
+  if (grant.tasks >= grant.maxTasks) {
+    return {
+      ok: false,
+      status: 429,
+      code: 'rate_limited',
+      message: 'Task limit reached for this session'
+    }
+  }
+  grant.tasks++
+  return { ok: true }
+}
+
+export function vmActivityGrantCounts(convId: string): { notes: number; tasks: number } | null {
+  const entry = registry.get(convId)
+  if (!entry?.vmGrantHash) return null
+  const activity = vmGrantsByHash.get(entry.vmGrantHash)?.activity
+  return activity ? { notes: activity.notes, tasks: activity.tasks } : null
+}
+
 /**
  * Returns the VM entry for `convId`, acquiring a hot pool VM or creating a cold VM if needed.
  * Increments the active-request counter and pauses the inactivity timer so a
@@ -279,7 +377,8 @@ export async function acquireVm(
   configId: string,
   dependencies: AcquireVmDependencies = defaultAcquireVmDependencies,
   ownerEmail: string | null = null,
-  timelineGrant?: TimelineGrantSpec | null
+  vmGrant?: VmGrantSpec | null,
+  knowledgeProfileId?: string
 ): Promise<VmEntry> {
   let entry = registry.get(convId)
 
@@ -299,8 +398,8 @@ export async function acquireVm(
         entry.timer = null
       }
       entry.activeRequests++
-      if (timelineGrant !== undefined) {
-        setEntryTimelineGrant(entry, timelineGrant)
+      if (vmGrant !== undefined) {
+        setEntryVmGrant(entry, vmGrant)
       }
       if (entry.instance.slotWorkPath) {
         const uploadsPath = getConversationUploadsPath(configId, convId)
@@ -320,9 +419,9 @@ export async function acquireVm(
   }
   pendingCreations.add(convId)
   console.log(`[VM_REGISTRY] Creating VM for conv=${convId} config=${configId}`)
-  const knowledgePath = getKnowledgePath(configId)
+  const knowledgePath = getKnowledgePath(knowledgeProfileId ?? configId)
   const workspacePath = getConversationWorkspacePath(configId, convId)
-  const autonomous = promptById(configId)?.access === 'automations'
+  const autonomous = configId === 'mention' || promptById(configId)?.autonomous === true
   const poolSlot = dependencies.takePoolVm()
   let instance: PierreInstance
   try {
@@ -336,7 +435,13 @@ export async function acquireVm(
       )
     } else {
       console.log(`[VM_REGISTRY] Pool empty — creating VM from .smolmachine for conv=${convId}`)
-      instance = await dependencies.createInstance(convId, configId, autonomous)
+      instance = await dependencies.createInstance(
+        convId,
+        configId,
+        autonomous,
+        undefined,
+        knowledgeProfileId ?? configId
+      )
     }
   } catch (error) {
     pendingCreations.delete(convId)
@@ -389,13 +494,13 @@ export async function acquireVm(
     timer: null,
     activeRequests: 1,
     pendingUiRequest: null,
-    timelineGrantHash: null,
+    vmGrantHash: null,
     uploadsSignature: instance.slotWorkPath
       ? uploadsDirSignature(getConversationUploadsPath(configId, convId))
       : ''
   }
-  if (timelineGrant !== undefined) {
-    setEntryTimelineGrant(entry, timelineGrant)
+  if (vmGrant !== undefined) {
+    setEntryVmGrant(entry, vmGrant)
   }
   registry.set(convId, entry)
   readyClient.onClose(() => {
@@ -592,7 +697,7 @@ async function teardownVmEntry(
     entry.timer = null
   }
   cancelPendingUiRequestForEntry(entry)
-  setEntryTimelineGrant(entry, null)
+  setEntryVmGrant(entry, null)
   entry.piClient.dispose()
   try {
     entry.instance.piProcess.kill()

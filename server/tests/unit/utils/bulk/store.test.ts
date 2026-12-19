@@ -192,8 +192,10 @@ describe('bulk store', () => {
       new TextEncoder().encode(
         JSON.stringify({
           phases: ['Non traités', 'Amiable', 'Partis'],
-          caseActions: ['Analyser le dossier'],
-          batchActions: ['Envoyer un RCS de relance'],
+          actions: {
+            dossier: ['Analyser le dossier'],
+            lot: ['Envoyer un RCS de relance']
+          },
           tags: ['+65 ans', 'Redémarrage APL'],
           schedule: repaymentSchedule
         })

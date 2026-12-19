@@ -2,9 +2,12 @@ import { describe, expect, it } from 'bun:test'
 
 import { openDatastore } from '../../../utils/datastore-db'
 import {
+  aboutReady,
   anyChatbotReady,
   defaultChatbotReady,
   deleteInternalChatbot,
+  moduleActions,
+  moduleInstructions,
   readSetupBytes,
   REPAYMENT_DOCUMENT_IDS,
   repaymentGaps,
@@ -24,8 +27,10 @@ withTestDatastore('setup_store', { scope: 'each', init: 'migrate' })
 function repaymentBody(schedule?: object): string {
   return JSON.stringify({
     phases: ['Non traités', 'Partis'],
-    caseActions: ['Analyser'],
-    batchActions: ['Relancer'],
+    actions: {
+      dossier: ['Analyser'],
+      lot: ['Relancer']
+    },
     tags: ['décès'],
     ...(schedule ? { schedule } : {})
   })
@@ -219,6 +224,52 @@ describe('setup store', () => {
     )
   })
 
+  it('validates actions: { dossier, lot? } and exposes moduleActions()', async () => {
+    await expect(
+      writeSetup(
+        'tickets',
+        new TextEncoder().encode(
+          JSON.stringify({
+            buckets: [{ id: 'non_traitees', label: 'Réclamations' }],
+            actions: { dossier: ['Analyser'], extra: [] },
+            tags: ['Urgent']
+          })
+        )
+      )
+    ).rejects.toThrow('clé inconnue')
+
+    await expect(
+      writeSetup(
+        'tickets',
+        new TextEncoder().encode(
+          JSON.stringify({
+            buckets: [{ id: 'non_traitees', label: 'Réclamations' }],
+            actions: { dossier: ['Analyser', 'Analyser'] },
+            tags: ['Urgent']
+          })
+        )
+      )
+    ).rejects.toThrow('en double')
+
+    await writeSetup(
+      'tickets',
+      new TextEncoder().encode(
+        JSON.stringify({
+          buckets: [{ id: 'non_traitees', label: 'Réclamations' }],
+          actions: { dossier: ['Analyser le dossier'] },
+          tags: ['Urgent']
+        })
+      )
+    )
+    await writeSetup('tickets/AGENTS.md', new TextEncoder().encode('Répondre.'))
+    await writeSetup('tickets/letter.docx', new Uint8Array([0x50, 0x4b, 0x03, 0x04]))
+    expect(moduleActions('reclamations')).toEqual({
+      dossier: ['Analyser le dossier'],
+      lot: []
+    })
+    expect(moduleActions('automatisations')).toEqual({ dossier: [], lot: [] })
+  })
+
   it('considers chatbots ready when an internal agent is complete without a public default', async () => {
     expect(anyChatbotReady()).toBe(false)
     expect(defaultChatbotReady()).toBeNull()
@@ -268,6 +319,31 @@ describe('setup store', () => {
 
     await writeSetup('chatbots/default/AGENTS.md', new TextEncoder().encode('réfléchis'))
     expect(defaultChatbotReady()).not.toBeNull()
+  })
+
+  it('treats module AGENTS.md as optional and allows clearing them', async () => {
+    expect(aboutReady()).toEqual({ prompt: '' })
+    await writeSetup(
+      'tickets',
+      new TextEncoder().encode(
+        JSON.stringify({
+          buckets: [{ id: 'non_traitees', label: 'Réclamations' }],
+          actions: { dossier: ['Analyser le dossier'] },
+          tags: ['Urgent']
+        })
+      )
+    )
+    await writeSetup('tickets/letter.docx', new Uint8Array([0x50, 0x4b, 0x03, 0x04]))
+    expect(ticketsReady()).not.toBeNull()
+    expect(moduleInstructions('reclamations')).toBeNull()
+
+    await writeSetup('tickets/AGENTS.md', new TextEncoder().encode('Ton médiéval.'))
+    expect(moduleInstructions('reclamations')).toBe('Ton médiéval.')
+    await writeSetup('tickets/AGENTS.md', new TextEncoder().encode('   '))
+    expect(moduleInstructions('reclamations')).toBeNull()
+
+    await writeSetup('report/AGENTS.md', new TextEncoder().encode('Synthèse direction.'))
+    expect(moduleInstructions('automatisations')).toBe('Synthèse direction.')
   })
 
   it('rasterizes icon.svg into PNG phone icons', async () => {

@@ -218,6 +218,7 @@ export const createPostAnswerController =
           })
 
           try {
+            const timelineGrant = resolveWorkflowTimelineGrant(user, workflowPayload)
             for await (const chunk of deps.stream(
               conv_id,
               skill,
@@ -228,7 +229,7 @@ export const createPostAnswerController =
               undefined,
               {
                 workflowPayload,
-                timelineGrant: resolveWorkflowTimelineGrant(user, workflowPayload),
+                vmGrant: timelineGrant ? { timeline: timelineGrant } : null,
                 onVmAcquired: claimAttachments,
                 usage: { operation: 'workflow', userEmail: user.email }
               }

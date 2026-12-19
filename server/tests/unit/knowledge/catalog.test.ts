@@ -15,6 +15,7 @@ import {
   getKnowledgeCatalogSnapshot,
   insertKnowledgeSource,
   listKnowledgeSources,
+  setKnowledgeProfileSources,
   updateKnowledgeSourceMetadata
 } from '../../../utils/knowledge/knowledge-sources'
 import { datastorePaths } from '../../../utils/paths'
@@ -57,12 +58,9 @@ describe('knowledge catalog', () => {
 
     expect(getKnowledgeCatalogSnapshot().fingerprint).toBe(initialFingerprint)
 
-    const assigned = updateKnowledgeSourceMetadata(
-      source.id,
-      { title: 'Guide', profileIds: ['default'] },
-      new Set(['default'])
-    )
-    expect(assigned?.contentHash).toBe('a'.repeat(64))
+    const assigned = setKnowledgeProfileSources('default', [source.id], new Set(['default']))
+    expect(assigned.changed).toBe(true)
+    expect(listKnowledgeSources()[0]?.contentHash).toBe('a'.repeat(64))
     expect(getKnowledgeCatalogSnapshot().fingerprint).not.toBe(initialFingerprint)
   })
 
@@ -111,19 +109,12 @@ describe('knowledge catalog', () => {
     })
     const profiles = new Set(['default'])
 
-    updateKnowledgeSourceMetadata(
-      first.id,
-      { title: 'Guide CAF', profileIds: ['default'] },
-      profiles
-    )
+    updateKnowledgeSourceMetadata(first.id, { title: 'Guide CAF' }, profiles)
+    updateKnowledgeSourceMetadata(second.id, { title: 'Guide CÀF' }, profiles)
 
-    expect(() =>
-      updateKnowledgeSourceMetadata(
-        second.id,
-        { title: 'Guide CÀF', profileIds: ['default'] },
-        profiles
-      )
-    ).toThrow('Knowledge title already used')
+    expect(() => setKnowledgeProfileSources('default', [first.id, second.id], profiles)).toThrow(
+      'Knowledge title already used'
+    )
   })
 
   it('rejects a reserved Core Data title on an ordinary source', () => {
@@ -139,11 +130,7 @@ describe('knowledge catalog', () => {
     })
 
     expect(() =>
-      updateKnowledgeSourceMetadata(
-        source.id,
-        { title: 'Reclamations', profileIds: ['default'] },
-        new Set(['default'])
-      )
+      updateKnowledgeSourceMetadata(source.id, { title: 'Reclamations' }, new Set(['default']))
     ).toThrow('Reserved Core Data title')
   })
 
@@ -258,18 +245,13 @@ describe('knowledge catalog', () => {
       profileIds: []
     })
     const profiles = new Set(known)
-    updateKnowledgeSourceMetadata(
-      first.id,
-      { title: 'Guide CAF', profileIds: ['about', 'repayment'] },
-      profiles
+    updateKnowledgeSourceMetadata(first.id, { title: 'Guide CAF' }, profiles)
+    setKnowledgeProfileSources('about', [first.id], profiles)
+    setKnowledgeProfileSources('repayment', [first.id], profiles)
+    updateKnowledgeSourceMetadata(second.id, { title: 'Guide CÀF' }, profiles)
+    expect(() => setKnowledgeProfileSources('about', [first.id, second.id], profiles)).toThrow(
+      'Knowledge title already used'
     )
-    expect(() =>
-      updateKnowledgeSourceMetadata(
-        second.id,
-        { title: 'Guide CÀF', profileIds: ['about'] },
-        profiles
-      )
-    ).toThrow('Knowledge title already used')
     expect(() =>
       insertKnowledgeSource(
         {

@@ -1,10 +1,20 @@
+import type { ActivityModule } from '../../shared/activities'
 import { TRACE_MODES } from '../../shared/chat'
 import { validateExternalApplication } from '../../shared/external-application'
+import {
+  EMPTY_MODULE_ACTIONS,
+  type ModuleActions,
+  parseModuleActions
+} from '../../shared/module-actions'
 import { MAX_SCHEDULE_MONTHS } from '../../shared/repayment-case-file'
 import { RECLASSIFY_PHASE, resolveRepaymentPhase } from '../../shared/repayment-phases'
 import reportPrompt from './automations/report-prompt.md' with { type: 'text' }
 import { openDatastore, readDatastore } from './datastore-db'
 import { formatMarkdown } from './format-markdown'
+import aboutPrompt from './prompts/about.md' with { type: 'text' }
+import mentionPrompt from './prompts/mention.md' with { type: 'text' }
+import repaymentPrompt from './prompts/repayment.md' with { type: 'text' }
+import repliesPrompt from './prompts/replies.md' with { type: 'text' }
 import { PROVIDERS_SETUP_ID } from './providers'
 import { MAX_REPAYMENT_TEMPLATE_BYTES, repaymentTemplateIssue } from './repayment-documents'
 import {
@@ -240,13 +250,17 @@ function optionalEmail(root: any, label: string) {
   }
 }
 
+function moduleActionsFrom(raw: unknown, label: string): ModuleActions {
+  try {
+    return parseModuleActions(raw, label)
+  } catch (error) {
+    throw new SetupError(error instanceof Error ? error.message : `${label}.actions invalide.`)
+  }
+}
+
 function parseTickets(root: any): any {
   buckets(root.buckets, ['non_traitees'], 'tickets')
-  const actions = root.actions
-  if (actions == null || typeof actions !== 'object' || Array.isArray(actions)) {
-    throw new SetupError('tickets.actions requis.')
-  }
-  labels((actions as { dossier?: unknown }).dossier, 'tickets.actions.dossier')
+  const actions = moduleActionsFrom(root.actions, 'tickets')
   labels(root.tags, 'tickets.tags')
   if ('prompt' in root) throw new SetupError('prompt système hors du JSON.')
   if ('external_application' in root && root.external_application != null) {
@@ -257,22 +271,17 @@ function parseTickets(root: any): any {
     if (errors.length > 0) throw new SetupError(errors.join('\n'))
   }
   optionalEmail(root, 'tickets')
-  return root
+  return { ...root, actions }
 }
 
 function parseRepayment(root: any): any {
-  onlyKeys(
-    root,
-    ['phases', 'caseActions', 'batchActions', 'tags', 'senderEmail', 'schedule'],
-    'repayment'
-  )
+  onlyKeys(root, ['phases', 'actions', 'tags', 'senderEmail', 'schedule'], 'repayment')
   const phases = uniqueLabels(root.phases, 'repayment.phases')
   if (phases.length < 2) throw new SetupError('repayment.phases requiert au moins deux phases.')
   if (phases.includes(RECLASSIFY_PHASE)) {
     throw new SetupError(`repayment.phases « ${RECLASSIFY_PHASE} » est réservé.`)
   }
-  uniqueLabels(root.caseActions, 'repayment.caseActions')
-  uniqueLabels(root.batchActions, 'repayment.batchActions')
+  const actions = moduleActionsFrom(root.actions, 'repayment')
   uniqueLabels(root.tags, 'repayment.tags')
   if ('senderEmail' in root && root.senderEmail != null && root.senderEmail !== '') {
     if (typeof root.senderEmail !== 'string' || !EMAIL_ADDRESS.test(root.senderEmail.trim())) {
@@ -280,7 +289,7 @@ function parseRepayment(root: any): any {
     }
   }
   parseSchedule(root.schedule)
-  return root
+  return { ...root, actions }
 }
 
 function parseAllowedDays(value: unknown): void {
@@ -373,8 +382,9 @@ function parseGlobal(root: any): { name: string; timezone: string } {
   return { name, timezone }
 }
 
+const MODULE_AGENTS_MD = /^(?:about|tickets|repayment|report)\/AGENTS\.md$/
 const AGENTS_MD =
-  /^(?:about|tickets|repayment)\/AGENTS\.md$|^chatbots\/[a-z0-9][a-z0-9_-]{0,63}\/AGENTS\.md$/
+  /^(?:about|tickets|repayment|report)\/AGENTS\.md$|^chatbots\/[a-z0-9][a-z0-9_-]{0,63}\/AGENTS\.md$/
 
 function agentsText(id: string): string | null {
   const text = readText(id)?.trim()
@@ -442,8 +452,8 @@ export function ticketsReady(): any | null {
   let ready: any | null = null
   if (root) {
     try {
-      parseTickets(root)
-      if (hasRow('tickets/letter.docx') && agentsText('tickets/AGENTS.md')) ready = root
+      const parsed = parseTickets(root)
+      if (hasRow('tickets/letter.docx')) ready = parsed
     } catch {
       ready = null
     }
@@ -475,7 +485,6 @@ export function repaymentGaps(): string[] {
   for (const id of REPAYMENT_DOCUMENT_IDS) {
     if (!hasRow(id)) gaps.push(REPAYMENT_DOCUMENT_LABELS[id])
   }
-  if (!agentsText('repayment/AGENTS.md')) gaps.push('Prompt système')
   cache.repaymentGaps = gaps
   return [...gaps]
 }
@@ -483,9 +492,16 @@ export function repaymentGaps(): string[] {
 export function repaymentReady(): any | null {
   const { cache } = currentCache()
   if (cache.repaymentReady) return cache.repaymentReady.value
-  const ready = repaymentGaps().length === 0 ? jsonText('repayment') : null
+  const root = jsonText('repayment')
+  const ready = repaymentGaps().length === 0 && root ? parseRepayment(root) : null
   cache.repaymentReady = { value: ready }
   return ready
+}
+
+export function moduleActions(module: ActivityModule): ModuleActions {
+  if (module === 'reclamations') return ticketsReady()?.actions ?? EMPTY_MODULE_ACTIONS
+  if (module === 'impayes') return repaymentReady()?.actions ?? EMPTY_MODULE_ACTIONS
+  return EMPTY_MODULE_ACTIONS
 }
 
 export function repaymentMessages() {
@@ -498,12 +514,31 @@ export function repaymentMessages() {
   }
 }
 
-export function aboutReady(): { prompt: string } | null {
-  const prompt = agentsText('about/AGENTS.md')
-  return prompt ? { prompt } : null
+export function aboutReady(): { prompt: string } {
+  return { prompt: agentsText('about/AGENTS.md') ?? '' }
 }
 
-const REPORT_PROMPT = reportPrompt.trim()
+const BUILTIN_PROMPTS = {
+  about: aboutPrompt.trim(),
+  report: reportPrompt.trim(),
+  replies: repliesPrompt.trim(),
+  repayment: repaymentPrompt.trim(),
+  mention: mentionPrompt.trim()
+} as const
+
+export type BuiltinPromptId = keyof typeof BUILTIN_PROMPTS
+
+export function builtinPrompt(id: BuiltinPromptId): string {
+  return BUILTIN_PROMPTS[id]
+}
+
+export function moduleInstructions(module: ActivityModule | 'about'): string | null {
+  if (module === 'reclamations') return agentsText('tickets/AGENTS.md')
+  if (module === 'impayes') return agentsText('repayment/AGENTS.md')
+  if (module === 'about') return agentsText('about/AGENTS.md')
+  if (module === 'automatisations') return agentsText('report/AGENTS.md')
+  return null
+}
 
 export function emailReady(): boolean {
   const html = readText('email/html') ?? ''
@@ -571,10 +606,10 @@ export function anyChatbotReady(): boolean {
 }
 
 export function skillPrompt(id: string): string | null {
-  if (id === 'about') return aboutReady()?.prompt ?? null
-  if (id === 'report') return REPORT_PROMPT
-  if (id === 'replies') return ticketsReady() ? agentsText('tickets/AGENTS.md') : null
-  if (id === 'repayment') return repaymentReady() ? agentsText('repayment/AGENTS.md') : null
+  if (id === 'about') return BUILTIN_PROMPTS.about
+  if (id === 'report') return BUILTIN_PROMPTS.report
+  if (id === 'replies') return ticketsReady() ? BUILTIN_PROMPTS.replies : null
+  if (id === 'repayment') return repaymentReady() ? BUILTIN_PROMPTS.repayment : null
   return null
 }
 
@@ -669,7 +704,13 @@ export async function writeSetup(id: string, content: Uint8Array): Promise<void>
   }
   if (AGENTS_MD.test(id)) {
     const formatted = await formatMarkdown(textOf(content))
-    if (!formatted) throw new SetupError('AGENTS.md vide.')
+    if (!formatted) {
+      if (MODULE_AGENTS_MD.test(id)) {
+        deleteSetupRows([id])
+        return
+      }
+      throw new SetupError('AGENTS.md vide.')
+    }
     writeRow(id, bytesOf(formatted))
     return
   }

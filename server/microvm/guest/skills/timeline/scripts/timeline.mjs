@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 
 const BASE_URL = (process.env.PIERRE_URL || 'http://100.96.0.1:3000').replace(/\/+$/, '')
-const TOKEN_PATH = process.env.PIERRE_TIMELINE_TOKEN_PATH || '/work/.pierre-timeline-token'
+const TOKEN_PATH = process.env.PIERRE_TOKEN_PATH || '/work/.pierre-token'
 const TIMEOUT_MS = 15_000
 const USAGE = 'usage: timeline <bail|reclamation|lot> <id> [--comptes] [--depuis YYYY-MM-DD]'
 

@@ -396,6 +396,7 @@ const copyActivitesTable = (db: Database, options: ProfileActivitesOptions): voi
       `SELECT ${selectNames}
        FROM canonical."activites"
        WHERE "type" != 'brouillon_ia'
+         AND COALESCE("statut", '') != 'signale'
          AND "module" IN (${placeholders})`
     )
     .all(...options.allowedModules)

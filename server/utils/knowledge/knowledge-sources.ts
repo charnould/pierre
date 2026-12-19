@@ -27,7 +27,7 @@ import { stringifyStoredSourceDocument } from './stored'
 
 export class KnowledgeSourceError extends Error {
   constructor(
-    readonly status: 400 | 409,
+    readonly status: 400 | 404 | 409,
     readonly code: string,
     message: string
   ) {
@@ -212,7 +212,7 @@ export const deleteKnowledgeSourceInDb = (db: Database, id: string): KnowledgeSo
 
 export const updateKnowledgeSourceMetadata = (
   id: string,
-  patch: { title: string; profileIds: string[]; headerRow?: number },
+  patch: { title: string; headerRow?: number },
   validProfileIds: ReadonlySet<string>,
   expectedUpdatedAt?: string
 ): KnowledgeSource | null =>
@@ -277,14 +277,6 @@ export const updateKnowledgeSourceMetadata = (
           }
         }
 
-        if (current.fileType === 'xlsx' && nextHeaderRow === null && patch.profileIds.length > 0) {
-          throw new KnowledgeSourceError(
-            400,
-            'sheet_not_configured',
-            'Choisissez la ligne d’en-tête avant d’affecter cet onglet.'
-          )
-        }
-
         const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...currentDoc } = current
         const updated = writeSourceDocument(
           db,
@@ -293,8 +285,7 @@ export const updateKnowledgeSourceMetadata = (
             ...currentDoc,
             title: patch.title,
             headerRow: nextHeaderRow,
-            headerHash: nextHeaderHash,
-            profileIds: patch.profileIds
+            headerHash: nextHeaderHash
           }),
           current.createdAt
         )
@@ -303,6 +294,75 @@ export const updateKnowledgeSourceMetadata = (
       })
       .immediate()
   )
+
+export const setKnowledgeProfileSources = (
+  profileId: string,
+  sourceIds: readonly string[],
+  validProfileIds: ReadonlySet<string>
+): { profileId: string; sourceIds: string[]; changed: boolean } => {
+  if (!validProfileIds.has(profileId)) {
+    throw new KnowledgeSourceError(404, 'profile_not_found', 'Profil introuvable.')
+  }
+  const requested = [...new Set(sourceIds)]
+  const requestedSet = new Set(requested)
+
+  return withKnowledgeDb((db) =>
+    db
+      .transaction(() => {
+        const all = listKnowledgeSourcesInDb(db)
+        const byId = new Map(all.map((source) => [source.id, source]))
+        for (const sourceId of requested) {
+          if (!byId.has(sourceId)) {
+            throw new KnowledgeSourceError(404, 'source_not_found', 'Source introuvable.')
+          }
+        }
+
+        let changed = false
+        for (const source of all) {
+          const shouldHave = requestedSet.has(source.id)
+          const has = source.profileIds.includes(profileId)
+          if (shouldHave) {
+            if (
+              profileId === 'default' &&
+              coreDataContractForFilename(source.originalName) !== null
+            ) {
+              throw new KnowledgeSourceError(
+                400,
+                'core_data_public_forbidden',
+                'Les tables Core Data HLM ne peuvent pas être affectées à l’agent public.'
+              )
+            }
+            if (source.fileType === 'xlsx' && source.headerRow === null) {
+              throw new KnowledgeSourceError(
+                400,
+                'sheet_not_configured',
+                'Choisissez la ligne d’en-tête avant d’affecter cet onglet.'
+              )
+            }
+          }
+          if (shouldHave === has) continue
+          const nextProfileIds = shouldHave
+            ? [...source.profileIds, profileId]
+            : source.profileIds.filter((id) => id !== profileId)
+          const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...currentDoc } = source
+          writeSourceDocument(
+            db,
+            source.id,
+            KnowledgeSourceDocumentSchema.parse({
+              ...currentDoc,
+              profileIds: nextProfileIds
+            }),
+            source.createdAt
+          )
+          changed = true
+        }
+
+        if (changed) assertKnowledgeCatalogValidInDb(db, validProfileIds)
+        return { profileId, sourceIds: requested, changed }
+      })
+      .immediate()
+  )
+}
 
 export const deleteKnowledgeSource = (id: string): KnowledgeSource | null =>
   withKnowledgeDb((db) =>

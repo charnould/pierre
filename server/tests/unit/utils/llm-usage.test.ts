@@ -63,6 +63,6 @@ describe('usage projections', () => {
   it('keeps a real zero when the selected period has no treatment', () => {
     const summary = summarizeUsage(now, zone, '7d', [])
     expect(summary.monthTokens).toBe(0)
-    expect(summary.byOperation.map((item) => item.tokens)).toEqual([0, 0, 0])
+    expect(summary.byOperation.map((item) => item.tokens)).toEqual([0, 0, 0, 0])
   })
 })

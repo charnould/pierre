@@ -595,10 +595,11 @@ export async function createPierreInstance(
   convId: string,
   configId: string,
   autonomous = false,
-  deps: ColdInstanceDeps = defaultColdInstanceDeps
+  deps: ColdInstanceDeps = defaultColdInstanceDeps,
+  knowledgeProfileId = configId
 ): Promise<PierreInstance> {
   const name = convId
-  const knowledgePath = getKnowledgePath(configId)
+  const knowledgePath = getKnowledgePath(knowledgeProfileId)
   const workspacePath = getConversationWorkspacePath(configId, convId)
   const { cpus, memoryMiB } = vmResources()
   mkdirSync(workspacePath, { recursive: true })

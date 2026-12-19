@@ -85,7 +85,7 @@ CREATE INDEX idx_conversations_updated_at ON conversations (updated_at DESC);
 CREATE TABLE llm_runs (
   id TEXT PRIMARY KEY NOT NULL,
   started_at TEXT NOT NULL,
-  operation TEXT NOT NULL CHECK (operation IN ('chat', 'workflow', 'automation')),
+  operation TEXT NOT NULL CHECK (operation IN ('chat', 'workflow', 'automation', 'mention')),
   status TEXT NOT NULL CHECK (status IN ('success', 'error', 'aborted', 'timeout')),
   duration_ms INTEGER NOT NULL,
   tokens_total INTEGER,

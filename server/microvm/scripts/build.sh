@@ -332,7 +332,8 @@ printf '%s\n' \"\$RPC_SMOKE\" | jq -s -e '
   and any(.[]; .type == \"response\" and .command == \"get_session_stats\" and .success == true)
   and any(.[]; .type == \"response\" and .command == \"get_commands\" and .success == true
     and any(.data.commands[]; .name == \"skill:carl\" and .source == \"skill\")
-    and any(.data.commands[]; .name == \"skill:timeline\" and .source == \"skill\"))
+    and any(.data.commands[]; .name == \"skill:timeline\" and .source == \"skill\")
+    and any(.data.commands[]; .name == \"skill:activite\" and .source == \"skill\"))
   and all(.[]; .type != \"extension_error\")
 ' >/dev/null
 test -n \"\$(ls -A /opt/pierre/.node-cache)\"
@@ -341,6 +342,8 @@ test -x /usr/local/bin/carl
 test -r /opt/pierre/skills/carl/SKILL.md
 test -x /usr/local/bin/timeline
 test -r /opt/pierre/skills/timeline/SKILL.md
+test -x /usr/local/bin/activite
+test -r /opt/pierre/skills/activite/SKILL.md
 test \"\$(tesseract --list-langs 2>/dev/null | grep -cx fra)\" = 1
 find / -xdev -type c -delete 2>/dev/null || true
 apt-get purge -y -qq xz-utils
@@ -382,11 +385,13 @@ fd --version
 test -x /usr/local/bin/document-extract
 test -x /usr/local/bin/carl
 test -x /usr/local/bin/timeline
+test -x /usr/local/bin/activite
 test -f /opt/pierre/extensions/ask-user.js
 test -f /opt/pierre/extensions/hot-runtime.js
 test -n \"\$(ls -A /opt/pierre/.node-cache)\"
 test -r /opt/pierre/skills/carl/SKILL.md
 test -r /opt/pierre/skills/timeline/SKILL.md
+test -r /opt/pierre/skills/activite/SKILL.md
 test -r /opt/pierre/PI_SYSTEM_APPEND.md
 test \"\$(jq -r .cacheWarming /root/.pi/agent/settings.json)\" = streaming
 test -r /knowledge/marker.txt

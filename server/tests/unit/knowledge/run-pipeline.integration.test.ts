@@ -8,7 +8,11 @@ import * as XLSX from 'xlsx'
 import { FIELDS } from '../../../utils/carl'
 import { create_intake, publish_intake } from '../../../utils/intakes/store'
 import { importKnowledgeFiles } from '../../../utils/knowledge/import-files'
-import { updateKnowledgeSourceMetadata } from '../../../utils/knowledge/knowledge-sources'
+import {
+  getKnowledgeCatalogSnapshot,
+  setKnowledgeProfileSources,
+  updateKnowledgeSourceMetadata
+} from '../../../utils/knowledge/knowledge-sources'
 import { runKnowledgePipeline } from '../../../utils/knowledge/run-pipeline'
 import { datastorePaths } from '../../../utils/paths'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
@@ -52,7 +56,12 @@ const uploadCoreZip = async (
   for (const { source } of imported.sources) {
     const profileIds = assignments[source.title]
     if (profileIds) {
-      updateKnowledgeSourceMetadata(source.id, { title: source.title, profileIds }, PROFILES)
+      for (const profileId of profileIds) {
+        const current = getKnowledgeCatalogSnapshot()
+          .sources.filter((item) => item.profileIds.includes(profileId))
+          .map((item) => item.id)
+        setKnowledgeProfileSources(profileId, [...new Set([...current, source.id])], PROFILES)
+      }
     }
   }
   return imported.sources
@@ -64,16 +73,19 @@ const uploadAnnex = async (
   entry: { profileIds?: string[]; title?: string } = {}
 ) => {
   const imported = await importKnowledgeFiles([new File([body], filename)])
-  const source = imported.sources[0]!.source
-  if (!entry.profileIds && !entry.title) return source
-  return updateKnowledgeSourceMetadata(
-    source.id,
-    {
-      title: entry.title ?? source.title,
-      profileIds: entry.profileIds ?? source.profileIds
-    },
-    PROFILES
-  )!
+  let source = imported.sources[0]!.source
+  if (entry.title && entry.title !== source.title) {
+    source = updateKnowledgeSourceMetadata(source.id, { title: entry.title }, PROFILES)!
+  }
+  if (entry.profileIds) {
+    for (const profileId of entry.profileIds) {
+      const current = getKnowledgeCatalogSnapshot()
+        .sources.filter((item) => item.profileIds.includes(profileId))
+        .map((item) => item.id)
+      setKnowledgeProfileSources(profileId, [...new Set([...current, source.id])], PROFILES)
+    }
+  }
+  return source
 }
 
 const paths = withTestDatastore('pipeline', {
@@ -117,7 +129,7 @@ describe('knowledge pipeline', () => {
           'id_candidature,id_lot,numero_demande_sne,proposition_emise_le\n' +
           'CAND-1,LOT-1,0012345,2026-01-01\n'
       },
-      { baux: [TEST_PROFILE], candidatures: [TEST_PROFILE] }
+      { baux: ['about'], candidatures: ['about'] }
     )
 
     await runKnowledgePipeline(Bun.randomUUIDv7())
@@ -149,7 +161,9 @@ describe('knowledge pipeline', () => {
     ).toBe(0)
     datastore.close()
 
-    const knowledge = new Database(knowledgeDatabase(), { readonly: true })
+    const knowledge = new Database(`${datastorePaths().knowledge}/about/db.sqlite`, {
+      readonly: true
+    })
     const bauxCols = knowledge
       .query<{ name: string }, []>('PRAGMA table_info("baux")')
       .all()
@@ -247,13 +261,9 @@ describe('knowledge pipeline', () => {
 
   it('rejects assignments to profiles that no longer exist', async () => {
     const source = await uploadAnnex('Retired.md', '# Retiré')
-    expect(() =>
-      updateKnowledgeSourceMetadata(
-        source.id,
-        { title: source.title, profileIds: ['retired-profile'] },
-        PROFILES
-      )
-    ).toThrow('Unknown knowledge profile: retired-profile')
+    expect(() => setKnowledgeProfileSources('retired-profile', [source.id], PROFILES)).toThrow(
+      'Profil introuvable.'
+    )
   })
 
   it('keeps the live database when canonical content disappears', async () => {
@@ -296,12 +306,14 @@ describe('knowledge pipeline', () => {
         'core.reclamations.csv':
           'id_reclamation,date_heure_creation,message_initial\nreq-1,2026-12-01T08:00:00,fuite\n'
       },
-      { reclamations: [TEST_PROFILE] }
+      { reclamations: ['replies'] }
     )
 
     await runKnowledgePipeline(Bun.randomUUIDv7())
 
-    const knowledge = new Database(knowledgeDatabase(), { readonly: true })
+    const knowledge = new Database(`${datastorePaths().knowledge}/replies/db.sqlite`, {
+      readonly: true
+    })
     const columns = knowledge
       .query<{ name: string }, []>('PRAGMA table_info("reclamations")')
       .all()
@@ -352,16 +364,13 @@ describe('knowledge pipeline', () => {
     const contactsSource = imported.sources.find(
       (item) => item.source.sheetName === 'Contacts'
     )!.source
-    updateKnowledgeSourceMetadata(
-      patSource.id,
-      { title: 'Inventaire', headerRow: 2, profileIds: [TEST_PROFILE] },
-      PROFILES
-    )
+    updateKnowledgeSourceMetadata(patSource.id, { title: 'Inventaire', headerRow: 2 }, PROFILES)
     updateKnowledgeSourceMetadata(
       contactsSource.id,
-      { title: 'Contacts agences', headerRow: 1, profileIds: [TEST_PROFILE] },
+      { title: 'Contacts agences', headerRow: 1 },
       PROFILES
     )
+    setKnowledgeProfileSources(TEST_PROFILE, [patSource.id, contactsSource.id], PROFILES)
 
     await runKnowledgePipeline(Bun.randomUUIDv7())
 

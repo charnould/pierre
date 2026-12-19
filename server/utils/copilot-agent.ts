@@ -15,6 +15,7 @@ import { Database } from 'bun:sqlite'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
+import type { ActivityModule } from '../../shared/activities'
 import {
   type AiStreamEvent,
   type AiStreamMessage,
@@ -37,7 +38,7 @@ import { readOttoCoreMeta } from './knowledge/knowledge-sources'
 import { neutralError, parseSessionCounters, recordLlmRun, type SessionCounters } from './llm-runs'
 import { datastorePaths } from './paths'
 import { readAi } from './providers'
-import { skillPrompt, timezone } from './setup-store'
+import { builtinPrompt, type BuiltinPromptId, moduleInstructions, timezone } from './setup-store'
 import { getConversationWorkspacePath } from './smolvm'
 import { today_is } from './today-is'
 import {
@@ -46,7 +47,7 @@ import {
   hasVm,
   registerPendingUiRequest,
   releaseVm,
-  type TimelineGrantSpec
+  type VmGrantSpec
 } from './vm-registry'
 import { injectWorkflowPayload, type WorkflowPayload } from './workflow-payload'
 
@@ -168,20 +169,33 @@ export function formatSessionBlock(
   return `<session>Current date and time (${timezone()}): ${today_is(now)}</session>.`
 }
 
+function resolveDefaultModuleInstructions(configId: string): string | null {
+  if (configId === 'replies') return moduleInstructions('reclamations')
+  if (configId === 'repayment') return moduleInstructions('impayes')
+  if (configId === 'about') return moduleInstructions('about')
+  if (configId === 'report') return moduleInstructions('automatisations')
+  return null
+}
+
 export async function buildConversationAgentsFile(
   convId: string,
   configId: string,
   workflowPayload?: WorkflowPayload,
-  automationPrompt?: string
+  automationPrompt?: string,
+  options?: {
+    knowledgeProfileId?: string
+    moduleInstructions?: string | null
+  }
 ): Promise<void> {
-  const knowledgePath = knowledgePathOnHost(configId)
+  const knowledgePath = knowledgePathOnHost(options?.knowledgeProfileId ?? configId)
   const workspacePath = getConversationWorkspacePath(configId, convId)
   const dbPath = join(knowledgePath, 'db.sqlite')
 
   const parts: string[] = [formatSessionBlock(dbPath)]
 
+  const isBuiltin = configId === 'mention' || isPromptId(configId)
   let raw = (
-    isPromptId(configId) ? (skillPrompt(configId) ?? '') : chatbotInstructions(configId)
+    isBuiltin ? builtinPrompt(configId as BuiltinPromptId) : chatbotInstructions(configId)
   ).trim()
 
   if (raw) {
@@ -201,6 +215,14 @@ export async function buildConversationAgentsFile(
     raw = insertAutomationPrompt(raw, automationPrompt)
 
     if (raw) parts.push(raw)
+  }
+
+  const extraInstructions =
+    options?.moduleInstructions !== undefined
+      ? options.moduleInstructions
+      : resolveDefaultModuleInstructions(configId)
+  if (extraInstructions?.trim()) {
+    parts.push(`## Consignes métier du bailleur\n\n${extraInstructions.trim()}`)
   }
 
   if (configId === 'report') {
@@ -437,12 +459,15 @@ export async function* streamCopilot(
   options?: {
     workflowPayload?: WorkflowPayload
     automationPrompt?: string
-    timelineGrant?: TimelineGrantSpec | null
+    knowledgeProfileId?: string
+    moduleInstructions?: string | null
+    vmGrant?: VmGrantSpec | null
     onVmAcquired?: () => void
     usage?: {
       operation: LlmOperation
       userEmail?: string | null
       automationId?: string | null
+      module?: ActivityModule | null
     }
   }
 ): AsyncGenerator<CopilotChunk> {
@@ -507,7 +532,15 @@ export async function* streamCopilot(
         convId,
         configId,
         options?.workflowPayload,
-        options?.automationPrompt
+        options?.automationPrompt,
+        {
+          ...(options?.knowledgeProfileId !== undefined
+            ? { knowledgeProfileId: options.knowledgeProfileId }
+            : {}),
+          ...(options?.moduleInstructions !== undefined
+            ? { moduleInstructions: options.moduleInstructions }
+            : {})
+        }
       )
     }
     if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError')
@@ -516,7 +549,8 @@ export async function* streamCopilot(
       configId,
       undefined,
       options?.usage?.userEmail ?? null,
-      options?.timelineGrant
+      options?.vmGrant,
+      options?.knowledgeProfileId
     )
     const client = acquired.piClient
     piClient = client
@@ -937,6 +971,7 @@ export async function* streamCopilot(
           configId,
           userEmail: options.usage.userEmail ?? null,
           automationId: options.usage.automationId ?? null,
+          ...(options.usage.module !== undefined ? { module: options.usage.module } : {}),
           provider,
           model,
           responseModels: [...responseModels],

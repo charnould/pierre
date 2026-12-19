@@ -6,7 +6,11 @@ import { authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { activityModulesForUser, userCanAccessModule } from '../utils/authorize-role'
 import { readDatastore } from '../utils/datastore-db'
 import { getTimeline, resolveLeaseIdForClient } from '../utils/timeline'
-import { authorizeTimelineGrantCall, findTimelineGrant } from '../utils/vm-registry'
+import {
+  authorizeTimelineGrantCall,
+  extractBearerToken,
+  resolveVmBearerGrant
+} from '../utils/vm-registry'
 
 const MAX_ID_LENGTH = 256
 const ANCHOR_PARAMS = [
@@ -23,7 +27,6 @@ const ALLOWED_DESKTOP_QUERY_PARAMS = new Set([
   'comptes',
   'depuis'
 ])
-const PROXY_HEADERS = ['x-forwarded-for', 'forwarded', 'x-real-ip', 'via'] as const
 
 export type ParsedTimelineQuery =
   | { ok: true; anchor: TimelineAnchor; comptes?: '0' | '1'; depuis?: string }
@@ -170,31 +173,23 @@ const parseDesktopTimelineQuery = (searchParams: URLSearchParams): ParsedDesktop
   }
 }
 
-function extractBearerToken(header: string | undefined): string | null {
-  if (!header) return null
-  const trimmed = header.trim()
-  if (trimmed.toLowerCase() === 'bearer') return ''
-  if (trimmed.slice(0, 7).toLowerCase() !== 'bearer ') return null
-  return trimmed.slice(7).trim()
-}
-
 export const timeline = new Hono<AuthEnv>()
 
 timeline.get(
   '/',
   async (c, next) => {
-    const bearer = extractBearerToken(c.req.header('authorization'))
-    if (bearer === null) return authenticate(c, next)
+    if (extractBearerToken(c.req.header('authorization')) === null) return authenticate(c, next)
 
-    if (PROXY_HEADERS.some((header) => c.req.header(header) !== undefined)) {
+    const resolved = resolveVmBearerGrant(c)
+    if (!resolved.ok) {
+      return c.json({ error: { code: resolved.code, message: resolved.message } }, resolved.status)
+    }
+    const grant = resolved.grant.timeline
+    if (!grant) {
       return c.json(
-        { error: { code: 'forbidden', message: 'Direct internal access required' } },
+        { error: { code: 'forbidden', message: 'Timeline access not authorized' } },
         403
       )
-    }
-    const grant = findTimelineGrant(bearer)
-    if (!grant) {
-      return c.json({ error: { code: 'unauthorized', message: 'Authentication required' } }, 401)
     }
     const parsed = parseTimelineQuery(new URL(c.req.url).searchParams)
     if (!parsed.ok) {

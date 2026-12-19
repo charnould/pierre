@@ -120,6 +120,26 @@ export const CreateActivityInput = z.discriminatedUnion('type', [
 
 export type CreateActivityInput = z.infer<typeof CreateActivityInput>
 
+export const VmCreateActivityInput = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('note'),
+      content: nonEmptyText
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('tache'),
+      subject: nonEmptyText,
+      dueOn: civilDate,
+      assignees: z.array(nonEmptyText).min(1).optional(),
+      content: z.string().nullable().optional()
+    })
+    .strict()
+])
+
+export type VmCreateActivityInput = z.infer<typeof VmCreateActivityInput>
+
 export const ActivityPatchInput = z.discriminatedUnion('operation', [
   z
     .object({
@@ -203,6 +223,17 @@ export const ActivityPatchInput = z.discriminatedUnion('operation', [
       operation: z.literal('setBoostRead'),
       reactor: actorHandle,
       read: z.boolean()
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('reportAiNote'),
+      reason: z.string().trim().max(500).optional()
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('unreportAiNote')
     })
     .strict()
 ])

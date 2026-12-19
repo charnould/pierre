@@ -55,6 +55,7 @@ export const create_task_activity = (
     recipients?: string[]
     createdAt: string
     idempotencyKey?: string | null
+    conversationId?: string
   }
 ): TaskActivity => {
   const status = input.status ?? 'ouvert'
@@ -72,6 +73,10 @@ export const create_task_activity = (
     input.recipients ?? [],
     assignees
   )
+  const technique = {
+    ...(Object.keys(interactions).length > 0 ? { interactions } : {}),
+    ...(input.conversationId ? { id_conversation: input.conversationId } : {})
+  }
   const row = insert_activite_row(db, {
     module: input.module,
     type: 'tache',
@@ -88,7 +93,7 @@ export const create_task_activity = (
       ...(status === 'termine' && result ? { resultat: result } : {})
     },
     cle_idempotence: input.idempotencyKey ?? null,
-    technique: Object.keys(interactions).length > 0 ? { interactions } : undefined
+    technique: Object.keys(technique).length > 0 ? technique : undefined
   })
   return row_to_activity(row) as TaskActivity
 }

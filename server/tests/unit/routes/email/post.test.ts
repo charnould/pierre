@@ -132,8 +132,7 @@ const paths = withTestDatastore('email_post', {
       'repayment',
       text({
         phases: ['Non traités', 'Amiable', 'Partis'],
-        caseActions: ['Analyser'],
-        batchActions: ['Relancer'],
+        actions: { dossier: ['Analyser'], lot: ['Relancer'] },
         tags: ['décès'],
         senderEmail: 'loyer@dribble.football',
         schedule: repaymentSchedule
@@ -149,8 +148,7 @@ describe('email transactionnel', () => {
       new TextEncoder().encode(
         JSON.stringify({
           phases: ['Non traités', 'Amiable', 'Partis'],
-          caseActions: ['Analyser'],
-          batchActions: ['Relancer'],
+          actions: { dossier: ['Analyser'], lot: ['Relancer'] },
           tags: ['décès'],
           schedule: repaymentSchedule
         })
