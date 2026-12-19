@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { join } from 'node:path'
 
 import { Hono } from 'hono'
 
+import { formatMasterKeyFile, generateMasterKeyEntry } from '../../../../../shared/crypto'
 import { createApp } from '../../../../app'
 import { allowedLlmUrl, getProviders, putProviders } from '../../../../routes/admin/providers'
 import { getAdminSetup, getSetupFile } from '../../../../routes/setup/admin'
 import type { User } from '../../../../utils/_schema'
 import { authorizeAdministrator } from '../../../../utils/authorize-role'
 import { openDatastore } from '../../../../utils/datastore-db'
+import { initMasterKey, resetMasterKey } from '../../../../utils/master-key'
+import { datastorePaths } from '../../../../utils/paths'
 import {
   emptyProviders,
   loadProviders,
@@ -208,7 +212,7 @@ describe('prestataires', () => {
     })
   })
 
-  it('chiffre toute la ligne en un seul bloc et refuse un autre AUTH_SECRET', async () => {
+  it('chiffre toute la ligne en v2+AAD et refuse une autre clé maître', async () => {
     await writeProviders({
       ...emptyProviders(),
       llmType: 'openai',
@@ -223,7 +227,7 @@ describe('prestataires', () => {
     })
     expect(readProviders().emailDomain).toBe('example.org')
     const stored = storedProviders()
-    expect(stored.startsWith('v1.')).toBe(true)
+    expect(stored.startsWith('v2.k1.')).toBe(true)
     expect(stored).not.toContain('sk-sealed')
     expect(stored).not.toContain('maileva-password')
     expect(stored).not.toContain('openai')
@@ -236,14 +240,24 @@ describe('prestataires', () => {
       mailevaPassword: 'maileva-password',
       mailevaTotpSecret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
     })
-    const previous = Bun.env['AUTH_SECRET']
-    Bun.env['AUTH_SECRET'] = 'b'.repeat(64)
+    const keyPath = join(datastorePaths().root, 'pierre.key')
+    const originalKey = await Bun.file(keyPath).text()
     try {
+      // Different key material under the same kid fails GCM authentication
+      await Bun.write(keyPath, formatMasterKeyFile([generateMasterKeyEntry('k1')]))
+      resetMasterKey()
+      await initMasterKey()
       await expect(loadProviders()).rejects.toThrow('Prestataires illisibles.')
-      Bun.env['AUTH_SECRET'] = 'short'
-      await expect(loadProviders()).rejects.toThrow('AUTH_SECRET must contain at least 32')
+
+      // Missing kid names the missing kid explicitly
+      await Bun.write(keyPath, formatMasterKeyFile([generateMasterKeyEntry('k2')]))
+      resetMasterKey()
+      await initMasterKey()
+      await expect(loadProviders()).rejects.toThrow('Clé maître « k1 » absente de pierre.key.')
     } finally {
-      Bun.env['AUTH_SECRET'] = previous
+      await Bun.write(keyPath, originalKey)
+      resetMasterKey()
+      await initMasterKey()
     }
     expect(readSetupBytes(PROVIDERS_SETUP_ID)).toBeNull()
     expect(setupFileContentType('toString')).toBeNull()

@@ -92,7 +92,6 @@ const PRODUCT_CHANNEL = {
 
 const products = ['courrier', 'lrar', 'ere', 'lre'] as const satisfies readonly MailevaProduct[]
 
-Bun.env['AUTH_SECRET'] = 'pierre-maileva-live-test-secret-32'
 const root = join(tmpdir(), `pierre-maileva-${crypto.randomUUID()}`)
 setDatastoreRoot(root)
 let failed = false

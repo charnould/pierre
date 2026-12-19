@@ -1,6 +1,7 @@
 import { type Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
+import { constantTimeStringEqual } from '../../shared/crypto'
 import { INTAKE_DEFAULT_SESSION_MINUTES } from '../../shared/intakes'
 import { clientAddress } from '../utils/client-address'
 import { IntakesError } from '../utils/intakes/errors'
@@ -10,7 +11,7 @@ import {
   checkIntakeSubmitLimit,
   recordIntakePasswordFailure
 } from '../utils/intakes/rate-limit'
-import { createIntakeSessionCookie, verifyIntakeSessionCookie } from '../utils/intakes/session'
+import { hasValidIntakeSessionCookie, setIntakeSessionCookie } from '../utils/intakes/session'
 import {
   get_active_intake_by_token,
   get_active_intake_logo_by_token,
@@ -18,6 +19,7 @@ import {
 } from '../utils/intakes/store'
 import { record_intake_submission } from '../utils/intakes/submissions'
 import { validateIntakeSubmission } from '../utils/intakes/submit'
+import { ensureMasterKey } from '../utils/master-key'
 import { name } from '../utils/setup-store'
 import { speechReady } from '../utils/speech-runtime'
 import { emptyPage } from '../views/empty'
@@ -28,17 +30,25 @@ import { speechBodyLimit, transcribeSpeechRequest } from './speech'
 const SUBMIT_BODY_LIMIT = 26 * 1024 * 1024
 const UNLOCK_BODY_LIMIT = 16 * 1024
 
-function setSlidingSessionCookie(c: Context, token: string, intake: PublicIntake): void {
+async function setSlidingSessionCookie(
+  c: Context,
+  token: string,
+  intake: PublicIntake
+): Promise<void> {
   const { passwords, sessionMinutes } = intake.config.access
   if (passwords.length === 0) return
-  c.header(
-    'set-cookie',
-    createIntakeSessionCookie(token, passwords, sessionMinutes ?? INTAKE_DEFAULT_SESSION_MINUTES)
-  )
+  await ensureMasterKey()
+  setIntakeSessionCookie(c, token, passwords, sessionMinutes ?? INTAKE_DEFAULT_SESSION_MINUTES)
 }
 
-function hasValidSessionCookie(c: Context, token: string, intake: PublicIntake): boolean {
-  return verifyIntakeSessionCookie(c.req.header('cookie'), token, intake.config.access.passwords)
+async function hasValidSessionCookie(
+  c: Context,
+  token: string,
+  intake: PublicIntake
+): Promise<boolean> {
+  if (intake.config.access.passwords.length === 0) return false
+  await ensureMasterKey()
+  return hasValidIntakeSessionCookie(c, token, intake.config.access.passwords)
 }
 
 function sessionExpiredResponse(c: Context, message: string): Response {
@@ -69,7 +79,7 @@ function verifyPublicPassword(
     )
   }
 
-  if (!passwords.includes(candidate)) {
+  if (!passwords.some((expected) => constantTimeStringEqual(candidate, expected))) {
     recordIntakePasswordFailure(address, token)
     return c.json(
       {
@@ -94,7 +104,7 @@ publicIntake.use('*', async (c, next) => {
   await next()
 })
 
-publicIntake.get('/:token', (c) => {
+publicIntake.get('/:token', async (c) => {
   const token = c.req.param('token')
   const intake = get_active_intake_by_token(token)
   if (!intake) {
@@ -102,9 +112,9 @@ publicIntake.get('/:token', (c) => {
   }
 
   const protectedByPassword = intake.config.access.passwords.length > 0
-  const locked = protectedByPassword && !hasValidSessionCookie(c, token, intake)
+  const locked = protectedByPassword && !(await hasValidSessionCookie(c, token, intake))
   if (!locked) {
-    setSlidingSessionCookie(c, token, intake)
+    await setSlidingSessionCookie(c, token, intake)
   }
 
   return c.html(
@@ -159,7 +169,7 @@ publicIntake.post(
     const denied = verifyPublicPassword(c, clientAddress(c.req.raw), token, intake, password)
     if (denied) return denied
 
-    setSlidingSessionCookie(c, token, intake)
+    await setSlidingSessionCookie(c, token, intake)
     const actionUrl = `/repondre/${encodeURIComponent(token)}`
     return c.json({
       data: {
@@ -219,7 +229,7 @@ publicIntake.post(
     }
 
     if (intake.config.access.passwords.length > 0) {
-      if (!hasValidSessionCookie(c, token, intake)) {
+      if (!(await hasValidSessionCookie(c, token, intake))) {
         const rawPassword = formData.get('_password')
         const password = typeof rawPassword === 'string' ? rawPassword : ''
         if (password === '') {
@@ -231,7 +241,7 @@ publicIntake.post(
         const denied = verifyPublicPassword(c, address, token, intake, password)
         if (denied) return denied
       }
-      setSlidingSessionCookie(c, token, intake)
+      await setSlidingSessionCookie(c, token, intake)
     }
 
     const validated = await validateIntakeSubmission(intake, formData)
@@ -272,7 +282,7 @@ publicIntake.post('/:token/speech', speechBodyLimit, async (c) => {
   }
 
   const protectedByPassword = intake.config.access.passwords.length > 0
-  if (protectedByPassword && !hasValidSessionCookie(c, token, intake)) {
+  if (protectedByPassword && !(await hasValidSessionCookie(c, token, intake))) {
     return sessionExpiredResponse(
       c,
       'Votre session a expiré. Saisissez le mot de passe pour continuer.'
@@ -289,7 +299,7 @@ publicIntake.post('/:token/speech', speechBodyLimit, async (c) => {
   }
 
   if (protectedByPassword) {
-    setSlidingSessionCookie(c, token, intake)
+    await setSlidingSessionCookie(c, token, intake)
   }
 
   return transcribeSpeechRequest(c)

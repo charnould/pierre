@@ -1,4 +1,6 @@
+import { openAesGcm, sealAesGcm } from '../../shared/crypto'
 import { openDatastore } from './datastore-db'
+import { ensureMasterKey } from './master-key'
 import { datastorePaths } from './paths'
 
 export type LlmType = 'anthropic' | 'openai' | 'openai-compatible'
@@ -58,6 +60,7 @@ export function emptyProviders(): Providers {
 }
 
 export const PROVIDERS_SETUP_ID = 'providers'
+const PROVIDERS_AAD_PREFIX = 'settings:providers:v2'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -117,58 +120,30 @@ function parseProviders(parsed: Record<string, unknown>): Providers {
   }
 }
 
-async function providersKey(): Promise<CryptoKey> {
-  const secret = Bun.env['AUTH_SECRET']
-  if (!secret || secret.length < 32) {
-    throw new Error('AUTH_SECRET must contain at least 32 characters')
-  }
-  const base = await crypto.subtle.importKey('raw', encoder.encode(secret), 'HKDF', false, [
-    'deriveKey'
-  ])
-  return crypto.subtle.deriveKey(
-    {
-      name: 'HKDF',
-      hash: 'SHA-256',
-      salt: encoder.encode('pierre-providers-v1'),
-      info: encoder.encode('providers')
-    },
-    base,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt']
-  )
-}
-
 async function sealProviders(providers: Providers): Promise<string> {
-  const iv = crypto.getRandomValues(new Uint8Array(12))
-  const encrypted = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
-    await providersKey(),
-    encoder.encode(JSON.stringify(providers))
-  )
-  return `v1.${iv.toBase64()}.${new Uint8Array(encrypted).toBase64()}`
+  const key = await ensureMasterKey()
+  const activeKey = key.providersKeys.get(key.activeKid)
+  if (!activeKey) throw new Error(`Clé maître « ${key.activeKid} » absente de pierre.key.`)
+  return sealAesGcm(activeKey, key.activeKid, JSON.stringify(providers), PROVIDERS_AAD_PREFIX)
 }
 
 async function openProviders(payload: string): Promise<Providers> {
-  const parts = payload.trim().split('.')
-  const [version, iv, data] = parts
-  if (parts.length !== 3 || version !== 'v1' || !iv || !data) {
-    throw new Error('Prestataires illisibles.')
-  }
-  const key = await providersKey()
+  const key = await ensureMasterKey()
+  let plaintext: string
   try {
-    const clear = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: Uint8Array.fromBase64(iv) },
-      key,
-      Uint8Array.fromBase64(data)
-    )
-    const parsed = JSON.parse(decoder.decode(clear)) as unknown
+    plaintext = await openAesGcm(key.providersKeys, payload, PROVIDERS_AAD_PREFIX)
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('absente de pierre.key')) throw error
+    throw new Error('Prestataires illisibles.', { cause: error })
+  }
+  try {
+    const parsed = JSON.parse(plaintext) as unknown
     if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('Prestataires illisibles.')
     }
     return parseProviders(parsed as Record<string, unknown>)
-  } catch {
-    throw new Error('Prestataires illisibles.')
+  } catch (error) {
+    throw new Error('Prestataires illisibles.', { cause: error })
   }
 }
 

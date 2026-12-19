@@ -68,7 +68,7 @@ describe('Maileva', () => {
         .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
         .get(PROVIDERS_SETUP_ID)
       const stored = new TextDecoder().decode(row?.value ?? new Uint8Array())
-      expect(stored.startsWith('v1.')).toBe(true)
+      expect(stored.startsWith('v2.k1.')).toBe(true)
       expect(stored).not.toContain('maileva-password')
       expect(stored).not.toContain('client-secret')
     } finally {
