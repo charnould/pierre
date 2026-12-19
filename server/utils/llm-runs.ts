@@ -149,7 +149,7 @@ export const recordLlmRun = (input: NewLlmRun): void => {
   using db = openDatastore()
   db.run(
     `INSERT INTO llm_runs (
-       id, started_at, operation, status, duration_ms, tokens_total, details
+       id, started_at, operation, status, duration_ms, tokens_total, payload
      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [
       Bun.randomUUIDv7(),
@@ -214,9 +214,9 @@ export const listLlmRuns = (
   const rows = db
     .query<SummaryRow, [string, string, number, number]>(
       `SELECT id, started_at, operation, status, duration_ms, tokens_total,
-              json_extract(details, '$.model') AS model,
-              json_extract(details, '$.reasoningEffort') AS reasoning_effort,
-              json_array_length(json_extract(details, '$.tools')) AS tool_count
+              json_extract(payload, '$.model') AS model,
+              json_extract(payload, '$.reasoningEffort') AS reasoning_effort,
+              json_array_length(json_extract(payload, '$.tools')) AS tool_count
        FROM llm_runs
        WHERE started_at >= ? AND started_at < ?
        ORDER BY started_at DESC
@@ -229,16 +229,16 @@ export const listLlmRuns = (
 export const getLlmRun = (id: string): LlmRun | null => {
   using db = openDatastore()
   const row = db
-    .query<SummaryRow & { details: string }, [string]>(
-      `SELECT id, started_at, operation, status, duration_ms, tokens_total, details,
-              json_extract(details, '$.model') AS model,
-              json_extract(details, '$.reasoningEffort') AS reasoning_effort,
-              json_array_length(json_extract(details, '$.tools')) AS tool_count
+    .query<SummaryRow & { payload: string }, [string]>(
+      `SELECT id, started_at, operation, status, duration_ms, tokens_total, payload,
+              json_extract(payload, '$.model') AS model,
+              json_extract(payload, '$.reasoningEffort') AS reasoning_effort,
+              json_array_length(json_extract(payload, '$.tools')) AS tool_count
        FROM llm_runs WHERE id = ?`
     )
     .get(id)
   if (!row) return null
-  return { ...summary(row), details: JSON.parse(row.details) as LlmRunDetails }
+  return { ...summary(row), details: JSON.parse(row.payload) as LlmRunDetails }
 }
 
 export const llmUsage = (period: UsagePeriod, now = new Date()) => {

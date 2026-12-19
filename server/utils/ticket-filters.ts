@@ -47,23 +47,25 @@ export const partitionFilterRules = (
 /** Builds a SQLite WHERE clause from rules valid for the given column names. */
 export const buildTicketFiltersWhere = (
   rules: TicketFilterRule[],
-  columnNames: Iterable<string>
+  columnNames: Iterable<string>,
+  qualifyColumn: (column: string) => string = (column) => `"${column}"`
 ): { where: string; params: string[] } => {
   const { valid } = partitionFilterRules(rules, columnNames)
   const conditions: string[] = []
   const params: string[] = []
 
   for (const rule of valid) {
+    const colSql = qualifyColumn(rule.column)
     if (rule.kind === 'values') {
       if (rule.values.length === 1) {
-        conditions.push(`"${rule.column}" = ?`)
+        conditions.push(`${colSql} = ?`)
         params.push(rule.values[0]!)
       } else {
-        conditions.push(`"${rule.column}" IN (${rule.values.map(() => '?').join(', ')})`)
+        conditions.push(`${colSql} IN (${rule.values.map(() => '?').join(', ')})`)
         params.push(...rule.values)
       }
     } else {
-      conditions.push(`"${rule.column}" ${COMPARE_SQL[rule.operator]} ?`)
+      conditions.push(`${colSql} ${COMPARE_SQL[rule.operator]} ?`)
       params.push(rule.value.trim())
     }
   }

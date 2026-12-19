@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx'
 import { z } from 'zod/v4'
 
+import { isValidUserLogin, loginFromEmail } from '../../../../shared/activities'
 import type { AuthContext } from '../../../utils/authenticate-user'
 import { importUserPasswords } from '../../../utils/handle-user'
 
@@ -44,6 +45,7 @@ export const importUsers = async (c: AuthContext) => {
   const errors: Array<{ row: number; message: string }> = []
   const users: CsvUser[] = []
   const seen = new Set<string>()
+  const seenLogins = new Set<string>()
   rows.forEach((row, index) => {
     const rowNumber = index + 1
     if (!Array.isArray(row) || row.length !== 2) {
@@ -53,18 +55,38 @@ export const importUsers = async (c: AuthContext) => {
     const email = Email.safeParse(String(row[0] ?? ''))
     const password = String(row[1] ?? '')
     if (!email.success) errors.push({ row: rowNumber, message: 'Adresse e-mail invalide.' })
+    else if (!isValidUserLogin(loginFromEmail(email.data))) {
+      errors.push({
+        row: rowNumber,
+        message:
+          'Identifiant avant @ invalide (caractères autorisés : a-z, 0-9, ., _, - ; "agent" interdit).'
+      })
+    }
     if (password.length < 8 || password.length > 128) {
       errors.push({
         row: rowNumber,
         message: 'Le mot de passe doit contenir entre 8 et 128 caractères.'
       })
     }
-    if (!email.success || password.length < 8 || password.length > 128) return
+    if (
+      !email.success ||
+      !isValidUserLogin(loginFromEmail(email.data)) ||
+      password.length < 8 ||
+      password.length > 128
+    ) {
+      return
+    }
     if (seen.has(email.data)) {
       errors.push({ row: rowNumber, message: 'Adresse e-mail présente plusieurs fois.' })
       return
     }
+    const login = loginFromEmail(email.data)
+    if (seenLogins.has(login)) {
+      errors.push({ row: rowNumber, message: 'Identifiant avant @ présent plusieurs fois.' })
+      return
+    }
     seen.add(email.data)
+    seenLogins.add(login)
     users.push({ email: email.data, password, row: rowNumber })
   })
 

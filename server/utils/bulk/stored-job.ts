@@ -41,14 +41,13 @@ const RouteSchema = z
 
 const RowSchema = z
   .object({
-    id_locataire: z.string(),
+    id_bail: z.string(),
     id_client: z.string().nullable(),
     nom: z.string().nullable(),
     email: z.string().nullable(),
     telephone: z.string().nullable(),
     adresse: z.string().nullable(),
     gestionnaire: z.string().nullable(),
-    gestionnaire_email: z.string().nullable(),
     values: z.record(z.string(), z.unknown()),
     status: z.enum(['eligible', 'no_usable_route']),
     route: RouteSchema,
@@ -183,14 +182,13 @@ const appSkipped = (step: z.infer<typeof SkippedStepSchema>): SkippedDeliverySte
 })
 
 const storedRow = (row: PreviewRow): StoredRow => ({
-  id_locataire: row.id_locataire,
+  id_bail: row.id_bail,
   id_client: row.id_client,
   nom: row.nom,
   email: row.email,
   telephone: row.telephone,
   adresse: row.adresse,
   gestionnaire: row.gestionnaire,
-  gestionnaire_email: row.gestionnaire_email,
   values: row.values,
   status: row.status,
   route:
@@ -203,14 +201,13 @@ const storedRow = (row: PreviewRow): StoredRow => ({
 })
 
 const appRow = (row: StoredRow): PreviewRow => ({
-  id_locataire: row.id_locataire,
+  id_bail: row.id_bail,
   id_client: row.id_client,
   nom: row.nom,
   email: row.email,
   telephone: row.telephone,
   adresse: row.adresse,
   gestionnaire: row.gestionnaire,
-  gestionnaire_email: row.gestionnaire_email,
   values: row.values,
   status: row.status,
   route:

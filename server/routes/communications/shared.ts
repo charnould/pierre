@@ -1,10 +1,9 @@
 import { z } from 'zod'
 
-import type { Activity, ActivityContext } from '../../../shared/activities'
-import { businessModuleForActivityContext } from '../../../shared/modules'
+import type { Activity, ActivityModule } from '../../../shared/activities'
 import { get_activity } from '../../utils/activities/rows'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { userCanAccessModule } from '../../utils/authorize-role'
+import { userCanWriteActivityModule } from '../../utils/authorize-role'
 import { next_status_timestamp } from '../../utils/communications/parsing'
 import {
   claim_outbound_dispatch,
@@ -56,14 +55,18 @@ export async function parseValidatedBody<T>(
   return parsed.data
 }
 
-export function assertModuleAccess(c: AuthContext, contexte: ActivityContext): Response | null {
-  if (!userCanAccessModule(c.get('user'), businessModuleForActivityContext(contexte))) {
+export function assertModuleAccess(c: AuthContext, module: ActivityModule): Response | null {
+  if (!userCanWriteActivityModule(c.get('user'), module)) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
   return null
 }
 
-export function claimOrRespondDispatch(c: AuthContext, activity: Activity): Response | null {
+export function claimOrRespondDispatch(
+  c: AuthContext,
+  activity: Activity,
+  replayed: boolean
+): Response | null {
   const dispatch = claim_outbound_dispatch(activity.id)
   const current = get_activity(activity.id) ?? activity
   if (dispatch === 'pending') {
@@ -76,7 +79,7 @@ export function claimOrRespondDispatch(c: AuthContext, activity: Activity): Resp
       503
     )
   }
-  if (dispatch === 'not_queued') return c.json({ data: current }, 201)
+  if (dispatch === 'not_queued') return c.json({ data: current }, replayed ? 200 : 201)
   return null
 }
 

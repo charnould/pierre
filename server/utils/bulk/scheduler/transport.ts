@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 
-import type { Activity } from '../../../../shared/activities'
+import { type Activity, activityTimestamp } from '../../../../shared/activities'
 import type { SimpleDeliveryStep } from '../../../../shared/bulk-operations'
 import { collect_rich_rcs_replies } from '../../../../shared/bulk-rich-rcs'
 import { communication_reference, next_status_timestamp } from '../../communications/parsing'
@@ -9,7 +9,7 @@ import { openDatastore } from '../../datastore-db'
 import { update_status, update_status_with_db } from '../../delivery-status'
 import { send_rcs_message } from '../../rcs/send'
 import { to_cm_number } from '../../rcs/wrap'
-import { insert_bulk_visible_activity } from '../activities'
+import { bulk_medium_to_channel, record_bulk_no_route } from '../activities'
 import type { DeliveryStatus } from '../jobs'
 import {
   type BulkItemPayload,
@@ -17,12 +17,7 @@ import {
   enrich_final_failure,
   load_bulk_run_context_with_db
 } from '../jobs'
-import {
-  bulk_step_destination,
-  fallback_outbound_contenu,
-  render_fallback_step,
-  rich_rcs_outbound_contenu
-} from '../outbound'
+import { bulk_step_destination, render_fallback_step } from '../outbound'
 import { render_content } from '../placeholders'
 import { finalize_bulk_item_with_db } from '../reports'
 import { select_fallback_route } from '../route-policy'
@@ -34,7 +29,7 @@ export type Job = {
   execution_id: string
   item_id: string
   attempts: number
-  current_activity_id: number | null
+  activity_id: number | null
   payload: string
 }
 
@@ -152,24 +147,20 @@ const process_fallback_attempt = async (
       )
     ]
     if (!selection.route) {
+      let currentActivityId = activePayload.previousActivityId ?? null
       if (activePayload.previousActivityId) {
         enrich_final_failure(prepare, activePayload.previousActivityId, {
           code: 'no_usable_fallback',
           skipped_steps: skipped
         })
       } else {
-        insert_bulk_visible_activity(prepare, {
+        currentActivityId = record_bulk_no_route(prepare, {
           actor: context.actor,
-          bulkId: context.operation.id,
           executionId: job.execution_id,
           row: activePayload.row,
-          type: 'bulk.no_route',
-          content: {
-            title: 'Aucune route de communication exploitable',
-            skipped_steps: skipped.map((step) => step.medium).join(', ')
-          },
+          canauxTentes: skipped.map((step) => bulk_medium_to_channel(step.medium)),
           notifyManager: context.operation.definition.notifyManager,
-          idempotencyKey: `bulk:${job.execution_id}:recipient:${activePayload.row.id_locataire}:no-route`
+          idempotencyKey: `bulk:${job.execution_id}:recipient:${activePayload.row.id_bail}:no-route`
         })
       }
       finalize_bulk_item_with_db(prepare, {
@@ -179,7 +170,7 @@ const process_fallback_attempt = async (
           code: activePayload.previousActivityId ? 'final_failure' : 'no_usable_route',
           skippedSteps: skipped
         },
-        currentActivityId: activePayload.previousActivityId ?? null,
+        currentActivityId,
         payload: activePayload
       })
       prepare.run('COMMIT')
@@ -191,27 +182,28 @@ const process_fallback_attempt = async (
       index: selection.route.stepIndex,
       rendered: render_fallback_step(activePayload.row, context.confirmedAt, step)
     }
-    attemptKey = `bulk:${job.execution_id}:recipient:${activePayload.row.id_locataire}:attempt:${resolved.index}`
+    attemptKey = `bulk:${job.execution_id}:recipient:${activePayload.row.id_bail}:attempt:${resolved.index}`
     activity = create_outbound_with_db(prepare, {
       actor: context.actor,
-      contexte: 'repayment',
-      ref: activePayload.row.id_locataire,
-      type: resolved.step.medium,
-      destinataire: bulk_step_destination(activePayload.row, resolved.step),
-      contenu: fallback_outbound_contenu(resolved.step, resolved.rendered),
-      bulk_id: context.operation.id,
-      execution_id: job.execution_id,
-      idempotency_key: attemptKey,
-      notify_current_manager: context.operation.definition.notifyManager,
-      require_bulk_run: {
-        bulk_operation_id: job.bulk_operation_id,
-        execution_id: job.execution_id
+      module: 'impayes',
+      targetRef: activePayload.row.id_bail,
+      channel: bulk_medium_to_channel(resolved.step.medium),
+      recipient: bulk_step_destination(activePayload.row, resolved.step),
+      destinataire: 'locataire',
+      subject: resolved.rendered.subject ?? null,
+      body: 'fileBase64' in resolved.step ? resolved.step.summary : resolved.rendered.body,
+      action: resolved.step.action,
+      idempotencyKey: attemptKey,
+      notifyCurrentManagers: context.operation.definition.notifyManager,
+      requireBulkRun: {
+        bulkOperationId: job.bulk_operation_id,
+        executionId: job.execution_id
       }
-    })
+    }).activity
     transactionHook?.('fallback_created')
     prepare.run(
       `UPDATE bulk_jobs
-       SET current_activity_id = ?, run_at = ?, last_error = NULL
+       SET activity_id = ?, run_at = ?, last_error = NULL
        WHERE id = ? AND report_status = 'in_progress'`,
       [activity.id, new Date(clock.now().getTime() + 60_000).toISOString(), job.id]
     )
@@ -242,15 +234,14 @@ const process_fallback_attempt = async (
       return
     }
     const current = db
-      .query<
-        { report_status: string; current_activity_id: number | null; payload: string },
-        [string]
-      >('SELECT report_status, current_activity_id, payload FROM bulk_jobs WHERE id = ?')
+      .query<{ report_status: string; activity_id: number | null; payload: string }, [string]>(
+        'SELECT report_status, activity_id, payload FROM bulk_jobs WHERE id = ?'
+      )
       .get(job.id)
     const currentPayload = current ? parseStoredPayload(JSON.parse(current.payload)) : null
     if (
       current?.report_status !== 'in_progress' ||
-      current.current_activity_id !== activity.id ||
+      current.activity_id !== activity.id ||
       currentPayload?.kind !== 'fallback' ||
       currentPayload.stage !== 'attempt' ||
       currentPayload.stepIndex !== activePayload.stepIndex
@@ -272,7 +263,7 @@ const process_fallback_attempt = async (
     }
     db.run(
       `UPDATE bulk_jobs
-       SET current_activity_id = ?, run_at = ?, payload = ?, last_error = NULL
+       SET activity_id = ?, run_at = ?, payload = ?, last_error = NULL
        WHERE id = ? AND report_status = 'in_progress'`,
       [
         activity.id,
@@ -295,16 +286,11 @@ const process_fallback_status = (job: Job): void => {
   db.run('BEGIN IMMEDIATE')
   try {
     const current = db
-      .query<
-        { payload: string; current_activity_id: number | null; report_status: string },
-        [string]
-      >('SELECT payload, current_activity_id, report_status FROM bulk_jobs WHERE id = ?')
+      .query<{ payload: string; activity_id: number | null; report_status: string }, [string]>(
+        'SELECT payload, activity_id, report_status FROM bulk_jobs WHERE id = ?'
+      )
       .get(job.id)
-    if (
-      !current ||
-      current.report_status !== 'in_progress' ||
-      current.current_activity_id == null
-    ) {
+    if (!current || current.report_status !== 'in_progress' || current.activity_id == null) {
       db.run('COMMIT')
       return
     }
@@ -322,16 +308,16 @@ const process_fallback_status = (job: Job): void => {
       return
     }
     const activity = db
-      .query<{ date_creation: string }, [number]>(
-        'SELECT date_creation FROM activites WHERE id = ?'
+      .query<{ date_heure: string }, [number]>(
+        'SELECT date_heure FROM activites WHERE id_activite = ?'
       )
-      .get(current.current_activity_id)
+      .get(current.activity_id)
     if (!activity) throw new Error('Activité de simulation introuvable')
     update_status_with_db(db, {
-      activity_id: current.current_activity_id,
+      activity_id: current.activity_id,
       type: context.operation.definition.delivery.steps[payload.stepIndex]!.medium,
       statut: status,
-      occurred_at: next_status_timestamp({ createdAt: activity.date_creation }, clock.now())
+      occurred_at: next_status_timestamp({ occurredAt: activity.date_heure }, clock.now())
     })
     const after = db
       .query<{ payload: string; report_status: string }, [string]>(
@@ -402,24 +388,23 @@ const process_rich_send = async (
       currentPayload.row.values,
       new Date(context.confirmedAt)
     ) as { body: string; richContent: Record<string, unknown> }
-    const nodeIndex = delivery.nodes.findIndex((candidate) => candidate.id === node.id)
-    const key = `bulk:${job.execution_id}:recipient:${currentPayload.row.id_locataire}:node:${node.id}`
+    const key = `bulk:${job.execution_id}:recipient:${currentPayload.row.id_bail}:node:${node.id}`
     activity = create_outbound_with_db(db, {
       actor: context.actor,
-      contexte: 'repayment',
-      ref: currentPayload.row.id_locataire,
-      type: 'rcs',
-      destinataire: currentPayload.row.telephone ?? '',
-      contenu: rich_rcs_outbound_contenu(delivery, node, rendered, nodeIndex),
-      bulk_id: context.operation.id,
-      execution_id: job.execution_id,
-      idempotency_key: key,
-      notify_current_manager: context.operation.definition.notifyManager,
-      require_bulk_run: {
-        bulk_operation_id: job.bulk_operation_id,
-        execution_id: job.execution_id
+      module: 'impayes',
+      targetRef: currentPayload.row.id_bail,
+      channel: 'rcs',
+      recipient: currentPayload.row.telephone ?? '',
+      destinataire: 'locataire',
+      body: rendered.body,
+      action: delivery.action,
+      idempotencyKey: key,
+      notifyCurrentManagers: context.operation.definition.notifyManager,
+      requireBulkRun: {
+        bulkOperationId: job.bulk_operation_id,
+        executionId: job.execution_id
       }
-    })
+    }).activity
     transactionHook?.('rich_created')
     const waitsForReply = collect_rich_rcs_replies(rendered.richContent).length > 0
     const nextPayload: BulkItemPayload = {
@@ -429,7 +414,7 @@ const process_rich_send = async (
     const deadlineHours = waitsForReply ? delivery.replyTimeoutHours : 24
     db.run(
       `UPDATE bulk_jobs
-       SET current_activity_id = ?, run_at = ?, payload = ?, last_error = NULL
+       SET activity_id = ?, run_at = ?, payload = ?, last_error = NULL
        WHERE id = ?`,
       [
         activity.id,
@@ -478,10 +463,9 @@ const process_rich_timeout = (
   db.run('BEGIN IMMEDIATE')
   try {
     const current = db
-      .query<
-        { payload: string; report_status: string; current_activity_id: number | null },
-        [string]
-      >(`SELECT payload, report_status, current_activity_id FROM bulk_jobs WHERE id = ?`)
+      .query<{ payload: string; report_status: string; activity_id: number | null }, [string]>(
+        `SELECT payload, report_status, activity_id FROM bulk_jobs WHERE id = ?`
+      )
       .get(job.id)
     const currentPayload = current ? parseStoredPayload(JSON.parse(current.payload)) : null
     if (
@@ -495,8 +479,8 @@ const process_rich_timeout = (
         jobId: job.id,
         status: 'ko',
         outcome: { code, nodeId: payload.nodeId },
-        currentActivityId: current.current_activity_id,
-        completedAt: clock.now().toISOString(),
+        currentActivityId: current.activity_id,
+        completedAt: activityTimestamp(clock.now()),
         payload: currentPayload
       })
     }
@@ -522,31 +506,17 @@ export const process_job = async (job: Job): Promise<void> => {
     }
   } catch (error) {
     const db = openDatastore()
-    const current = db
-      .query<{ payload: string }, [string]>('SELECT payload FROM bulk_jobs WHERE id = ?')
-      .get(job.id)
-    const payload = current ? parseStoredPayload(JSON.parse(current.payload)) : null
-    if (
-      payload?.kind === 'rich_rcs' &&
-      (payload.stage === 'rich_wait_delivery' || payload.stage === 'rich_wait_reply')
-    ) {
-      db.run('UPDATE bulk_jobs SET attempts = attempts + 1, last_error = ? WHERE id = ?', [
+    const delay = Math.min(60_000, 250 * 2 ** Math.min(job.attempts, 8))
+    db.run(
+      `UPDATE bulk_jobs
+       SET attempts = attempts + 1, last_error = ?, run_at = ?
+       WHERE id = ? AND report_status = 'in_progress'`,
+      [
         error instanceof Error ? error.message : String(error),
+        new Date(clock.now().getTime() + delay).toISOString(),
         job.id
-      ])
-    } else {
-      const delay = Math.min(60_000, 250 * 2 ** Math.min(job.attempts, 8))
-      db.run(
-        `UPDATE bulk_jobs
-         SET attempts = attempts + 1, last_error = ?, run_at = ?
-         WHERE id = ? AND report_status = 'in_progress'`,
-        [
-          error instanceof Error ? error.message : String(error),
-          new Date(clock.now().getTime() + delay).toISOString(),
-          job.id
-        ]
-      )
-    }
+      ]
+    )
     db.close()
   }
 }

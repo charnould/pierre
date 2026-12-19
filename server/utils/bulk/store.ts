@@ -49,12 +49,12 @@ type DbRow = {
   id: string
   name: string
   description: string
-  definition: string
+  payload: string
   reports_to_keep: number
   edits: string
 }
 
-type SummaryDbRow = Omit<DbRow, 'definition'>
+type SummaryDbRow = Omit<DbRow, 'payload'>
 
 const BulkEditSchema = z
   .object({
@@ -76,14 +76,14 @@ const last_run_by_id = (db: Database, ids: string[]): Map<string, string> => {
   if (ids.length === 0) return result
   const placeholders = ids.map(() => '?').join(', ')
   const rows = db
-    .query<{ bulk_id: string; last_at: string }, string[]>(
-      `SELECT bulk_id, MAX(date_creation) AS last_at
+    .query<{ id_dossier: string; last_at: string }, string[]>(
+      `SELECT id_dossier, MAX(date_heure) AS last_at
        FROM activites
-       WHERE type = 'bulk.ran' AND bulk_id IN (${placeholders})
-       GROUP BY bulk_id`
+       WHERE type = 'campagne' AND id_dossier IN (${placeholders})
+       GROUP BY id_dossier`
     )
     .all(...ids)
-  for (const row of rows) result.set(row.bulk_id, row.last_at)
+  for (const row of rows) result.set(row.id_dossier, row.last_at)
   return result
 }
 
@@ -91,7 +91,7 @@ const row_to_record = (row: DbRow, lastRunAt: string | null): BulkOperationRecor
   id: row.id,
   name: row.name,
   description: row.description,
-  definition: parseStoredDefinition(JSON.parse(row.definition)),
+  definition: parseStoredDefinition(JSON.parse(row.payload)),
   reportsToKeep: row.reports_to_keep,
   edits: parse_edits(row.edits),
   lastRunAt
@@ -161,7 +161,7 @@ export const create_bulk_operation = (
   try {
     db.run(
       `INSERT INTO bulk_operations
-       (id, name, description, definition, reports_to_keep, edits)
+       (id, name, description, payload, reports_to_keep, edits)
        VALUES (?, ?, ?, ?, ?, ?)`,
       [
         id,
@@ -217,7 +217,7 @@ export const update_bulk_operation = (
     }
     db.run(
       `UPDATE bulk_operations
-       SET name = ?, description = ?, definition = ?, reports_to_keep = ?, edits = ?
+       SET name = ?, description = ?, payload = ?, reports_to_keep = ?, edits = ?
        WHERE id = ?`,
       [
         parsed.name ?? existing.name,
@@ -253,29 +253,20 @@ export const delete_bulk_operation = (id: string): BulkOperationRecord => {
     if (!existing) throw new BulkOperationsError('Bulk operation not found', 'not_found')
     const now = activityTimestamp()
     const pendingCommunications = db
-      .query<{ id: number }, [string]>(
-        `SELECT id FROM activites
-         WHERE bulk_id = ?
-           AND type = 'communication.sent'
-           AND thread_id IS NOT NULL
-           AND NOT EXISTS (
-             SELECT 1 FROM activites status
-             WHERE status.thread_id = activites.thread_id
-               AND (
-                 status.type = 'communication.failed'
-                 OR (
-                   status.type = 'communication.ok'
-                   AND json_extract(status.contenu, '$.result') IS NOT 'sent'
-                 )
-               )
-           )`
+      .query<{ id_activite: number }, [string]>(
+        `SELECT a.id_activite
+         FROM bulk_jobs j
+         JOIN activites a ON a.id_activite = j.activity_id
+         WHERE j.bulk_operation_id = ?
+           AND a.type = 'message_sortant'
+           AND a.statut IN ('soumis', 'envoye')`
       )
       .all(id)
     for (const activity of pendingCommunications) {
       project_communication_status_with_db(db, {
-        activity_id: activity.id,
+        activity_id: activity.id_activite,
         statut: 'failed',
-        reason: 'bulk_operation_deleted',
+        reason: 'Opération bulk supprimée',
         occurred_at: now
       })
     }

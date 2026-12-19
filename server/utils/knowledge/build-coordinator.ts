@@ -15,6 +15,7 @@ import {
   updateKnowledgeBuild
 } from './knowledge-builds'
 import { getKnowledgeCatalogSnapshot } from './knowledge-sources'
+import { pruneExpiredOttoSessions } from './otto-staging'
 import { listKnowledgeProfiles } from './profiles'
 import { publishedProfileFingerprint } from './project-profile'
 import {
@@ -29,7 +30,7 @@ let currentBuild: KnowledgeBuild | null = null
 let pending: { trigger: KnowledgeBuildTrigger; requestedBy: string | null } | null = null
 
 const changesCatalog = (trigger: KnowledgeBuildTrigger): boolean =>
-  trigger === 'upload' ||
+  trigger === 'otto' ||
   trigger === 'patch' ||
   trigger === 'delete' ||
   trigger === 'chatbot' ||
@@ -167,6 +168,7 @@ export async function syncKnowledgeProfiles(): Promise<void> {
 }
 
 export const cleanupKnowledgeStaging = async (): Promise<void> => {
+  await pruneExpiredOttoSessions()
   const stagingRoot = join(datastorePaths().knowledge, '.staging')
   const entries = await readdir(stagingRoot, { withFileTypes: true }).catch(
     (error: NodeJS.ErrnoException) => {

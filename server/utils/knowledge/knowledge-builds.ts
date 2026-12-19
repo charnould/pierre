@@ -36,8 +36,8 @@ export const createKnowledgeBuild = (
   const id = Bun.randomUUIDv7()
   return withKnowledgeDb((db) => {
     db.run(
-      "INSERT INTO knowledge_records (id, kind, document, created_at, updated_at) VALUES (?, 'build', ?, ?, ?)",
-      [id, stringifyStoredBuildDocument(document), now, now]
+      "INSERT INTO knowledge_records (id, kind, created_at, updated_at, payload) VALUES (?, 'build', ?, ?, ?)",
+      [id, now, now, stringifyStoredBuildDocument(document)]
     )
     return { id, ...document, createdAt: now, updatedAt: now }
   })
@@ -53,10 +53,10 @@ export const getActiveKnowledgeBuild = (): KnowledgeBuild | null =>
   withKnowledgeDb((db) => {
     const row = db
       .query<KnowledgeRecordRow, []>(
-        `SELECT id, kind, document, created_at, updated_at
+        `SELECT id, kind, payload, created_at, updated_at
          FROM knowledge_records
          WHERE kind = 'build'
-           AND json_extract(document, '$.status') IN ('queued', 'running')
+           AND json_extract(payload, '$.status') IN ('queued', 'running')
          LIMIT 1`
       )
       .get()
@@ -104,7 +104,7 @@ export const listKnowledgeBuilds = (): KnowledgeBuild[] =>
   withKnowledgeDb((db) =>
     db
       .query<KnowledgeRecordRow, []>(
-        "SELECT id, kind, document, created_at, updated_at FROM knowledge_records WHERE kind = 'build' ORDER BY created_at DESC"
+        "SELECT id, kind, payload, created_at, updated_at FROM knowledge_records WHERE kind = 'build' ORDER BY created_at DESC"
       )
       .all()
       .map(parseBuildRow)
@@ -117,7 +117,7 @@ export const purgeOldKnowledgeBuilds = (now = new Date()): number => {
       `DELETE FROM knowledge_records
        WHERE kind = 'build'
          AND created_at < ?
-         AND json_extract(document, '$.status') IN ('succeeded', 'failed')`,
+         AND json_extract(payload, '$.status') IN ('succeeded', 'failed')`,
       [cutoff]
     ).changes
   })
@@ -131,10 +131,10 @@ export const failInterruptedKnowledgeBuilds = (
   return withKnowledgeDb((db) => {
     const rows = db
       .query<KnowledgeRecordRow, []>(
-        `SELECT id, kind, document, created_at, updated_at
+        `SELECT id, kind, payload, created_at, updated_at
          FROM knowledge_records
          WHERE kind = 'build'
-           AND json_extract(document, '$.status') IN ('queued', 'running')`
+           AND json_extract(payload, '$.status') IN ('queued', 'running')`
       )
       .all()
       .filter((row) => parseBuildRow(row).heartbeatAt < cutoff)

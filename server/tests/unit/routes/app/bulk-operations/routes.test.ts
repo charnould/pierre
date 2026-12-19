@@ -46,11 +46,11 @@ const definition = {
       {
         medium: 'email' as const,
         action: 'Relancer',
-        subject: 'Impayé {{id_locataire}}',
-        body: 'Bonjour {{nom_locataire}}',
+        subject: 'Impayé {{id_bail}}',
+        body: 'Bonjour {{noms_titulaires}}',
         placeholderBindings: {
-          id_locataire: 'id_locataire',
-          nom_locataire: 'nom_locataire'
+          id_bail: 'id_bail',
+          noms_titulaires: 'noms_titulaires'
         }
       }
     ] as const
@@ -79,35 +79,34 @@ const paths = withTestDatastore('bulk_routes', {
     await seedInstanceSetup()
     const db = new Database(p.database)
     db.run(`
-      CREATE TABLE comptes (
-        id_locataire TEXT,
-        id_client TEXT,
-        date_exigibilite TEXT,
-        date_extraction TEXT,
-        montant_en_euros REAL,
-        categorie TEXT
+      CREATE TABLE ecritures_locataires (
+        id_bail TEXT,
+        exigible_le TEXT,
+        variation_dette_ttc_en_euros REAL,
+        categorie_ecriture TEXT
       )
     `)
     db.run(`
       CREATE TABLE baux (
-        id_locataire TEXT,
+        id_bail TEXT,
         id_client TEXT,
-        nom_locataire TEXT,
-        email_locataire TEXT
+        noms_titulaires TEXT,
+        emails_titulaires TEXT
       )
     `)
     db.run(
-      `INSERT INTO comptes
-         (id_locataire, id_client, date_exigibilite, date_extraction, montant_en_euros, categorie)
-       VALUES ('LOC-1', 'CLI-1', '2026-01-01', '2026-01-31', 120, 'loyer_principal')`
+      `INSERT INTO ecritures_locataires
+         (id_bail, exigible_le, variation_dette_ttc_en_euros, categorie_ecriture)
+       VALUES ('LOC-1', '2026-01-01', 120, 'loyer_principal')`
     )
+    db.run(`INSERT INTO lease_balances VALUES ('LOC-1', 12000)`)
     db.run(
       `INSERT INTO baux
-         (id_locataire, id_client, nom_locataire, email_locataire)
+         (id_bail, id_client, noms_titulaires, emails_titulaires)
        VALUES ('LOC-1', 'CLI-1', 'Curie', 'marie@example.org')`
     )
     db.run(
-      "INSERT INTO contacts (value, status, checked_at) VALUES ('marie@example.org', 'ok', '2030-01-01T00:00:00Z')"
+      "INSERT INTO contacts (address, status, checked_at) VALUES ('marie@example.org', 'ok', '2030-01-01T00:00:00Z')"
     )
     db.close()
   }
@@ -146,7 +145,7 @@ describe('bulk CRUD, previews and execution authorization', () => {
     db.run(
       `INSERT INTO bulk_jobs (
          id, bulk_operation_id, execution_id, item_id, source, mode, report_status, payload
-       ) VALUES (?, ?, ?, ?, 'comptes', 'send', 'in_progress', '{}')`,
+       ) VALUES (?, ?, ?, ?, 'ecritures_locataires', 'send', 'in_progress', '{}')`,
       [Bun.randomUUIDv7(), created.data.id, Bun.randomUUIDv7(), Bun.randomUUIDv7()]
     )
 
@@ -177,14 +176,14 @@ describe('bulk CRUD, previews and execution authorization', () => {
     expect(query.status).toBe(200)
     expect((await query.json()) as unknown).toMatchObject({
       data: {
-        rows: [{ id_locataire: 'LOC-1', status: 'eligible' }],
+        rows: [{ id_bail: 'LOC-1', status: 'eligible' }],
         totals: { total: 1, eligible: 1 }
       }
     })
 
     const message = await app.request(
       '/bulk/preview/message',
-      request('POST', { definition, id_locataire: 'LOC-1' })
+      request('POST', { definition, id_bail: 'LOC-1' })
     )
     expect(message.status).toBe(200)
     expect((await message.json()) as unknown).toMatchObject({
@@ -206,7 +205,7 @@ describe('bulk CRUD, previews and execution authorization', () => {
       ['POST', '/bulk', operationBody, 201],
       ['PATCH', `/bulk/${created.data.id}`, { name: 'Oui' }, 200],
       ['POST', '/bulk/preview/query', { definition }, 200],
-      ['POST', '/bulk/preview/message', { definition, id_locataire: 'LOC-1' }, 200]
+      ['POST', '/bulk/preview/message', { definition, id_bail: 'LOC-1' }, 200]
     ] as const) {
       const response = await app.request(path, request(method, body))
       expect(response.status).toBe(expectedStatus)

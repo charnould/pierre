@@ -10,14 +10,14 @@ import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 const FIXTURE_ROWS = [
   {
     id_reclamation: 'REQ-1',
-    id_locataire: 'LOC-A',
+    id_bail: 'LOC-A',
     id_lot: 'LOT-1',
     motif: 'fuite',
     type_affaire: 'sinistre'
   },
   {
     id_reclamation: 'REQ-2',
-    id_locataire: 'LOC-A',
+    id_bail: 'LOC-A',
     id_lot: 'LOT-2',
     motif: 'chauffage',
     type_affaire: 'technique'
@@ -59,7 +59,7 @@ describe('GET /tickets/facets', () => {
   it('returns filterable false when column has more than 99 distinct values', async () => {
     const rows = Array.from({ length: 100 }, (_, i) => ({
       id_reclamation: `REQ-${i + 1}`,
-      id_locataire: 'LOC-A',
+      id_bail: 'LOC-A',
       id_lot: 'LOT-1',
       motif: `motif-${i + 1}`
     }))
@@ -85,7 +85,7 @@ describe('GET /tickets/facets', () => {
   it('returns search matches when column exceeds 99 distinct values and q is provided', async () => {
     const rows = Array.from({ length: 100 }, (_, i) => ({
       id_reclamation: `REQ-${i + 1}`,
-      id_locataire: 'LOC-A',
+      id_bail: 'LOC-A',
       id_lot: 'LOT-1',
       motif: i === 0 ? 'fuite-unique' : `motif-${i + 1}`
     }))

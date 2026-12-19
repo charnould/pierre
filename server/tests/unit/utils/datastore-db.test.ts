@@ -42,7 +42,7 @@ describe('openDatastore', () => {
 
     using readonly = openDatastore({ readonly: true })
     expect(() =>
-      readonly.run(`INSERT INTO telemetry (recorded_at, host, event) VALUES ('x', 'h', 'e')`)
+      readonly.run(`INSERT INTO telemetry_events (created_at, host, event) VALUES ('x', 'h', 'e')`)
     ).toThrow()
   })
 
@@ -58,7 +58,7 @@ describe('openDatastore', () => {
 
     {
       using writer = openDatastore()
-      writer.run(`INSERT INTO telemetry (recorded_at, host, event) VALUES ('t1', 'h', 'e')`)
+      writer.run(`INSERT INTO telemetry_events (created_at, host, event) VALUES ('t1', 'h', 'e')`)
     }
     const afterWrite = readDatastore()
     expect(afterWrite.db).toBe(first.db)
@@ -72,7 +72,8 @@ describe('openDatastore', () => {
     expect(afterRecreate.db).not.toBe(first.db)
     expect(afterRecreate.version).not.toBe(afterWrite.version)
     expect(
-      afterRecreate.db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM telemetry').get()?.n
+      afterRecreate.db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM telemetry_events').get()
+        ?.n
     ).toBe(0)
   })
 })

@@ -314,7 +314,7 @@ function templateData(
 ): Record<string, unknown> {
   const current = refreshCaseFile(caseFile)
   const common = current.donnees_communes
-  const diagnosis = current.diagnostic_social_financier
+  const diagnosis = current.diagnostic
   const adults = common.foyer.adultes.filter(hasAdultIdentity)
   const children = common.foyer.enfants.filter(hasChildIdentity)
   const resources = common.budget.ressources_mensuelles.filter(
@@ -343,7 +343,7 @@ function templateData(
     CODE_POSTAL: common.logement.code_postal ?? '',
     VILLE: common.logement.commune ?? '',
     ID_CLIENT: common.identification.id_client ?? '',
-    ID_LOCATAIRE: common.identification.id_locataire ?? '',
+    ID_BAIL: common.identification.id_bail ?? '',
     ID_LOT: common.identification.id_lot ?? '',
     DETTE: euros(balance != null && balance > 0 ? balance : null),
     SOLDE_COMPTE: euros(balance),
@@ -351,7 +351,7 @@ function templateData(
     DATE_ARRETE_COMPTE: frenchDay(common.compte_locataire.date_arrete_compte),
     PREMIER_IMPAYE: frenchDay(common.compte_locataire.date_premier_loyer_impaye),
     STADE: repaymentDocumentStage(chronology, stage),
-    DEBUT_BAIL: frenchDay(common.bail.debut_bail),
+    DEBUT_BAIL: frenchDay(common.bail.debut_bail_le),
     CONTENTIEUX_ANTERIEUR: yesNo(common.bail.contentieux_anterieur),
     BANQUE_DE_FRANCE: choice(BANQUE_DE_FRANCE_SITUATIONS, common.bail.situation_banque_de_france),
     DATE_FIN_MORATOIRE: frenchDay(common.bail.date_fin_moratoire),
@@ -371,10 +371,10 @@ function templateData(
     TRAVAILLEUR_SOCIAL_COORDONNEES: social?.coordonnees ?? '',
     TRAVAILLEUR_SOCIAL_PREMIERE_RENCONTRE: frenchDay(social?.date_premiere_rencontre ?? null),
     CONGE: frenchDay(leave, 'Non déposé'),
-    CONSENTEMENT_DSF: choice(CONSENTS, diagnosis.consentement_recherche_pour_dsf),
-    POSITION_MENAGE: diagnosis.position_et_solutions_proposees_par_menage ?? '',
+    CONSENTEMENT_DSF: choice(CONSENTS, diagnosis.consentement_dsf),
+    POSITION_MENAGE: diagnosis.position_menage ?? '',
     OBSERVATIONS_BAILLEUR: diagnosis.observations_bailleur ?? '',
-    ORIENTATION_LOGEMENT: choice(HOUSING_ORIENTATIONS, diagnosis.orientation_logement.orientation),
+    ORIENTATION_LOGEMENT: choice(HOUSING_ORIENTATIONS, diagnosis.orientation_logement),
     VULNERABILITES: labels(diagnosis.vulnerabilites),
     RISQUES_EXPULSION: labels(diagnosis.risques_expulsion),
     TITULAIRES: adults

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
-import { ACTIVITY_CONTEXTS } from '../../../shared/activities'
-import { parse_rcs_contenu, with_sms_fallback } from '../../../shared/rcs-message'
+import { EXTERNAL_ROLES, OUTBOUND_COMMUNICATION_MODULES } from '../../../shared/activities'
+import { parse_rcs_contenu } from '../../../shared/rcs-message'
 import type { AuthContext } from '../../utils/authenticate-user'
 import { communication_reference, next_status_timestamp } from '../../utils/communications/parsing'
 import { create_outbound } from '../../utils/communications/storage'
@@ -20,10 +20,10 @@ import {
 
 const Body = z
   .object({
-    contexte: z.enum(ACTIVITY_CONTEXTS),
-    ref: z.string().trim().min(1),
-    destinataire: z.string().trim().min(1),
-    contenu: z.unknown()
+    module: z.enum(OUTBOUND_COMMUNICATION_MODULES),
+    targetRef: z.string().trim().min(1),
+    recipient: z.string().trim().min(1),
+    content: z.record(z.string(), z.unknown())
   })
   .strict()
 
@@ -32,31 +32,41 @@ export const postRcs = async (c: AuthContext) => {
   if (idempotencyKey instanceof Response) return idempotencyKey
   const data = await parseValidatedBody(c, Body)
   if (data instanceof Response) return data
-  const denied = assertModuleAccess(c, data.contexte)
+  const denied = assertModuleAccess(c, data.module)
   if (denied) return denied
 
-  const normalized = normalize_telephone(data.destinataire)
+  const normalized = normalize_telephone(data.recipient)
   if (normalized.status === 'invalid') {
     return c.json({ error: { code: 'invalid_body', message: 'Numéro mobile invalide' } }, 400)
   }
-  const contenu = parse_rcs_contenu(data.contenu)
-  if (!contenu) {
+  const content = parse_rcs_contenu(data.content)
+  if (!content) {
     return c.json({ error: { code: 'invalid_body', message: 'Contenu RCS invalide' } }, 400)
   }
+  const rawDestinataire = data.content['destinataire']
+  const destinataire =
+    typeof rawDestinataire === 'string' &&
+    (EXTERNAL_ROLES as readonly string[]).includes(rawDestinataire)
+      ? (rawDestinataire as (typeof EXTERNAL_ROLES)[number])
+      : 'locataire'
 
   const channel = mobile_channel(normalized.value)
-  const smsBody = contenu.sms_fallback ?? contenu.body
+  const smsBody = content.sms_fallback ?? content.body
   try {
-    const activity = create_outbound({
+    const { activity, replayed } = create_outbound({
       actor: c.get('user').email,
-      contexte: data.contexte,
-      ref: data.ref,
-      type: channel,
-      destinataire: normalized.value,
-      contenu: JSON.stringify(channel === 'sms' ? { body: smsBody } : with_sms_fallback(contenu)),
-      idempotency_key: idempotencyKey
+      module: data.module,
+      targetRef: data.targetRef,
+      channel,
+      recipient: normalized.value,
+      destinataire,
+      body: channel === 'sms' ? smsBody : content.body,
+      action: content.action ?? null,
+      choices: channel === 'rcs' ? content.choices : undefined,
+      smsFallback: channel === 'rcs' ? smsBody : null,
+      idempotencyKey
     })
-    const early = claimOrRespondDispatch(c, activity)
+    const early = claimOrRespondDispatch(c, activity, replayed)
     if (early) return early
 
     try {
@@ -67,11 +77,11 @@ export const postRcs = async (c: AuthContext) => {
           reference: communication_reference(activity.id)
         })
       } else {
-        const suggestions = to_cm_suggestions(contenu.choices)
+        const suggestions = to_cm_suggestions(content.choices)
         await send_rcs_message({
           phone: to_cm_number(normalized.value),
           richContent: {
-            conversation: [{ text: contenu.body }],
+            conversation: [{ text: content.body }],
             ...(suggestions.length ? { suggestions } : {})
           },
           body: { content: smsBody },
@@ -88,13 +98,13 @@ export const postRcs = async (c: AuthContext) => {
         logUnexpected: () => console.error('[post.rcs]', error)
       })
     }
-    settle_delivery({
+    const settled = settle_delivery({
       activity_id: activity.id,
       type: channel,
       statut: 'sent',
       occurred_at: next_status_timestamp(activity)
-    })
-    return c.json({ data: activity }, 201)
+    }).activity
+    return c.json({ data: settled }, replayed ? 200 : 201)
   } catch (error) {
     return respondCommunicationsError(c, error)
   }

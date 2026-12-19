@@ -37,7 +37,7 @@ const INTAKE_RESERVED_COLUMNS = [
   'date_creation',
   'rattachement',
   'id_client',
-  'id_locataire',
+  'id_bail',
   'id_lot',
   '_files'
 ] as const

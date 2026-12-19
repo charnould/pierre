@@ -181,9 +181,9 @@ function readStoredText(): string | null {
   const db = openDatastore({ readonly: true })
   try {
     const row = db
-      .query<{ content: Uint8Array }, [string]>('SELECT content FROM setup WHERE id = ?')
+      .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
       .get(PROVIDERS_SETUP_ID)
-    return row ? decoder.decode(row.content) : null
+    return row ? decoder.decode(row.value) : null
   } finally {
     db.close()
   }
@@ -193,7 +193,7 @@ function writeStoredText(stored: string): void {
   const db = openDatastore()
   try {
     db.run(
-      'INSERT INTO setup (id, content) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET content = excluded.content',
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
       [PROVIDERS_SETUP_ID, encoder.encode(stored)]
     )
   } finally {

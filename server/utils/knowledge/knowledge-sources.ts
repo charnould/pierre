@@ -1,6 +1,10 @@
 import { Database } from 'bun:sqlite'
 
-import type { BusinessModuleId } from '../../../shared/modules'
+import {
+  coreDataContractForFilename,
+  type CoreMeta,
+  parseCoreMeta
+} from '../../../shared/core-data'
 import { assertNoOutputCollisions, catalogFingerprint } from './catalog-rules'
 import {
   type KnowledgeCatalogSnapshot,
@@ -16,7 +20,9 @@ import {
   withKnowledgeDb,
   writeSourceDocument
 } from './catalog-store'
-import { dropSourceTable } from './source-tables'
+import { KnowledgeUploadError, parseStoredSheetGrid } from './parse-upload'
+import { dropSourceTable, sourceTableName } from './source-tables'
+import { import_rows } from './sqlite-table-import'
 import { stringifyStoredSourceDocument } from './stored'
 
 export class KnowledgeSourceError extends Error {
@@ -37,8 +43,11 @@ export const assertKnowledgeCatalogValidInDb = (
   assertNoOutputCollisions(sourceRows(db).map(parseSourceRow), validProfileIds)
 }
 
+export const listKnowledgeSourcesInDb = (db: Database): KnowledgeSource[] =>
+  sourceRows(db).map(parseSourceRow)
+
 export const listKnowledgeSources = (): KnowledgeSource[] =>
-  withKnowledgeDb((db) => sourceRows(db).map(parseSourceRow))
+  withKnowledgeDb(listKnowledgeSourcesInDb)
 
 export const listKnowledgeSourceContents = (): Array<
   KnowledgeSource & { content: string | null }
@@ -46,7 +55,7 @@ export const listKnowledgeSourceContents = (): Array<
   withKnowledgeDb((db) =>
     db
       .query<KnowledgeRecordRow & { content: string | null }, []>(
-        `SELECT id, kind, document, content, created_at, updated_at
+        `SELECT id, kind, payload, content, created_at, updated_at
          FROM knowledge_records WHERE kind = 'source' ORDER BY created_at`
       )
       .all()
@@ -59,10 +68,10 @@ export const findKnowledgeSourceByOriginalNameInDb = (
 ): KnowledgeSource | null => {
   const row = db
     .query<KnowledgeRecordRow, [string]>(
-      `SELECT id, kind, document, created_at, updated_at
+      `SELECT id, kind, payload, created_at, updated_at
        FROM knowledge_records
        WHERE kind = 'source'
-         AND lower(json_extract(document, '$.original_name')) = ?
+         AND lower(json_extract(payload, '$.original_name')) = ?
        LIMIT 1`
     )
     .get(originalName.normalize('NFC').toLowerCase())
@@ -82,6 +91,51 @@ export const getKnowledgeSource = (id: string): KnowledgeSource | null =>
     return row ? parseSourceRow(row) : null
   })
 
+export const getKnowledgeSourceWithContent = (
+  id: string
+): (KnowledgeSource & { content: string | null }) | null =>
+  withKnowledgeDb((db) => {
+    const row = db
+      .query<KnowledgeRecordRow & { content: string | null }, [string]>(
+        `SELECT id, kind, payload, content, created_at, updated_at
+         FROM knowledge_records
+         WHERE id = ? AND kind = 'source'`
+      )
+      .get(id)
+    return row ? { ...parseSourceRow(row), content: row.content } : null
+  })
+
+const OTTO_CORE_META_KEY = 'otto/core_meta'
+
+export const readOttoCoreMetaBytesInDb = (db: Database): Uint8Array | null => {
+  const row = db
+    .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
+    .get(OTTO_CORE_META_KEY)
+  return row ? new Uint8Array(row.value) : null
+}
+
+export const readOttoCoreMetaHash = (): string | null =>
+  withKnowledgeDb((db) => {
+    const bytes = readOttoCoreMetaBytesInDb(db)
+    return bytes ? new Bun.CryptoHasher('sha256').update(bytes).digest('hex') : null
+  })
+
+export const readOttoCoreMeta = (): CoreMeta | null =>
+  withKnowledgeDb((db) => {
+    const bytes = readOttoCoreMetaBytesInDb(db)
+    if (!bytes) return null
+    const parsed = parseCoreMeta(bytes)
+    return parsed.ok ? parsed.meta : null
+  })
+
+export const writeOttoCoreMetaInDb = (db: Database, bytes: Uint8Array): void => {
+  db.run(
+    `INSERT INTO settings (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [OTTO_CORE_META_KEY, bytes]
+  )
+}
+
 export const insertKnowledgeSourceInDb = (
   db: Database,
   document: KnowledgeSourceDocumentInput,
@@ -91,8 +145,8 @@ export const insertKnowledgeSourceInDb = (
   const parsed = KnowledgeSourceDocumentSchema.parse(document)
   const now = new Date().toISOString()
   db.run(
-    "INSERT INTO knowledge_records (id, kind, document, content, created_at, updated_at) VALUES (?, 'source', ?, ?, ?, ?)",
-    [id, stringifyStoredSourceDocument(parsed), content, now, now]
+    "INSERT INTO knowledge_records (id, kind, created_at, updated_at, payload, content) VALUES (?, 'source', ?, ?, ?, ?)",
+    [id, now, now, stringifyStoredSourceDocument(parsed), content]
   )
   return { id, ...parsed, createdAt: now, updatedAt: now }
 }
@@ -137,21 +191,41 @@ export const updateKnowledgeSourceFileInDb = (
 export const deleteKnowledgeSourceInDb = (db: Database, id: string): KnowledgeSource | null => {
   const row = getRecord(db, id, 'source')
   if (!row) return null
+  const parsed = parseSourceRow(row)
   dropSourceTable(db, id)
+  const coreContract = coreDataContractForFilename(parsed.originalName)
+  if (coreContract) {
+    db.run(`DROP TABLE IF EXISTS "${coreContract.table}"`)
+    if (coreContract.table === 'ecritures_locataires') {
+      const hasBalances =
+        db
+          .query<{ n: number }, []>(
+            "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'lease_balances'"
+          )
+          .get()?.n === 1
+      if (hasBalances) db.run('DELETE FROM lease_balances')
+    }
+  }
   db.run('DELETE FROM knowledge_records WHERE id = ?', [id])
-  return parseSourceRow(row)
+  return parsed
 }
 
 export const updateKnowledgeSourceMetadata = (
   id: string,
-  patch: { title: string; profileIds: string[]; moduleIds: BusinessModuleId[] },
+  patch: { title: string; profileIds: string[]; headerRow?: number },
   validProfileIds: ReadonlySet<string>,
   expectedUpdatedAt?: string
 ): KnowledgeSource | null =>
   withKnowledgeDb((db) =>
     db
       .transaction(() => {
-        const row = getRecord(db, id, 'source')
+        const row = db
+          .query<KnowledgeRecordRow & { content: string | null }, [string]>(
+            `SELECT id, kind, payload, content, created_at, updated_at
+             FROM knowledge_records
+             WHERE id = ? AND kind = 'source'`
+          )
+          .get(id)
         if (!row) return null
         const current = parseSourceRow(row)
         if (current.fileType === 'intake' && patch.title !== current.title) {
@@ -161,9 +235,56 @@ export const updateKnowledgeSourceMetadata = (
             'Le nom d’une collecte ne peut pas être modifié depuis l’Encyclopédie.'
           )
         }
+        if (patch.headerRow !== undefined && current.fileType !== 'xlsx') {
+          throw new KnowledgeSourceError(
+            400,
+            'invalid_source',
+            'La ligne d’en-tête ne s’applique qu’à un onglet Excel.'
+          )
+        }
         if (expectedUpdatedAt && current.updatedAt !== expectedUpdatedAt) {
           throw new Error('Knowledge source was modified by another administrator')
         }
+
+        let nextHeaderRow = current.headerRow
+        let nextHeaderHash = current.headerHash
+        if (
+          current.fileType === 'xlsx' &&
+          patch.headerRow !== undefined &&
+          (patch.headerRow !== current.headerRow || current.headerHash === null)
+        ) {
+          if (!row.content) {
+            throw new KnowledgeSourceError(
+              400,
+              'missing_sheet_grid',
+              'La grille source de cet onglet est indisponible ; redéposez le classeur.'
+            )
+          }
+          try {
+            const parsed = parseStoredSheetGrid(row.content, patch.headerRow, current.originalName)
+            dropSourceTable(db, id)
+            void import_rows(db, sourceTableName(id), parsed.rows, {
+              columns: parsed.columns,
+              transaction: false
+            })
+            nextHeaderRow = parsed.headerRow
+            nextHeaderHash = parsed.headerHash
+          } catch (error) {
+            if (error instanceof KnowledgeUploadError) {
+              throw new KnowledgeSourceError(400, error.code, error.message)
+            }
+            throw error
+          }
+        }
+
+        if (current.fileType === 'xlsx' && nextHeaderRow === null && patch.profileIds.length > 0) {
+          throw new KnowledgeSourceError(
+            400,
+            'sheet_not_configured',
+            'Choisissez la ligne d’en-tête avant d’affecter cet onglet.'
+          )
+        }
+
         const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...currentDoc } = current
         const updated = writeSourceDocument(
           db,
@@ -171,8 +292,9 @@ export const updateKnowledgeSourceMetadata = (
           KnowledgeSourceDocumentSchema.parse({
             ...currentDoc,
             title: patch.title,
-            profileIds: patch.profileIds,
-            moduleIds: patch.moduleIds
+            headerRow: nextHeaderRow,
+            headerHash: nextHeaderHash,
+            profileIds: patch.profileIds
           }),
           current.createdAt
         )

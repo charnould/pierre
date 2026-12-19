@@ -7,12 +7,9 @@ import type {
   PreviewQueryResult,
   PreviewRow
 } from '../../../shared/bulk-operations'
+import { firstListLine } from '../../../shared/core-data'
 import { resolveRepaymentPhase } from '../../../shared/repayment-phases'
-import {
-  latest_repayment_states,
-  repayment_action_history,
-  repayment_task_signals
-} from '../activities/repayment'
+import { latest_repayment_states, repayment_action_history } from '../activities/repayment'
 import { readDatastore } from '../datastore-db'
 import { repaymentPhases } from '../setup-store'
 import { render_docx_pdf } from './docx'
@@ -65,17 +62,16 @@ const preview_row = (
   states: ReturnType<typeof latest_repayment_states>,
   definition: BulkOperationDefinition
 ): PreviewRow => {
-  const idLocataire = String(sqlRow['id_locataire'])
-  const state = states.get(idLocataire)
+  const idBail = String(sqlRow['id_bail'])
+  const state = states.get(idBail)
   const row: PreviewRow = {
-    id_locataire: idLocataire,
+    id_bail: idBail,
     id_client: text_from_row(sqlRow, ['id_client']),
-    nom: text_from_row(sqlRow, ['nom_locataire']),
-    email: text_from_row(sqlRow, ['email_locataire']),
-    telephone: text_from_row(sqlRow, ['telephone_locataire']),
-    adresse: text_from_row(sqlRow, ['adresse']),
+    nom: firstListLine(sqlRow['noms_titulaires']),
+    email: firstListLine(sqlRow['emails_titulaires']),
+    telephone: firstListLine(sqlRow['telephones_titulaires']),
+    adresse: text_from_row(sqlRow, ['adresse_voie']),
     gestionnaire: state?.gestionnaire ?? null,
-    gestionnaire_email: state?.gestionnaire_email ?? null,
     values: {
       ...sqlRow,
       email_status: statut_from_row(sqlRow, 'email_status'),
@@ -121,14 +117,14 @@ const walk_audience = (
     offset?: number
     limit?: number
     onRow?: (row: PreviewRow) => void
-    idLocataire?: string
+    idBail?: string
   } = {}
 ): PreviewQueryResult => {
   const compiled = compile_for_db(db, definition)
-  const sql = options.idLocataire
-    ? `SELECT * FROM (${compiled.sql}) matched WHERE id_locataire = ?`
+  const sql = options.idBail
+    ? `SELECT * FROM (${compiled.sql}) matched WHERE id_bail = ?`
     : compiled.sql
-  const params = options.idLocataire ? [...compiled.params, options.idLocataire] : compiled.params
+  const params = options.idBail ? [...compiled.params, options.idBail] : compiled.params
   const seen = new Set<string>()
   const rows: PreviewRow[] = []
   const channels: Partial<Record<BulkMedium, number>> = {}
@@ -141,15 +137,14 @@ const walk_audience = (
 
   const flush = () => {
     if (batch.length === 0) return
-    const ids = batch.map((row) => String(row['id_locataire']))
+    const ids = batch.map((row) => String(row['id_bail']))
     const needsActions = definition.requiredActions.length > 0
-    const signals = needsActions ? repayment_task_signals(db, ids) : undefined
-    const states = latest_repayment_states(db, ids, signals)
+    const states = latest_repayment_states(db, ids)
     const actions = needsActions
-      ? repayment_action_history(db, ids, signals)
+      ? repayment_action_history(db, ids)
       : new Map<string, Set<string>>()
     for (const sqlRow of batch) {
-      const id = String(sqlRow['id_locataire'])
+      const id = String(sqlRow['id_bail'])
       if (!in_audience(id, states, actions, definition, phases)) continue
       const row = preview_row(sqlRow, states, definition)
       totals.total += 1
@@ -166,12 +161,12 @@ const walk_audience = (
   for (const sqlRow of db
     .query<Record<string, unknown>, Array<string | number>>(sql)
     .iterate(...params)) {
-    const id = sqlRow['id_locataire']
+    const id = sqlRow['id_bail']
     if (typeof id !== 'string' || id.trim() === '') {
-      throw new BulkQueryError('Chaque ligne doit porter un id_locataire')
+      throw new BulkQueryError('Chaque ligne doit porter un id_bail')
     }
     if (seen.has(id))
-      throw new BulkQueryError('La requête doit retourner un id_locataire unique par ligne')
+      throw new BulkQueryError('La requête doit retourner un id_bail unique par ligne')
     seen.add(id)
     batch.push(sqlRow)
     if (batch.length === AUDIENCE_CHUNK) flush()
@@ -212,17 +207,17 @@ const pdf_filename = (filename: string): string =>
 
 export const preview_message = async (input: {
   definition: BulkOperationDefinition
-  id_locataire: string
+  id_bail: string
   bulkOperationId?: string
   nodeId?: string
 }): Promise<PreviewMessageResult> => {
   const now = new Date()
   const { db } = readDatastore()
   const found = walk_audience(db, input.definition, {
-    idLocataire: input.id_locataire,
+    idBail: input.id_bail,
     limit: 1
   }).rows[0]
-  if (!found) throw new BulkQueryError(`Locataire absent du résultat : ${input.id_locataire}`)
+  if (!found) throw new BulkQueryError(`Bail absent du résultat : ${input.id_bail}`)
   const row = found
   if (!row.route) throw new BulkQueryError('Aucune route exploitable pour ce locataire')
   try {

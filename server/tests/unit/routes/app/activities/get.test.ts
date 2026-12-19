@@ -4,13 +4,10 @@ import { ListActivitiesQuery as Query } from '../../../../../routes/activities'
 
 describe('GET /activities query', () => {
   it('accepte plus de 50 auteurs suivis', () => {
-    const auteurs = Array.from(
-      { length: 59 },
-      (_, index) => `user:collab${index}@pierre.test`
-    ).join(',')
-    const parsed = Query.safeParse({ auteurs })
+    const authors = Array.from({ length: 59 }, (_, index) => `@collab${index}`).join(',')
+    const parsed = Query.safeParse({ authors })
     expect(parsed.success).toBe(true)
     if (!parsed.success) return
-    expect(parsed.data.auteurs).toHaveLength(59)
+    expect(parsed.data.authors).toHaveLength(59)
   })
 })

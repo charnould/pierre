@@ -38,7 +38,7 @@ describe('createApp', () => {
       ['GET', '/bulk'],
       ['GET', '/tickets'],
       ['GET', '/ledger'],
-      ['GET', '/repayment?id_locataire=LOC-1'],
+      ['GET', '/repayment?id_bail=BAIL-1'],
       ['GET', '/datastore'],
       ['GET', '/users'],
       ['GET', '/me'],

@@ -1,231 +1,231 @@
 import { z } from 'zod'
 
 import {
-  ACTIVITY_CONTEXTS,
-  ACTIVITY_TYPES,
-  type ActivityContext,
+  ACTIVITY_MODULES,
+  type ActivityModule,
+  type ActivityType,
+  ACTOR_HANDLE_RE,
   COMMUNICATION_CHANNELS,
-  isCommunicationType,
-  type Mention,
-  type TaskState
+  isCivilDate,
+  isValidActor,
+  type TaskStatus
 } from '../../../shared/activities'
-import { isCivilDay } from '../../../shared/activity-content'
-import { isRepaymentPlanEventType } from '../../../shared/repayment-case-file'
+import { RepaymentCaseFileSchema } from '../../../shared/repayment-case-file'
 
-export const MENTION_RE = /@([a-z0-9._-]+)/gi
-export const AUTHOR_RE = /^(user|agent|tenant|candidate|automation|intake|system|external):.+$/
+const nonEmptyText = z.string().trim().min(1)
+const actorHandle = z.string().regex(ACTOR_HANDLE_RE, 'Jeton acteur invalide')
+const civilDate = z.string().refine(isCivilDate, { message: 'Date civile invalide' })
 
-const MentionSchema = z.object({
-  destinataire: z.string().min(1),
-  motif: z.enum(['mention', 'assignation']).optional()
-})
+const HistoricalStageSchema = z
+  .object({
+    etape: nonEmptyText,
+    date: civilDate,
+    note: z.string().trim().min(1).optional()
+  })
+  .strict()
 
-const MentionsSchema = z.array(MentionSchema)
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-const ChronologyCommentSchema = z
-  .union([z.string().trim(), z.null()])
-  .transform((value) => (value === '' ? null : value))
-
-const ChronologyDateSchema = z
+const OccurredAtSchema = z
   .string()
-  .refine((value) => isCivilDay(value), { message: 'Invalid chronology date' })
+  .trim()
+  .refine(
+    (value) =>
+      isCivilDate(value) ||
+      (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
+        !Number.isNaN(Date.parse(value))),
+    { message: 'Horodatage invalide' }
+  )
 
-const ChronologyActionSchema = z
-  .object({
-    kind: z.literal('action'),
-    id: z.string().regex(UUID),
-    action: z.string().trim().min(1),
-    date_realisation: ChronologyDateSchema,
-    commentaire: ChronologyCommentSchema
-  })
-  .strict()
-
-const ChronologyPhaseSchema = z
-  .object({
-    kind: z.literal('phase'),
-    phase: z.string().trim().min(1),
-    date_realisation: ChronologyDateSchema,
-    commentaire: ChronologyCommentSchema
-  })
-  .strict()
-
-const ChronologySchema = z
-  .array(z.discriminatedUnion('kind', [ChronologyActionSchema, ChronologyPhaseSchema]))
-  .superRefine((items, ctx) => {
-    const seen = new Set<string>()
-    for (const [index, item] of items.entries()) {
-      if (item.kind !== 'action' || !seen.has(item.id)) {
-        if (item.kind === 'action') seen.add(item.id)
-        continue
-      }
-      ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'Duplicate chronology id' })
-    }
-  })
-
-const requirePlanChronology = (
-  value: { type: string; chronologie?: unknown },
-  ctx: z.RefinementCtx
-) => {
-  if (value.type === 'repayment_plan.created') {
-    if (value.chronologie === undefined) {
-      ctx.addIssue({ code: 'custom', path: ['chronologie'], message: 'Chronology is required' })
-    }
-    return
-  }
-  if (value.chronologie !== undefined) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['chronologie'],
-      message: 'Chronology is not allowed on this activity'
+export const CreateActivityInput = z.discriminatedUnion('type', [
+  z
+    .object({
+      module: z.enum(ACTIVITY_MODULES),
+      targetRef: nonEmptyText,
+      type: z.literal('note'),
+      content: nonEmptyText,
+      occurredAt: OccurredAtSchema.optional(),
+      recipients: z.array(nonEmptyText).optional(),
+      idempotencyKey: nonEmptyText.nullable().optional()
     })
-  }
-}
-
-const CreateActivityFields = {
-  contexte: z.enum(ACTIVITY_CONTEXTS),
-  ref: z.string().trim().min(1),
-  type: z.enum(ACTIVITY_TYPES),
-  channel: z.enum(COMMUNICATION_CHANNELS).nullable().optional(),
-  destinataire: z.string().trim().min(1).nullable().optional(),
-  recipients: z.array(z.string().trim().min(1)).optional(),
-  contenu: z.string().default(''),
-  chronologie: ChronologySchema.optional(),
-  threadId: z.string().trim().min(1).nullable().optional(),
-  idempotencyKey: z.string().trim().min(1).nullable().optional()
-}
-
-export const CreateActivityInput = z
-  .object(CreateActivityFields)
-  .strict()
-  .superRefine(requirePlanChronology)
-
-export const TrustedCreateActivityInput = z
-  .object({
-    ...CreateActivityFields,
-    auteur: z
-      .string()
-      .regex(/^(agent|automation|intake|system):.+$/)
-      .optional(),
-    bulkId: z.string().trim().min(1).nullable().optional(),
-    executionId: z.string().trim().min(1).nullable().optional(),
-    dateCreation: z.iso.datetime().optional()
-  })
-  .strict()
-  .superRefine(requirePlanChronology)
-
-export type CreateActivityInput = z.infer<typeof CreateActivityInput>
-export type TrustedCreateActivityInput = z.infer<typeof TrustedCreateActivityInput>
-
-const requires_channel = (type: string): boolean =>
-  isCommunicationType(type) || type === 'document.sent_for_signature'
-
-export const ActivityRowSchema = z
-  .object({
-    type: z.enum(ACTIVITY_TYPES),
-    channel: z.enum(COMMUNICATION_CHANNELS).nullable(),
-    thread_id: z.string().trim().min(1).nullable(),
-    revision: z.number().int().positive().nullable()
-  })
-  .superRefine((row, ctx) => {
-    if (isRepaymentPlanEventType(row.type)) {
-      if (row.thread_id == null) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['thread_id'],
-          message: 'Repayment plan requires thread_id'
-        })
+    .strict(),
+  z
+    .object({
+      module: z.enum(ACTIVITY_MODULES),
+      targetRef: nonEmptyText,
+      type: z.literal('tache'),
+      status: z.enum(['ouvert', 'termine']).optional(),
+      subject: nonEmptyText,
+      dueOn: civilDate.nullable().optional(),
+      assignees: z.array(nonEmptyText).optional(),
+      content: z.string().nullable().optional(),
+      result: z.string().nullable().optional(),
+      recipients: z.array(nonEmptyText).optional(),
+      idempotencyKey: nonEmptyText.nullable().optional()
+    })
+    .strict()
+    .superRefine((data, ctx) => {
+      if ((data.status ?? 'ouvert') === 'ouvert') {
+        if (!data.dueOn) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['dueOn'],
+            message: 'Une tâche ouverte requiert une date d’échéance'
+          })
+        }
+        if (!data.assignees || data.assignees.length === 0) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['assignees'],
+            message: 'Une tâche ouverte requiert au moins un assigné'
+          })
+        }
       }
-      if (row.revision != null) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['revision'],
-          message: 'Repayment plan revision must be null'
-        })
-      }
-      return
-    }
-    if ((row.thread_id == null) !== (row.revision == null)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['revision'],
-        message: 'thread_id and revision must both be set or both be null'
-      })
-    }
-    if (requires_channel(row.type)) {
-      if (row.channel == null) {
-        ctx.addIssue({ code: 'custom', path: ['channel'], message: 'Channel is required' })
-      }
-      if (row.thread_id == null) {
-        ctx.addIssue({ code: 'custom', path: ['thread_id'], message: 'Thread is required' })
-      }
-      return
-    }
-    if (row.channel != null) {
-      ctx.addIssue({ code: 'custom', path: ['channel'], message: 'Channel must be null' })
-    }
-  })
-
-export const ActivityPatchInput = z.discriminatedUnion('operation', [
-  z.object({
-    operation: z.literal('edit_content'),
-    contenu: z.string()
-  }),
-  z.object({
-    operation: z.literal('set_evaluation'),
-    score: z.number().int().min(1).max(5).nullable(),
-    commentaire: z.string().nullable().optional()
-  }),
-  z.object({
-    operation: z.literal('update_action'),
-    action: z.string().trim().min(1),
-    assigneA: z.string().trim().min(1),
-    dateEcheance: z.string().trim().min(1),
-    note: z.string().optional()
-  }),
-  z.object({
-    operation: z.literal('complete_action'),
-    resultat: z.string().optional()
-  }),
-  z.object({
-    operation: z.literal('reopen_action'),
-    assigneA: z.string().trim().min(1),
-    dateEcheance: z.string().trim().min(1),
-    note: z.string().optional()
-  }),
-  z.object({
-    operation: z.literal('ignore_action'),
-    motif: z.string().optional()
-  }),
-  z.object({ operation: z.literal('withdraw_note') }),
-  z.object({
-    operation: z.literal('set_mention'),
-    lu: z.boolean().optional()
-  }),
-  z.object({
-    operation: z.literal('set_boost'),
-    emoji: z.string().trim().max(16).nullable()
-  }),
-  z.object({
-    operation: z.literal('save_repayment_plan'),
-    contenu: z.string(),
-    chronologie: ChronologySchema
-  })
+    }),
+  z
+    .object({
+      module: z.enum(ACTIVITY_MODULES),
+      targetRef: nonEmptyText,
+      type: z.literal('changement'),
+      field: z.enum(['etape', 'referents', 'etiquettes']),
+      after: z.union([z.null(), z.string(), z.array(z.string())]),
+      content: z.string().nullable().optional(),
+      occurredAt: OccurredAtSchema.optional(),
+      idempotencyKey: nonEmptyText.nullable().optional()
+    })
+    .strict(),
+  z
+    .object({
+      module: z.literal('impayes'),
+      targetRef: nonEmptyText,
+      type: z.literal('dossier_impayes'),
+      caseFile: RepaymentCaseFileSchema,
+      historicalStages: z.array(HistoricalStageSchema).optional(),
+      recipients: z.array(nonEmptyText).optional(),
+      idempotencyKey: nonEmptyText.nullable().optional()
+    })
+    .strict(),
+  z
+    .object({
+      module: z.enum(ACTIVITY_MODULES),
+      targetRef: nonEmptyText,
+      type: z.literal('brouillon_ia'),
+      subject: nonEmptyText,
+      content: z.string(),
+      competence: nonEmptyText,
+      mission: z.enum(['reponse', 'synthese', 'autre']),
+      channel: z.enum(COMMUNICATION_CHANNELS).nullable().optional(),
+      idempotencyKey: nonEmptyText.nullable().optional()
+    })
+    .strict()
 ])
 
+export type CreateActivityInput = z.infer<typeof CreateActivityInput>
+
+export const ActivityPatchInput = z.discriminatedUnion('operation', [
+  z
+    .object({
+      operation: z.literal('editNote'),
+      content: nonEmptyText
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('updateTask'),
+      subject: nonEmptyText,
+      assignees: z.array(nonEmptyText).min(1),
+      dueOn: civilDate,
+      content: z.string().nullable().optional()
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('completeTask'),
+      result: z.string().optional()
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('reopenTask'),
+      assignees: z.array(nonEmptyText).min(1),
+      dueOn: civilDate,
+      content: z.string().nullable().optional()
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('ignoreTask'),
+      reason: z.string().optional()
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('saveRepaymentCaseFile'),
+      caseFile: RepaymentCaseFileSchema,
+      historicalStages: z.array(HistoricalStageSchema).optional()
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('transitionRepaymentCaseFile'),
+      status: z.enum(['finalise', 'cloture'])
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('updateAiDraft'),
+      content: z.string().optional(),
+      status: z.literal('finalise').optional()
+    })
+    .strict()
+    .refine((data) => data.content !== undefined || data.status !== undefined, {
+      message: 'At least one field (content or status) is required'
+    }),
+  z
+    .object({
+      operation: z.literal('evaluateAiDraft'),
+      score: z.number().int().min(1).max(5).nullable(),
+      comment: z.string().nullable().optional()
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('setMentionRead'),
+      read: z.boolean()
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('setBoost'),
+      emoji: z.string().trim().max(16).nullable()
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('setBoostRead'),
+      reactor: actorHandle,
+      read: z.boolean()
+    })
+    .strict()
+])
+
+export type ActivityPatchInput = z.infer<typeof ActivityPatchInput>
+
+export const TrustedAuthorSchema = z.string().refine(isValidActor, {
+  message: 'Jeton auteur invalide'
+})
+
 export type ListActivitiesOptions = {
-  contexts?: ActivityContext[]
-  rattachement?: string
+  modules?: ActivityModule[]
+  module?: ActivityModule
+  targetRef?: string
   inbox?: boolean
   unreadOnly?: boolean
-  auteurs?: string[]
+  authors?: string[]
   id_client?: string
-  id_locataire?: string
+  id_bail?: string
   id_lot?: string
-  type?: string
-  currentThreads?: boolean
-  state?: TaskState
+  id_reclamation?: string
+  type?: ActivityType
+  taskStatus?: TaskStatus
   assignee?: 'me' | 'other'
   createdBy?: 'me'
   order?: 'due_asc'
@@ -243,5 +243,3 @@ export class ActivitiesError extends Error {
     this.name = 'ActivitiesError'
   }
 }
-
-export const parse_mentions = (raw: string): Mention[] => MentionsSchema.parse(JSON.parse(raw))

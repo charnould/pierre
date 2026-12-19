@@ -1,6 +1,5 @@
 import { z } from 'zod/v4'
 
-import { type BusinessModuleId, isBusinessModuleId } from '../../../shared/modules'
 import {
   type KnowledgeBuildDocument,
   KnowledgeBuildDocumentSchema,
@@ -14,14 +13,13 @@ const StoredSourceSchema = z
     file_type: z.enum(['csv', 'md', 'docx', 'xlsx', 'intake']),
     size_bytes: z.number(),
     content_hash: z.string().nullable(),
-    origin: z.enum(['ui', 'cli']),
+    file_hash: z.string().nullable().optional(),
     title: z.string(),
     description: z.string().nullable().optional(),
     sheet_name: z.string().nullable(),
     header_row: z.number().int().positive().nullable(),
     header_hash: z.string().nullable(),
-    profile_ids: z.array(z.string()),
-    module_ids: z.array(z.custom<BusinessModuleId>(isBusinessModuleId))
+    profile_ids: z.array(z.string())
   })
   .strict()
 
@@ -37,16 +35,7 @@ const StoredDiagnosticSchema = z
 const StoredBuildSchema = z
   .object({
     status: z.enum(['queued', 'running', 'succeeded', 'failed']),
-    trigger: z.enum([
-      'startup',
-      'cron',
-      'upload',
-      'patch',
-      'delete',
-      'manual',
-      'chatbot',
-      'intake'
-    ]),
+    trigger: z.enum(['startup', 'cron', 'otto', 'patch', 'delete', 'manual', 'chatbot', 'intake']),
     requested_by: z.string().nullable(),
     catalog_fingerprint: z.string().nullable(),
     started_at: z.string().nullable(),
@@ -72,14 +61,13 @@ const storedSourceDocument = (document: KnowledgeSourceDocument) =>
     file_type: document.fileType,
     size_bytes: document.sizeBytes,
     content_hash: document.contentHash,
-    origin: document.origin,
+    ...(document.fileHash !== null ? { file_hash: document.fileHash } : {}),
     title: document.title,
     ...(document.description ? { description: document.description } : {}),
     sheet_name: document.sheetName,
     header_row: document.headerRow,
     header_hash: document.headerHash,
-    profile_ids: document.profileIds,
-    module_ids: document.moduleIds
+    profile_ids: document.profileIds
   })
 
 export const parseStoredSourceDocument = (raw: unknown): KnowledgeSourceDocument => {
@@ -89,14 +77,13 @@ export const parseStoredSourceDocument = (raw: unknown): KnowledgeSourceDocument
     fileType: stored.file_type,
     sizeBytes: stored.size_bytes,
     contentHash: stored.content_hash,
-    origin: stored.origin,
+    fileHash: stored.file_hash ?? null,
     title: stored.title,
     ...(stored.description ? { description: stored.description } : {}),
     sheetName: stored.sheet_name,
     headerRow: stored.header_row,
     headerHash: stored.header_hash,
-    profileIds: stored.profile_ids,
-    moduleIds: stored.module_ids
+    profileIds: stored.profile_ids
   })
 }
 

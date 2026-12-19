@@ -2,13 +2,12 @@ import type { Database } from 'bun:sqlite'
 
 import type { Activity } from '../../../shared/activities'
 import type {
-  BulkDelivery,
   BulkOperationRecord,
   PreviewRow,
   SimpleDeliveryStep
 } from '../../../shared/bulk-operations'
 import { create_outbound_with_db } from '../communications/storage'
-import { insert_bulk_visible_activity } from './activities'
+import { bulk_medium_to_channel } from './activities'
 import { apply_sent_bucket_effect_with_db } from './jobs'
 import { render_content, step_placeholders, validate_bindings } from './placeholders'
 import { finalize_bulk_item_with_db } from './reports'
@@ -48,32 +47,6 @@ export const render_fallback_step = (
   }
 }
 
-export const fallback_outbound_contenu = (
-  step: SimpleDeliveryStep,
-  rendered: { subject?: string; body: string }
-): string =>
-  JSON.stringify({
-    version: 1,
-    action: step.action,
-    body: 'fileBase64' in step ? step.summary : rendered.body,
-    ...(rendered.subject ? { subject: rendered.subject } : {}),
-    purpose: 'bulk'
-  })
-
-export const rich_rcs_outbound_contenu = (
-  delivery: Extract<BulkDelivery, { kind: 'rich_rcs' }>,
-  node: (typeof delivery.nodes)[number],
-  rendered: { body: string; richContent: Record<string, unknown> },
-  nodeIndex: number
-): string =>
-  JSON.stringify({
-    version: 1,
-    action: delivery.action,
-    body: rendered.body,
-    purpose: 'bulk',
-    related_id: `${node.id}:${nodeIndex}`
-  })
-
 export const record_applied_outbound_with_db = (
   db: Database,
   input: {
@@ -88,19 +61,18 @@ export const record_applied_outbound_with_db = (
   const delivery = input.operation.definition.delivery
   const common = {
     actor: input.actor,
-    contexte: 'repayment' as const,
-    ref: input.row.id_locataire,
-    bulk_id: input.operation.id,
-    execution_id: input.executionId,
-    notify_current_manager: input.operation.definition.notifyManager,
-    require_bulk_run: {
-      bulk_operation_id: input.operation.id,
-      execution_id: input.executionId
+    module: 'impayes' as const,
+    targetRef: input.row.id_bail,
+    status: 'hors_envoi' as const,
+    destinataire: 'locataire' as const,
+    notifyCurrentManagers: input.operation.definition.notifyManager,
+    requireBulkRun: {
+      bulkOperationId: input.operation.id,
+      executionId: input.executionId
     }
   }
 
   let activity: Activity
-  let type: SimpleDeliveryStep['medium']
   if (delivery.kind === 'rich_rcs') {
     const node = delivery.nodes[0]!
     const rendered = render_content(
@@ -109,47 +81,36 @@ export const record_applied_outbound_with_db = (
       input.row.values,
       new Date(input.confirmedAt)
     ) as { body: string; richContent: Record<string, unknown> }
-    type = 'rcs'
     activity = create_outbound_with_db(db, {
       ...common,
-      type: 'rcs',
-      destinataire: input.row.telephone ?? '',
-      contenu: rich_rcs_outbound_contenu(delivery, node, rendered, 0),
-      idempotency_key: `bulk:${input.executionId}:recipient:${input.row.id_locataire}:node:${node.id}`
-    })
+      channel: 'rcs',
+      recipient: input.row.telephone ?? '',
+      allowMissingRecipient: true,
+      body: rendered.body,
+      action: delivery.action,
+      idempotencyKey: `bulk:${input.executionId}:recipient:${input.row.id_bail}:node:${node.id}`
+    }).activity
   } else {
     const stepIndex = input.row.route?.kind === 'fallback' ? input.row.route.stepIndex : 0
     const step = delivery.steps[stepIndex]!
     const rendered = render_fallback_step(input.row, input.confirmedAt, step)
-    type = step.medium
     activity = create_outbound_with_db(db, {
       ...common,
-      type: step.medium,
-      destinataire: bulk_step_destination(input.row, step),
-      contenu: fallback_outbound_contenu(step, rendered),
-      idempotency_key: `bulk:${input.executionId}:recipient:${input.row.id_locataire}:attempt:${stepIndex}`
-    })
+      channel: bulk_medium_to_channel(step.medium),
+      recipient: bulk_step_destination(input.row, step),
+      allowMissingRecipient: true,
+      subject: rendered.subject ?? null,
+      body: 'fileBase64' in step ? step.summary : rendered.body,
+      action: step.action,
+      idempotencyKey: `bulk:${input.executionId}:recipient:${input.row.id_bail}:attempt:${stepIndex}`
+    }).activity
   }
 
   db.run(
-    `UPDATE bulk_jobs SET current_activity_id = ?
+    `UPDATE bulk_jobs SET activity_id = ?
      WHERE id = ? AND report_status = 'in_progress'`,
     [activity.id, input.jobId]
   )
-  insert_bulk_visible_activity(db, {
-    actor: input.actor,
-    bulkId: input.operation.id,
-    executionId: input.executionId,
-    row: input.row,
-    type: 'bulk.applied',
-    content: {
-      title: 'Communication appliquée sans envoi',
-      action: type,
-      communication_activity_id: activity.id
-    },
-    notifyManager: input.operation.definition.notifyManager,
-    idempotencyKey: `bulk:${input.executionId}:recipient:${input.row.id_locataire}:applied`
-  })
   apply_sent_bucket_effect_with_db(db, activity)
   const item = db
     .query<{ payload: string }, [string]>('SELECT payload FROM bulk_jobs WHERE id = ?')
@@ -160,7 +121,7 @@ export const record_applied_outbound_with_db = (
     outcome: { code: 'applied', activityId: activity.id, created: true },
     currentActivityId: activity.id,
     payload: parseStoredPayload(JSON.parse(item.payload)),
-    completedAt: activity.createdAt
+    completedAt: activity.occurredAt
   })
   return activity
 }

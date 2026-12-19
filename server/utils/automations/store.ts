@@ -43,7 +43,7 @@ type AutomationDbRow = {
   name: string
   description: string
   status: string
-  owner: string
+  created_by: string
   mentions: string
   schedule: string
   next_run_at: string | null
@@ -51,7 +51,7 @@ type AutomationDbRow = {
   last_run_status: string | null
   run_token: string | null
   lease_expires_at: string | null
-  config: string
+  payload: string
 }
 
 const canonical_mentions = (db: Database, values: readonly string[]): string[] =>
@@ -63,14 +63,14 @@ function row_to_record(row: AutomationDbRow, pinned = false): AutomationRecord {
     status: row.status,
     last_run_status: row.last_run_status,
     schedule: JSON.parse(row.schedule),
-    config: JSON.parse(row.config)
+    config: JSON.parse(row.payload)
   })
   const record = {
     id: row.id,
     name: row.name,
     description: row.description,
     status: state.status,
-    owner: row.owner,
+    owner: row.created_by,
     mentions: parseMentionsJson(row.mentions),
     schedule: state.schedule,
     nextRunAt: row.next_run_at,
@@ -159,7 +159,7 @@ function purge_pin_from_all_users(db: Database, automation_id: string): void {
 }
 
 function can_see(row: AutomationDbRow, actor: CollaboratorActor): boolean {
-  return canSeeCollaboratorResource(row.owner, parseMentionsJson(row.mentions), actor)
+  return canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)
 }
 
 export function list_automations(actor: CollaboratorActor): AutomationRecord[] {
@@ -195,8 +195,8 @@ export async function create_automation(
     const mentions = canonical_mentions(db, body.mentions ?? [])
     db.run(
       `INSERT INTO automations (
-         id, type, name, description, status, owner, mentions, schedule,
-         next_run_at, last_run_at, last_run_status, config
+         id, type, name, description, status, created_by, mentions, schedule,
+         next_run_at, last_run_at, last_run_status, payload
        ) VALUES (?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, NULL, NULL, ?)`,
       [
         id,
@@ -259,7 +259,7 @@ export async function update_automation(
       const updated = db.run(
         `UPDATE automations SET
            name = ?, description = ?, status = ?, mentions = ?, schedule = ?,
-           next_run_at = ?, config = ?
+           next_run_at = ?, payload = ?
          WHERE id = ? AND status <> 'running'`,
         [
           patch.name ?? existing.name,
@@ -288,7 +288,7 @@ export function delete_automation(id: string, actor: CollaboratorActor): void {
     if (!row || !can_see(row, actor)) {
       throw new AutomationsError('Automation not found', 'not_found')
     }
-    if (!canManageCollaboratorResource(row.owner, actor)) {
+    if (!canManageCollaboratorResource(row.created_by, actor)) {
       throw new AutomationsError('Forbidden', 'forbidden')
     }
     db.run('DELETE FROM automations WHERE id = ?', [id])

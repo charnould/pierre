@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
-import { get_activity } from '../../utils/activities/rows'
+import { EXTERNAL_ROLES, OUTBOUND_COMMUNICATION_MODULES } from '../../../shared/activities'
+import { businessModuleForActivityModule } from '../../../shared/modules'
 import type { AuthContext } from '../../utils/authenticate-user'
 import { communication_reference, next_status_timestamp } from '../../utils/communications/parsing'
 import { create_outbound } from '../../utils/communications/storage'
@@ -19,14 +20,15 @@ import {
 
 const Body = z
   .object({
-    contexte: z.enum(['tickets', 'repayment']),
-    ref: z.string().trim().min(1),
-    destinataire: z.string().trim().min(1),
-    contenu: z
+    module: z.enum(OUTBOUND_COMMUNICATION_MODULES),
+    targetRef: z.string().trim().min(1),
+    recipient: z.string().trim().min(1),
+    content: z
       .object({
         subject: z.string().trim().min(1),
         body: z.string().trim().min(1),
-        action: z.string().trim().min(1).optional()
+        action: z.string().trim().min(1).optional(),
+        destinataire: z.enum(EXTERNAL_ROLES).optional()
       })
       .strict()
   })
@@ -37,14 +39,18 @@ export const postEmail = async (c: AuthContext) => {
   if (idempotencyKey instanceof Response) return idempotencyKey
   const data = await parseValidatedBody(c, Body)
   if (data instanceof Response) return data
-  const denied = assertModuleAccess(c, data.contexte)
+  const denied = assertModuleAccess(c, data.module)
   if (denied) return denied
 
-  const destinataire = normalize_email(data.destinataire)
-  if (destinataire.status === 'invalid') {
+  const recipient = normalize_email(data.recipient)
+  if (recipient.status === 'invalid') {
     return c.json({ error: { code: 'invalid_body', message: 'Email invalide' } }, 400)
   }
-  const from = moduleEmailFrom(data.contexte)
+  const businessModule = businessModuleForActivityModule(data.module)
+  const from =
+    businessModule === 'tickets' || businessModule === 'repayment'
+      ? moduleEmailFrom(businessModule)
+      : null
   if (!from) {
     return c.json(
       {
@@ -55,30 +61,28 @@ export const postEmail = async (c: AuthContext) => {
   }
 
   try {
-    const activity = create_outbound({
+    const { activity, replayed } = create_outbound({
       actor: c.get('user').email,
-      contexte: data.contexte,
-      ref: data.ref,
-      type: 'email',
-      destinataire: destinataire.value,
-      contenu: JSON.stringify({
-        version: 1,
-        ...(data.contenu.action ? { action: data.contenu.action } : {}),
-        subject: data.contenu.subject,
-        body: data.contenu.body
-      }),
-      idempotency_key: idempotencyKey
+      module: data.module,
+      targetRef: data.targetRef,
+      channel: 'email',
+      recipient: recipient.value,
+      destinataire: data.content.destinataire,
+      subject: data.content.subject,
+      body: data.content.body,
+      action: data.content.action ?? null,
+      idempotencyKey
     })
-    const early = claimOrRespondDispatch(c, activity)
+    const early = claimOrRespondDispatch(c, activity, replayed)
     if (early) return early
 
     let messageId: string
     try {
       messageId = await send_transactional_email({
         from,
-        to: destinataire.value,
-        subject: data.contenu.subject,
-        text: data.contenu.body,
+        to: recipient.value,
+        subject: data.content.subject,
+        text: data.content.body,
         reference: communication_reference(activity.id)
       })
     } catch (error) {
@@ -91,15 +95,15 @@ export const postEmail = async (c: AuthContext) => {
         logUnexpected: () => console.error('[post.email]', error)
       })
     }
-    settle_delivery({
+    const settled = settle_delivery({
       activity_id: activity.id,
       type: 'email',
       statut: 'sent',
       occurred_at: next_status_timestamp(activity),
       idempotency_key: `cm:email:${messageId}:sent`,
       id_externe: messageId.toLowerCase()
-    })
-    return c.json({ data: get_activity(activity.id) ?? activity }, 201)
+    }).activity
+    return c.json({ data: settled }, replayed ? 200 : 201)
   } catch (error) {
     return respondCommunicationsError(c, error)
   }

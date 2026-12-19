@@ -1,26 +1,32 @@
 import { Database } from 'bun:sqlite'
 
 import {
-  type Activity,
-  type ActivityContext,
+  type ActivityModule,
   activityTimestamp,
+  actorToken,
   type CommunicationChannel,
-  mediumToChannel
+  type ExternalRole,
+  type InboundMessageActivity,
+  type OutboundMessageActivity,
+  type OutboundStatus,
+  type TechniquePayload
 } from '../../../shared/activities'
-import { parseCommunicationOpenedContent, parseContentJson } from '../../../shared/activity-content'
-import { latest_repayment_states } from '../activities/repayment'
+import type { RcsChoice } from '../../../shared/rcs-message'
 import {
-  type ActivityDbRow,
-  build_rattachement,
+  type ActiviteDbRow,
+  build_interactions,
+  current_case_referents,
+  get_activite_row_with_db,
   get_activity_with_db,
-  insert_activity_row,
-  login_from_email,
+  insert_activite_row,
+  normalize_occurred_at,
+  parse_technique,
   resolve_activity_facets,
-  user_destinataire
+  row_to_activity,
+  serialize_technique
 } from '../activities/rows'
 import { normalize_email, normalize_telephone } from '../contacts'
 import { openDatastore } from '../datastore-db'
-import { name } from '../setup-store'
 
 export class CommunicationsError extends Error {
   constructor(
@@ -33,219 +39,203 @@ export class CommunicationsError extends Error {
   }
 }
 
-const require_activity_with_db = (db: Database, id: number): Activity => {
-  const activity = get_activity_with_db(db, id)
-  if (!activity) throw new CommunicationsError('Communication introuvable', 'not_found')
-  return activity
-}
-
-const require_channel = (medium: string): CommunicationChannel => {
-  const channel = mediumToChannel(medium)
-  if (!channel) throw new CommunicationsError('Canal invalide')
-  return channel
-}
-
-const opened_contenu = (raw: string, sender: string): string => {
-  const value = parseContentJson(raw)
-  const injectedSender =
-    typeof value['sender'] === 'string' && value['sender'].trim() ? value['sender'].trim() : sender
-  const content = parseCommunicationOpenedContent(
-    JSON.stringify({
-      version: 1,
-      sender: injectedSender,
-      body: typeof value['body'] === 'string' ? value['body'] : '',
-      ...(value['subject'] !== undefined ? { subject: value['subject'] } : {}),
-      ...(value['action'] !== undefined ? { action: value['action'] } : {}),
-      ...(value['choices'] !== undefined ? { choices: value['choices'] } : {}),
-      ...(value['sms_fallback'] !== undefined ? { sms_fallback: value['sms_fallback'] } : {}),
-      ...(value['provider'] !== undefined ? { provider: value['provider'] } : {}),
-      ...(value['purpose'] !== undefined ? { purpose: value['purpose'] } : {}),
-      ...(value['related_id'] !== undefined ? { related_id: value['related_id'] } : {}),
-      ...(value['fallback_from'] !== undefined ? { fallback_from: value['fallback_from'] } : {}),
-      ...(value['document'] !== undefined ? { document: value['document'] } : {}),
-      ...(value['consent'] !== undefined ? { consent: value['consent'] } : {})
-    })
-  )
-  if (!content) throw new CommunicationsError('Contenu de communication invalide')
-  return JSON.stringify(content)
-}
-
-const thread_revision = (db: Database, thread_id: string): number =>
-  (db
-    .query<{ revision: number | null }, [string]>(
-      'SELECT MAX(revision) AS revision FROM activites WHERE thread_id = ?'
-    )
-    .get(thread_id)?.revision ?? 0) + 1
-
 const table_has_column = (db: Database, table: string, column: string): boolean =>
   db
     .query<{ name: string }, []>(`PRAGMA table_info("${table.replaceAll('"', '""')}")`)
     .all()
     .some((item) => item.name === column)
 
-type CreateOutboundInputBase = {
+const to_actor = (actor: string): string =>
+  actor.startsWith('@') || ['erp', 'campagne', 'automatisation', 'systeme'].includes(actor)
+    ? actor
+    : actorToken(actor)
+
+export type CreateOutboundInput = {
   actor: string
-  contexte: ActivityContext
-  ref: string
-  type: string
-  contenu: string
-  idempotency_key: string
-  bulk_id?: string | null
-  execution_id?: string | null
-  thread_id?: string
+  module: ActivityModule
+  targetRef: string
+  channel: CommunicationChannel | null
+  recipient?: string | null
+  allowMissingRecipient?: boolean
+  destinataire?: ExternalRole
+  status?: Extract<OutboundStatus, 'soumis' | 'importe' | 'hors_envoi' | 'impossible'>
+  subject?: string | null
+  body?: string | null
+  action?: string | null
+  choices?: RcsChoice[]
+  smsFallback?: string | null
+  document?: { nom: string; sha256: string }
+  consent?: { reference: string; accorde_le: string; source: string }
+  basculeDepuis?: 'rcs'
+  motifEchec?: string | null
+  canauxTentes?: CommunicationChannel[]
+  threadId?: number | null
+  occurredAt?: string
   recipients?: string[]
-  notify_current_manager?: boolean
-  require_bulk_run?: { bulk_operation_id: string; execution_id: string }
-  imported?: boolean
+  notifyCurrentManagers?: boolean
+  requireBulkRun?: { bulkOperationId: string; executionId: string }
+  idempotencyKey: string
 }
 
-export type CreateOutboundInput = CreateOutboundInputBase &
-  (
-    | { destinataire: string; allow_missing_destination?: false }
-    | { destinataire?: string; allow_missing_destination: true }
-  )
+export const create_outbound_with_db = (
+  db: Database,
+  input: CreateOutboundInput
+): { activity: OutboundMessageActivity; replayed: boolean } => {
+  const status: OutboundStatus = input.status ?? 'soumis'
+  const rawRecipient = input.recipient ?? ''
+  const destination =
+    status === 'importe' || status === 'hors_envoi' || status === 'impossible' || !input.channel
+      ? { value: rawRecipient.trim(), status: 'ok' as const }
+      : input.channel === 'rcs' || input.channel === 'sms'
+        ? normalize_telephone(rawRecipient)
+        : input.channel === 'email' ||
+            input.channel === 'lettre_recommandee_electronique' ||
+            input.channel === 'envoi_recommande_electronique'
+          ? normalize_email(rawRecipient)
+          : { value: rawRecipient.trim(), status: 'ok' as const }
 
-export const create_outbound_with_db = (db: Database, input: CreateOutboundInput): Activity => {
-  const rawDestination = input.destinataire ?? ''
-  const destination = input.imported
-    ? { value: rawDestination.trim(), status: 'ok' as const }
-    : input.type === 'rcs' || input.type === 'sms'
-      ? normalize_telephone(rawDestination)
-      : input.type === 'email' || input.type === 'lre' || input.type === 'ere'
-        ? normalize_email(rawDestination)
-        : { value: rawDestination.trim(), status: 'ok' as const }
   if (
-    (!destination.value && !input.allow_missing_destination) ||
+    (!destination.value && !input.allowMissingRecipient && status !== 'impossible') ||
     (destination.value && destination.status === 'invalid')
   ) {
     throw new CommunicationsError('Destinataire invalide')
   }
   const destinationValue = destination.value || null
-  if (input.require_bulk_run) {
+
+  if (input.requireBulkRun) {
     const activeRun = db
       .query<{ n: number }, [string, string]>(
         `SELECT COUNT(*) AS n
-           FROM activites run
-           JOIN bulk_operations operation ON operation.id = run.bulk_id
-           WHERE run.type = 'bulk.ran'
-             AND run.bulk_id = ? AND run.execution_id = ?`
+         FROM activites run
+         JOIN bulk_operations operation ON operation.id = run.id_dossier
+         WHERE run.type = 'campagne'
+           AND run.id_dossier = ? AND run.reference_fournisseur = ?`
       )
-      .get(input.require_bulk_run.bulk_operation_id, input.require_bulk_run.execution_id)?.n
+      .get(input.requireBulkRun.bulkOperationId, input.requireBulkRun.executionId)?.n
     if (!activeRun) {
       throw new CommunicationsError('Exécution bulk supprimée', 'not_found')
     }
   }
-  const rattachement = build_rattachement(input.contexte, input.ref)
-  const facets = resolve_activity_facets(db, input.contexte, input.ref)
-  const manager =
-    input.notify_current_manager && facets.id_locataire
-      ? (latest_repayment_states(db, [facets.id_locataire]).get(facets.id_locataire)
-          ?.gestionnaire_email ?? null)
-      : null
-  let requestedContent = input.contenu
-  if (manager) {
-    try {
-      requestedContent = JSON.stringify({
-        ...(JSON.parse(input.contenu) as Record<string, unknown>),
-        referent_notification: `Référent notifié : @${login_from_email(manager)}`
-      })
-    } catch {
-      requestedContent = input.contenu
-    }
-  }
-  const channel = require_channel(input.type)
-  const openedType = input.imported ? 'communication.imported' : 'communication.sent'
-  const author = user_destinataire(input.actor)
-  const contenu = opened_contenu(requestedContent, author)
+
+  const targetRef = input.targetRef.trim()
+  const author = to_actor(input.actor)
+  const subject = input.subject?.trim() || input.action?.trim() || null
+  const content = input.body?.trim() ? input.body : null
+  const destinataire: ExternalRole = input.destinataire ?? 'locataire'
+
   const existing = db
-    .query<
-      {
-        id: number
-        rattachement: string
-        auteur: string
-        type: string
-        channel: string | null
-        destinataire: string | null
-        contenu: string
-        thread_id: string | null
-      },
-      [string]
-    >(
-      `SELECT id, rattachement, auteur, type, channel, destinataire, contenu, thread_id
-         FROM activites WHERE idempotency_key = ? LIMIT 1`
-    )
-    .get(input.idempotency_key)
+    .query<ActiviteDbRow, [string]>('SELECT * FROM activites WHERE cle_idempotence = ? LIMIT 1')
+    .get(input.idempotencyKey)
   if (existing) {
+    const existingTech = parse_technique(existing.technique)
     if (
-      existing.rattachement !== rattachement ||
+      existing.type !== 'message_sortant' ||
+      existing.module !== input.module ||
+      existing.id_dossier !== targetRef ||
       existing.auteur !== author ||
-      existing.type !== openedType ||
-      existing.channel !== channel ||
-      existing.destinataire !== destinationValue ||
-      existing.contenu !== contenu ||
-      (input.thread_id != null && existing.thread_id !== input.thread_id)
+      existing.canal !== (input.channel ?? null) ||
+      (existingTech.coordonnee_destinataire ?? null) !== destinationValue ||
+      (existing.objet ?? null) !== subject ||
+      (existing.contenu ?? null) !== content
     ) {
       throw new CommunicationsError(
         'Idempotency-Key déjà utilisée pour une autre communication',
         'conflict'
       )
     }
-    return require_activity_with_db(db, Number(existing.id))
+    return { activity: row_to_activity(existing) as OutboundMessageActivity, replayed: true }
   }
 
+  const facets = resolve_activity_facets(db, input.module, targetRef)
   const now = activityTimestamp()
+  const occurredAt = input.occurredAt ? normalize_occurred_at(input.occurredAt) : now
+  if (occurredAt > now) {
+    throw new CommunicationsError('La date d’une communication ne peut pas être dans le futur')
+  }
+
   if (
-    input.type === 'rcs' &&
-    input.contexte === 'repayment' &&
-    facets.id_locataire &&
-    table_has_column(db, 'baux', 'telephone_locataire')
+    input.channel === 'rcs' &&
+    input.module === 'impayes' &&
+    status === 'soumis' &&
+    facets.id_bail &&
+    table_has_column(db, 'baux', 'telephones_titulaires')
   ) {
     const participant = db
-      .query<{ telephone_locataire: string | null }, [string]>(
-        `SELECT telephone_locataire FROM baux
-           WHERE id_locataire = ? LIMIT 1`
+      .query<{ telephones_titulaires: string | null }, [string]>(
+        'SELECT telephones_titulaires FROM baux WHERE id_bail = ? LIMIT 1'
       )
-      .get(facets.id_locataire)
-    const expected = participant?.telephone_locataire
-      ? normalize_telephone(participant.telephone_locataire)
-      : null
-    if (expected && expected.status !== 'invalid' && expected.value !== destinationValue) {
+      .get(facets.id_bail)
+    const phones = (participant?.telephones_titulaires ?? '')
+      .split('\n')
+      .map((entry) => normalize_telephone(entry))
+      .filter((entry) => entry.status !== 'invalid')
+      .map((entry) => entry.value)
+    if (phones.length > 0 && (!destinationValue || !phones.includes(destinationValue))) {
       throw new CommunicationsError(
         'Le numéro ne correspond pas au participant du dossier',
         'forbidden'
       )
     }
   }
-  const threadId = input.thread_id ?? Bun.randomUUIDv7()
-  return insert_activity_row(db, {
-    date_creation: now,
-    rattachement,
-    auteur: author,
-    destinataire: destinationValue,
+
+  const managers = input.notifyCurrentManagers
+    ? current_case_referents(db, input.module, targetRef)
+    : []
+  const interactions = build_interactions(db, '', [...(input.recipients ?? []), ...managers])
+
+  let rootThreadId: number | null = null
+  if (input.threadId != null) {
+    const parent = get_activite_row_with_db(db, input.threadId)
+    rootThreadId = parent ? (parent.id_fil ?? parent.id_activite) : input.threadId
+  }
+
+  const details: Record<string, unknown> = {
+    destinataire,
+    ...(input.action?.trim() ? { action: input.action.trim() } : {}),
+    ...(input.motifEchec?.trim() ? { motif_echec: input.motifEchec.trim() } : {}),
+    ...(input.canauxTentes?.length ? { canaux_tentes: input.canauxTentes } : {}),
+    ...(input.choices?.length ? { choix_rcs: input.choices } : {}),
+    ...(input.document ? { document: { nom: input.document.nom } } : {}),
+    ...(input.consent ? { consentement: input.consent } : {}),
+    ...(input.basculeDepuis ? { bascule_depuis: input.basculeDepuis } : {})
+  }
+
+  const technique: TechniquePayload = {
+    ...(Object.keys(interactions).length > 0 ? { interactions } : {}),
+    ...(destinationValue ? { coordonnee_destinataire: destinationValue } : {}),
+    ...(input.document?.sha256 ? { document_sha256: input.document.sha256 } : {}),
+    ...(input.smsFallback?.trim() ? { secours_sms: input.smsFallback.trim() } : {})
+  }
+
+  const row = insert_activite_row(db, {
+    id_fil: rootThreadId,
+    module: input.module,
+    type: 'message_sortant',
+    id_dossier: targetRef,
     facets,
-    type: openedType,
-    channel,
-    mentions: [...(input.recipients ?? []), ...(manager ? [manager] : [])].map((recipient) => ({
-      destinataire: recipient.startsWith('user:')
-        ? recipient.toLowerCase()
-        : user_destinataire(recipient)
-    })),
-    contenu,
-    thread_id: threadId,
-    revision: input.thread_id ? thread_revision(db, threadId) : 1,
-    bulk_id: input.bulk_id ?? null,
-    execution_id: input.execution_id ?? null,
-    idempotency_key: input.idempotency_key
+    date_heure: occurredAt,
+    auteur: author,
+    canal: input.channel ?? null,
+    statut: status,
+    objet: subject,
+    contenu: content,
+    details,
+    cle_idempotence: input.idempotencyKey,
+    technique
   })
+
+  return { activity: row_to_activity(row) as OutboundMessageActivity, replayed: false }
 }
 
-export const create_outbound = (input: CreateOutboundInput): Activity => {
+export const create_outbound = (
+  input: CreateOutboundInput
+): { activity: OutboundMessageActivity; replayed: boolean } => {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
-    const activity = create_outbound_with_db(db, input)
+    const result = create_outbound_with_db(db, input)
     db.run('COMMIT')
-    return activity
+    return result
   } catch (error) {
     db.run('ROLLBACK')
     throw error
@@ -259,73 +249,71 @@ export type DispatchClaim = 'claimed' | 'pending' | 'not_queued'
 export const DISPATCH_RETRY_AFTER_SECONDS = 30
 const DISPATCH_LEASE_MS = DISPATCH_RETRY_AFTER_SECONDS * 1000
 
-export const complete_outbound_dispatch_with_db = (db: Database, activity_id: number): void => {
-  db.run('DELETE FROM communication_dispatch_claims WHERE activity_id = ?', [activity_id])
+export const complete_outbound_dispatch_with_db = (db: Database, activityId: number): void => {
+  const row = get_activite_row_with_db(db, activityId)
+  if (!row?.technique) return
+  const technique = parse_technique(row.technique)
+  if (!technique.suivi_envoi) return
+  const { claimed_at: _cleared, ...restTracking } = technique.suivi_envoi
+  const nextTechnique: TechniquePayload = {
+    ...technique,
+    suivi_envoi: restTracking.step
+      ? { ...restTracking, updated_at: activityTimestamp() }
+      : undefined
+  }
+  db.run('UPDATE activites SET technique = ? WHERE id_activite = ?', [
+    serialize_technique(nextTechnique),
+    activityId
+  ])
 }
 
-export const release_outbound_dispatch = (activity_id: number): void => {
+export const release_outbound_dispatch = (activityId: number): void => {
   const db = openDatastore()
   try {
-    complete_outbound_dispatch_with_db(db, activity_id)
+    db.run('BEGIN IMMEDIATE')
+    complete_outbound_dispatch_with_db(db, activityId)
+    db.run('COMMIT')
+  } catch (error) {
+    db.run('ROLLBACK')
+    throw error
   } finally {
     db.close()
   }
 }
 
-export const claim_outbound_dispatch = (activity_id: number): DispatchClaim => {
+export const claim_outbound_dispatch = (activityId: number): DispatchClaim => {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
-    const activity = get_activity_with_db(db, activity_id)
-    if (!activity || activity.type !== 'communication.sent' || !activity.threadId) {
-      complete_outbound_dispatch_with_db(db, activity_id)
+    const row = get_activite_row_with_db(db, activityId)
+    if (!row || row.type !== 'message_sortant' || row.statut !== 'soumis') {
+      if (row) complete_outbound_dispatch_with_db(db, activityId)
       db.run('COMMIT')
       return 'not_queued'
     }
-    const sourceRevision = activity.revision ?? 1
-    const superseded = db
-      .query<{ id: number }, [string, number]>(
-        `SELECT id FROM activites
-         WHERE thread_id = ? AND type = 'communication.sent' AND revision > ?
-         LIMIT 1`
-      )
-      .get(activity.threadId, sourceRevision)
-    if (superseded) {
-      complete_outbound_dispatch_with_db(db, activity_id)
-      db.run('COMMIT')
-      return 'not_queued'
-    }
-    const latest = db
-      .query<ActivityDbRow, [string]>(
-        `SELECT * FROM activites
-         WHERE thread_id = ? AND type LIKE 'communication.%'
-         ORDER BY revision DESC LIMIT 1`
-      )
-      .get(activity.threadId)
-    if (!latest) {
-      complete_outbound_dispatch_with_db(db, activity_id)
-      db.run('COMMIT')
-      return 'not_queued'
-    }
-    if (latest.type === 'communication.ok' || latest.type === 'communication.failed') {
-      complete_outbound_dispatch_with_db(db, activity_id)
-      db.run('COMMIT')
-      return 'not_queued'
-    }
+    const technique = parse_technique(row.technique)
     const now = new Date()
-    const claimed = db.run(
-      `INSERT INTO communication_dispatch_claims (activity_id, claimed_at)
-       VALUES (?, ?)
-       ON CONFLICT(activity_id) DO UPDATE SET claimed_at = excluded.claimed_at
-       WHERE communication_dispatch_claims.claimed_at <= ?`,
-      [
-        activity_id,
-        activityTimestamp(now),
-        activityTimestamp(new Date(now.getTime() - DISPATCH_LEASE_MS))
-      ]
-    )
+    const nowIso = activityTimestamp(now)
+    const expiredIso = activityTimestamp(new Date(now.getTime() - DISPATCH_LEASE_MS))
+    const claimedAt = technique.suivi_envoi?.claimed_at
+    if (claimedAt && claimedAt > expiredIso) {
+      db.run('COMMIT')
+      return 'pending'
+    }
+    const nextTechnique: TechniquePayload = {
+      ...technique,
+      suivi_envoi: {
+        ...technique.suivi_envoi,
+        claimed_at: nowIso,
+        updated_at: nowIso
+      }
+    }
+    db.run('UPDATE activites SET technique = ? WHERE id_activite = ?', [
+      serialize_technique(nextTechnique),
+      activityId
+    ])
     db.run('COMMIT')
-    return claimed.changes > 0 ? 'claimed' : 'pending'
+    return 'claimed'
   } catch (error) {
     db.run('ROLLBACK')
     throw error
@@ -335,90 +323,80 @@ export const claim_outbound_dispatch = (activity_id: number): DispatchClaim => {
 }
 
 export type CreateInboundInput = {
-  contexte: ActivityContext
-  ref: string
-  type: 'rcs' | 'sms' | 'email'
-  auteur: string
-  contenu: string
-  occurred_at: string
-  thread_id?: string
-  idempotency_key?: string
-  id_externe?: string
+  module: ActivityModule
+  targetRef: string
+  channel: CommunicationChannel
+  senderRole?: ExternalRole
+  senderAddress?: string | null
+  subject?: string | null
+  body: string
+  occurredAt: string
+  threadId?: number | null
+  importedBy?: string | null
+  autoReply?: true
+  idempotencyKey?: string | null
+  externalId?: string | null
 }
 
-export const create_inbound = (input: CreateInboundInput): Activity => {
-  const occurred = new Date(input.occurred_at)
-  if (Number.isNaN(occurred.getTime())) {
-    throw new CommunicationsError('occurredAt invalide')
-  }
-  const occurredAt = occurred.toISOString()
+export const create_inbound = (input: CreateInboundInput): InboundMessageActivity => {
+  const occurredAt = normalize_occurred_at(input.occurredAt)
   const db = openDatastore()
   db.run('BEGIN IMMEDIATE')
   try {
-    if (input.idempotency_key) {
+    if (input.idempotencyKey) {
       const existing = db
-        .query<{ id: number }, [string]>(
-          'SELECT id FROM activites WHERE idempotency_key = ? LIMIT 1'
+        .query<{ id_activite: number }, [string]>(
+          'SELECT id_activite FROM activites WHERE cle_idempotence = ? LIMIT 1'
         )
-        .get(input.idempotency_key)
+        .get(input.idempotencyKey)
       if (existing) {
-        const activity = require_activity_with_db(db, Number(existing.id))
+        const activity = get_activity_with_db(db, existing.id_activite) as InboundMessageActivity
         db.run('COMMIT')
         return activity
       }
     }
 
-    const rattachement = build_rattachement(input.contexte, input.ref)
-    const facets = resolve_activity_facets(db, input.contexte, input.ref)
-    const threadId = input.thread_id ?? Bun.randomUUIDv7()
-    const mentions: { destinataire: string }[] = []
-    if (input.contexte === 'repayment' && facets.id_locataire) {
-      const manager = db
-        .query<{ contenu: string }, [string, string]>(
-          `SELECT contenu FROM activites
-           WHERE id_locataire = ?
-             AND rattachement = 'repayment:' || ?
-             AND type = 'case.assignee_changed'
-           ORDER BY date_creation DESC, id DESC LIMIT 1`
-        )
-        .get(facets.id_locataire, facets.id_locataire)
-      if (manager) {
-        try {
-          const value = JSON.parse(manager.contenu) as { after?: { id?: unknown } | string }
-          const after = value.after
-          const email =
-            typeof after === 'string'
-              ? after
-              : after && typeof after === 'object' && typeof after.id === 'string'
-                ? after.id
-                : ''
-          if (email.trim()) {
-            mentions.push({
-              destinataire: email.includes(':') ? email : user_destinataire(email)
-            })
-          }
-        } catch {
-          // A malformed assignment must not lose an inbound message.
-        }
-      }
+    const targetRef = input.targetRef.trim()
+    const facets = resolve_activity_facets(db, input.module, targetRef)
+    const referents = current_case_referents(db, input.module, targetRef)
+    const interactions = build_interactions(db, '', referents)
+
+    let rootThreadId: number | null = null
+    if (input.threadId != null) {
+      const parent = get_activite_row_with_db(db, input.threadId)
+      rootThreadId = parent ? (parent.id_fil ?? parent.id_activite) : input.threadId
     }
-    const activity = insert_activity_row(db, {
-      date_creation: occurredAt,
-      rattachement,
-      auteur: input.auteur,
-      destinataire: name(),
+
+    const importedByHandle = input.importedBy ? to_actor(input.importedBy) : undefined
+    const detailsObj: Record<string, unknown> = {
+      ...(importedByHandle ? { importe_par: importedByHandle } : {}),
+      ...(input.autoReply ? { est_reponse_automatique: true } : {})
+    }
+    const details = Object.keys(detailsObj).length > 0 ? detailsObj : null
+
+    const technique: TechniquePayload = {
+      ...(Object.keys(interactions).length > 0 ? { interactions } : {}),
+      ...(input.senderAddress?.trim() ? { coordonnee_expediteur: input.senderAddress.trim() } : {})
+    }
+
+    const row = insert_activite_row(db, {
+      id_fil: rootThreadId,
+      module: input.module,
+      type: 'message_entrant',
+      id_dossier: targetRef,
       facets,
-      type: 'communication.received',
-      channel: require_channel(input.type),
-      mentions,
-      contenu: opened_contenu(input.contenu, input.auteur),
-      thread_id: threadId,
-      revision: thread_revision(db, threadId),
-      idempotency_key: input.idempotency_key ?? null,
-      id_externe: input.id_externe ?? null
+      date_heure: occurredAt,
+      auteur: input.senderRole ?? (facets.id_bail ? 'locataire' : 'tiers'),
+      canal: input.channel,
+      objet: input.subject?.trim() || null,
+      contenu: input.body,
+      details,
+      cle_idempotence: input.idempotencyKey ?? null,
+      reference_fournisseur: input.externalId ?? null,
+      technique
     })
     db.run('COMMIT')
-    return activity
+    return row_to_activity(row) as InboundMessageActivity
   } catch (error) {
     db.run('ROLLBACK')
     throw error
@@ -428,13 +406,11 @@ export const create_inbound = (input: CreateInboundInput): Activity => {
 }
 
 export const create_unmatched_inbound = (
-  input: Omit<CreateInboundInput, 'contexte' | 'ref' | 'thread_id'>
-): Activity => {
-  const id = Bun.randomUUIDv7()
-  return create_inbound({
+  input: Omit<CreateInboundInput, 'module' | 'targetRef' | 'threadId'>
+): InboundMessageActivity =>
+  create_inbound({
     ...input,
-    contexte: 'a_qualifier',
-    ref: id,
-    thread_id: id
+    module: 'a_qualifier',
+    targetRef: Bun.randomUUIDv7(),
+    senderRole: input.senderRole ?? 'tiers'
   })
-}

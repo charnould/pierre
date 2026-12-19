@@ -30,10 +30,10 @@ app.patch('/activities/:id', patchActivity)
 app.delete('/activities/:id', deleteActivity)
 
 const base = {
-  contexte: 'tickets',
-  ref: 'TICKET-1',
-  type: 'note.published',
-  contenu: JSON.stringify({ version: 1, text: 'Bonjour' })
+  module: 'reclamations',
+  targetRef: 'TICKET-1',
+  type: 'note',
+  content: 'Bonjour'
 }
 
 const jsonRequest = (method: string, body?: unknown, headers: Record<string, string> = {}) => ({
@@ -43,19 +43,13 @@ const jsonRequest = (method: string, body?: unknown, headers: Record<string, str
 })
 
 describe('activity write routes', () => {
-  for (const field of [
-    'auteur',
-    'thread_id',
-    'bulk_id',
-    'execution_id',
-    'idempotency_key'
-  ] as const) {
+  for (const field of ['author', 'threadId', 'externalId', 'status'] as const) {
     it(`rejects client-provided ${field}`, async () => {
       const response = await app.request(
         '/activities',
         jsonRequest('POST', {
           ...base,
-          [field]: field === 'auteur' ? 'agent:spoofed' : 'spoofed'
+          [field]: field === 'author' ? '@spoofed' : 'spoofed'
         })
       )
       expect(response.status).toBe(400)
@@ -68,21 +62,16 @@ describe('activity write routes', () => {
       '/activities',
       jsonRequest('POST', base, { 'x-test-email': 'alice@example.org' })
     )
-    expect(createdResponse.status).toBe(200)
-    const created = (await createdResponse.json()) as { data: { id: number; auteur: string } }
-    expect(created.data.auteur).toBe('user:alice@example.org')
+    expect(createdResponse.status).toBe(201)
+    const created = (await createdResponse.json()) as { data: { id: number; author: string } }
+    expect(created.data.author).toBe('@alice')
 
     for (const method of ['PATCH', 'DELETE'] as const) {
       const response = await app.request(
         `/activities/${created.data.id}`,
         jsonRequest(
           method,
-          method === 'PATCH'
-            ? {
-                operation: 'edit_content',
-                contenu: JSON.stringify({ version: 1, text: 'Tentative de Bob' })
-              }
-            : undefined,
+          method === 'PATCH' ? { operation: 'editNote', content: 'Tentative de Bob' } : undefined,
           { 'x-test-email': 'bob@example.org' }
         )
       )
@@ -92,102 +81,89 @@ describe('activity write routes', () => {
 
     const edited = await app.request(
       `/activities/${created.data.id}`,
-      jsonRequest('PATCH', {
-        operation: 'edit_content',
-        contenu: JSON.stringify({ version: 1, text: 'Corrigé' })
-      })
+      jsonRequest('PATCH', { operation: 'editNote', content: 'Corrigé' })
     )
     expect(edited.status).toBe(200)
     expect((await edited.json()) as unknown).toMatchObject({
-      data: { contenu: expect.stringContaining('Corrigé') }
+      data: { id: created.data.id, content: 'Corrigé' }
     })
 
     const deleted = await app.request(`/activities/${created.data.id}`, jsonRequest('DELETE'))
     expect(deleted.status).toBe(200)
-    expect(get_activity(created.data.id)).not.toBeNull()
+    expect(get_activity(created.data.id)).toBeNull()
   })
 
   it('allows standard users on every mutation route', async () => {
     const created = await app.request('/activities', jsonRequest('POST', base))
     const id = ((await created.json()) as { data: { id: number } }).data.id
-    for (const [method, path, body] of [
-      ['POST', '/activities', base],
-      [
-        'PATCH',
-        `/activities/${id}`,
-        { operation: 'edit_content', contenu: JSON.stringify({ version: 1, text: 'Non' }) }
-      ],
-      ['DELETE', `/activities/${id}`, undefined]
+    for (const [method, path, body, expectedStatus] of [
+      ['POST', '/activities', base, 201],
+      ['PATCH', `/activities/${id}`, { operation: 'editNote', content: 'Non' }, 200],
+      ['DELETE', `/activities/${id}`, undefined, 200]
     ] as const) {
       const response = await app.request(path, jsonRequest(method, body))
-      expect(response.status).toBe(200)
+      expect(response.status).toBe(expectedStatus)
     }
   })
 
-  it('runs a generated ticket draft through edit, feedback and discard events', async () => {
+  it('runs a generated AI draft through in-place edit, evaluation and hard delete', async () => {
     const draft = create_activity('alice@example.org', {
-      contexte: 'tickets',
-      ref: 'REQ-DRAFT',
-      type: 'artifact.generated',
-      contenu: JSON.stringify({
-        version: 1,
-        title: 'Réponse',
-        values: {
-          skill: 'ticket.answer-ticket',
-          channel: 'email',
-          generated_by: 'alice@example.org'
-        },
-        note: 'Version générée'
-      })
+      module: 'reclamations',
+      targetRef: 'REQ-DRAFT',
+      type: 'brouillon_ia',
+      subject: 'Réponse',
+      content: 'Version générée',
+      competence: 'ticket.answer-ticket',
+      mission: 'reponse',
+      channel: 'email'
     })
 
     const edits = [
-      { operation: 'edit_content', contenu: 'Version relue' },
-      { operation: 'set_evaluation', score: 5, commentaire: 'Validé' }
+      { operation: 'updateAiDraft', content: 'Version relue' },
+      { operation: 'evaluateAiDraft', score: 5, comment: 'Validé' }
     ]
     let activityId = draft.id
     for (const body of edits) {
       const response = await app.request(`/activities/${activityId}`, jsonRequest('PATCH', body))
       expect(response.status).toBe(200)
       activityId = ((await response.json()) as { data: { id: number } }).data.id
+      expect(activityId).toBe(draft.id)
     }
-    expect(JSON.parse(get_activity(activityId)!.contenu)).toMatchObject({
-      note: 'Version relue',
-      values: {
-        generated_output: 'Version générée',
-        edited_by: 'alice@example.org',
-        feedback_rating: 5,
-        feedback_comment: 'Validé'
-      }
-    })
+    const stored = get_activity(activityId)
+    expect(stored?.type).toBe('brouillon_ia')
+    if (stored?.type === 'brouillon_ia') {
+      expect(stored.content).toBe('Version relue')
+      expect(stored.details.contenu_original).toBe('Version générée')
+      expect(stored.details.evaluation).toMatchObject({
+        note: 5,
+        commentaire: 'Validé',
+        par: '@alice'
+      })
+    }
 
     const discarded = await app.request(`/activities/${activityId}`, jsonRequest('DELETE'))
     expect(discarded.status).toBe(200)
     expect(
-      list_activities('alice@example.org', { rattachement: 'tickets:REQ-DRAFT' })[0]?.type
-    ).toBe('artifact.discarded')
+      list_activities('alice@example.org', { module: 'reclamations', targetRef: 'REQ-DRAFT' })
+    ).toEqual([])
 
     const disposable = create_activity('alice@example.org', {
-      contexte: 'tickets',
-      ref: 'REQ-DISPOSABLE',
-      type: 'artifact.generated',
-      contenu: JSON.stringify({
-        version: 1,
-        title: 'Mémo',
-        values: {
-          skill: 'ticket.write-memo',
-          generated_by: 'alice@example.org'
-        },
-        note: 'Mémo'
-      })
+      module: 'reclamations',
+      targetRef: 'REQ-DISPOSABLE',
+      type: 'brouillon_ia',
+      subject: 'Mémo',
+      content: 'Mémo',
+      competence: 'ticket.write-memo',
+      mission: 'synthese'
     })
     expect((await app.request(`/activities/${disposable.id}`, jsonRequest('DELETE'))).status).toBe(
       200
     )
     expect(
       list_activities('alice@example.org', {
-        rattachement: 'tickets:REQ-DISPOSABLE'
-      })[0]?.type
-    ).toBe('artifact.discarded')
+        module: 'reclamations',
+        targetRef: 'REQ-DISPOSABLE'
+      })
+    ).toEqual([])
   })
 })

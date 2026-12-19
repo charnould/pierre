@@ -71,19 +71,15 @@ describe('webhooks de communication', () => {
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       )
     }) as typeof fetch)
-    const rcs = create_outbound({
+    const { activity: rcs } = create_outbound({
       actor: 'alice@example.org',
-      contexte: 'automations',
-      ref: 'RCS-FALLBACK',
-      type: 'rcs',
-      destinataire: '+33612345678',
-      contenu: JSON.stringify({
-        version: 1,
-        sender: 'user:alice@example.org',
-        body: 'Relance RCS',
-        sms_fallback: 'Relance SMS'
-      }),
-      idempotency_key: Bun.randomUUIDv7()
+      module: 'automatisations',
+      targetRef: 'RCS-FALLBACK',
+      channel: 'rcs',
+      recipient: '+33612345678',
+      body: 'Relance RCS',
+      smsFallback: 'Relance SMS',
+      idempotencyKey: Bun.randomUUIDv7()
     })
     const app = new Hono().post('/webhooks/rcs', rcsWebhook)
     const request = () =>
@@ -115,21 +111,19 @@ describe('webhooks de communication', () => {
     ).toBe(200)
 
     const rows = list_activities('alice@example.org', {
-      rattachement: 'automations:RCS-FALLBACK',
+      module: 'automatisations',
+      targetRef: 'RCS-FALLBACK',
       limit: 10
     })
-    const sms = rows.filter((row) => row.channel === 'sms' && row.type === 'communication.sent')
+    const sms = rows.filter((row) => row.channel === 'sms' && row.type === 'message_sortant')
     expect(sms).toHaveLength(1)
-    expect(sms[0]?.type).toBe('communication.sent')
-    expect(JSON.parse(sms[0]!.contenu).body).toBe('Relance SMS')
-    expect(
-      rows.filter((row) => row.type === 'communication.failed' && row.threadId === rcs.threadId)
-    ).toHaveLength(1)
-    expect(
-      rows.filter((row) => row.type === 'communication.failed' && row.channel === 'sms')
-    ).toHaveLength(0)
-    expect(sms[0]?.threadId).toBe(rcs.threadId)
-    expect(rows.some((row) => row.type === 'communication.ok' && row.channel === 'rcs')).toBe(false)
+    expect(sms[0]?.type).toBe('message_sortant')
+    expect(sms[0]?.content).toBe('Relance SMS')
+    expect(sms[0]?.status).toBe('envoye')
+    expect(sms[0]?.threadId).toBe(rcs.id)
+    const rcsRow = rows.find((row) => row.id === rcs.id)
+    expect(rcsRow?.type).toBe('message_sortant')
+    expect(rcsRow?.status).toBe('echoue')
     const calls = fetchSpy.mock.calls.filter((call) =>
       String(call[0]).includes('gw.messaging.cm.com')
     )
@@ -140,7 +134,7 @@ describe('webhooks de communication', () => {
     expect(message.richContent).toBeUndefined()
     const db = new Database(paths.database, { readonly: true })
     const contact = db
-      .query<{ status: string }, [string]>('SELECT status FROM contacts WHERE value = ?')
+      .query<{ status: string }, [string]>('SELECT status FROM contacts WHERE address = ?')
       .get('+33612345678')
     db.close()
     expect(contact?.status).toBe('sms_compatible')
@@ -148,19 +142,15 @@ describe('webhooks de communication', () => {
   })
 
   it('mappe les statuts CM et rattache une réponse au thread référencé', async () => {
-    const activity = create_outbound({
+    const { activity } = create_outbound({
       actor: 'alice@example.org',
-      contexte: 'automations',
-      ref: 'RCS-1',
-      type: 'rcs',
-      destinataire: '+33612345678',
-      contenu: JSON.stringify({
-        version: 1,
-        sender: 'user:alice@example.org',
-        body: 'Choisissez',
-        choices: [{ type: 'reply', label: 'Être rappelé' }]
-      }),
-      idempotency_key: Bun.randomUUIDv7()
+      module: 'automatisations',
+      targetRef: 'RCS-1',
+      channel: 'rcs',
+      recipient: '+33612345678',
+      body: 'Choisissez',
+      choices: [{ type: 'reply', label: 'Être rappelé' }],
+      idempotencyKey: Bun.randomUUIDv7()
     })
     const app = new Hono().post('/webhooks/rcs', rcsWebhook)
     const headers = { 'Content-Type': 'application/json', 'Webhook-Secret': SECRET }
@@ -209,9 +199,13 @@ describe('webhooks de communication', () => {
     expect(status.status).toBe(200)
     expect(
       list_activities('alice@example.org', {
-        rattachement: activity.rattachement,
+        module: activity.module,
+        targetRef: activity.targetRef,
         limit: 10
-      }).some((row) => row.type === 'communication.ok' && row.threadId === activity.threadId)
+      }).some(
+        (row) =>
+          row.id === activity.id && row.type === 'message_sortant' && row.status === 'distribue'
+      )
     ).toBe(true)
 
     const inboundPayload = {
@@ -252,36 +246,37 @@ describe('webhooks de communication', () => {
       ).status
     ).toBe(200)
     const rows = list_activities('alice@example.org', {
-      rattachement: 'automations:RCS-1',
+      module: 'automatisations',
+      targetRef: 'RCS-1',
       limit: 10,
       offset: 0
     })
-    const received = rows.filter((row) => row.type === 'communication.received')
-    expect(received.every((row) => row.threadId === activity.threadId)).toBe(true)
-    expect(received.some((row) => row.contenu.includes('Être rappelé'))).toBe(true)
-    expect(received.some((row) => row.contenu.includes('confirmer'))).toBe(true)
+    const received = rows.filter((row) => row.type === 'message_entrant')
+    expect(received.every((row) => row.threadId === activity.id)).toBe(true)
+    expect(received.some((row) => row.content.includes('Être rappelé'))).toBe(true)
+    expect(received.some((row) => row.content.includes('confirmer'))).toBe(true)
     expect(received).toHaveLength(2)
     expect(received.some((row) => row.externalId === inboundPayload.reference)).toBe(true)
   })
 
   it('rattache un texte RCS au fil cité, sinon au plus récent', async () => {
-    const first = create_outbound({
+    const { activity: first } = create_outbound({
       actor: 'alice@example.org',
-      contexte: 'automations',
-      ref: 'RCS-LINK-1',
-      type: 'rcs',
-      destinataire: '+33698765432',
-      contenu: JSON.stringify({ version: 1, body: 'Premier' }),
-      idempotency_key: Bun.randomUUIDv7()
+      module: 'automatisations',
+      targetRef: 'RCS-LINK-1',
+      channel: 'rcs',
+      recipient: '+33698765432',
+      body: 'Premier',
+      idempotencyKey: Bun.randomUUIDv7()
     })
-    const second = create_outbound({
+    const { activity: second } = create_outbound({
       actor: 'alice@example.org',
-      contexte: 'automations',
-      ref: 'RCS-LINK-2',
-      type: 'rcs',
-      destinataire: '+33698765432',
-      contenu: JSON.stringify({ version: 1, body: 'Second' }),
-      idempotency_key: Bun.randomUUIDv7()
+      module: 'automatisations',
+      targetRef: 'RCS-LINK-2',
+      channel: 'rcs',
+      recipient: '+33698765432',
+      body: 'Second',
+      idempotencyKey: Bun.randomUUIDv7()
     })
     const app = new Hono().post('/webhooks/rcs', rcsWebhook)
     const headers = { 'Content-Type': 'application/json', 'Webhook-Secret': SECRET }
@@ -301,9 +296,10 @@ describe('webhooks de communication', () => {
     ).toBe(200)
     expect(
       list_activities('alice@example.org', {
-        rattachement: 'automations:RCS-LINK-2',
+        module: 'automatisations',
+        targetRef: 'RCS-LINK-2',
         limit: 10
-      }).some((row) => row.type === 'communication.received' && row.threadId === second.threadId)
+      }).some((row) => row.type === 'message_entrant' && row.threadId === second.id)
     ).toBe(true)
     expect(
       (
@@ -322,13 +318,14 @@ describe('webhooks de communication', () => {
     ).toBe(200)
     expect(
       list_activities('alice@example.org', {
-        rattachement: 'automations:RCS-LINK-1',
+        module: 'automatisations',
+        targetRef: 'RCS-LINK-1',
         limit: 10
       }).some(
         (row) =>
-          row.type === 'communication.received' &&
-          row.threadId === first.threadId &&
-          row.contenu.includes('premier')
+          row.type === 'message_entrant' &&
+          row.threadId === first.id &&
+          row.content.includes('premier')
       )
     ).toBe(true)
     expect(
@@ -346,9 +343,9 @@ describe('webhooks de communication', () => {
       ).status
     ).toBe(200)
     const free = list_activities('alice@example.org', { limit: 20 }).find((row) =>
-      row.contenu.includes('Texte libre')
+      row.content?.includes('Texte libre')
     )
-    expect(free?.threadId === first.threadId || free?.threadId === second.threadId).toBe(true)
+    expect(free?.threadId === first.id || free?.threadId === second.id).toBe(true)
     expect(
       (
         await app.request('/webhooks/rcs', {
@@ -364,22 +361,22 @@ describe('webhooks de communication', () => {
       ).status
     ).toBe(200)
     const unmatched = list_activities('alice@example.org', { limit: 20 }).find((row) =>
-      row.contenu.includes('Contexte inconnu')
+      row.content?.includes('Contexte inconnu')
     )
-    expect(unmatched?.rattachement.startsWith('a_qualifier:')).toBe(true)
-    expect(unmatched?.threadId).not.toBe(first.threadId)
-    expect(unmatched?.threadId).not.toBe(second.threadId)
+    expect(unmatched?.module).toBe('a_qualifier')
+    expect(unmatched?.threadId).not.toBe(first.id)
+    expect(unmatched?.threadId).not.toBe(second.id)
   })
 
   it('rattache une réponse SMS avec reference quand messageContext manque', async () => {
-    const sms = create_outbound({
+    const { activity: sms } = create_outbound({
       actor: 'alice@example.org',
-      contexte: 'automations',
-      ref: 'SMS-REPLY',
-      type: 'sms',
-      destinataire: '+33611112222',
-      contenu: JSON.stringify({ version: 1, body: 'Répondez à ce SMS' }),
-      idempotency_key: Bun.randomUUIDv7()
+      module: 'automatisations',
+      targetRef: 'SMS-REPLY',
+      channel: 'sms',
+      recipient: '+33611112222',
+      body: 'Répondez à ce SMS',
+      idempotencyKey: Bun.randomUUIDv7()
     })
     const app = new Hono().post('/webhooks/rcs', rcsWebhook)
     const response = await app.request('/webhooks/rcs', {
@@ -395,10 +392,11 @@ describe('webhooks de communication', () => {
     })
     expect(response.status).toBe(200)
     const received = list_activities('alice@example.org', {
-      rattachement: 'automations:SMS-REPLY',
+      module: 'automatisations',
+      targetRef: 'SMS-REPLY',
       limit: 10
-    }).find((row) => row.type === 'communication.received')
-    expect(received?.threadId).toBe(sms.threadId)
+    }).find((row) => row.type === 'message_entrant')
+    expect(received?.threadId).toBe(sms.id)
   })
 })
 
@@ -415,7 +413,7 @@ describe('POST /communications/external et action', () => {
   })
   app.post('/communications/external', externalCommunication)
 
-  it('journalise un courriel déjà envoyé (communication.sent) avec action', async () => {
+  it('journalise un courriel sortant (statut importe) avec action', async () => {
     const response = await app.request('/communications/external', {
       method: 'POST',
       headers: {
@@ -424,10 +422,11 @@ describe('POST /communications/external et action', () => {
       },
       body: JSON.stringify({
         channel: 'email',
-        contexte: 'automations',
-        ref: 'MAILTO-1',
-        destinataire: 'caf@example.fr',
-        contenu: {
+        module: 'automatisations',
+        targetRef: 'MAILTO-1',
+        recipient: 'caf@example.fr',
+        content: {
+          destinataire: 'caf',
           action: 'Contacter la CAF',
           subject: 'Dossier APL',
           body: 'Merci de rétablir l’APL.'
@@ -436,17 +435,24 @@ describe('POST /communications/external et action', () => {
     })
     expect(response.status).toBe(201)
     const body = (await response.json()) as {
-      data: { type: string; channel: string; contenu: string }
+      data: {
+        type: string
+        status: string
+        channel: string
+        subject: string | null
+        content: string | null
+        details: Record<string, unknown>
+      }
     }
-    expect(body.data.type).toBe('communication.sent')
-    expect(body.data.channel).toBe('email')
-    expect(JSON.parse(body.data.contenu)).toMatchObject({
-      version: 1,
-      action: 'Contacter la CAF',
+    expect(body.data).toMatchObject({
+      type: 'message_sortant',
+      status: 'importe',
+      channel: 'email',
       subject: 'Dossier APL',
-      body: 'Merci de rétablir l’APL.'
+      content: 'Merci de rétablir l’APL.',
+      details: { destinataire: 'caf', action: 'Contacter la CAF' }
     })
-    expect(JSON.parse(body.data.contenu).choices).toBeUndefined()
+    expect(body.data.details['choix_rcs']).toBeUndefined()
   })
 
   it('journalise un RCS avec boutons sans exiger sms_fallback', async () => {
@@ -458,56 +464,30 @@ describe('POST /communications/external et action', () => {
       },
       body: JSON.stringify({
         channel: 'rcs',
-        contexte: 'tickets',
-        ref: 'RCS-JOURNAL-1',
-        destinataire: '+33600000000',
-        contenu: {
+        module: 'reclamations',
+        targetRef: 'RCS-JOURNAL-1',
+        recipient: '+33600000000',
+        content: {
           body: 'Choisissez',
           choices: [{ type: 'reply', label: 'Être rappelé' }]
         }
       })
     })
     expect(response.status).toBe(201)
-    const body = (await response.json()) as { data: { channel: string; contenu: string } }
-    expect(body.data.channel).toBe('rcs')
-    expect(JSON.parse(body.data.contenu)).toMatchObject({
-      body: 'Choisissez',
-      choices: [{ type: 'reply', label: 'Être rappelé' }]
-    })
-    expect(JSON.parse(body.data.contenu).sms_fallback).toBeUndefined()
-  })
-
-  it('journalise un RCS avec sender et application externe', async () => {
-    const response = await app.request('/communications/external', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Idempotency-Key': Bun.randomUUIDv7()
-      },
-      body: JSON.stringify({
-        channel: 'rcs',
-        contexte: 'tickets',
-        ref: 'RCS-JOURNAL-2',
-        destinataire: '+33600000000',
-        contenu: {
-          body: 'Choisissez',
-          sender: 'Alice <alice@bailleur.fr>',
-          externalApplication: { name: 'Izy' }
-        }
-      })
-    })
-    expect(response.status).toBe(201)
-    const body = (await response.json()) as { data: { contenu: string } }
-    expect(JSON.parse(body.data.contenu)).toMatchObject({
-      body: 'Choisissez',
-      sender: 'Alice <alice@bailleur.fr>',
-      provider: 'Izy'
+    const body = (await response.json()) as {
+      data: { channel: string; content: string; details: Record<string, unknown> }
+    }
+    expect(body.data).toMatchObject({
+      channel: 'rcs',
+      content: 'Choisissez',
+      details: { choix_rcs: [{ type: 'reply', label: 'Être rappelé' }] }
     })
   })
 
-  it('rejette les anciens alias de externalApplication', async () => {
-    for (const contenu of [
+  it('rejette les champs non canoniques (provider, externalApplication, external_application)', async () => {
+    for (const content of [
       { body: 'Choisissez', provider: 'Izy' },
+      { body: 'Choisissez', externalApplication: { name: 'Izy' } },
       { body: 'Choisissez', external_application: { name: 'Izy' } }
     ]) {
       const response = await app.request('/communications/external', {
@@ -518,55 +498,15 @@ describe('POST /communications/external et action', () => {
         },
         body: JSON.stringify({
           channel: 'rcs',
-          contexte: 'tickets',
-          ref: 'RCS-JOURNAL-PROVIDER',
-          destinataire: '+33600000000',
-          contenu
+          module: 'reclamations',
+          targetRef: 'RCS-JOURNAL-PROVIDER',
+          recipient: '+33600000000',
+          content
         })
       })
       expect(response.status).toBe(400)
       expect(await response.json()).toMatchObject({ error: { code: 'invalid_body' } })
     }
-  })
-
-  it('refuse de journaliser un SMS autonome', async () => {
-    const response = await app.request('/communications/external', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Idempotency-Key': Bun.randomUUIDv7()
-      },
-      body: JSON.stringify({
-        channel: 'sms',
-        contexte: 'tickets',
-        ref: 'SMS-JOURNAL',
-        destinataire: '+33600000000',
-        contenu: { body: 'Secours' }
-      })
-    })
-    expect(response.status).toBe(400)
-  })
-
-  it('refuse des boutons RCS sur un courriel', async () => {
-    const response = await app.request('/communications/external', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Idempotency-Key': Bun.randomUUIDv7()
-      },
-      body: JSON.stringify({
-        channel: 'email',
-        contexte: 'automations',
-        ref: 'MAILTO-CHOICES',
-        destinataire: 'caf@example.fr',
-        contenu: {
-          subject: 'Dossier APL',
-          body: 'Merci de rétablir l’APL.',
-          choices: [{ type: 'reply', label: 'Envoyer le justificatif' }]
-        }
-      })
-    })
-    expect(response.status).toBe(400)
   })
 
   it('accepte une communication externe avec objet seul', async () => {
@@ -578,16 +518,16 @@ describe('POST /communications/external et action', () => {
       },
       body: JSON.stringify({
         channel: 'email',
-        contexte: 'automations',
-        ref: 'MAILTO-2',
-        destinataire: 'caf@example.fr',
-        contenu: { subject: 'Dossier APL', body: '' }
+        module: 'automatisations',
+        targetRef: 'MAILTO-2',
+        recipient: 'caf@example.fr',
+        content: { subject: 'Dossier APL', body: '' }
       })
     })
     expect(response.status).toBe(201)
   })
 
-  it('journalise une réponse locataire externe sans coordonnée connue', async () => {
+  it('journalise une communication sortante externe sans coordonnée connue', async () => {
     const response = await app.request('/communications/external', {
       method: 'POST',
       headers: {
@@ -596,25 +536,22 @@ describe('POST /communications/external et action', () => {
       },
       body: JSON.stringify({
         channel: 'email',
-        contexte: 'tickets',
-        ref: 'EXTERNAL-NO-DESTINATION',
-        contenu: {
-          body: 'Votre demande a été traitée.',
-          externalApplication: { name: 'Aravis' }
+        module: 'reclamations',
+        targetRef: 'EXTERNAL-NO-DESTINATION',
+        content: {
+          body: 'Votre demande a été traitée.'
         }
       })
     })
     expect(response.status).toBe(201)
     const body = (await response.json()) as {
-      data: { destinataire: string | null; contenu: string }
+      data: { recipient: string | null; status: string }
     }
-    expect(body.data.destinataire).toBeNull()
-    expect(JSON.parse(body.data.contenu)).toMatchObject({
-      provider: 'Aravis'
-    })
+    expect(body.data.recipient).toBeNull()
+    expect(body.data.status).toBe('importe')
   })
 
-  it('journalise un courriel importé (communication.imported)', async () => {
+  it('journalise un message entrant importé (direction: entrante)', async () => {
     const response = await app.request('/communications/external', {
       method: 'POST',
       headers: {
@@ -622,37 +559,43 @@ describe('POST /communications/external et action', () => {
         'Idempotency-Key': Bun.randomUUIDv7()
       },
       body: JSON.stringify({
+        direction: 'entrante',
         channel: 'email',
-        imported: true,
-        contexte: 'tickets',
-        ref: 'EML-1',
-        destinataire: 'Bob <bob@locataire.fr>',
-        contenu: {
+        module: 'reclamations',
+        targetRef: 'EML-1',
+        content: {
+          senderRole: 'locataire',
+          senderAddress: 'bob@locataire.fr',
           subject: 'Relance loyer',
-          body: 'Merci de régulariser.',
-          sender: 'Alice <alice@bailleur.fr>'
+          body: 'Merci de régulariser.'
         }
       })
     })
     expect(response.status).toBe(201)
     const body = (await response.json()) as {
-      data: { type: string; channel: string; destinataire: string | null; contenu: string }
+      data: {
+        type: string
+        channel: string
+        author: string
+        subject: string | null
+        content: string
+        details: Record<string, unknown> | null
+      }
     }
-    expect(body.data.type).toBe('communication.imported')
-    expect(body.data.channel).toBe('email')
-    expect(body.data.destinataire).toBe('Bob <bob@locataire.fr>')
-    expect(JSON.parse(body.data.contenu)).toMatchObject({
-      version: 1,
+    expect(body.data).toMatchObject({
+      type: 'message_entrant',
+      channel: 'email',
+      author: 'locataire',
       subject: 'Relance loyer',
-      body: 'Merci de régulariser.',
-      sender: 'Alice <alice@bailleur.fr>'
+      content: 'Merci de régulariser.',
+      details: { importe_par: '@alice' }
     })
   })
 
   it('journalise chaque canal sans fournisseur et reste idempotent', async () => {
-    for (const channel of ['rcs', 'email', 'postal_letter'] as const) {
+    for (const channel of ['rcs', 'email', 'courrier_simple'] as const) {
       const idempotencyKey = Bun.randomUUIDv7()
-      const destinataire =
+      const recipient =
         channel === 'rcs'
           ? '+33600000000'
           : channel === 'email'
@@ -667,24 +610,28 @@ describe('POST /communications/external et action', () => {
           },
           body: JSON.stringify({
             channel,
-            contexte: 'tickets',
-            ref: `EXTERNAL-${channel}`,
-            destinataire,
-            contenu: { body: `Réponse ${channel}` }
+            module: 'reclamations',
+            targetRef: `EXTERNAL-${channel}`,
+            recipient,
+            content: { body: `Réponse ${channel}` }
           })
         })
 
       const first = await request()
       expect(first.status).toBe(201)
       const firstBody = (await first.json()) as {
-        data: { id: number; type: string; channel: string }
+        data: { id: number; type: string; status: string; channel: string }
       }
-      expect(firstBody.data).toMatchObject({ type: 'communication.sent', channel })
+      expect(firstBody.data).toMatchObject({
+        type: 'message_sortant',
+        status: 'importe',
+        channel
+      })
 
       const replay = await request()
-      expect(replay.status).toBe(201)
+      expect(replay.status).toBe(200)
       expect((await replay.json()) as unknown).toMatchObject({
-        data: { id: firstBody.data.id, type: 'communication.sent', channel }
+        data: { id: firstBody.data.id, type: 'message_sortant', status: 'importe', channel }
       })
     }
   })

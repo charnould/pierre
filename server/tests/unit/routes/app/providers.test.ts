@@ -64,9 +64,9 @@ function storedProviders(): string {
   const db = openDatastore({ readonly: true })
   try {
     const row = db
-      .query<{ content: Uint8Array }, [string]>('SELECT content FROM setup WHERE id = ?')
+      .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
       .get(PROVIDERS_SETUP_ID)
-    return row ? new TextDecoder().decode(row.content) : ''
+    return row ? new TextDecoder().decode(row.value) : ''
   } finally {
     db.close()
   }

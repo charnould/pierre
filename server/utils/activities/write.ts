@@ -2,574 +2,606 @@ import { Database } from 'bun:sqlite'
 
 import {
   type Activity,
+  type ActivityModule,
   type ActivityPatch,
   activityTimestamp,
-  entityRef,
-  isActivityMetaType,
-  isCommunicationType,
-  isNoteType,
-  isTaskType
+  actorToken,
+  type CommunicationChannel,
+  isHumanActor,
+  isMessageType,
+  type TeamInteractions
 } from '../../../shared/activities'
-import {
-  parseActivityMetaContent,
-  parseNoteContent,
-  parseTaskContent,
-  parseTitledContent,
-  type TaskContent
-} from '../../../shared/activity-content'
 import { openDatastore } from '../datastore-db'
-import { insert_task_event, patch_action } from './action'
+import { create_task_activity, patch_task_activity } from './action'
 import {
-  create_repayment_plan,
-  is_repayment_plan_row,
-  save_repayment_plan
-} from './repayment-plan-write'
+  create_repayment_case_file,
+  save_repayment_case_file,
+  transition_repayment_case_file
+} from './repayment-case-file-write'
 import {
-  type ActivityDbRow,
-  build_mentions,
-  get_activity_with_db,
-  insert_activity_row,
-  merge_mentions_from_content,
-  normalize_activity_content,
-  org_email_index,
+  type ActiviteDbRow,
+  build_interactions,
+  current_case_field_value,
+  get_activite_row_with_db,
+  insert_activite_row,
+  normalize_occurred_at,
+  org_login_index,
+  parse_details,
+  parse_technique,
   resolve_activity_facets,
-  resolve_destinataire,
-  user_destinataire
+  resolve_actor_handle,
+  row_to_activity,
+  serialize_technique
 } from './rows'
 import {
   ActivitiesError,
   ActivityPatchInput,
-  AUTHOR_RE,
   CreateActivityInput,
-  TrustedCreateActivityInput
+  TrustedAuthorSchema
 } from './schema'
 
-const latest_thread_revision = (db: Database, thread_id: string): number => {
-  const row = db
-    .query<{ revision: number | null }, [string]>(
-      'SELECT MAX(revision) AS revision FROM activites WHERE thread_id = ?'
-    )
-    .get(thread_id)
-  return row?.revision ?? 0
-}
+const to_actor_handle = (actor: string): string =>
+  actor.startsWith('@') ? actor.trim().toLowerCase() : actorToken(actor)
 
-const require_current_artifact = (db: Database, activity: Activity): void => {
-  if (!activity.type.startsWith('artifact.') || !activity.threadId) return
-  const latest = db
-    .query<{ id: number; type: string }, [string]>(
-      `SELECT id, type FROM activites
-       WHERE thread_id = ?
-       ORDER BY revision DESC, id DESC
-       LIMIT 1`
-    )
-    .get(activity.threadId)
-  if (
-    latest?.id !== activity.id ||
-    latest.type === 'artifact.discarded' ||
-    latest.type === 'artifact.finalized'
-  ) {
-    throw new ActivitiesError('Artifact revision conflict', 'conflict')
-  }
-}
-
-const append = (db: Database, values: Parameters<typeof insert_activity_row>[1]): Activity => {
+const insert_or_conflict = (
+  db: Database,
+  values: Parameters<typeof insert_activite_row>[1]
+): ActiviteDbRow => {
   try {
-    return insert_activity_row(db, values)
+    return insert_activite_row(db, values)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (message.includes('UNIQUE') && values.idempotency_key) {
+    if (message.includes('UNIQUE') && values.cle_idempotence) {
       throw new ActivitiesError('Activity already exists for this treatment', 'conflict')
     }
     throw error
   }
 }
 
-const create_activity_internal = (
+export const create_activity = (
   actor: string,
-  input: CreateActivityInput & {
-    bulkId?: string | null
-    executionId?: string | null
-  },
-  options: { trustedAuthor?: string; dateCreation?: string } = {},
-  existing_db?: Database
+  input: CreateActivityInput,
+  existingDb?: Database
 ): Activity => {
-  const parsed = input
-  if (isActivityMetaType(parsed.type)) {
-    throw new ActivitiesError('Cannot create this event directly', 'forbidden')
-  }
-  if (isCommunicationType(parsed.type)) {
-    throw new ActivitiesError('Communications require a dedicated endpoint', 'forbidden')
-  }
-  const actorEmail = actor.trim().toLowerCase()
-  const author = options.trustedAuthor ?? user_destinataire(actorEmail)
-  if (!AUTHOR_RE.test(author)) throw new ActivitiesError('Invalid author')
-  if (
-    !options.trustedAuthor &&
-    author.startsWith('user:') &&
-    author !== user_destinataire(actorEmail)
-  ) {
-    throw new ActivitiesError('Author must match authenticated user', 'forbidden')
-  }
+  const parsed = CreateActivityInput.parse(input)
+  const actorHandle = to_actor_handle(actor)
+  const db = existingDb ?? openDatastore()
 
-  const db = existing_db ?? openDatastore()
   try {
     const perform = (): Activity => {
-      const facets = resolve_activity_facets(db, parsed.contexte, parsed.ref)
-      const date_creation = options.dateCreation ?? activityTimestamp()
-      const rattachement = `${parsed.contexte}:${parsed.ref.trim()}`
-      const destinataire = parsed.destinataire ?? null
-      const bulk_id = parsed.bulkId ?? null
-      const execution_id = parsed.executionId ?? null
-      const idempotency_key = parsed.idempotencyKey ?? null
+      const targetRef = parsed.targetRef.trim()
+      const facets = resolve_activity_facets(db, parsed.module, targetRef)
+      const now = activityTimestamp()
 
-      if (isTaskType(parsed.type)) {
-        const creation = parseTaskContent(parsed.contenu)
-        if (!creation) throw new ActivitiesError('Invalid action content')
-        if (parsed.type !== 'task.created' && parsed.type !== 'task.completed') {
-          throw new ActivitiesError('Only task.created or task.completed can be created')
+      if (parsed.type === 'note') {
+        const occurredAt = parsed.occurredAt ? normalize_occurred_at(parsed.occurredAt) : now
+        if (occurredAt > now) {
+          throw new ActivitiesError('La date d’une note ne peut pas être dans le futur')
         }
-        const assigneeId = creation.task.assignee
-          ? resolve_destinataire(creation.task.assignee.id, org_email_index(db))
-          : null
-        if (creation.task.state === 'open' && !assigneeId) {
-          throw new ActivitiesError('Open actions require a known assignee')
-        }
-        const dueDate = creation.task.due_date?.trim()
-        if (creation.task.state === 'open' && !dueDate) {
-          throw new ActivitiesError('Open actions require a due date')
-        }
-        const assignee = assigneeId
-          ? entityRef(assigneeId, creation.task.assignee?.label ?? assigneeId)
-          : undefined
-        const content: TaskContent = {
-          version: 1,
-          task: {
-            title: creation.task.title,
-            state: parsed.type === 'task.completed' ? 'completed' : 'open',
-            ...(assignee ? { assignee } : {}),
-            ...(dueDate ? { due_date: dueDate } : {})
-          },
-          ...(creation.note ? { note: creation.note } : {}),
-          ...(creation.result ? { result: creation.result } : {})
-        }
-        const mentions = build_mentions(db, JSON.stringify(content), [
-          ...(parsed.recipients ?? []),
-          ...(assignee && content.task.state === 'open' ? [assignee.id] : [])
-        ]).map((mention) =>
-          mention.destinataire === assignee?.id
-            ? { ...mention, motif: 'assignation' as const }
-            : mention
-        )
-        return insert_task_event(db, {
-          date_creation,
-          rattachement,
-          auteur: author,
+        const interactions = build_interactions(db, parsed.content, parsed.recipients ?? [])
+        const row = insert_or_conflict(db, {
+          module: parsed.module,
+          type: 'note',
+          id_dossier: targetRef,
           facets,
-          contenu: content,
-          thread_id: parsed.threadId ?? Bun.randomUUIDv7(),
-          type: parsed.type === 'task.completed' ? 'task.completed' : 'task.created',
-          revision: 1,
-          mentions,
-          idempotency_key
+          date_heure: occurredAt,
+          auteur: actorHandle,
+          contenu: parsed.content.trim(),
+          details: null,
+          cle_idempotence: parsed.idempotencyKey ?? null,
+          technique: Object.keys(interactions).length > 0 ? { interactions } : undefined
+        })
+        return row_to_activity(row)
+      }
+
+      if (parsed.type === 'tache') {
+        return create_task_activity(db, {
+          module: parsed.module,
+          targetRef,
+          author: actorHandle,
+          facets,
+          status: parsed.status,
+          subject: parsed.subject,
+          dueOn: parsed.dueOn,
+          assignees: parsed.assignees,
+          content: parsed.content,
+          result: parsed.result,
+          recipients: parsed.recipients,
+          createdAt: now,
+          idempotencyKey: parsed.idempotencyKey ?? null
         })
       }
 
-      if (parsed.type.startsWith('repayment_plan.')) {
-        if (parsed.type !== 'repayment_plan.created') {
-          throw new ActivitiesError('This repayment plan event requires an existing plan')
-        }
-        if (parsed.threadId) {
-          throw new ActivitiesError('Repayment plan thread is assigned by the server')
-        }
-        const contenu = normalize_activity_content(parsed.type, parsed.contenu)
-        const mentions = build_mentions(db, contenu, parsed.recipients ?? [])
-        if (!parsed.chronologie) throw new ActivitiesError('Chronology is required')
-        return create_repayment_plan(
-          db,
-          {
-            date_creation,
-            rattachement,
-            auteur: author,
-            facets,
-            mentions,
-            type: parsed.type,
-            contenu,
-            idempotency_key
-          },
-          parsed.chronologie
-        )
+      if (parsed.type === 'dossier_impayes') {
+        return create_repayment_case_file(db, {
+          createdAt: now,
+          targetRef,
+          author: actorHandle,
+          facets,
+          recipients: parsed.recipients ?? [],
+          caseFile: parsed.caseFile,
+          historicalStages: parsed.historicalStages,
+          idempotencyKey: parsed.idempotencyKey ?? null
+        })
       }
 
-      const contenu = normalize_activity_content(parsed.type, parsed.contenu)
-      const mentions = build_mentions(db, contenu, parsed.recipients ?? [])
-      const needsThread =
-        isNoteType(parsed.type) ||
-        parsed.type.startsWith('document.') ||
-        parsed.type.startsWith('artifact.')
-      const thread_id = needsThread
-        ? (parsed.threadId ?? Bun.randomUUIDv7())
-        : (parsed.threadId ?? null)
-      const revision = thread_id ? latest_thread_revision(db, thread_id) + 1 : null
+      if (parsed.type === 'brouillon_ia') {
+        const row = insert_or_conflict(db, {
+          module: parsed.module,
+          type: 'brouillon_ia',
+          id_dossier: targetRef,
+          facets,
+          date_heure: now,
+          auteur: actorHandle,
+          canal: parsed.channel ?? null,
+          statut: 'brouillon',
+          objet: parsed.subject.trim(),
+          contenu: parsed.content,
+          details: {
+            competence: parsed.competence.trim(),
+            mission: parsed.mission
+          },
+          cle_idempotence: parsed.idempotencyKey ?? null
+        })
+        return row_to_activity(row)
+      }
 
-      return append(db, {
-        date_creation,
-        rattachement,
-        auteur: author,
-        destinataire,
+      // type === 'changement'
+      const occurredAt = parsed.occurredAt ? normalize_occurred_at(parsed.occurredAt) : now
+      if (occurredAt > now) {
+        throw new ActivitiesError('La date d’un changement ne peut pas être dans le futur')
+      }
+      const avant = current_case_field_value(db, parsed.module, targetRef, parsed.field, occurredAt)
+      let apres: string | string[] | null = parsed.after
+      const newAssignees: string[] = []
+
+      if (parsed.field === 'etape') {
+        if (Array.isArray(apres)) {
+          throw new ActivitiesError('Une étape doit être une chaîne ou null')
+        }
+        apres = typeof apres === 'string' && apres.trim() ? apres.trim() : null
+      } else if (parsed.field === 'referents') {
+        if (!Array.isArray(apres)) {
+          throw new ActivitiesError('Les référents doivent être un tableau')
+        }
+        const index = org_login_index(db)
+        const resolved: string[] = []
+        for (const entry of apres) {
+          const handle = resolve_actor_handle(entry, index)
+          if (!handle || !isHumanActor(handle)) {
+            throw new ActivitiesError(`Référent inconnu : ${entry}`)
+          }
+          if (!resolved.includes(handle)) resolved.push(handle)
+        }
+        apres = resolved
+        const previousList = Array.isArray(avant) ? avant : []
+        for (const handle of resolved) {
+          if (!previousList.includes(handle) && handle !== actorHandle) {
+            newAssignees.push(handle)
+          }
+        }
+      } else {
+        // etiquettes
+        if (!Array.isArray(apres)) {
+          throw new ActivitiesError('Les étiquettes doivent être un tableau')
+        }
+        apres = [...new Set(apres.map((entry) => entry.trim()).filter(Boolean))]
+      }
+
+      const content = parsed.content?.trim() || null
+      const interactions = build_interactions(db, content ?? '', [], newAssignees)
+      const row = insert_or_conflict(db, {
+        module: parsed.module,
+        type: 'changement',
+        id_dossier: targetRef,
         facets,
-        type: parsed.type,
-        channel: parsed.channel ?? null,
-        mentions,
-        contenu,
-        thread_id,
-        revision,
-        bulk_id,
-        execution_id,
-        idempotency_key
+        date_heure: occurredAt,
+        auteur: actorHandle,
+        objet: parsed.field,
+        contenu: content,
+        details: { avant, apres },
+        cle_idempotence: parsed.idempotencyKey ?? null,
+        technique: Object.keys(interactions).length > 0 ? { interactions } : undefined
       })
+      return row_to_activity(row)
     }
-    return existing_db ? perform() : db.transaction(perform).immediate()
+
+    return existingDb ? perform() : db.transaction(perform).immediate()
   } finally {
-    if (!existing_db) db.close()
+    if (!existingDb) db.close()
   }
 }
 
-export const create_activity = (actor: string, input: CreateActivityInput): Activity =>
-  create_activity_internal(actor, CreateActivityInput.parse(input))
+export type TrustedActivityInput =
+  | {
+      module: ActivityModule
+      targetRef: string
+      type: 'automatisation'
+      subject: string
+      content: string
+      author?: string
+      recipients?: string[]
+      occurredAt?: string
+      idempotencyKey?: string | null
+    }
+  | {
+      module: ActivityModule
+      targetRef: string
+      type: 'collecte'
+      subject: string
+      content?: string | null
+      details: {
+        id_soumission?: string
+        valeurs?: Record<string, null | string | number | boolean | string[]>
+        fichiers?: Array<{
+          champ: string
+          nom_fichier: string
+          type_mime: string
+          taille_octets: number
+        }>
+      } | null
+      author?: string
+      recipients?: string[]
+      occurredAt?: string
+      idempotencyKey?: string | null
+    }
+  | {
+      module: ActivityModule
+      targetRef: string
+      type: 'brouillon_ia'
+      subject: string
+      content: string
+      competence: string
+      mission: 'reponse' | 'synthese' | 'autre'
+      channel?: CommunicationChannel | null
+      author?: string
+      occurredAt?: string
+      idempotencyKey?: string | null
+    }
+  | {
+      module: ActivityModule
+      targetRef: string
+      type: 'changement'
+      field: 'etape' | 'referents' | 'etiquettes'
+      after: string | string[] | null
+      content?: string | null
+      author: string
+      occurredAt?: string
+      idempotencyKey?: string | null
+    }
 
 export const create_trusted_activity = (
-  actor: string,
-  input: TrustedCreateActivityInput,
-  existing_db?: Database
+  input: TrustedActivityInput,
+  existingDb?: Database
 ): Activity => {
-  const parsed = TrustedCreateActivityInput.parse(input)
-  const { auteur, dateCreation, ...activity } = parsed
-  return create_activity_internal(
-    actor,
-    activity,
-    {
-      ...(auteur ? { trustedAuthor: auteur } : {}),
-      ...(dateCreation ? { dateCreation } : {})
-    },
-    existing_db
-  )
+  const db = existingDb ?? openDatastore()
+  try {
+    const perform = (): Activity => {
+      const targetRef = input.targetRef.trim()
+      const facets = resolve_activity_facets(db, input.module, targetRef)
+      const now = activityTimestamp()
+      const occurredAt = input.occurredAt ? normalize_occurred_at(input.occurredAt) : now
+
+      if (input.type === 'automatisation') {
+        const author = TrustedAuthorSchema.parse(input.author ?? 'automatisation')
+        const interactions = build_interactions(db, input.content, input.recipients ?? [])
+        const row = insert_or_conflict(db, {
+          module: input.module,
+          type: 'automatisation',
+          id_dossier: targetRef,
+          facets,
+          date_heure: occurredAt,
+          auteur: author,
+          objet: input.subject.trim(),
+          contenu: input.content,
+          details: null,
+          cle_idempotence: input.idempotencyKey ?? null,
+          technique: Object.keys(interactions).length > 0 ? { interactions } : undefined
+        })
+        return row_to_activity(row)
+      }
+
+      if (input.type === 'collecte') {
+        const author = TrustedAuthorSchema.parse(input.author ?? 'systeme')
+        const interactions = build_interactions(db, input.content ?? '', input.recipients ?? [])
+        const row = insert_or_conflict(db, {
+          module: input.module,
+          type: 'collecte',
+          id_dossier: targetRef,
+          facets,
+          date_heure: occurredAt,
+          auteur: author,
+          objet: input.subject.trim(),
+          contenu: input.content?.trim() || null,
+          details: input.details,
+          cle_idempotence: input.idempotencyKey ?? null,
+          technique: Object.keys(interactions).length > 0 ? { interactions } : undefined
+        })
+        return row_to_activity(row)
+      }
+
+      if (input.type === 'brouillon_ia') {
+        const author = TrustedAuthorSchema.parse(input.author ?? '@agent')
+        const row = insert_or_conflict(db, {
+          module: input.module,
+          type: 'brouillon_ia',
+          id_dossier: targetRef,
+          facets,
+          date_heure: occurredAt,
+          auteur: author,
+          canal: input.channel ?? null,
+          statut: 'brouillon',
+          objet: input.subject.trim(),
+          contenu: input.content,
+          details: {
+            competence: input.competence.trim(),
+            mission: input.mission
+          },
+          cle_idempotence: input.idempotencyKey ?? null
+        })
+        return row_to_activity(row)
+      }
+
+      // trusted changement (e.g. bulk stage change)
+      const author = TrustedAuthorSchema.parse(input.author)
+      const avant = current_case_field_value(db, input.module, targetRef, input.field, occurredAt)
+      const row = insert_or_conflict(db, {
+        module: input.module,
+        type: 'changement',
+        id_dossier: targetRef,
+        facets,
+        date_heure: occurredAt,
+        auteur: author,
+        objet: input.field,
+        contenu: input.content?.trim() || null,
+        details: { avant, apres: input.after },
+        cle_idempotence: input.idempotencyKey ?? null
+      })
+      return row_to_activity(row)
+    }
+
+    return existingDb ? perform() : db.transaction(perform).immediate()
+  } finally {
+    if (!existingDb) db.close()
+  }
 }
 
-const can_edit = (activity: Activity, actor: string): boolean =>
-  activity.auteur === user_destinataire(actor)
-
-const latest_reaction = (db: Database, sourceId: number, auteur: string): string | null => {
-  const row = db
-    .query<ActivityDbRow, [string, number]>(
-      `SELECT * FROM activites
-       WHERE type = 'activity.reaction_changed' AND auteur = ?
-         AND json_extract(contenu, '$.source_activity_id') = ?
-       ORDER BY date_creation DESC, id DESC`
-    )
-    .get(auteur, sourceId)
-  if (!row) return null
-  return parseActivityMetaContent(row.contenu)?.emoji ?? null
-}
-
-const latest_receipt = (
+const save_technique_only = (
   db: Database,
-  sourceId: number,
-  auteur: string
-): 'activity.read' | 'activity.unread' | null => {
-  const row = db
-    .query<Pick<ActivityDbRow, 'type'>, [string, number]>(
-      `SELECT type FROM activites
-       WHERE type IN ('activity.read', 'activity.unread') AND auteur = ?
-         AND json_extract(contenu, '$.source_activity_id') = ?
-       ORDER BY date_creation DESC, id DESC`
+  id: number,
+  technique: ReturnType<typeof parse_technique>
+): ActiviteDbRow => {
+  const updated = db
+    .query<ActiviteDbRow, [string | null, number]>(
+      'UPDATE activites SET technique = ? WHERE id_activite = ? RETURNING *'
     )
-    .get(auteur, sourceId)
-  if (row?.type === 'activity.read' || row?.type === 'activity.unread') return row.type
-  return null
+    .get(serialize_technique(technique), id)
+  if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
+  return updated
 }
 
 export const patch_activity = (actor: string, id: number, patch: ActivityPatch): Activity => {
   const parsed = ActivityPatchInput.parse(patch)
-  const destinataire = user_destinataire(actor)
+  const actorHandle = to_actor_handle(actor)
   const db = openDatastore()
-  try {
-    const apply_patch = (): Activity => {
-      const existing = get_activity_with_db(db, id)
-      if (!existing) throw new ActivitiesError('Activity not found', 'not_found')
 
-      if (parsed.operation === 'set_boost') {
-        const emoji = parsed.emoji?.trim() ? parsed.emoji.trim() : null
-        if (existing.auteur === destinataire) {
+  try {
+    const apply = (): Activity => {
+      const row = get_activite_row_with_db(db, id)
+      if (!row) throw new ActivitiesError('Activity not found', 'not_found')
+
+      const technique = parse_technique(row.technique)
+      const interactions: TeamInteractions = { ...technique.interactions }
+
+      if (parsed.operation === 'setBoost') {
+        if (row.auteur === actorHandle) {
           throw new ActivitiesError('Cannot boost own activity', 'forbidden')
         }
-        if (!existing.auteur.startsWith('user:')) {
+        if (!isHumanActor(row.auteur)) {
           throw new ActivitiesError('Only collaborator actions can be boosted', 'forbidden')
         }
-        if ((latest_reaction(db, existing.id, destinataire) ?? null) === emoji) {
-          return existing
+        const emoji = parsed.emoji?.trim() ? parsed.emoji.trim() : null
+        const prev = interactions[actorHandle]
+        if (emoji) {
+          const now = activityTimestamp()
+          const unchanged = prev?.reaction === emoji
+          interactions[actorHandle] = {
+            ...(prev?.role
+              ? { role: prev.role, date_heure_lecture: prev.date_heure_lecture ?? null }
+              : {}),
+            reaction: emoji,
+            date_heure_reaction: unchanged ? (prev?.date_heure_reaction ?? now) : now,
+            date_heure_lecture_reaction: unchanged
+              ? (prev?.date_heure_lecture_reaction ?? null)
+              : null
+          }
+        } else if (prev) {
+          if (prev.role) {
+            interactions[actorHandle] = {
+              role: prev.role,
+              date_heure_lecture: prev.date_heure_lecture ?? null
+            }
+          } else {
+            delete interactions[actorHandle]
+          }
         }
-        return append(db, {
-          date_creation: activityTimestamp(),
-          rattachement: existing.rattachement,
-          auteur: destinataire,
-          facets: {
-            id_client: existing.id_client,
-            id_locataire: existing.id_locataire,
-            id_lot: existing.id_lot
-          },
-          type: 'activity.reaction_changed',
-          mentions: [{ destinataire: existing.auteur }],
-          contenu: JSON.stringify({
-            version: 1,
-            source_activity_id: existing.id,
-            ...(emoji ? { emoji } : {})
-          })
-        })
+        return row_to_activity(
+          save_technique_only(db, row.id_activite, { ...technique, interactions })
+        )
       }
 
-      if (isCommunicationType(existing.type)) {
+      if (parsed.operation === 'setBoostRead') {
+        if (row.auteur !== actorHandle) {
+          throw new ActivitiesError('Actor is not the boost recipient', 'forbidden')
+        }
+        const prev = interactions[parsed.reactor]
+        if (!prev?.reaction) {
+          throw new ActivitiesError('Boost not found', 'not_found')
+        }
+        interactions[parsed.reactor] = {
+          ...prev,
+          date_heure_lecture_reaction: parsed.read ? activityTimestamp() : null
+        }
+        return row_to_activity(
+          save_technique_only(db, row.id_activite, { ...technique, interactions })
+        )
+      }
+
+      if (parsed.operation === 'setMentionRead') {
+        const prev = interactions[actorHandle]
+        if (!prev?.role) {
+          throw new ActivitiesError('Actor is not mentioned', 'forbidden')
+        }
+        interactions[actorHandle] = {
+          ...prev,
+          date_heure_lecture: parsed.read ? activityTimestamp() : null
+        }
+        return row_to_activity(
+          save_technique_only(db, row.id_activite, { ...technique, interactions })
+        )
+      }
+
+      if (isMessageType(row.type)) {
         throw new ActivitiesError('Communications are immutable', 'forbidden')
       }
 
-      if (parsed.operation === 'set_mention') {
-        const current = existing.mentions.find((mention) => mention.destinataire === destinataire)
-        if (!current) throw new ActivitiesError('Actor is not mentioned', 'forbidden')
-        if (parsed.lu === undefined) return existing
-        const nextType = parsed.lu ? 'activity.read' : 'activity.unread'
-        if (latest_receipt(db, existing.id, destinataire) === nextType) return existing
-        return append(db, {
-          date_creation: activityTimestamp(),
-          rattachement: existing.rattachement,
-          auteur: destinataire,
-          facets: {
-            id_client: existing.id_client,
-            id_locataire: existing.id_locataire,
-            id_lot: existing.id_lot
-          },
-          type: nextType,
-          mentions: [],
-          contenu: JSON.stringify({ version: 1, source_activity_id: existing.id })
-        })
-      }
+      const taskResult = patch_task_activity(db, actorHandle, row, parsed)
+      if (taskResult) return taskResult
 
-      const actionResult = patch_action(db, actor, existing, parsed)
-      if (actionResult) return actionResult
-
-      if (parsed.operation === 'withdraw_note') {
-        if (!isNoteType(existing.type) || existing.auteur !== destinataire) {
-          throw new ActivitiesError('Forbidden', 'forbidden')
-        }
-        if (!existing.threadId) throw new ActivitiesError('Invalid note', 'invalid_body')
-        return append(db, {
-          date_creation: activityTimestamp(),
-          rattachement: existing.rattachement,
-          auteur: destinataire,
-          facets: {
-            id_client: existing.id_client,
-            id_locataire: existing.id_locataire,
-            id_lot: existing.id_lot
-          },
-          type: 'note.withdrawn',
-          mentions: [],
-          contenu: JSON.stringify({ version: 1 }),
-          thread_id: existing.threadId,
-          revision: latest_thread_revision(db, existing.threadId) + 1
-        })
-      }
-
-      if (!can_edit(existing, actor) && !existing.type.startsWith('artifact.')) {
-        throw new ActivitiesError('Forbidden', 'forbidden')
-      }
-      require_current_artifact(db, existing)
-
-      if (is_repayment_plan_row(existing)) {
-        if (parsed.operation === 'save_repayment_plan') {
-          return save_repayment_plan(db, {
-            existing,
-            auteur: destinataire,
-            contenu: parsed.contenu,
-            chronologie: parsed.chronologie
+      if (row.type === 'dossier_impayes') {
+        if (parsed.operation === 'saveRepaymentCaseFile') {
+          return save_repayment_case_file(db, {
+            row,
+            actorHandle,
+            caseFile: parsed.caseFile,
+            historicalStages: parsed.historicalStages
           })
         }
-        throw new ActivitiesError('Invalid repayment plan operation', 'forbidden')
-      }
-
-      if (parsed.operation === 'edit_content') {
-        if (existing.type.startsWith('artifact.')) {
-          const current = parseTitledContent(existing.contenu)
-          if (!current) throw new ActivitiesError('Invalid artifact content')
-          const values = current.values ?? {}
-          const generatedOutput =
-            typeof values['edited_by'] === 'string' ? values['generated_output'] : current.note
-          return append(db, {
-            date_creation: activityTimestamp(),
-            rattachement: existing.rattachement,
-            auteur: destinataire,
-            facets: {
-              id_client: existing.id_client,
-              id_locataire: existing.id_locataire,
-              id_lot: existing.id_lot
-            },
-            type: 'artifact.regenerated',
-            mentions: [],
-            contenu: JSON.stringify({
-              version: 1,
-              title: current.title,
-              values: {
-                ...values,
-                generated_output: generatedOutput ?? null,
-                edited_by: actor,
-                edited_at: activityTimestamp()
-              },
-              note: parsed.contenu
-            }),
-            thread_id: existing.threadId ?? Bun.randomUUIDv7(),
-            revision: existing.threadId ? latest_thread_revision(db, existing.threadId) + 1 : 1
+        if (parsed.operation === 'transitionRepaymentCaseFile') {
+          return transition_repayment_case_file(db, {
+            row,
+            actorHandle,
+            status: parsed.status
           })
         }
-        if (isNoteType(existing.type)) {
-          const incoming = parseNoteContent(parsed.contenu)
-          if (!incoming) throw new ActivitiesError('Invalid note content')
-          if (!existing.threadId) throw new ActivitiesError('Invalid note', 'invalid_body')
-          const contenu = JSON.stringify({ version: 1, text: incoming.text ?? '' })
-          return append(db, {
-            date_creation: activityTimestamp(),
-            rattachement: existing.rattachement,
-            auteur: destinataire,
-            facets: {
-              id_client: existing.id_client,
-              id_locataire: existing.id_locataire,
-              id_lot: existing.id_lot
-            },
-            type: 'note.updated',
-            mentions: merge_mentions_from_content(db, contenu, existing.mentions),
-            contenu,
-            thread_id: existing.threadId,
-            revision: latest_thread_revision(db, existing.threadId) + 1
-          })
-        }
-        throw new ActivitiesError('This activity cannot be edited', 'forbidden')
+        throw new ActivitiesError('Invalid repayment case file operation', 'forbidden')
       }
 
-      if (parsed.operation === 'set_evaluation') {
-        const current = parseTitledContent(existing.contenu)
-        if (!current || !existing.type.startsWith('artifact.')) {
-          throw new ActivitiesError('This activity cannot be evaluated', 'forbidden')
-        }
-        const values = current.values ?? {}
-        return append(db, {
-          date_creation: activityTimestamp(),
-          rattachement: existing.rattachement,
-          auteur: destinataire,
-          facets: {
-            id_client: existing.id_client,
-            id_locataire: existing.id_locataire,
-            id_lot: existing.id_lot
-          },
-          type: 'artifact.feedback_recorded',
-          mentions: [],
-          contenu: JSON.stringify({
-            version: 1,
-            title: current.title,
-            values: {
-              ...values,
-              feedback_rating: parsed.score,
-              feedback_comment: parsed.commentaire ?? null,
-              feedback_by: actor,
-              feedback_at: activityTimestamp()
-            },
-            ...(current.note != null ? { note: current.note } : {})
-          }),
-          thread_id: existing.threadId ?? Bun.randomUUIDv7(),
-          revision: existing.threadId ? latest_thread_revision(db, existing.threadId) + 1 : 1
+      if (row.type === 'note' && parsed.operation === 'editNote') {
+        if (row.auteur !== actorHandle) throw new ActivitiesError('Forbidden', 'forbidden')
+        const now = activityTimestamp()
+        const nextInteractions = build_interactions(
+          db,
+          parsed.content,
+          [],
+          [],
+          technique.interactions
+        )
+        const nextTechniqueJson = serialize_technique({
+          ...technique,
+          interactions: nextInteractions,
+          date_heure_modification: now,
+          modifie_par: actorHandle
         })
+        const updated = db
+          .query<ActiviteDbRow, [string, string | null, number]>(
+            'UPDATE activites SET contenu = ?, technique = ? WHERE id_activite = ? RETURNING *'
+          )
+          .get(parsed.content.trim(), nextTechniqueJson, row.id_activite)
+        if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
+        return row_to_activity(updated)
       }
 
-      throw new ActivitiesError('Invalid patch operation')
+      if (row.type === 'brouillon_ia') {
+        const currentDetails = parse_details('brouillon_ia', row.details)
+        const now = activityTimestamp()
+        if (parsed.operation === 'updateAiDraft') {
+          if (row.statut === 'finalise') {
+            throw new ActivitiesError('AI draft is finalized', 'conflict')
+          }
+          const nextContent = parsed.content !== undefined ? parsed.content : (row.contenu ?? '')
+          const nextStatus = parsed.status ?? (row.statut as 'brouillon' | 'finalise')
+          const contenuOriginal =
+            parsed.content !== undefined && currentDetails.contenu_original === undefined
+              ? (row.contenu ?? '')
+              : currentDetails.contenu_original
+          const nextDetails = {
+            ...currentDetails,
+            ...(contenuOriginal !== undefined ? { contenu_original: contenuOriginal } : {})
+          }
+          const nextTechniqueJson = serialize_technique({
+            ...technique,
+            date_heure_modification: now,
+            modifie_par: actorHandle
+          })
+          const updated = db
+            .query<ActiviteDbRow, [string, string, string, string | null, number]>(
+              `UPDATE activites
+               SET statut = ?, contenu = ?, details = ?, technique = ?
+               WHERE id_activite = ?
+               RETURNING *`
+            )
+            .get(
+              nextStatus,
+              nextContent,
+              JSON.stringify(nextDetails),
+              nextTechniqueJson,
+              row.id_activite
+            )
+          if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
+          return row_to_activity(updated)
+        }
+        if (parsed.operation === 'evaluateAiDraft') {
+          const nextDetails = {
+            ...currentDetails,
+            evaluation: {
+              note: parsed.score,
+              commentaire: parsed.comment ?? null,
+              par: actorHandle,
+              le: now
+            }
+          }
+          const nextTechniqueJson = serialize_technique({
+            ...technique,
+            date_heure_modification: now,
+            modifie_par: actorHandle
+          })
+          const updated = db
+            .query<ActiviteDbRow, [string, string | null, number]>(
+              'UPDATE activites SET details = ?, technique = ? WHERE id_activite = ? RETURNING *'
+            )
+            .get(JSON.stringify(nextDetails), nextTechniqueJson, row.id_activite)
+          if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
+          return row_to_activity(updated)
+        }
+      }
+
+      throw new ActivitiesError('Invalid patch operation', 'forbidden')
     }
-    return db.transaction(apply_patch).immediate()
+
+    return db.transaction(apply).immediate()
   } finally {
     db.close()
   }
 }
 
 export const delete_activity = (actor: string, id: number): void => {
+  const actorHandle = to_actor_handle(actor)
   const db = openDatastore()
   try {
     const remove = () => {
-      const existing = get_activity_with_db(db, id)
-      if (!existing) throw new ActivitiesError('Activity not found', 'not_found')
-      if (isCommunicationType(existing.type)) {
-        throw new ActivitiesError('Communications cannot be deleted', 'forbidden')
-      }
-      const destinataire = user_destinataire(actor)
-      if (isNoteType(existing.type) && existing.auteur === destinataire && existing.threadId) {
-        append(db, {
-          date_creation: activityTimestamp(),
-          rattachement: existing.rattachement,
-          auteur: destinataire,
-          facets: {
-            id_client: existing.id_client,
-            id_locataire: existing.id_locataire,
-            id_lot: existing.id_lot
-          },
-          type: 'note.withdrawn',
-          mentions: [],
-          contenu: JSON.stringify({ version: 1 }),
-          thread_id: existing.threadId,
-          revision: latest_thread_revision(db, existing.threadId) + 1
-        })
+      const row = get_activite_row_with_db(db, id)
+      if (!row) throw new ActivitiesError('Activity not found', 'not_found')
+      if (row.type === 'note' || row.type === 'tache') {
+        if (row.auteur !== actorHandle) throw new ActivitiesError('Forbidden', 'forbidden')
+        db.run('DELETE FROM activites WHERE id_activite = ?', [row.id_activite])
         return
       }
-      if (isTaskType(existing.type) && existing.threadId) {
-        const created = db
-          .query<{ auteur: string }, [string]>(
-            `SELECT auteur FROM activites WHERE thread_id = ? AND type = 'task.created' LIMIT 1`
-          )
-          .get(existing.threadId)
-        if (created?.auteur !== destinataire) throw new ActivitiesError('Forbidden', 'forbidden')
-        const task = parseTaskContent(existing.contenu)
-        if (!task) throw new ActivitiesError('Invalid action content', 'invalid_body')
-        append(db, {
-          date_creation: activityTimestamp(),
-          rattachement: existing.rattachement,
-          auteur: destinataire,
-          facets: {
-            id_client: existing.id_client,
-            id_locataire: existing.id_locataire,
-            id_lot: existing.id_lot
-          },
-          type: 'task.deleted',
-          mentions: [],
-          contenu: JSON.stringify({
-            version: 1,
-            task: { ...task.task, state: 'deleted' }
-          }),
-          thread_id: existing.threadId,
-          revision: latest_thread_revision(db, existing.threadId) + 1
-        })
-        return
-      }
-      if (existing.type.startsWith('artifact.')) {
-        require_current_artifact(db, existing)
-        const current = parseTitledContent(existing.contenu)
-        if (!current) throw new ActivitiesError('Invalid artifact content')
-        const threadId = existing.threadId ?? Bun.randomUUIDv7()
-        append(db, {
-          date_creation: activityTimestamp(),
-          rattachement: existing.rattachement,
-          auteur: destinataire,
-          facets: {
-            id_client: existing.id_client,
-            id_locataire: existing.id_locataire,
-            id_lot: existing.id_lot
-          },
-          type: 'artifact.discarded',
-          mentions: [],
-          contenu: JSON.stringify(current),
-          thread_id: threadId,
-          revision: existing.threadId ? latest_thread_revision(db, existing.threadId) + 1 : 1
-        })
+      if (row.type === 'brouillon_ia') {
+        if (row.statut === 'finalise') {
+          throw new ActivitiesError('AI draft is finalized', 'conflict')
+        }
+        db.run('DELETE FROM activites WHERE id_activite = ?', [row.id_activite])
         return
       }
       throw new ActivitiesError('Forbidden', 'forbidden')

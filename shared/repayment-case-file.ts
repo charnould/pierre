@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 /** Longest schedule a user can enter. Confirmation thresholds stop before this. */
 export const MAX_SCHEDULE_MONTHS = 36
 
@@ -184,7 +186,7 @@ export const MONTHLY_EXPENSES = [
   ],
   ['impots', 'Impôts', 'taxe foncière et autres'],
   ['abonnements', 'Abonnements', 'plateformes, services, adhésions'],
-  ['autres_charges', 'Autres charges', 'dépenses récurrentes non couvertes']
+  ['autres_charges', 'Autres charges', 'dépenses récurrentes non couverte']
 ] as const satisfies readonly Choice[]
 
 export const ONE_OFF_EXPENSES = [
@@ -201,6 +203,13 @@ export const ONE_OFF_EXPENSES = [
   ['autres_depenses', 'Autres dépenses', 'dépense exceptionnelle non couverte']
 ] as const satisfies readonly Choice[]
 
+export const EVICTION_RISKS = [
+  'Enfants mineurs',
+  'Personne de 65 ans ou plus',
+  'Femme enceinte',
+  'Absence de solution de relogement'
+] as const
+
 const BUDGET_LABELS = new Map<string, string>([
   ...MONTHLY_INCOME.flatMap(([, rows]) => rows.map(([code, label]) => [code, label] as const)),
   ...ONE_OFF_INCOME.map(([code, label]) => [code, label] as const),
@@ -213,241 +222,11 @@ export function budgetTypeLabel(code: string | null): string {
   return BUDGET_LABELS.get(code) ?? code
 }
 
-type Code = readonly (readonly [string, string, ...string[]])[]
+// ---------------------------------------------------------------------------
+// Zod primitives
+// ---------------------------------------------------------------------------
 
-type YesNo = (typeof YES_NO)[number][0]
-export type LeaseStatus = (typeof LEASE_STATUSES)[number][0]
-export type ResidenceMode = (typeof RESIDENCE_MODES)[number][0]
-type ContestStatus = (typeof CONTEST_STATUSES)[number][0]
-type BanqueDeFranceSituation = (typeof BANQUE_DE_FRANCE_SITUATIONS)[number][0]
-type ProofLevel = (typeof PROOF_LEVELS)[number][0]
-type Consent = (typeof CONSENTS)[number][0]
-type HousingOrientation = (typeof HOUSING_ORIENTATIONS)[number][0]
-export type ScheduleAssessment = (typeof SCHEDULE_ASSESSMENTS)[number][0]
-type ContestedTreatment = (typeof CONTESTED_TREATMENTS)[number][0]
-
-type Address = {
-  adresse: string | null
-  code_postal: string | null
-  commune: string | null
-}
-
-export type Guarantor = { prenom_et_nom: string | null; coordonnees: string | null }
-
-export type DebtWithdrawal = {
-  montant_en_euros: number | null
-  en_cours_de_regularisation: boolean
-}
-
-export const EVICTION_RISKS = [
-  'Enfants mineurs',
-  'Personne de 65 ans ou plus',
-  'Femme enceinte',
-  'Absence de solution de relogement'
-] as const
-
-export type SocialWorker = {
-  prenom_et_nom: string | null
-  organisme: string | null
-  coordonnees: string | null
-  date_premiere_rencontre: string | null
-}
-
-export type Adult = {
-  id_personne: string
-  prenom: string | null
-  nom: string | null
-  date_naissance: string | null
-  type_emploi: string | null
-  employeur: string | null
-  allocataire_caf: string | null
-  adresse_correspondance: Address | null
-  statut_bail: LeaseStatus
-  mode_residence: ResidenceMode | null
-  date_reception_preavis: string | null
-  date_effet_conge: string | null
-  date_fin_solidarite: string | null
-}
-
-export type Child = {
-  id_personne: string
-  prenom: string | null
-  nom: string | null
-  date_naissance: string | null
-  a_charge: YesNo
-  mode_residence: ResidenceMode | null
-}
-
-export type MonthlyLine = {
-  type: string | null
-  id_personne: string | null
-  montant_en_euros: number | null
-  date_debut: string | null
-  date_fin: string | null
-  niveau_preuve: ProofLevel | null
-  date_niveau_preuve: string | null
-}
-
-export type OneOffLine = {
-  type: string | null
-  id_personne: string | null
-  montant_en_euros: number | null
-  mois_imputation: string | null
-  niveau_preuve: ProofLevel | null
-  date_niveau_preuve: string | null
-}
-
-export type Installment = {
-  date_echeance: string | null
-  montant_en_euros: number | null
-  ressources_totales_du_mois_en_euros: number | null
-  charges_totales_du_mois_en_euros: number | null
-  unites_de_consommation: number | null
-  taux_effort_loyer_net: number | null
-  reste_a_vivre_loyer_net_par_unite_consommation_et_par_jour_en_euros: number | null
-  taux_effort_global: number | null
-  reste_a_vivre_global_par_unite_consommation_et_par_jour_en_euros: number | null
-}
-
-export type Schedule = {
-  traitement_montant_conteste: ContestedTreatment
-  inclure_ancienne_dette_locative: boolean
-  montant_a_apurer_en_euros: number | null
-  echeances: Installment[]
-}
-
-export type CommonData = {
-  version: 1
-  identification: { id_client: string | null; id_locataire: string | null; id_lot: string | null }
-  logement: Address
-  bail: {
-    debut_bail: string | null
-    contentieux_anterieur: boolean
-    situation_banque_de_france: BanqueDeFranceSituation
-    date_fin_moratoire: string | null
-    retrait_dettes: DebtWithdrawal | null
-    garant: Guarantor | null
-  }
-  foyer: { adultes: Adult[]; enfants: Child[] }
-  compte_locataire: {
-    solde_compte_en_euros: number | null
-    date_arrete_compte: string | null
-    date_premier_loyer_impaye: string | null
-    statut_contestation: ContestStatus
-    montant_conteste_en_euros: number | null
-    motifs_contestation: string[]
-    motifs_impaye: string[]
-    ancienne_dette_hors_solde_en_euros: number | null
-  }
-  budget: {
-    ressources_mensuelles: MonthlyLine[]
-    ressources_ponctuelles: OneOffLine[]
-    charges_mensuelles: MonthlyLine[]
-    charges_ponctuelles: OneOffLine[]
-  }
-  travailleur_social: SocialWorker | null
-  aides_mobilisables: string[]
-}
-
-export type SocialFinancialDiagnosis = {
-  version: 1
-  consentement_recherche_pour_dsf: Consent
-  position_et_solutions_proposees_par_menage: string | null
-  observations_bailleur: string | null
-  vulnerabilites: string[]
-  risques_expulsion: string[]
-  orientation_logement: { orientation: HousingOrientation }
-  appreciation_echeancier: ScheduleAssessment
-  motif_non_soutenabilite: string | null
-}
-
-type SettlementPlan = { version: 1 }
-
-type SocialCohesionProtocol = { version: 1 }
-
-export type RepaymentCaseFile = {
-  donnees_communes: CommonData
-  diagnostic_social_financier: SocialFinancialDiagnosis
-  plan_apurement: SettlementPlan
-  protocole_cohesion_sociale: SocialCohesionProtocol
-  echeancier: Schedule | null
-}
-
-export type ReadResult<T> = { ok: true; value: T } | { ok: false; error: string }
-
-const REPAYMENT_PLAN_EVENT_TYPES = [
-  'repayment_plan.created',
-  'repayment_plan.updated',
-  'repayment_plan.finalized',
-  'repayment_plan.closed'
-] as const
-
-export type RepaymentPlanEventType = (typeof REPAYMENT_PLAN_EVENT_TYPES)[number]
-
-export const isRepaymentPlanEventType = (type: string): type is RepaymentPlanEventType =>
-  (REPAYMENT_PLAN_EVENT_TYPES as readonly string[]).includes(type)
-
-export function isLeaseHolder(status: LeaseStatus | null): boolean {
-  return status === 'titulaire_actuel'
-}
-
-export function isResident(mode: ResidenceMode | null): boolean {
-  return mode === 'permanente' || mode === 'alternee'
-}
-
-class CaseFileError extends Error {}
-
-function fail(message: string): never {
-  throw new CaseFileError(message)
-}
-
-function read<T>(parse: () => T): ReadResult<T> {
-  try {
-    return { ok: true, value: parse() }
-  } catch (error) {
-    if (error instanceof CaseFileError) return { ok: false, error: error.message }
-    throw error
-  }
-}
-
-function object(value: unknown, fields: readonly string[], label: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`${label} illisible.`)
-  const record = value as Record<string, unknown>
-  if (Object.keys(record).some((key) => !fields.includes(key))) {
-    fail(`${label} contient une clé inconnue.`)
-  }
-  if (fields.some((field) => !Object.hasOwn(record, field))) fail(`${label} est incomplet.`)
-  return record
-}
-
-function text(value: unknown, label: string): string | null {
-  if (value === null) return null
-  if (typeof value !== 'string' || value.trim() === '' || value !== value.trim()) {
-    fail(`${label} est illisible.`)
-  }
-  return value
-}
-
-function flag(value: unknown, label: string): boolean {
-  if (typeof value !== 'boolean') fail(`${label} est illisible.`)
-  return value
-}
-
-function day(value: unknown, label: string): string | null {
-  const parsed = text(value, label)
-  if (parsed == null) return null
-  if (!calendar(parsed)) fail(`${label} est illisible.`)
-  return parsed
-}
-
-function month(value: unknown, label: string): string | null {
-  const parsed = text(value, label)
-  if (parsed == null) return null
-  if (!/^\d{4}-\d{2}$/.test(parsed) || !calendar(`${parsed}-01`)) fail(`${label} est illisible.`)
-  return parsed
-}
-
-function calendar(iso: string): boolean {
+function isCivilCalendarDate(iso: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
   if (!match) return false
   const year = Number(match[1])
@@ -461,618 +240,536 @@ function calendar(iso: string): boolean {
   )
 }
 
-function euros(value: unknown, label: string): number | null {
-  if (value === null) return null
-  if (typeof value !== 'number' || !Number.isFinite(value)) fail(`${label} est illisible.`)
-  const cents = Math.round(value * 100)
-  if (Math.abs(value * 100 - cents) > 1e-6) fail(`${label} est illisible.`)
-  return cents / 100
-}
+const strictTrimmed = z
+  .string()
+  .refine((v) => v.trim().length > 0 && v === v.trim(), { message: 'Texte invalide.' })
 
-function figure(value: unknown, label: string): number | null {
-  if (value === null) return null
-  if (typeof value !== 'number' || !Number.isFinite(value)) fail(`${label} est illisible.`)
-  return value
-}
-
-function code<T extends string>(value: unknown, options: Code, label: string): T {
-  if (typeof value === 'string' && options.some(([option]) => option === value)) return value as T
-  fail(`${label} est illisible.`)
-}
-
-function optionalCode<T extends string>(value: unknown, options: Code, label: string): T | null {
-  if (value === null) return null
-  return code(value, options, label)
-}
-
-function labels(value: unknown, label: string): string[] {
-  if (!Array.isArray(value)) fail(`${label} est illisible.`)
-  return value.map((item) => {
-    const parsed = text(item, label)
-    if (parsed == null) fail(`${label} est illisible.`)
-    return parsed
+const nullableText = strictTrimmed.nullable()
+const civilDate = strictTrimmed.refine(isCivilCalendarDate, { message: 'Date civile invalide.' })
+const nullableCivilDate = civilDate.nullable()
+const nullableMonth = strictTrimmed
+  .refine((v) => /^\d{4}-\d{2}$/.test(v) && isCivilCalendarDate(`${v}-01`), {
+    message: 'Mois invalide.'
   })
-}
+  .nullable()
 
-function version(value: unknown): 1 {
-  if (value !== 1) fail('Version illisible.')
-  return 1
-}
+const eurosNumber = z
+  .number()
+  .finite()
+  .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) <= 1e-6, {
+    message: 'Montant en euros invalide.'
+  })
+  .transform((v) => {
+    const rounded = Math.round(v * 100) / 100
+    return rounded === 0 ? 0 : rounded
+  })
 
-function address(value: unknown, label: string): Address {
-  const record = object(value, ['adresse', 'code_postal', 'commune'], label)
-  return {
-    adresse: text(record['adresse'], label),
-    code_postal: text(record['code_postal'], label),
-    commune: text(record['commune'], label)
-  }
-}
+const nullableEuros = eurosNumber.nullable()
+const nullableFigure = z.number().finite().nullable()
 
-function personId(value: unknown): string {
-  const parsed = text(value, 'Identifiant de personne')
-  if (parsed == null) fail('Identifiant de personne manquant.')
-  return parsed
-}
+const codesOf = <const T extends readonly (readonly [string, ...string[]])[]>(items: T) =>
+  items.map((item) => item[0]) as [T[number][0], ...T[number][0][]]
 
-function monthlyLine(value: unknown): MonthlyLine {
-  const record = object(
-    value,
-    [
-      'type',
-      'id_personne',
-      'montant_en_euros',
-      'date_debut',
-      'date_fin',
-      'niveau_preuve',
-      'date_niveau_preuve'
-    ],
-    'Ligne budgétaire'
-  )
-  return {
-    type: text(record['type'], 'Type budgétaire'),
-    id_personne: text(record['id_personne'], 'Personne'),
-    montant_en_euros: euros(record['montant_en_euros'], 'Montant'),
-    date_debut: day(record['date_debut'], 'Début'),
-    date_fin: day(record['date_fin'], 'Fin'),
-    niveau_preuve: optionalCode(record['niveau_preuve'], PROOF_LEVELS, 'Niveau de preuve'),
-    date_niveau_preuve: day(record['date_niveau_preuve'], 'Date de preuve')
-  }
-}
+const YesNoSchema = z.enum(codesOf(YES_NO))
+const LeaseStatusSchema = z.enum(codesOf(LEASE_STATUSES))
+const ResidenceModeSchema = z.enum(codesOf(RESIDENCE_MODES))
+const ContestStatusSchema = z.enum(codesOf(CONTEST_STATUSES))
+const BanqueDeFranceSchema = z.enum(codesOf(BANQUE_DE_FRANCE_SITUATIONS))
+const ProofLevelSchema = z.enum(codesOf(PROOF_LEVELS))
+const ConsentSchema = z.enum(codesOf(CONSENTS))
+const HousingOrientationSchema = z.enum(codesOf(HOUSING_ORIENTATIONS))
+const ScheduleAssessmentSchema = z.enum(codesOf(SCHEDULE_ASSESSMENTS))
+const ContestedTreatmentSchema = z.enum(codesOf(CONTESTED_TREATMENTS))
+const ContestMotiveSchema = z.enum(CONTEST_MOTIVES)
+const EvictionRiskSchema = z.enum(EVICTION_RISKS)
 
-function oneOffLine(value: unknown): OneOffLine {
-  const record = object(
-    value,
-    [
-      'type',
-      'id_personne',
-      'montant_en_euros',
-      'mois_imputation',
-      'niveau_preuve',
-      'date_niveau_preuve'
-    ],
-    'Ligne budgétaire'
-  )
-  return {
-    type: text(record['type'], 'Type budgétaire'),
-    id_personne: text(record['id_personne'], 'Personne'),
-    montant_en_euros: euros(record['montant_en_euros'], 'Montant'),
-    mois_imputation: month(record['mois_imputation'], 'Mois d’imputation'),
-    niveau_preuve: optionalCode(record['niveau_preuve'], PROOF_LEVELS, 'Niveau de preuve'),
-    date_niveau_preuve: day(record['date_niveau_preuve'], 'Date de preuve')
-  }
-}
+// ---------------------------------------------------------------------------
+// Schemas
+// ---------------------------------------------------------------------------
 
-function installment(value: unknown): Installment {
-  const record = object(
-    value,
-    [
-      'date_echeance',
-      'montant_en_euros',
-      'ressources_totales_du_mois_en_euros',
-      'charges_totales_du_mois_en_euros',
-      'unites_de_consommation',
-      'taux_effort_loyer_net',
-      'reste_a_vivre_loyer_net_par_unite_consommation_et_par_jour_en_euros',
-      'taux_effort_global',
-      'reste_a_vivre_global_par_unite_consommation_et_par_jour_en_euros'
-    ],
-    'Échéance'
-  )
-  return {
-    date_echeance: day(record['date_echeance'], 'Date d’échéance'),
-    montant_en_euros: euros(record['montant_en_euros'], 'Mensualité'),
-    ressources_totales_du_mois_en_euros: euros(
-      record['ressources_totales_du_mois_en_euros'],
-      'Ressources'
-    ),
-    charges_totales_du_mois_en_euros: euros(record['charges_totales_du_mois_en_euros'], 'Charges'),
-    unites_de_consommation: figure(record['unites_de_consommation'], 'Unités de consommation'),
-    taux_effort_loyer_net: figure(record['taux_effort_loyer_net'], 'Taux d’effort'),
-    reste_a_vivre_loyer_net_par_unite_consommation_et_par_jour_en_euros: euros(
-      record['reste_a_vivre_loyer_net_par_unite_consommation_et_par_jour_en_euros'],
-      'Reste à vivre'
-    ),
-    taux_effort_global: figure(record['taux_effort_global'], 'Taux d’effort'),
-    reste_a_vivre_global_par_unite_consommation_et_par_jour_en_euros: euros(
-      record['reste_a_vivre_global_par_unite_consommation_et_par_jour_en_euros'],
-      'Reste à vivre'
-    )
-  }
-}
+const AddressSchema = z
+  .object({
+    adresse: nullableText,
+    code_postal: nullableText,
+    commune: nullableText
+  })
+  .strict()
 
-function schedule(value: unknown): Schedule {
-  const record = object(
-    value,
-    [
-      'traitement_montant_conteste',
-      'inclure_ancienne_dette_locative',
-      'montant_a_apurer_en_euros',
-      'echeances'
-    ],
-    "Proposition d'échéancier"
-  )
-  if (!Array.isArray(record['echeances']) || record['echeances'].length > MAX_SCHEDULE_MONTHS) {
-    fail('Échéancier illisible.')
-  }
-  if (typeof record['inclure_ancienne_dette_locative'] !== 'boolean') {
-    fail('Ancienne dette illisible.')
-  }
-  return {
-    traitement_montant_conteste: code(
-      record['traitement_montant_conteste'],
-      CONTESTED_TREATMENTS,
-      'Contestation'
-    ),
-    inclure_ancienne_dette_locative: record['inclure_ancienne_dette_locative'],
-    montant_a_apurer_en_euros: euros(record['montant_a_apurer_en_euros'], 'Montant à apurer'),
-    echeances: record['echeances'].map(installment)
-  }
-}
+const GuarantorSchema = z
+  .object({
+    prenom_et_nom: nullableText,
+    coordonnees: nullableText
+  })
+  .strict()
 
-function knownPeople(ids: ReadonlySet<string>, line: { id_personne: string | null }): void {
-  if (line.id_personne != null && !ids.has(line.id_personne))
-    fail('Personne inconnue dans le budget.')
+const DebtWithdrawalSchema = z
+  .object({
+    montant_en_euros: nullableEuros,
+    en_cours_de_regularisation: z.boolean()
+  })
+  .strict()
+
+const SocialWorkerSchema = z
+  .object({
+    prenom_et_nom: nullableText,
+    organisme: nullableText,
+    coordonnees: nullableText,
+    date_premiere_rencontre: nullableCivilDate
+  })
+  .strict()
+
+const AdultSchema = z
+  .object({
+    id_personne: strictTrimmed,
+    prenom: nullableText,
+    nom: nullableText,
+    date_naissance: nullableCivilDate,
+    type_emploi: nullableText,
+    employeur: nullableText,
+    allocataire_caf: nullableText,
+    adresse_correspondance: AddressSchema.nullable(),
+    statut_bail: LeaseStatusSchema,
+    mode_residence: ResidenceModeSchema.nullable(),
+    date_reception_preavis: nullableCivilDate,
+    date_effet_conge: nullableCivilDate,
+    date_fin_solidarite: nullableCivilDate
+  })
+  .strict()
+
+const ChildSchema = z
+  .object({
+    id_personne: strictTrimmed,
+    prenom: nullableText,
+    nom: nullableText,
+    date_naissance: nullableCivilDate,
+    a_charge: YesNoSchema,
+    mode_residence: ResidenceModeSchema.nullable()
+  })
+  .strict()
+
+const MonthlyLineSchema = z
+  .object({
+    type: nullableText,
+    id_personne: nullableText,
+    montant_en_euros: nullableEuros,
+    date_debut: nullableCivilDate,
+    date_fin: nullableCivilDate,
+    niveau_preuve: ProofLevelSchema.nullable(),
+    date_niveau_preuve: nullableCivilDate
+  })
+  .strict()
+
+const OneOffLineSchema = z
+  .object({
+    type: nullableText,
+    id_personne: nullableText,
+    montant_en_euros: nullableEuros,
+    mois_imputation: nullableMonth,
+    niveau_preuve: ProofLevelSchema.nullable(),
+    date_niveau_preuve: nullableCivilDate
+  })
+  .strict()
+
+const InstallmentSchema = z
+  .object({
+    date_echeance: nullableCivilDate,
+    montant_en_euros: nullableEuros,
+    ressources_totales_du_mois_en_euros: nullableEuros,
+    charges_totales_du_mois_en_euros: nullableEuros,
+    unites_de_consommation: nullableFigure,
+    taux_effort_loyer_net: nullableFigure,
+    reste_a_vivre_loyer_net_par_unite_consommation_et_par_jour_en_euros: nullableEuros,
+    taux_effort_global: nullableFigure,
+    reste_a_vivre_global_par_unite_consommation_et_par_jour_en_euros: nullableEuros
+  })
+  .strict()
+
+const ScheduleSchema = z
+  .object({
+    traitement_montant_conteste: ContestedTreatmentSchema,
+    inclure_ancienne_dette_locative: z.boolean(),
+    montant_a_apurer_en_euros: nullableEuros,
+    echeances: z.array(InstallmentSchema).max(MAX_SCHEDULE_MONTHS)
+  })
+  .strict()
+
+const RepaymentChronologyActionSchema = z
+  .object({
+    realisee_le: civilDate,
+    libelle_action: strictTrimmed,
+    commentaire: nullableText.optional().default(null)
+  })
+  .strict()
+
+const CommonDataSchema = z
+  .object({
+    identification: z
+      .object({
+        id_client: nullableText,
+        id_bail: nullableText,
+        id_lot: nullableText
+      })
+      .strict(),
+    logement: AddressSchema,
+    bail: z
+      .object({
+        debut_bail_le: nullableCivilDate,
+        contentieux_anterieur: z.boolean(),
+        situation_banque_de_france: BanqueDeFranceSchema,
+        date_fin_moratoire: nullableCivilDate,
+        retrait_dettes: DebtWithdrawalSchema.nullable(),
+        garant: GuarantorSchema.nullable()
+      })
+      .strict(),
+    foyer: z
+      .object({
+        adultes: z.array(AdultSchema),
+        enfants: z.array(ChildSchema)
+      })
+      .strict(),
+    compte_locataire: z
+      .object({
+        solde_compte_en_euros: nullableEuros,
+        date_arrete_compte: nullableCivilDate,
+        date_premier_loyer_impaye: nullableCivilDate,
+        statut_contestation: ContestStatusSchema,
+        montant_conteste_en_euros: nullableEuros,
+        motifs_contestation: z.array(ContestMotiveSchema),
+        motifs_impaye: z.array(strictTrimmed),
+        ancienne_dette_hors_solde_en_euros: nullableEuros
+      })
+      .strict(),
+    budget: z
+      .object({
+        ressources_mensuelles: z.array(MonthlyLineSchema),
+        ressources_ponctuelles: z.array(OneOffLineSchema),
+        charges_mensuelles: z.array(MonthlyLineSchema),
+        charges_ponctuelles: z.array(OneOffLineSchema)
+      })
+      .strict(),
+    travailleur_social: SocialWorkerSchema.nullable(),
+    aides_mobilisables: z.array(strictTrimmed)
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const ids = new Set<string>()
+    for (const person of [...data.foyer.adultes, ...data.foyer.enfants]) {
+      if (ids.has(person.id_personne)) {
+        ctx.addIssue({ code: 'custom', message: 'Identifiant de personne en double.' })
+      }
+      ids.add(person.id_personne)
+    }
+    const allLines = [
+      ...data.budget.ressources_mensuelles,
+      ...data.budget.ressources_ponctuelles,
+      ...data.budget.charges_mensuelles,
+      ...data.budget.charges_ponctuelles
+    ]
+    for (const line of allLines) {
+      if (line.id_personne != null && !ids.has(line.id_personne)) {
+        ctx.addIssue({ code: 'custom', message: 'Personne inconnue dans le budget.' })
+      }
+    }
+    const { statut_contestation, montant_conteste_en_euros, motifs_contestation } =
+      data.compte_locataire
+    if (
+      statut_contestation === 'non_conteste' &&
+      (montant_conteste_en_euros !== 0 || motifs_contestation.length > 0)
+    ) {
+      ctx.addIssue({ code: 'custom', message: 'Contestation incohérente.' })
+    }
+    if (
+      statut_contestation === 'conteste' &&
+      (!(montant_conteste_en_euros != null && montant_conteste_en_euros > 0) ||
+        motifs_contestation.length === 0)
+    ) {
+      ctx.addIssue({ code: 'custom', message: 'Contestation incohérente.' })
+    }
+    if (
+      statut_contestation === 'inconnu' &&
+      (montant_conteste_en_euros != null || motifs_contestation.length > 0)
+    ) {
+      ctx.addIssue({ code: 'custom', message: 'Contestation incohérente.' })
+    }
+    if (
+      data.bail.situation_banque_de_france !== 'moratoire' &&
+      data.bail.date_fin_moratoire != null
+    ) {
+      ctx.addIssue({ code: 'custom', message: 'Moratoire incohérent.' })
+    }
+  })
+  .transform((data) => ({
+    ...data,
+    budget: {
+      ...data.budget,
+      charges_mensuelles: withNetRent(data.budget.charges_mensuelles)
+    }
+  }))
+
+const SocialFinancialDiagnosisSchema = z
+  .object({
+    consentement_dsf: ConsentSchema,
+    position_menage: nullableText,
+    observations_bailleur: nullableText,
+    vulnerabilites: z.array(strictTrimmed),
+    risques_expulsion: z.array(EvictionRiskSchema),
+    orientation_logement: HousingOrientationSchema,
+    appreciation_echeancier: ScheduleAssessmentSchema,
+    motif_non_soutenabilite: nullableText
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.appreciation_echeancier === 'non_soutenable' && data.motif_non_soutenabilite == null) {
+      ctx.addIssue({ code: 'custom', message: 'Motif de non-soutenabilité manquant.' })
+    }
+    if (data.appreciation_echeancier !== 'non_soutenable' && data.motif_non_soutenabilite != null) {
+      ctx.addIssue({ code: 'custom', message: 'Motif de non-soutenabilité inattendu.' })
+    }
+  })
+
+export const RepaymentCaseFileSchema = z
+  .object({
+    donnees_communes: CommonDataSchema,
+    diagnostic: SocialFinancialDiagnosisSchema,
+    echeancier: ScheduleSchema.nullable(),
+    chronologie: z.array(RepaymentChronologyActionSchema).default([])
+  })
+  .strict()
+
+/** Portion 0-PII stockée dans `activites.details` (exposée telle quelle dans `smolVM` et `/timeline`). */
+export const RepaymentCaseFilePublicDetailsSchema = z
+  .object({
+    bail: z
+      .object({
+        debut_bail_le: nullableCivilDate,
+        contentieux_anterieur: z.boolean(),
+        situation_banque_de_france: BanqueDeFranceSchema,
+        date_fin_moratoire: nullableCivilDate,
+        retrait_dettes: DebtWithdrawalSchema.nullable()
+      })
+      .strict(),
+    compte_locataire: z
+      .object({
+        solde_compte_en_euros: nullableEuros,
+        date_arrete_compte: nullableCivilDate,
+        date_premier_loyer_impaye: nullableCivilDate,
+        statut_contestation: ContestStatusSchema,
+        montant_conteste_en_euros: nullableEuros,
+        motifs_contestation: z.array(ContestMotiveSchema),
+        motifs_impaye: z.array(strictTrimmed),
+        ancienne_dette_hors_solde_en_euros: nullableEuros
+      })
+      .strict(),
+    diagnostic: z
+      .object({
+        consentement_dsf: ConsentSchema,
+        orientation_logement: HousingOrientationSchema,
+        appreciation_echeancier: ScheduleAssessmentSchema,
+        motif_non_soutenabilite: nullableText,
+        vulnerabilites: z.array(strictTrimmed),
+        risques_expulsion: z.array(EvictionRiskSchema),
+        aides_mobilisables: z.array(strictTrimmed),
+        position_menage: nullableText
+      })
+      .strict(),
+    echeancier: z
+      .object({
+        traitement_montant_conteste: ContestedTreatmentSchema,
+        inclure_ancienne_dette_locative: z.boolean(),
+        montant_a_apurer_en_euros: nullableEuros,
+        echeances: z
+          .array(
+            z
+              .object({
+                date_echeance: nullableCivilDate,
+                montant_en_euros: nullableEuros
+              })
+              .strict()
+          )
+          .max(MAX_SCHEDULE_MONTHS)
+      })
+      .strict()
+      .nullable(),
+    chronologie: z.array(RepaymentChronologyActionSchema).optional()
+  })
+  .strict()
+
+/** Portion nominative / PII stockée exclusivement dans `activites.technique.formulaire`. */
+export const RepaymentCaseFileFormPiiSchema = z
+  .object({
+    identification: z
+      .object({
+        id_client: nullableText,
+        id_bail: nullableText,
+        id_lot: nullableText
+      })
+      .strict(),
+    logement: AddressSchema,
+    foyer: z
+      .object({
+        adultes: z.array(AdultSchema),
+        enfants: z.array(ChildSchema)
+      })
+      .strict(),
+    garant: GuarantorSchema.nullable(),
+    budget: z
+      .object({
+        ressources_mensuelles: z.array(MonthlyLineSchema),
+        ressources_ponctuelles: z.array(OneOffLineSchema),
+        charges_mensuelles: z.array(MonthlyLineSchema),
+        charges_ponctuelles: z.array(OneOffLineSchema)
+      })
+      .strict(),
+    travailleur_social: SocialWorkerSchema.nullable()
+  })
+  .strict()
+
+export type LeaseStatus = z.infer<typeof LeaseStatusSchema>
+export type ResidenceMode = z.infer<typeof ResidenceModeSchema>
+export type ScheduleAssessment = z.infer<typeof ScheduleAssessmentSchema>
+export type Guarantor = z.infer<typeof GuarantorSchema>
+export type DebtWithdrawal = z.infer<typeof DebtWithdrawalSchema>
+export type SocialWorker = z.infer<typeof SocialWorkerSchema>
+export type Adult = z.infer<typeof AdultSchema>
+export type Child = z.infer<typeof ChildSchema>
+export type MonthlyLine = z.infer<typeof MonthlyLineSchema>
+export type OneOffLine = z.infer<typeof OneOffLineSchema>
+export type Installment = z.infer<typeof InstallmentSchema>
+export type Schedule = z.infer<typeof ScheduleSchema>
+export type CommonData = z.infer<typeof CommonDataSchema>
+export type SocialFinancialDiagnosis = z.infer<typeof SocialFinancialDiagnosisSchema>
+export type RepaymentChronologyAction = z.infer<typeof RepaymentChronologyActionSchema>
+export type RepaymentCaseFile = z.infer<typeof RepaymentCaseFileSchema>
+export type RepaymentCaseFilePublicDetails = z.infer<typeof RepaymentCaseFilePublicDetailsSchema>
+export type RepaymentCaseFileFormPii = z.infer<typeof RepaymentCaseFileFormPiiSchema>
+
+export type ReadResult<T> = { ok: true; value: T } | { ok: false; error: string }
+
+function parseResult<T>(parsed: z.ZodSafeParseResult<T>): ReadResult<T> {
+  if (parsed.success) return { ok: true, value: parsed.data }
+  return { ok: false, error: parsed.error.issues[0]?.message ?? 'Dossier illisible.' }
 }
 
 export function readCommonData(value: unknown): ReadResult<CommonData> {
-  return read(() => commonData(value))
-}
-
-function commonData(value: unknown): CommonData {
-  const record = object(
-    value,
-    [
-      'version',
-      'identification',
-      'logement',
-      'bail',
-      'foyer',
-      'compte_locataire',
-      'budget',
-      'travailleur_social',
-      'aides_mobilisables'
-    ],
-    'Données communes'
-  )
-  const identification = object(
-    record['identification'],
-    ['id_client', 'id_locataire', 'id_lot'],
-    'Identification'
-  )
-  const bail = object(
-    completedBail(record['bail']),
-    [
-      'debut_bail',
-      'contentieux_anterieur',
-      'situation_banque_de_france',
-      'date_fin_moratoire',
-      'retrait_dettes',
-      'garant'
-    ],
-    'Bail'
-  )
-  const foyer = object(record['foyer'], ['adultes', 'enfants'], 'Foyer')
-  const compte = object(
-    record['compte_locataire'],
-    [
-      'solde_compte_en_euros',
-      'date_arrete_compte',
-      'date_premier_loyer_impaye',
-      'statut_contestation',
-      'montant_conteste_en_euros',
-      'motifs_contestation',
-      'motifs_impaye',
-      'ancienne_dette_hors_solde_en_euros'
-    ],
-    'Compte locataire'
-  )
-  const budget = object(
-    record['budget'],
-    [
-      'ressources_mensuelles',
-      'ressources_ponctuelles',
-      'charges_mensuelles',
-      'charges_ponctuelles'
-    ],
-    'Budget'
-  )
-  if (!Array.isArray(foyer['adultes']) || !Array.isArray(foyer['enfants'])) fail('Foyer illisible.')
-  if (
-    !Array.isArray(budget['ressources_mensuelles']) ||
-    !Array.isArray(budget['ressources_ponctuelles']) ||
-    !Array.isArray(budget['charges_mensuelles']) ||
-    !Array.isArray(budget['charges_ponctuelles'])
-  ) {
-    fail('Budget illisible.')
-  }
-  const adultes = foyer['adultes'].map(adult)
-  const enfants = foyer['enfants'].map(child)
-  const ids = new Set<string>()
-  for (const person of [...adultes, ...enfants]) {
-    if (ids.has(person.id_personne)) fail('Identifiant de personne en double.')
-    ids.add(person.id_personne)
-  }
-  const ressources_mensuelles = budget['ressources_mensuelles'].map(monthlyLine)
-  const ressources_ponctuelles = budget['ressources_ponctuelles'].map(oneOffLine)
-  const charges_mensuelles = withNetRent(budget['charges_mensuelles'].map(monthlyLine))
-  const charges_ponctuelles = budget['charges_ponctuelles'].map(oneOffLine)
-  for (const line of [
-    ...ressources_mensuelles,
-    ...ressources_ponctuelles,
-    ...charges_mensuelles,
-    ...charges_ponctuelles
-  ]) {
-    knownPeople(ids, line)
-  }
-  const statut_contestation = code<ContestStatus>(
-    compte['statut_contestation'],
-    CONTEST_STATUSES,
-    'Contestation'
-  )
-  const montant_conteste_en_euros = euros(compte['montant_conteste_en_euros'], 'Montant contesté')
-  const motifs_contestation = contestMotives(compte['motifs_contestation'])
-  if (
-    statut_contestation === 'non_conteste' &&
-    (montant_conteste_en_euros !== 0 || motifs_contestation.length > 0)
-  ) {
-    fail('Contestation incohérente.')
-  }
-  if (
-    statut_contestation === 'conteste' &&
-    (!(montant_conteste_en_euros != null && montant_conteste_en_euros > 0) ||
-      motifs_contestation.length === 0)
-  ) {
-    fail('Contestation incohérente.')
-  }
-  if (
-    statut_contestation === 'inconnu' &&
-    (montant_conteste_en_euros != null || motifs_contestation.length > 0)
-  ) {
-    fail('Contestation incohérente.')
-  }
-  const garant = bail['garant'] == null ? null : guarantor(bail['garant'])
-  const retrait_dettes =
-    bail['retrait_dettes'] == null ? null : debtWithdrawal(bail['retrait_dettes'])
-  const situation_banque_de_france = code<BanqueDeFranceSituation>(
-    bail['situation_banque_de_france'],
-    BANQUE_DE_FRANCE_SITUATIONS,
-    'Situation Banque de France'
-  )
-  const date_fin_moratoire = day(bail['date_fin_moratoire'], 'Date de fin du moratoire')
-  if (situation_banque_de_france !== 'moratoire' && date_fin_moratoire != null) {
-    fail('Moratoire incohérent.')
-  }
-  return {
-    version: version(record['version']),
-    identification: {
-      id_client: text(identification['id_client'], 'Identifiant client'),
-      id_locataire: text(identification['id_locataire'], 'Identifiant locataire'),
-      id_lot: text(identification['id_lot'], 'Identifiant logement')
-    },
-    logement: address(record['logement'], 'Logement'),
-    bail: {
-      debut_bail: day(bail['debut_bail'], 'Début du bail'),
-      contentieux_anterieur: flag(bail['contentieux_anterieur'], 'Contentieux antérieur'),
-      situation_banque_de_france,
-      date_fin_moratoire,
-      retrait_dettes,
-      garant
-    },
-    foyer: { adultes, enfants },
-    compte_locataire: {
-      solde_compte_en_euros: euros(compte['solde_compte_en_euros'], 'Solde'),
-      date_arrete_compte: day(compte['date_arrete_compte'], 'Date d’arrêté'),
-      date_premier_loyer_impaye: day(compte['date_premier_loyer_impaye'], 'Premier impayé'),
-      statut_contestation,
-      montant_conteste_en_euros,
-      motifs_contestation,
-      motifs_impaye: labels(compte['motifs_impaye'], 'Motif d’impayé'),
-      ancienne_dette_hors_solde_en_euros: euros(
-        compte['ancienne_dette_hors_solde_en_euros'],
-        'Ancienne dette'
-      )
-    },
-    budget: {
-      ressources_mensuelles,
-      ressources_ponctuelles,
-      charges_mensuelles,
-      charges_ponctuelles
-    },
-    travailleur_social:
-      record['travailleur_social'] == null ? null : socialWorker(record['travailleur_social']),
-    aides_mobilisables: labels(record['aides_mobilisables'], 'Aide')
-  }
-}
-
-function adult(value: unknown): Adult {
-  const record = object(
-    value,
-    [
-      'id_personne',
-      'prenom',
-      'nom',
-      'date_naissance',
-      'type_emploi',
-      'employeur',
-      'allocataire_caf',
-      'adresse_correspondance',
-      'statut_bail',
-      'mode_residence',
-      'date_reception_preavis',
-      'date_effet_conge',
-      'date_fin_solidarite'
-    ],
-    'Adulte'
-  )
-  return {
-    id_personne: personId(record['id_personne']),
-    prenom: text(record['prenom'], 'Prénom'),
-    nom: text(record['nom'], 'Nom'),
-    date_naissance: day(record['date_naissance'], 'Naissance'),
-    type_emploi: text(record['type_emploi'], 'Emploi'),
-    employeur: text(record['employeur'], 'Employeur'),
-    allocataire_caf: text(record['allocataire_caf'], 'Allocataire CAF'),
-    adresse_correspondance:
-      record['adresse_correspondance'] == null
-        ? null
-        : address(record['adresse_correspondance'], 'Adresse de correspondance'),
-    statut_bail: code(record['statut_bail'], LEASE_STATUSES, 'Statut du bail'),
-    mode_residence: optionalCode(record['mode_residence'], RESIDENCE_MODES, 'Résidence'),
-    date_reception_preavis: day(record['date_reception_preavis'], 'Réception du préavis'),
-    date_effet_conge: day(record['date_effet_conge'], 'Effet du congé'),
-    date_fin_solidarite: day(record['date_fin_solidarite'], 'Fin de solidarité')
-  }
-}
-
-function child(value: unknown): Child {
-  const record = object(
-    value,
-    ['id_personne', 'prenom', 'nom', 'date_naissance', 'a_charge', 'mode_residence'],
-    'Enfant'
-  )
-  return {
-    id_personne: personId(record['id_personne']),
-    prenom: text(record['prenom'], 'Prénom'),
-    nom: text(record['nom'], 'Nom'),
-    date_naissance: day(record['date_naissance'], 'Naissance'),
-    a_charge: code(record['a_charge'], YES_NO, 'À charge'),
-    mode_residence: optionalCode(record['mode_residence'], RESIDENCE_MODES, 'Résidence')
-  }
-}
-
-function completedBail(value: unknown): unknown {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const source = { ...(value as Record<string, unknown>) }
-  if (!Object.hasOwn(source, 'retrait_dettes')) source['retrait_dettes'] = null
-  if (!Object.hasOwn(source, 'situation_banque_de_france'))
-    source['situation_banque_de_france'] = 'aucune'
-  if (!Object.hasOwn(source, 'date_fin_moratoire')) source['date_fin_moratoire'] = null
-  return source
-}
-
-function guarantor(value: unknown): Guarantor {
-  const record = object(value, ['prenom_et_nom', 'coordonnees'], 'Garant')
-  return {
-    prenom_et_nom: text(record['prenom_et_nom'], 'Prénom et nom'),
-    coordonnees: text(record['coordonnees'], 'Coordonnées')
-  }
-}
-
-function debtWithdrawal(value: unknown): DebtWithdrawal {
-  const record = object(
-    value,
-    ['montant_en_euros', 'en_cours_de_regularisation'],
-    'Effacement de dettes'
-  )
-  return {
-    montant_en_euros: euros(record['montant_en_euros'], 'Montant de l’effacement de dettes'),
-    en_cours_de_regularisation: flag(
-      record['en_cours_de_regularisation'],
-      'Régularisation de l’effacement de dettes'
-    )
-  }
-}
-
-function contestMotives(value: unknown): string[] {
-  const motives = labels(value, 'Motif de contestation')
-  const allowed = new Set<string>(CONTEST_MOTIVES)
-  if (motives.some((motive) => !allowed.has(motive))) fail('Motif de contestation illisible.')
-  return motives
-}
-
-function evictionRisks(value: unknown): string[] {
-  const risks = labels(value, 'Risque d’expulsion')
-  const allowed = new Set<string>(EVICTION_RISKS)
-  if (risks.some((risk) => !allowed.has(risk))) fail('Risque d’expulsion illisible.')
-  return risks
-}
-
-function socialWorker(value: unknown): SocialWorker {
-  const record = object(
-    completedSocialWorker(value),
-    ['prenom_et_nom', 'organisme', 'coordonnees', 'date_premiere_rencontre'],
-    'Travailleur social'
-  )
-  return {
-    prenom_et_nom: text(record['prenom_et_nom'], 'Travailleur social'),
-    organisme: text(record['organisme'], 'Organisme'),
-    coordonnees: text(record['coordonnees'], 'Coordonnées'),
-    date_premiere_rencontre: day(record['date_premiere_rencontre'], 'Première rencontre')
-  }
-}
-
-function completedSocialWorker(value: unknown): unknown {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const source = { ...(value as Record<string, unknown>) }
-  if (!Object.hasOwn(source, 'date_premiere_rencontre')) source['date_premiere_rencontre'] = null
-  return source
+  return parseResult(CommonDataSchema.safeParse(value))
 }
 
 export function readSocialFinancialDiagnosis(value: unknown): ReadResult<SocialFinancialDiagnosis> {
-  return read(() => diagnosis(value))
-}
-
-function note(value: unknown): string | null {
-  if (typeof value !== 'string') return null
-  const text = value.trim()
-  return text === '' ? null : text
-}
-
-function foldedDiagnosis(value: unknown): unknown {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const source = { ...(value as Record<string, unknown>) }
-  const orientation = source['orientation_logement']
-  let motifs: unknown = null
-  if (orientation && typeof orientation === 'object' && !Array.isArray(orientation)) {
-    const housing = { ...(orientation as Record<string, unknown>) }
-    motifs = housing['motifs']
-    delete housing['motifs']
-    source['orientation_logement'] = housing
-  }
-  const parts = [
-    note(source['impact_vulnerabilites']),
-    note(source['observations_bailleur']),
-    note(motifs),
-    note(source['synthese_professionnelle'])
-  ].filter((part) => part != null)
-  delete source['impact_vulnerabilites']
-  delete source['synthese_professionnelle']
-  source['observations_bailleur'] = parts.length === 0 ? null : parts.join('\n\n')
-  if (!Object.hasOwn(source, 'risques_expulsion')) source['risques_expulsion'] = []
-  return source
-}
-
-function diagnosis(value: unknown): SocialFinancialDiagnosis {
-  const record = object(
-    foldedDiagnosis(value),
-    [
-      'version',
-      'consentement_recherche_pour_dsf',
-      'position_et_solutions_proposees_par_menage',
-      'observations_bailleur',
-      'vulnerabilites',
-      'risques_expulsion',
-      'orientation_logement',
-      'appreciation_echeancier',
-      'motif_non_soutenabilite'
-    ],
-    'Diagnostic'
-  )
-  const orientation = object(record['orientation_logement'], ['orientation'], 'Orientation')
-  const appreciation = code<ScheduleAssessment>(
-    record['appreciation_echeancier'],
-    SCHEDULE_ASSESSMENTS,
-    'Appréciation'
-  )
-  const motif = text(record['motif_non_soutenabilite'], 'Motif')
-  if (appreciation === 'non_soutenable' && motif == null)
-    fail('Motif de non-soutenabilité manquant.')
-  if (appreciation !== 'non_soutenable' && motif != null)
-    fail('Motif de non-soutenabilité inattendu.')
-  return {
-    version: version(record['version']),
-    consentement_recherche_pour_dsf: code(
-      record['consentement_recherche_pour_dsf'],
-      CONSENTS,
-      'Consentement'
-    ),
-    position_et_solutions_proposees_par_menage: text(
-      record['position_et_solutions_proposees_par_menage'],
-      'Position'
-    ),
-    observations_bailleur: text(record['observations_bailleur'], 'Observations'),
-    vulnerabilites: labels(record['vulnerabilites'], 'Vulnérabilité'),
-    risques_expulsion: evictionRisks(record['risques_expulsion']),
-    orientation_logement: {
-      orientation: code(orientation['orientation'], HOUSING_ORIENTATIONS, 'Orientation')
-    },
-    appreciation_echeancier: appreciation,
-    motif_non_soutenabilite: motif
-  }
-}
-
-function settlementPlan(value: unknown): SettlementPlan {
-  const record = object(value, ['version'], 'Plan d’apurement')
-  return { version: version(record['version']) }
-}
-
-function protocol(value: unknown): SocialCohesionProtocol {
-  const record = object(value, ['version'], 'Protocole')
-  return { version: version(record['version']) }
+  return parseResult(SocialFinancialDiagnosisSchema.safeParse(value))
 }
 
 export function readRepaymentCaseFile(value: unknown): ReadResult<RepaymentCaseFile> {
-  return read(() => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('Formulaires illisible.')
-    const source = value as Record<string, unknown>
-    const record = object(
-      Object.hasOwn(source, 'echeancier') ? source : { ...source, echeancier: null },
-      [
-        'donnees_communes',
-        'diagnostic_social_financier',
-        'plan_apurement',
-        'protocole_cohesion_sociale',
-        'echeancier'
-      ],
-      'Formulaires'
-    )
-    return {
-      donnees_communes: commonData(record['donnees_communes']),
-      diagnostic_social_financier: diagnosis(record['diagnostic_social_financier']),
-      plan_apurement: settlementPlan(record['plan_apurement']),
-      protocole_cohesion_sociale: protocol(record['protocole_cohesion_sociale']),
-      echeancier: record['echeancier'] == null ? null : schedule(record['echeancier'])
-    }
-  })
+  return parseResult(RepaymentCaseFileSchema.safeParse(value))
 }
 
-export function repaymentCaseFileContent(caseFile: RepaymentCaseFile): string {
-  if (caseFile.echeancier != null) return JSON.stringify(caseFile)
-  const {
-    donnees_communes,
-    diagnostic_social_financier,
-    plan_apurement,
-    protocole_cohesion_sociale
-  } = caseFile
-  return JSON.stringify({
-    donnees_communes,
-    diagnostic_social_financier,
-    plan_apurement,
-    protocole_cohesion_sociale
-  })
-}
-
-export function parseRepaymentCaseFileContent(type: string, raw: string): RepaymentCaseFile | null {
-  if (!isRepaymentPlanEventType(type)) return null
-  try {
-    const parsed = readRepaymentCaseFile(JSON.parse(raw) as unknown)
-    return parsed.ok ? parsed.value : null
-  } catch {
-    return null
+/** Sépare un dossier impayés validé entre colonnes métier 0-PII (`details`, `contenu`) et PII (`technique.formulaire`). */
+export function splitRepaymentCaseFile(caseFile: RepaymentCaseFile): {
+  details: RepaymentCaseFilePublicDetails
+  contenu: string | null
+  formulaire: RepaymentCaseFileFormPii
+} {
+  const { donnees_communes: common, diagnostic, echeancier, chronologie } = caseFile
+  const details: RepaymentCaseFilePublicDetails = {
+    bail: {
+      debut_bail_le: common.bail.debut_bail_le,
+      contentieux_anterieur: common.bail.contentieux_anterieur,
+      situation_banque_de_france: common.bail.situation_banque_de_france,
+      date_fin_moratoire: common.bail.date_fin_moratoire,
+      retrait_dettes: common.bail.retrait_dettes
+    },
+    compte_locataire: common.compte_locataire,
+    diagnostic: {
+      consentement_dsf: diagnostic.consentement_dsf,
+      orientation_logement: diagnostic.orientation_logement,
+      appreciation_echeancier: diagnostic.appreciation_echeancier,
+      motif_non_soutenabilite: diagnostic.motif_non_soutenabilite,
+      vulnerabilites: diagnostic.vulnerabilites,
+      risques_expulsion: diagnostic.risques_expulsion,
+      aides_mobilisables: common.aides_mobilisables,
+      position_menage: diagnostic.position_menage
+    },
+    echeancier: echeancier
+      ? {
+          traitement_montant_conteste: echeancier.traitement_montant_conteste,
+          inclure_ancienne_dette_locative: echeancier.inclure_ancienne_dette_locative,
+          montant_a_apurer_en_euros: echeancier.montant_a_apurer_en_euros,
+          echeances: echeancier.echeances.map((row) => ({
+            date_echeance: row.date_echeance,
+            montant_en_euros: row.montant_en_euros
+          }))
+        }
+      : null,
+    ...(chronologie.length > 0 ? { chronologie } : {})
   }
+  const formulaire: RepaymentCaseFileFormPii = {
+    identification: common.identification,
+    logement: common.logement,
+    foyer: common.foyer,
+    garant: common.bail.garant,
+    budget: common.budget,
+    travailleur_social: common.travailleur_social
+  }
+  return { details, contenu: diagnostic.observations_bailleur, formulaire }
 }
 
-function blankAddress(): Address {
+/** Réassemble le dossier complet (pour l’écran Desktop et la génération Word/PDF) depuis `details` + `contenu` + `technique.formulaire`. */
+export function assembleRepaymentCaseFile(
+  details: RepaymentCaseFilePublicDetails,
+  contenu: string | null,
+  formulaire: RepaymentCaseFileFormPii
+): RepaymentCaseFile {
+  const assembled: RepaymentCaseFile = {
+    donnees_communes: {
+      identification: formulaire.identification,
+      logement: formulaire.logement,
+      bail: {
+        ...details.bail,
+        garant: formulaire.garant
+      },
+      foyer: formulaire.foyer,
+      compte_locataire: details.compte_locataire,
+      budget: formulaire.budget,
+      travailleur_social: formulaire.travailleur_social,
+      aides_mobilisables: details.diagnostic.aides_mobilisables
+    },
+    diagnostic: {
+      consentement_dsf: details.diagnostic.consentement_dsf,
+      position_menage: details.diagnostic.position_menage,
+      observations_bailleur: contenu,
+      vulnerabilites: details.diagnostic.vulnerabilites,
+      risques_expulsion: details.diagnostic.risques_expulsion,
+      orientation_logement: details.diagnostic.orientation_logement,
+      appreciation_echeancier: details.diagnostic.appreciation_echeancier,
+      motif_non_soutenabilite: details.diagnostic.motif_non_soutenabilite
+    },
+    echeancier: details.echeancier
+      ? {
+          traitement_montant_conteste: details.echeancier.traitement_montant_conteste,
+          inclure_ancienne_dette_locative: details.echeancier.inclure_ancienne_dette_locative,
+          montant_a_apurer_en_euros: details.echeancier.montant_a_apurer_en_euros,
+          echeances: details.echeancier.echeances.map((row) =>
+            blankInstallment(row.date_echeance, row.montant_en_euros)
+          )
+        }
+      : null,
+    chronologie: details.chronologie ?? []
+  }
+  return refreshCaseFile(assembled)
+}
+
+// ---------------------------------------------------------------------------
+// Helpers métier & calculs d’échéancier
+// ---------------------------------------------------------------------------
+
+export function isLeaseHolder(status: LeaseStatus | null): boolean {
+  return status === 'titulaire_actuel'
+}
+
+export function isResident(mode: ResidenceMode | null): boolean {
+  return mode === 'permanente' || mode === 'alternee'
+}
+
+function blankAddress() {
   return { adresse: null, code_postal: null, commune: null }
 }
 
@@ -1166,11 +863,10 @@ export function emptyRepaymentCaseFile(): RepaymentCaseFile {
   housing.type = HOUSING_COST
   return {
     donnees_communes: {
-      version: 1,
-      identification: { id_client: null, id_locataire: null, id_lot: null },
+      identification: { id_client: null, id_bail: null, id_lot: null },
       logement: blankAddress(),
       bail: {
-        debut_bail: null,
+        debut_bail_le: null,
         contentieux_anterieur: false,
         situation_banque_de_france: 'aucune',
         date_fin_moratoire: null,
@@ -1197,20 +893,18 @@ export function emptyRepaymentCaseFile(): RepaymentCaseFile {
       travailleur_social: null,
       aides_mobilisables: []
     },
-    diagnostic_social_financier: {
-      version: 1,
-      consentement_recherche_pour_dsf: 'non_renseigne',
-      position_et_solutions_proposees_par_menage: null,
+    diagnostic: {
+      consentement_dsf: 'non_renseigne',
+      position_menage: null,
       observations_bailleur: null,
       vulnerabilites: [],
       risques_expulsion: [],
-      orientation_logement: { orientation: 'a_evaluer' },
+      orientation_logement: 'a_evaluer',
       appreciation_echeancier: 'non_evalue',
       motif_non_soutenabilite: null
     },
-    plan_apurement: { version: 1 },
-    protocole_cohesion_sociale: { version: 1 },
-    echeancier: null
+    echeancier: null,
+    chronologie: []
   }
 }
 

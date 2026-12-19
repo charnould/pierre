@@ -12,7 +12,7 @@ describe('workflow-payload', () => {
   })
 
   it('parseWorkflowPayload accepts each synthese id key', () => {
-    for (const key of ['id_locataire', 'id_client', 'id_lot', 'id_batiment'] as const) {
+    for (const key of ['id_bail', 'id_client', 'id_lot', 'batiment'] as const) {
       expect(
         parseWorkflowPayload(
           JSON.stringify({
@@ -30,7 +30,7 @@ describe('workflow-payload', () => {
     expect(
       parseWorkflowPayload(
         JSON.stringify({
-          id_locataire: '121284',
+          id_bail: '121284',
           id_client: '99',
           year_from: 2000,
           year_to: 2029
@@ -47,17 +47,17 @@ describe('workflow-payload', () => {
   it('accepts a repayment mission without a period and rejects the about shape', () => {
     expect(
       parseWorkflowPayload(
-        JSON.stringify({ id_locataire: 'LOC-1', context: 'Rédige une synthèse.' }),
+        JSON.stringify({ id_bail: 'LOC-1', context: 'Rédige une synthèse.' }),
         'repayment'
       )
-    ).toEqual({ id_locataire: 'LOC-1', context: 'Rédige une synthèse.' })
+    ).toEqual({ id_bail: 'LOC-1', context: 'Rédige une synthèse.' })
     expect(
       parseWorkflowPayload(
-        JSON.stringify({ id_locataire: 'LOC-1', year_from: 2020, year_to: 2026 }),
+        JSON.stringify({ id_bail: 'LOC-1', year_from: 2020, year_to: 2026 }),
         'repayment'
       )
     ).toBeNull()
-    expect(parseWorkflowPayload(JSON.stringify({ id_locataire: 'LOC-1' }), 'repayment')).toBeNull()
+    expect(parseWorkflowPayload(JSON.stringify({ id_bail: 'LOC-1' }), 'repayment')).toBeNull()
   })
 
   it('accepts a replies mission and rejects a repayment payload', () => {
@@ -69,18 +69,18 @@ describe('workflow-payload', () => {
     ).toEqual({ id_reclamation: 'REQ-1', context: 'Rédige une réponse possible.' })
     expect(
       parseWorkflowPayload(
-        JSON.stringify({ id_locataire: 'LOC-1', context: 'Rédige une synthèse.' }),
+        JSON.stringify({ id_bail: 'LOC-1', context: 'Rédige une synthèse.' }),
         'replies'
       )
     ).toBeNull()
   })
 
   it('injects the workflow payload once, through the marker or after the prompt', () => {
-    expect(injectWorkflowPayload('Mission\n{{workflow-payload}}', { id_locataire: 'LOC-1' })).toBe(
-      'Mission\n{\n  "id_locataire": "LOC-1"\n}'
+    expect(injectWorkflowPayload('Mission\n{{workflow-payload}}', { id_bail: 'LOC-1' })).toBe(
+      'Mission\n{\n  "id_bail": "LOC-1"\n}'
     )
-    expect(injectWorkflowPayload('Mission', { id_locataire: 'LOC-1', context: '' })).toBe(
-      'Mission\n\n{\n  "id_locataire": "LOC-1"\n}'
+    expect(injectWorkflowPayload('Mission', { id_bail: 'LOC-1', context: '' })).toBe(
+      'Mission\n\n{\n  "id_bail": "LOC-1"\n}'
     )
   })
 })

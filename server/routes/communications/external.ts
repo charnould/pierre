@@ -1,9 +1,15 @@
 import { z } from 'zod'
 
-import { ACTIVITY_CONTEXTS, SUBMITTABLE_CHANNELS } from '../../../shared/activities'
-import { parse_rcs_contenu } from '../../../shared/rcs-message'
+import {
+  ACTIVITY_MODULES,
+  activityTimestamp,
+  COMMUNICATION_CHANNELS,
+  EXTERNAL_ROLES,
+  isCivilDate
+} from '../../../shared/activities'
+import { RcsChoiceSchema } from '../../../shared/rcs-message'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { create_outbound } from '../../utils/communications/storage'
+import { create_inbound, create_outbound } from '../../utils/communications/storage'
 import {
   assertModuleAccess,
   parseValidatedBody,
@@ -11,96 +17,108 @@ import {
   respondCommunicationsError
 } from './shared'
 
-const journal_meta = z
+const OccurredAtSchema = z
+  .string()
+  .trim()
+  .refine(
+    (value) =>
+      isCivilDate(value) ||
+      (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
+        !Number.isNaN(Date.parse(value))),
+    { message: 'Horodatage invalide' }
+  )
+
+const OutboundBody = z
   .object({
-    sender: z.string().trim().min(1).optional(),
-    externalApplication: z
-      .object({ name: z.string().trim().min(1) })
+    direction: z.literal('sortante').default('sortante'),
+    module: z.enum(ACTIVITY_MODULES),
+    targetRef: z.string().trim().min(1),
+    channel: z.enum(COMMUNICATION_CHANNELS),
+    recipient: z.string().trim().min(1).optional(),
+    occurredAt: OccurredAtSchema.optional(),
+    content: z
+      .object({
+        destinataire: z.enum(EXTERNAL_ROLES).optional(),
+        subject: z.string().trim().min(1).optional(),
+        body: z.string(),
+        action: z.string().trim().min(1).optional(),
+        choices: z.array(RcsChoiceSchema).optional()
+      })
       .strict()
-      .optional()
+      .refine((v) => Boolean(v.subject?.trim() || v.body.trim()), {
+        message: 'subject ou body requis'
+      })
   })
   .strict()
 
-const rcs_journal_contenu = journal_meta
-  .extend({
-    body: z.unknown(),
-    sms_fallback: z.unknown().optional(),
-    choices: z.unknown().optional()
-  })
-  .strict()
-
-const email_like_contenu = journal_meta
-  .extend({
-    subject: z.string().trim().min(1).optional(),
-    body: z.string(),
-    action: z.string().trim().min(1).optional()
-  })
-  .strict()
-  .refine((value) => Boolean(value.subject?.trim() || value.body.trim()), {
-    message: 'subject ou body requis'
-  })
-
-const Body = z
+const InboundBody = z
   .object({
-    channel: z.enum(SUBMITTABLE_CHANNELS),
-    contexte: z.enum(ACTIVITY_CONTEXTS),
-    ref: z.string().trim().min(1),
-    destinataire: z.string().trim().min(1).optional(),
-    imported: z.literal(true).optional(),
-    contenu: z.unknown()
+    direction: z.literal('entrante'),
+    module: z.enum(ACTIVITY_MODULES),
+    targetRef: z.string().trim().min(1),
+    channel: z.enum(COMMUNICATION_CHANNELS),
+    occurredAt: OccurredAtSchema.optional(),
+    content: z
+      .object({
+        senderRole: z.enum(EXTERNAL_ROLES).optional(),
+        senderAddress: z.string().trim().min(1).optional(),
+        subject: z.string().trim().min(1).optional(),
+        body: z.string(),
+        autoReply: z.literal(true).optional()
+      })
+      .strict()
+      .refine((v) => Boolean(v.subject?.trim() || v.body.trim()), {
+        message: 'subject ou body requis'
+      })
   })
   .strict()
 
-const zod_message = (error: z.ZodError) => error.issues.map((issue) => issue.message).join('; ')
+const Body = z.union([OutboundBody, InboundBody])
 
-/** Journalise une communication déjà envoyée hors Pierre, sans appeler de fournisseur. */
+/** Journalise une communication externe (sortante ou entrante), sans appeler de fournisseur. */
 export const postExternal = async (c: AuthContext) => {
   const idempotencyKey = requireIdempotencyKey(c)
   if (idempotencyKey instanceof Response) return idempotencyKey
   const data = await parseValidatedBody(c, Body)
   if (data instanceof Response) return data
-  const denied = assertModuleAccess(c, data.contexte)
+  const denied = assertModuleAccess(c, data.module)
   if (denied) return denied
 
-  let contenu: Record<string, unknown>
-  if (data.channel === 'rcs') {
-    const input = rcs_journal_contenu.safeParse(data.contenu)
-    const rcs = input.success ? parse_rcs_contenu(input.data) : null
-    if (!input.success || !rcs) {
-      return c.json({ error: { code: 'invalid_body', message: 'Contenu RCS invalide' } }, 400)
-    }
-    contenu = {
-      ...rcs,
-      ...(input.data.sender ? { sender: input.data.sender } : {}),
-      ...(input.data.externalApplication ? { provider: input.data.externalApplication.name } : {})
-    }
-  } else {
-    const email = email_like_contenu.safeParse(data.contenu)
-    if (!email.success) {
-      return c.json({ error: { code: 'invalid_body', message: zod_message(email.error) } }, 400)
-    }
-    contenu = {
-      body: email.data.body.trim(),
-      ...(email.data.subject ? { subject: email.data.subject } : {}),
-      ...(email.data.action ? { action: email.data.action } : {}),
-      ...(email.data.sender ? { sender: email.data.sender } : {}),
-      ...(email.data.externalApplication ? { provider: email.data.externalApplication.name } : {})
-    }
-  }
-
   try {
-    const activity = create_outbound({
+    if (data.direction === 'entrante') {
+      const activity = create_inbound({
+        module: data.module,
+        targetRef: data.targetRef,
+        channel: data.channel,
+        senderRole: data.content.senderRole ?? 'locataire',
+        senderAddress: data.content.senderAddress ?? null,
+        subject: data.content.subject ?? null,
+        body: data.content.body.trim(),
+        occurredAt: data.occurredAt ?? activityTimestamp(),
+        importedBy: c.get('user').email,
+        autoReply: data.content.autoReply,
+        idempotencyKey
+      })
+      return c.json({ data: activity }, 201)
+    }
+
+    const { activity, replayed } = create_outbound({
       actor: c.get('user').email,
-      contexte: data.contexte,
-      ref: data.ref,
-      type: data.channel,
-      destinataire: data.destinataire,
-      allow_missing_destination: true,
-      imported: data.imported,
-      contenu: JSON.stringify(contenu),
-      idempotency_key: idempotencyKey
+      module: data.module,
+      targetRef: data.targetRef,
+      channel: data.channel,
+      recipient: data.recipient ?? null,
+      allowMissingRecipient: true,
+      status: 'importe',
+      destinataire: data.content.destinataire,
+      subject: data.content.subject ?? null,
+      body: data.content.body.trim(),
+      action: data.content.action ?? null,
+      choices: data.content.choices,
+      occurredAt: data.occurredAt,
+      idempotencyKey
     })
-    return c.json({ data: activity }, 201)
+    return c.json({ data: activity }, replayed ? 200 : 201)
   } catch (error) {
     return respondCommunicationsError(c, error)
   }

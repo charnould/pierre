@@ -81,9 +81,9 @@ describe('setup store', () => {
     const db = openDatastore()
     try {
       const row = db
-        .query<{ content: Uint8Array }, [string]>('SELECT content FROM setup WHERE id = ?')
+        .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
         .get('global')
-      expect(new TextDecoder().decode(row!.content)).toBe(
+      expect(new TextDecoder().decode(row!.value)).toBe(
         '{\n  "name": "PIERRE",\n  "timezone": "Europe/Paris"\n}\n'
       )
     } finally {
@@ -112,9 +112,9 @@ describe('setup store', () => {
     const db = openDatastore()
     try {
       const row = db
-        .query<{ content: Uint8Array }, [string]>('SELECT content FROM setup WHERE id = ?')
+        .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
         .get('chatbots/default')
-      const stored = JSON.parse(new TextDecoder().decode(row!.content)) as Record<string, unknown>
+      const stored = JSON.parse(new TextDecoder().decode(row!.value)) as Record<string, unknown>
       expect('enabled' in stored).toBe(false)
       expect('reasoning_effort' in stored).toBe(false)
     } finally {
@@ -191,7 +191,7 @@ describe('setup store', () => {
     const db = openDatastore()
     try {
       db.run(
-        'INSERT INTO setup (id, content) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET content = excluded.content',
+        'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
         ['repayment/messages', new TextEncoder().encode('{')]
       )
     } finally {

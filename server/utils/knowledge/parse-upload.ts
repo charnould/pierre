@@ -2,6 +2,7 @@ import * as fs from 'node:fs'
 import { Readable } from 'node:stream'
 
 import mammoth from 'mammoth'
+import PizZip from 'pizzip'
 import TurndownService from 'turndown'
 import * as XLSX from 'xlsx'
 import * as cpexcel from 'xlsx/dist/cpexcel.full.mjs'
@@ -28,6 +29,7 @@ XLSX.stream.set_readable(Readable)
 
 const turndown = new TurndownService({ headingStyle: 'atx' })
 const DEFAULT_INSPECT_MAX_ROWS = 60
+const AUTO_DETECT_MAX_ROWS = 60
 
 export class KnowledgeUploadError extends Error {
   constructor(
@@ -35,8 +37,6 @@ export class KnowledgeUploadError extends Error {
       | 'invalid_file'
       | 'invalid_spreadsheet'
       | 'empty_workbook'
-      | 'missing_configured_sheet'
-      | 'spreadsheet_structure_changed'
       | 'missing_spreadsheet_header'
       | 'invalid_spreadsheet_header'
       | 'duplicate_spreadsheet_header',
@@ -54,42 +54,41 @@ export type ParsedSheet = ParsedTable & {
   contentHash: string
 }
 
-export type WorkbookParseSpec = {
-  sheetName: string
-  headerRow: number
-  expectedHeaderHash?: string | null
-}
-
 export type ParsedUpload =
   { kind: 'document'; markdown: string } | { kind: 'table'; table: ParsedTable }
 
-type GridEntry = { value: unknown; own: boolean }
+type StoredCellValue = string | number | boolean
+type StoredCellEntry =
+  [colIndex: number, value: StoredCellValue] | [colIndex: number, value: StoredCellValue, own: 0]
 
-type UnmergedSheet = {
+export type StoredSheetGrid = {
   name: string
   totalRows: number
-  excelCols: number[]
-  columnStats: WorkbookColumnStats[]
-  rows: Map<number, Map<number, GridEntry>>
   contentHash: string
+  columnStats: WorkbookColumnStats[]
+  rows: Array<[rowNumber: number, cells: StoredCellEntry[]]>
 }
+
+export type UnmergedWorkbookSheet = {
+  name: string
+  contentHash: string
+  grid: StoredSheetGrid
+  serializedGrid: string
+}
+
+type GridEntry = { value: StoredCellValue; own: boolean }
 
 const blank = (value: unknown): boolean => value == null || String(value).trim() === ''
 
 const sha256Text = (value: string): string =>
   new Bun.CryptoHasher('sha256').update(value).digest('hex')
 
-const formatPreviewValue = (value: unknown): string | null => {
+const toStoredValue = (value: unknown): StoredCellValue | null => {
   if (blank(value)) return null
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
     const { year, month, day } = zonedDateParts(value, 'Europe/Paris')
     return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
   }
-  return String(value)
-}
-
-const serializeHashValue = (value: unknown): string | number | boolean => {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString()
   if (typeof value === 'number' || typeof value === 'boolean') return value
   return String(value)
 }
@@ -120,14 +119,15 @@ const setCell = (
   row.set(col, entry)
 }
 
-const unmergeSheet = (sheet: XLSX.WorkSheet, name: string): UnmergedSheet => {
+const unmergeSheet = (sheet: XLSX.WorkSheet, name: string): StoredSheetGrid => {
   const rows = new Map<number, Map<number, GridEntry>>()
   for (const key of Object.keys(sheet)) {
     if (key.startsWith('!')) continue
     const cell = sheet[key] as XLSX.CellObject | undefined
-    if (!cell || blank(cell.v)) continue
+    const value = cell ? toStoredValue(cell.v) : null
+    if (value === null) continue
     const { r, c } = XLSX.utils.decode_cell(key)
-    setCell(rows, r + 1, c, { value: cell.v, own: true })
+    setCell(rows, r + 1, c, { value, own: true })
   }
 
   for (const merge of sheet['!merges'] ?? []) {
@@ -144,16 +144,15 @@ const unmergeSheet = (sheet: XLSX.WorkSheet, name: string): UnmergedSheet => {
     return {
       name,
       totalRows: 0,
-      excelCols: [],
+      contentHash: sha256Text('[]'),
       columnStats: [],
-      rows,
-      contentHash: sha256Text('[]')
+      rows: []
     }
   }
 
   let totalRows = 0
   const statsByExcelCol = new Map<number, { lastNonEmptyRow: number; lastOwnRow: number }>()
-  const hashEntries: Array<[number, number, string | number | boolean]> = []
+  const hashEntries: Array<[number, number, StoredCellValue]> = []
 
   for (const [rowNumber, row] of rows) {
     if (rowNumber > totalRows) totalRows = rowNumber
@@ -168,12 +167,13 @@ const unmergeSheet = (sheet: XLSX.WorkSheet, name: string): UnmergedSheet => {
         if (rowNumber > current.lastNonEmptyRow) current.lastNonEmptyRow = rowNumber
         if (entry.own && rowNumber > current.lastOwnRow) current.lastOwnRow = rowNumber
       }
-      hashEntries.push([rowNumber, col, serializeHashValue(entry.value)])
+      hashEntries.push([rowNumber, col, entry.value])
     }
   }
 
   hashEntries.sort((left, right) => left[0] - right[0] || left[1] - right[1])
   const excelCols = [...statsByExcelCol.keys()].sort((a, b) => a - b)
+  const excelColToIndex = new Map(excelCols.map((excelCol, index) => [excelCol, index]))
   const columnStats: WorkbookColumnStats[] = excelCols.map((excelCol, colIndex) => {
     const stat = statsByExcelCol.get(excelCol)!
     return {
@@ -184,54 +184,68 @@ const unmergeSheet = (sheet: XLSX.WorkSheet, name: string): UnmergedSheet => {
     }
   })
 
+  const rowNumbers = [...rows.keys()].sort((a, b) => a - b)
+  const storedRows: StoredSheetGrid['rows'] = rowNumbers.map((rowNumber) => {
+    const row = rows.get(rowNumber)!
+    const entries: StoredCellEntry[] = [...row.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([excelCol, entry]) => {
+        const colIndex = excelColToIndex.get(excelCol)!
+        return entry.own ? [colIndex, entry.value] : [colIndex, entry.value, 0]
+      })
+    return [rowNumber, entries]
+  })
+
   return {
     name,
     totalRows,
-    excelCols,
+    contentHash: sha256Text(JSON.stringify(hashEntries)),
     columnStats,
-    rows,
-    contentHash: sha256Text(JSON.stringify(hashEntries))
+    rows: storedRows
   }
 }
 
-const rowCellsFor = (unmerged: UnmergedSheet, rowNumber: number): WorkbookInspectCell[] => {
-  const row = unmerged.rows.get(rowNumber)
-  return unmerged.excelCols.map((excelCol) => {
-    const entry = row?.get(excelCol)
-    return entry
-      ? { value: formatPreviewValue(entry.value), own: entry.own }
-      : { value: null, own: false }
-  })
+const buildRowMap = (grid: StoredSheetGrid): Map<number, Map<number, GridEntry>> => {
+  const map = new Map<number, Map<number, GridEntry>>()
+  for (const [rowNumber, entries] of grid.rows) {
+    const row = new Map<number, GridEntry>()
+    for (const entry of entries) {
+      row.set(entry[0], { value: entry[1], own: entry[2] !== 0 })
+    }
+    map.set(rowNumber, row)
+  }
+  return map
 }
 
-export const inspectWorkbook = (
-  bytes: Uint8Array,
-  options: { maxRows?: number; filename?: string } = {}
-): WorkbookInspectSheet[] => {
-  const workbook = readWorkbook(bytes, options.filename)
-  const maxRows = Math.max(1, Math.min(options.maxRows ?? DEFAULT_INSPECT_MAX_ROWS, 500))
-  const sheets: WorkbookInspectSheet[] = []
+const inspectRowCells = (
+  columnCount: number,
+  row: Map<number, GridEntry> | undefined
+): WorkbookInspectCell[] =>
+  Array.from({ length: columnCount }, (_, colIndex) => {
+    const entry = row?.get(colIndex)
+    return entry ? { value: String(entry.value), own: entry.own } : { value: null, own: false }
+  })
 
+const deserializeStoredSheetGrid = (serialized: string): StoredSheetGrid =>
+  JSON.parse(serialized) as StoredSheetGrid
+
+export const unmergeWorkbook = (bytes: Uint8Array, filename?: string): UnmergedWorkbookSheet[] => {
+  const workbook = readWorkbook(bytes, filename)
+  const sheets: UnmergedWorkbookSheet[] = []
   for (const name of workbook.SheetNames) {
     const sheet = workbook.Sheets[name]
     if (!sheet) continue
-    const unmerged = unmergeSheet(sheet, name)
-    if (unmerged.totalRows === 0) continue
-    const limit = Math.min(unmerged.totalRows, maxRows)
-    const rows: WorkbookInspectRow[] = []
-    for (let rowNumber = 1; rowNumber <= limit; rowNumber++) {
-      rows.push({ rowNumber, cells: rowCellsFor(unmerged, rowNumber) })
-    }
+    const grid = unmergeSheet(sheet, name)
+    if (grid.totalRows === 0) continue
     sheets.push({
-      name: unmerged.name,
-      totalRows: unmerged.totalRows,
-      rows,
-      columnStats: unmerged.columnStats
+      name: grid.name,
+      contentHash: grid.contentHash,
+      grid,
+      serializedGrid: JSON.stringify(grid)
     })
   }
-
   if (sheets.length === 0) {
-    const prefix = options.filename ? `${options.filename} : ` : ''
+    const prefix = filename ? `${filename} : ` : ''
     throw new KnowledgeUploadError(
       'empty_workbook',
       `${prefix}Le classeur ne contient aucun tableau.`
@@ -240,41 +254,77 @@ export const inspectWorkbook = (
   return sheets
 }
 
-const parseUnmergedSheet = (
-  unmerged: UnmergedSheet,
-  spec: { headerRow: number; expectedHeaderHash?: string | null },
+export const previewStoredSheetGrid = (
+  serialized: string,
+  options: { maxRows?: number } = {}
+): WorkbookInspectSheet => {
+  const grid = deserializeStoredSheetGrid(serialized)
+  const maxRows = Math.max(1, Math.min(options.maxRows ?? DEFAULT_INSPECT_MAX_ROWS, 500))
+  const rowMap = buildRowMap(grid)
+  const limit = Math.min(grid.totalRows, maxRows)
+  const rows: WorkbookInspectRow[] = []
+  for (let rowNumber = 1; rowNumber <= limit; rowNumber++) {
+    rows.push({
+      rowNumber,
+      cells: inspectRowCells(grid.columnStats.length, rowMap.get(rowNumber))
+    })
+  }
+  return {
+    name: grid.name,
+    totalRows: grid.totalRows,
+    rows,
+    columnStats: grid.columnStats
+  }
+}
+
+export const detectHeaderRowFromGrid = (
+  grid: StoredSheetGrid,
+  maxScanRows = AUTO_DETECT_MAX_ROWS
+): number | null => {
+  const rowMap = buildRowMap(grid)
+  const limit = Math.min(grid.totalRows, maxScanRows)
+  for (let rowNumber = 1; rowNumber <= limit; rowNumber++) {
+    const cells = inspectRowCells(grid.columnStats.length, rowMap.get(rowNumber))
+    if (validateSpreadsheetHeaders(cells, grid.columnStats, rowNumber).ok) {
+      return rowNumber
+    }
+  }
+  return null
+}
+
+export const parseStoredSheetGrid = (
+  source: string | StoredSheetGrid,
+  headerRow: number,
   filename?: string
 ): ParsedSheet => {
+  const grid = typeof source === 'string' ? deserializeStoredSheetGrid(source) : source
   const prefix = filename ? `${filename} · ` : ''
-  const headerCells = rowCellsFor(unmerged, spec.headerRow)
-  const validation = validateSpreadsheetHeaders(headerCells, unmerged.columnStats, spec.headerRow)
+  if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > grid.totalRows) {
+    throw new KnowledgeUploadError(
+      'missing_spreadsheet_header',
+      `${prefix}Onglet « ${grid.name} » (ligne ${headerRow}) : la ligne d’en-tête doit être comprise entre 1 et ${grid.totalRows}.`
+    )
+  }
+
+  const rowMap = buildRowMap(grid)
+  const headerCells = inspectRowCells(grid.columnStats.length, rowMap.get(headerRow))
+  const validation = validateSpreadsheetHeaders(headerCells, grid.columnStats, headerRow)
   if (!validation.ok) {
     throw new KnowledgeUploadError(
       validation.code,
-      `${prefix}Onglet « ${unmerged.name} » (ligne ${spec.headerRow}) : ${validation.message}`
+      `${prefix}Onglet « ${grid.name} » (ligne ${headerRow}) : ${validation.message}`
     )
   }
 
   const headerHash = sha256Text(
     JSON.stringify(validation.columns.map((column) => [column.colLetter, column.name]))
   )
-  if (spec.expectedHeaderHash && spec.expectedHeaderHash !== headerHash) {
-    throw new KnowledgeUploadError(
-      'spreadsheet_structure_changed',
-      `${prefix}Les en-têtes de l’onglet « ${unmerged.name} » ont changé (ligne ${spec.headerRow}).`
-    )
-  }
-
-  const dataRowNumbers = [...unmerged.rows.keys()]
-    .filter((rowNumber) => rowNumber > spec.headerRow)
-    .sort((a, b) => a - b)
 
   const rows: Array<Record<string, unknown>> = []
-  for (const rowNumber of dataRowNumbers) {
-    const row = unmerged.rows.get(rowNumber)!
-    const values = validation.columns.map(
-      (column) => row.get(unmerged.excelCols[column.colIndex]!)?.value ?? null
-    )
+  for (const [rowNumber] of grid.rows) {
+    if (rowNumber <= headerRow) continue
+    const row = rowMap.get(rowNumber)!
+    const values = validation.columns.map((column) => row.get(column.colIndex)?.value ?? null)
     if (values.every(blank)) continue
     rows.push(
       Object.fromEntries(
@@ -287,60 +337,58 @@ const parseUnmergedSheet = (
   }
 
   return {
-    name: unmerged.name,
-    headerRow: spec.headerRow,
+    name: grid.name,
+    headerRow,
     headerHash,
-    contentHash: unmerged.contentHash,
+    contentHash: grid.contentHash,
     columns: validation.columns.map((column) => column.name),
     rows
   }
 }
 
-export const parseWorkbook = (
+export const extractZipEntries = (
   bytes: Uint8Array,
-  options: { specs?: readonly WorkbookParseSpec[]; filename?: string } = {}
-): ParsedSheet[] => {
-  const workbook = readWorkbook(bytes, options.filename)
-  const prefix = options.filename ? `${options.filename} · ` : ''
+  filename?: string
+): Array<{ name: string; bytes: Uint8Array }> => {
+  let zip: PizZip
+  try {
+    zip = new PizZip(bytes)
+  } catch {
+    const prefix = filename ? `${filename} : ` : ''
+    throw new KnowledgeUploadError('invalid_file', `${prefix}L’archive ZIP ne peut pas être lue.`)
+  }
 
-  if (options.specs) {
-    if (options.specs.length === 0) {
+  const rawEntries: Array<{ path: string; bytes: Uint8Array }> = []
+  for (const [rawPath, entry] of Object.entries(zip.files)) {
+    if (entry.dir) continue
+    const normalized = rawPath.replace(/\\/g, '/').replace(/^\/+/u, '')
+    if (!normalized || normalized.startsWith('__MACOSX/')) continue
+    const leaf = normalized.split('/').at(-1) ?? ''
+    if (!leaf || leaf.startsWith('.')) continue
+    rawEntries.push({ path: normalized, bytes: entry.asUint8Array() })
+  }
+
+  if (rawEntries.length === 0) {
+    const prefix = filename ? `${filename} : ` : ''
+    throw new KnowledgeUploadError('invalid_file', `${prefix}L’archive ZIP est vide.`)
+  }
+
+  const topSegments = new Set(
+    rawEntries.map((entry) => (entry.path.includes('/') ? entry.path.split('/')[0]! : ''))
+  )
+  const wrapper = topSegments.size === 1 && !topSegments.has('') ? `${[...topSegments][0]!}/` : null
+
+  return rawEntries.map((entry) => {
+    const relative = wrapper ? entry.path.slice(wrapper.length) : entry.path
+    if (!relative || relative.includes('/') || relative === '..' || relative === '.') {
+      const prefix = filename ? `${filename} : ` : ''
       throw new KnowledgeUploadError(
-        'empty_workbook',
-        `${prefix}Aucun onglet sélectionné dans le classeur.`
+        'invalid_file',
+        `${prefix}Sous-dossier non pris en charge dans l’archive : ${entry.path}`
       )
     }
-    const byLowerName = new Map(
-      workbook.SheetNames.map((name) => [name.toLocaleLowerCase('fr'), name])
-    )
-    return options.specs.map((spec) => {
-      const actualName = byLowerName.get(spec.sheetName.toLocaleLowerCase('fr'))
-      const sheet = actualName ? workbook.Sheets[actualName] : undefined
-      if (!actualName || !sheet) {
-        throw new KnowledgeUploadError(
-          'missing_configured_sheet',
-          `${prefix}L’onglet « ${spec.sheetName} » est introuvable.`
-        )
-      }
-      return parseUnmergedSheet(unmergeSheet(sheet, actualName), spec, options.filename)
-    })
-  }
-
-  const sheets: ParsedSheet[] = []
-  for (const name of workbook.SheetNames) {
-    const sheet = workbook.Sheets[name]
-    if (!sheet) continue
-    const unmerged = unmergeSheet(sheet, name)
-    if (unmerged.totalRows === 0) continue
-    sheets.push(parseUnmergedSheet(unmerged, { headerRow: 1 }, options.filename))
-  }
-  if (sheets.length === 0) {
-    throw new KnowledgeUploadError(
-      'empty_workbook',
-      `${prefix}Le classeur ne contient aucun tableau.`
-    )
-  }
-  return sheets
+    return { name: relative.normalize('NFC'), bytes: entry.bytes }
+  })
 }
 
 const markdownDocument = async (fileType: 'md' | 'docx', bytes: Uint8Array): Promise<string> => {

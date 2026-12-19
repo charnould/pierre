@@ -18,7 +18,7 @@ import {
 export type KnowledgeRecordRow = {
   id: string
   kind: 'source' | 'build'
-  document: string
+  payload: string
   created_at: string
   updated_at: string
 }
@@ -34,14 +34,14 @@ export const withKnowledgeDb = <T>(fn: (db: Database) => T): T => {
 
 export const parseSourceRow = (row: KnowledgeRecordRow): KnowledgeSource => ({
   id: row.id,
-  ...parseStoredSourceDocument(JSON.parse(row.document)),
+  ...parseStoredSourceDocument(JSON.parse(row.payload)),
   createdAt: row.created_at,
   updatedAt: row.updated_at
 })
 
 export const parseBuildRow = (row: KnowledgeRecordRow): KnowledgeBuild => ({
   id: row.id,
-  ...parseStoredBuildDocument(JSON.parse(row.document)),
+  ...parseStoredBuildDocument(JSON.parse(row.payload)),
   createdAt: row.created_at,
   updatedAt: row.updated_at
 })
@@ -49,7 +49,7 @@ export const parseBuildRow = (row: KnowledgeRecordRow): KnowledgeBuild => ({
 export const sourceRows = (db: Database): KnowledgeRecordRow[] =>
   db
     .query<KnowledgeRecordRow, []>(
-      "SELECT id, kind, document, created_at, updated_at FROM knowledge_records WHERE kind = 'source' ORDER BY created_at"
+      "SELECT id, kind, payload, created_at, updated_at FROM knowledge_records WHERE kind = 'source' ORDER BY created_at"
     )
     .all()
 
@@ -60,7 +60,7 @@ export const getRecord = (
 ): KnowledgeRecordRow | null =>
   db
     .query<KnowledgeRecordRow, [string, string]>(
-      'SELECT id, kind, document, created_at, updated_at FROM knowledge_records WHERE id = ? AND kind = ?'
+      'SELECT id, kind, payload, created_at, updated_at FROM knowledge_records WHERE id = ? AND kind = ?'
     )
     .get(id, kind) ?? null
 
@@ -76,7 +76,7 @@ export const writeBuild = (
 ): KnowledgeBuild => {
   const document = KnowledgeBuildDocumentSchema.parse({ ...buildDocumentOf(current), ...patch })
   const now = new Date().toISOString()
-  db.run('UPDATE knowledge_records SET document = ?, updated_at = ? WHERE id = ?', [
+  db.run('UPDATE knowledge_records SET payload = ?, updated_at = ? WHERE id = ?', [
     stringifyStoredBuildDocument(document),
     now,
     current.id
@@ -93,13 +93,13 @@ export const writeSourceDocument = (
 ): KnowledgeSource => {
   const now = new Date().toISOString()
   if (content === undefined) {
-    db.run('UPDATE knowledge_records SET document = ?, updated_at = ? WHERE id = ?', [
+    db.run('UPDATE knowledge_records SET payload = ?, updated_at = ? WHERE id = ?', [
       stringifyStoredSourceDocument(document),
       now,
       id
     ])
   } else {
-    db.run('UPDATE knowledge_records SET document = ?, content = ?, updated_at = ? WHERE id = ?', [
+    db.run('UPDATE knowledge_records SET payload = ?, content = ?, updated_at = ? WHERE id = ?', [
       stringifyStoredSourceDocument(document),
       content,
       now,

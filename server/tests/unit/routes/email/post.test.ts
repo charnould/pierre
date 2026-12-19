@@ -160,16 +160,16 @@ describe('email transactionnel', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': Bun.randomUUIDv7() },
       body: JSON.stringify({
-        contexte: 'repayment',
-        ref: 'LOC-1',
-        destinataire: 'ada@example.org',
-        contenu: { subject: 'Loyer', body: 'Bonjour' }
+        module: 'impayes',
+        targetRef: 'LOC-1',
+        recipient: 'ada@example.org',
+        content: { subject: 'Loyer', body: 'Bonjour' }
       })
     })
     expect(response.status).toBe(503)
   })
 
-  it('envoie le gabarit et rattache l’accusé au même fil', async () => {
+  it('envoie le gabarit et met à jour le statut sur la même activité', async () => {
     const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async () =>
       sentMessage()) as unknown as typeof fetch)
     try {
@@ -177,14 +177,14 @@ describe('email transactionnel', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': Bun.randomUUIDv7() },
         body: JSON.stringify({
-          contexte: 'repayment',
-          ref: 'LOC-1',
-          destinataire: 'ada@example.org',
-          contenu: { subject: 'Loyer', body: 'Bonjour\nAda' }
+          module: 'impayes',
+          targetRef: 'LOC-1',
+          recipient: 'ada@example.org',
+          content: { subject: 'Loyer', body: 'Bonjour\nAda' }
         })
       })
       expect(response.status).toBe(201)
-      const sent = (await response.json()) as { data: { id: number; threadId: string } }
+      const sent = (await response.json()) as { data: { id: number; threadId: number | null } }
       const call = fetchSpy.mock.calls.find((entry) => String(entry[0]) === CM_EMAIL_URL)
       const [url, init] = call as [string, RequestInit]
       expect(url).toBe(CM_EMAIL_URL)
@@ -211,15 +211,11 @@ describe('email transactionnel', () => {
       )
 
       const messageId = list_activities('alice@example.org', {
-        rattachement: 'repayment:LOC-1',
+        module: 'impayes',
+        targetRef: 'LOC-1',
         limit: 10
       }).find((row) => row.externalId)?.externalId
       expect(messageId).toMatch(/^[0-9a-f-]{36}$/)
-      const db = new Database(paths.database)
-      expect(() =>
-        db.run('UPDATE activites SET id_externe = ? WHERE id = ?', ['forbidden', sent.data.id])
-      ).toThrow('activites is append-only')
-      db.close()
       const delivered = event(
         'delivered',
         'evt-delivered',
@@ -229,12 +225,14 @@ describe('email transactionnel', () => {
       )
       expect((await postWebhook(delivered, 'svix-delivered')).status).toBe(200)
       expect((await postWebhook(delivered, 'svix-delivered-again')).status).toBe(200)
-      const statuses = list_activities('alice@example.org', {
-        rattachement: 'repayment:LOC-1',
+      const afterDelivered = list_activities('alice@example.org', {
+        module: 'impayes',
+        targetRef: 'LOC-1',
         limit: 10
-      }).filter((row) => row.type === 'communication.ok' && row.threadId === sent.data.threadId)
-      expect(statuses).toHaveLength(2)
-      expect(statuses.every((row) => row.externalId === messageId)).toBe(true)
+      }).find((row) => row.id === sent.data.id)
+      expect(afterDelivered?.type).toBe('message_sortant')
+      expect(afterDelivered?.status).toBe('distribue')
+      expect(afterDelivered?.externalId).toBe(messageId)
       expect(
         (
           await postWebhook(
@@ -243,11 +241,13 @@ describe('email transactionnel', () => {
           )
         ).status
       ).toBe(200)
-      const opened = list_activities('alice@example.org', {
-        rattachement: 'repayment:LOC-1',
+      const afterOpened = list_activities('alice@example.org', {
+        module: 'impayes',
+        targetRef: 'LOC-1',
         limit: 10
-      }).find((row) => row.threadId === sent.data.threadId && row.contenu.includes('"opened"'))
-      expect(opened?.type).toBe('communication.ok')
+      }).find((row) => row.id === sent.data.id)
+      expect(afterOpened?.type).toBe('message_sortant')
+      expect(afterOpened?.status).toBe('lu')
       expect(
         (
           await app.request('/webhooks/email', {
@@ -264,14 +264,15 @@ describe('email transactionnel', () => {
 
   it('retourne une erreur rejouable quand le dispatch est déjà réservé', async () => {
     const idempotencyKey = Bun.randomUUIDv7()
-    const activity = create_outbound({
+    const { activity } = create_outbound({
       actor: 'alice@example.org',
-      contexte: 'repayment',
-      ref: 'LOC-PENDING',
-      type: 'email',
-      destinataire: 'ada@example.org',
-      contenu: JSON.stringify({ subject: 'Loyer', body: 'Bonjour' }),
-      idempotency_key: idempotencyKey
+      module: 'impayes',
+      targetRef: 'LOC-PENDING',
+      channel: 'email',
+      recipient: 'ada@example.org',
+      subject: 'Loyer',
+      body: 'Bonjour',
+      idempotencyKey
     })
     expect(claim_outbound_dispatch(activity.id)).toBe('claimed')
     const fetchSpy = spyOn(globalThis, 'fetch')
@@ -280,10 +281,10 @@ describe('email transactionnel', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({
-          contexte: 'repayment',
-          ref: 'LOC-PENDING',
-          destinataire: 'ada@example.org',
-          contenu: { subject: 'Loyer', body: 'Bonjour' }
+          module: 'impayes',
+          targetRef: 'LOC-PENDING',
+          recipient: 'ada@example.org',
+          content: { subject: 'Loyer', body: 'Bonjour' }
         })
       })
       expect(response.status).toBe(503)
@@ -306,16 +307,17 @@ describe('email transactionnel', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': Bun.randomUUIDv7() },
         body: JSON.stringify({
-          contexte: 'repayment',
-          ref: 'LOC-2',
-          destinataire: 'ada@example.org',
-          contenu: { subject: 'Loyer', body: 'Bonjour' }
+          module: 'impayes',
+          targetRef: 'LOC-2',
+          recipient: 'ada@example.org',
+          content: { subject: 'Loyer', body: 'Bonjour' }
         })
       })
-      const sent = (await response.json()) as { data: { id: number; threadId: string } }
+      const sent = (await response.json()) as { data: { id: number } }
       const reference = String(sent.data.id)
       const messageId = list_activities('alice@example.org', {
-        rattachement: 'repayment:LOC-2',
+        module: 'impayes',
+        targetRef: 'LOC-2',
         limit: 10
       }).find((row) => row.externalId)?.externalId
       expect(
@@ -355,15 +357,16 @@ describe('email transactionnel', () => {
         ).status
       ).toBe(200)
       const rows = list_activities('alice@example.org', {
-        rattachement: 'repayment:LOC-2',
+        module: 'impayes',
+        targetRef: 'LOC-2',
         limit: 10
       })
-      expect(rows.some((row) => row.contenu.includes('plus tard'))).toBe(false)
-      const failed = rows.find((item) => item.type === 'communication.failed')
-      expect(JSON.parse(failed?.contenu ?? '{}')).toMatchObject({
-        version: 1,
-        reason: 'boîte pleine'
-      })
+      const item = rows.find((row) => row.id === sent.data.id)
+      expect(item?.type).toBe('message_sortant')
+      expect(item?.status).toBe('echoue')
+      if (item?.type === 'message_sortant') {
+        expect(item.details.motif_echec).toBe('boîte pleine')
+      }
     } finally {
       fetchSpy.mockRestore()
     }
@@ -377,15 +380,16 @@ describe('email transactionnel', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': Bun.randomUUIDv7() },
         body: JSON.stringify({
-          contexte: 'repayment',
-          ref: 'LOC-3',
-          destinataire: 'ada@example.org',
-          contenu: { subject: 'Loyer', body: 'Bonjour' }
+          module: 'impayes',
+          targetRef: 'LOC-3',
+          recipient: 'ada@example.org',
+          content: { subject: 'Loyer', body: 'Bonjour' }
         })
       })
-      const sent = (await response.json()) as { data: { id: number; threadId: string } }
+      const sent = (await response.json()) as { data: { id: number } }
       const messageId = list_activities('alice@example.org', {
-        rattachement: 'repayment:LOC-3',
+        module: 'impayes',
+        targetRef: 'LOC-3',
         limit: 10
       }).find((row) => row.externalId)?.externalId
       expect(messageId).toBeDefined()
@@ -403,15 +407,16 @@ describe('email transactionnel', () => {
       expect((await postWebhook(inbound, 'svix-reply-1')).status).toBe(200)
       expect((await postWebhook(inbound, 'svix-reply-1')).status).toBe(200)
       const received = list_activities('alice@example.org', {
-        rattachement: 'repayment:LOC-3',
+        module: 'impayes',
+        targetRef: 'LOC-3',
         limit: 10
-      }).filter((row) => row.type === 'communication.received')
+      }).filter((row) => row.type === 'message_entrant')
       expect(received).toHaveLength(1)
-      expect(received[0]?.threadId).toBe(sent.data.threadId)
-      expect(JSON.parse(received[0]?.contenu ?? '{}')).toMatchObject({
+      expect(received[0]?.threadId).toBe(sent.data.id)
+      expect(received[0]).toMatchObject({
         subject: 'Re: Loyer',
-        body: 'Bien reçu',
-        sender: 'ada@example.org'
+        content: 'Bien reçu',
+        author: 'locataire'
       })
       expect(received[0]?.externalId).toBe('reply-1@example.org')
       expect(
@@ -443,9 +448,10 @@ describe('email transactionnel', () => {
         ).status
       ).toBe(200)
       const both = list_activities('alice@example.org', {
-        rattachement: 'repayment:LOC-3',
+        module: 'impayes',
+        targetRef: 'LOC-3',
         limit: 10
-      }).filter((row) => row.type === 'communication.received')
+      }).filter((row) => row.type === 'message_entrant')
       expect(both).toHaveLength(3)
     } finally {
       fetchSpy.mockRestore()
@@ -460,10 +466,10 @@ describe('email transactionnel', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': Bun.randomUUIDv7() },
         body: JSON.stringify({
-          contexte: 'repayment',
-          ref: 'LOC-4',
-          destinataire: 'ada@example.org',
-          contenu: { subject: 'Loyer', body: 'Bonjour' }
+          module: 'impayes',
+          targetRef: 'LOC-4',
+          recipient: 'ada@example.org',
+          content: { subject: 'Loyer', body: 'Bonjour' }
         })
       })
       expect(response.status).toBe(201)
@@ -482,17 +488,18 @@ describe('email transactionnel', () => {
         ).status
       ).toBe(200)
       const onThread = list_activities('alice@example.org', {
-        rattachement: 'repayment:LOC-4',
+        module: 'impayes',
+        targetRef: 'LOC-4',
         limit: 10
-      }).filter((row) => row.type === 'communication.received')
+      }).filter((row) => row.type === 'message_entrant')
       expect(onThread).toHaveLength(0)
       const received = list_activities('alice@example.org', {
-        contexts: ['a_qualifier'],
-        type: 'communication.received',
+        modules: ['a_qualifier'],
+        type: 'message_entrant',
         limit: 10
       })
       expect(received).toHaveLength(1)
-      expect(JSON.parse(received[0]?.contenu ?? '{}').body).toBe('Sans citation')
+      expect(received[0]?.content).toBe('Sans citation')
     } finally {
       fetchSpy.mockRestore()
     }
@@ -500,7 +507,7 @@ describe('email transactionnel', () => {
 
   it('refuse l’envoi sans gabarit complet', async () => {
     const db = new Database(paths.database)
-    db.run("DELETE FROM setup WHERE id = 'email/html'")
+    db.run("DELETE FROM settings WHERE key = 'email/html'")
     db.close()
     const fetchSpy = spyOn(globalThis, 'fetch')
     try {
@@ -508,10 +515,10 @@ describe('email transactionnel', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': Bun.randomUUIDv7() },
         body: JSON.stringify({
-          contexte: 'repayment',
-          ref: 'LOC-5',
-          destinataire: 'ada@example.org',
-          contenu: { subject: 'Loyer', body: 'Bonjour' }
+          module: 'impayes',
+          targetRef: 'LOC-5',
+          recipient: 'ada@example.org',
+          content: { subject: 'Loyer', body: 'Bonjour' }
         })
       })
       expect(response.status).toBe(503)
@@ -573,8 +580,8 @@ describe('email transactionnel', () => {
     ).toBe(200)
     expect(
       list_activities('alice@example.org', {
-        contexts: ['a_qualifier'],
-        type: 'communication.received',
+        modules: ['a_qualifier'],
+        type: 'message_entrant',
         limit: 10
       })
     ).toHaveLength(0)
@@ -609,10 +616,10 @@ describe('email transactionnel', () => {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
           body: JSON.stringify({
-            contexte: 'repayment',
-            ref: 'LOC-NO-ID',
-            destinataire: 'ada@example.org',
-            contenu: { subject: 'Loyer', body: 'Bonjour' }
+            module: 'impayes',
+            targetRef: 'LOC-NO-ID',
+            recipient: 'ada@example.org',
+            content: { subject: 'Loyer', body: 'Bonjour' }
           })
         })
       const response = await request()
@@ -620,21 +627,27 @@ describe('email transactionnel', () => {
       expect(response.headers.get('retry-after')).toBe('30')
       expect(await response.json()).toMatchObject({
         error: { code: 'cm_invalid_response', message: 'Réponse CM.com invalide' },
-        data: { type: 'communication.sent' }
+        data: { type: 'message_sortant', status: 'soumis' }
       })
       let rows = list_activities('alice@example.org', {
-        rattachement: 'repayment:LOC-NO-ID',
+        module: 'impayes',
+        targetRef: 'LOC-NO-ID',
         limit: 10
       })
-      expect(rows.some((row) => row.type === 'communication.failed')).toBe(false)
-      expect(rows.some((row) => row.type === 'communication.ok')).toBe(false)
+      expect(rows).toHaveLength(1)
+      expect(rows[0]?.status).toBe('soumis')
 
-      expect((await request()).status).toBe(201)
+      expect((await request()).status).toBe(200)
       rows = list_activities('alice@example.org', {
-        rattachement: 'repayment:LOC-NO-ID',
+        module: 'impayes',
+        targetRef: 'LOC-NO-ID',
         limit: 10
       })
-      expect(rows.some((row) => row.type === 'communication.ok' && row.externalId)).toBe(true)
+      expect(
+        rows.some(
+          (row) => row.type === 'message_sortant' && row.status === 'envoye' && row.externalId
+        )
+      ).toBe(true)
       expect(attempts).toBe(2)
     } finally {
       fetchSpy.mockRestore()
@@ -654,23 +667,24 @@ describe('email transactionnel', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({
-          contexte: 'repayment',
-          ref: 'LOC-REJECTED',
-          destinataire: 'ada@example.org',
-          contenu: { subject: 'Loyer', body: 'Bonjour' }
+          module: 'impayes',
+          targetRef: 'LOC-REJECTED',
+          recipient: 'ada@example.org',
+          content: { subject: 'Loyer', body: 'Bonjour' }
         })
       })
       expect(response.status).toBe(502)
       expect(await response.json()).toMatchObject({
         error: { code: 'cm_rejected', message: 'Recipient rejected' },
-        data: { type: 'communication.failed' }
+        data: { type: 'message_sortant', status: 'echoue' }
       })
       const rows = list_activities('alice@example.org', {
-        rattachement: 'repayment:LOC-REJECTED',
+        module: 'impayes',
+        targetRef: 'LOC-REJECTED',
         limit: 10
       })
-      expect(rows.some((row) => row.type === 'communication.failed')).toBe(true)
-      expect(rows.some((row) => row.type === 'communication.ok')).toBe(false)
+      expect(rows).toHaveLength(1)
+      expect(rows[0]?.status).toBe('echoue')
       expect(attempts).toBe(1)
     } finally {
       fetchSpy.mockRestore()

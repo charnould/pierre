@@ -54,7 +54,7 @@ const env = {
   E2E_BASE_URL: serverUrl,
   SMOLVM_POOL_SIZE: '0',
   AUTH_SECRET: 'e2e-auth-secret-must-be-32-characters',
-  AUTH_BEARER: 'e2e-bearer',
+  OTTO_TOKEN: 'e2e-otto-token',
   AUTH_PASSWORD: 'e2e-password'
 }
 

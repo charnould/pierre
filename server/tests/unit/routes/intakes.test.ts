@@ -228,7 +228,6 @@ describe('intakes authenticated and public routes', () => {
       jsonReq('PATCH', adminCookie, {
         title: 'nouveau_titre',
         profileIds: ks!.profileIds,
-        moduleIds: ks!.moduleIds,
         updatedAt: ks!.updatedAt
       })
     )

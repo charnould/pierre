@@ -1,17 +1,17 @@
+import { loginFromEmail } from '../../shared/activities'
 import {
   isReservedDisplayName,
   normalizeDisplayName,
   normalizePreferredName,
   type UserPreferences
 } from '../../shared/user-preferences'
-import { login_from_email } from './activities/rows'
 import { get_user_preferences, patch_user_preferences } from './automations/store'
 import { openDatastore } from './datastore-db'
 import { name } from './setup-store'
 import { parseStoredUserPreferences, storedUserPreferences } from './user-preferences-stored'
 
 function default_display_name(email: string): string {
-  return login_from_email(email)
+  return loginFromEmail(email)
 }
 
 function display_name_from_prefs(email: string, prefs: UserPreferences): string {

@@ -3,28 +3,66 @@ import type { Database } from 'bun:sqlite'
 import {
   type Activity,
   activityTimestamp,
-  isCommunicationOpenedType
+  type OutboundMessageActivity,
+  type OutboundStatus,
+  TERMINAL_OUTBOUND_STATUSES
 } from '../../../shared/activities'
-import { parseCommunicationStatusContent } from '../../../shared/activity-content'
-import { type ActivityDbRow, get_activity_with_db, insert_activity_row } from '../activities/rows'
+import {
+  type ActiviteDbRow,
+  append_status_history,
+  get_activite_row_with_db,
+  parse_details,
+  parse_technique,
+  row_to_activity,
+  serialize_technique
+} from '../activities/rows'
 import { CommunicationsError } from './storage'
 
-const FAILURE_STATUSES = new Set([
-  'failed',
-  'undelivered',
-  'expired',
-  'rejected',
-  'bounced',
-  'returned',
-  'refused',
-  'unclaimed'
-])
+const FAILURE_REASON_LABELS: Record<string, string> = {
+  failed: 'Échec d’acheminement',
+  undelivered: 'Non distribué',
+  expired: 'Expiré',
+  rejected: 'Rejeté par le fournisseur',
+  bounced: 'Rebond (adresse invalide)',
+  returned: 'Courrier retourné (NPAI)',
+  refused: 'Refusé par le destinataire',
+  unclaimed: 'Non réclamé'
+}
 
-const is_outbound_author = (author: string): boolean =>
-  author.startsWith('user:') ||
-  author.startsWith('agent:') ||
-  author.startsWith('automation:') ||
-  author.startsWith('system:')
+const normalize_provider_status = (
+  raw: string
+): {
+  status: Extract<OutboundStatus, 'envoye' | 'distribue' | 'lu' | 'echoue'>
+  defaultReason?: string
+} => {
+  const lowered = raw.trim().toLowerCase()
+  if (lowered === 'sent' || lowered === 'envoye') return { status: 'envoye' }
+  if (lowered === 'delivered' || lowered === 'distribue') return { status: 'distribue' }
+  if (lowered === 'read' || lowered === 'opened' || lowered === 'lu') return { status: 'lu' }
+  if (lowered === 'echoue' || lowered in FAILURE_REASON_LABELS) {
+    return {
+      status: 'echoue',
+      defaultReason: FAILURE_REASON_LABELS[lowered] ?? 'Échec d’acheminement'
+    }
+  }
+  throw new CommunicationsError(`Statut de livraison inconnu : ${raw}`, 'invalid_status')
+}
+
+const transition_allowed = (
+  current: OutboundStatus,
+  next: Extract<OutboundStatus, 'envoye' | 'distribue' | 'lu' | 'echoue'>,
+  channel: string | null
+): boolean => {
+  if (TERMINAL_OUTBOUND_STATUSES.has(current)) return false
+  if (current === 'soumis') return true
+  if (current === 'envoye') return next === 'distribue' || next === 'lu' || next === 'echoue'
+  if (current === 'distribue') {
+    if (next === 'lu') return true
+    if (next === 'echoue' && channel === 'email') return true
+    return false
+  }
+  return false
+}
 
 export type UpdateStatusInput = {
   activity_id: number
@@ -36,122 +74,94 @@ export type UpdateStatusInput = {
   id_externe?: string
 }
 
-const next_sent_revision = (db: Database, thread_id: string, revision: number): number | null =>
-  db
-    .query<{ revision: number }, [string, number]>(
-      `SELECT revision FROM activites
-       WHERE thread_id = ? AND type = 'communication.sent' AND revision > ?
-       ORDER BY revision LIMIT 1`
-    )
-    .get(thread_id, revision)?.revision ?? null
-
-const latest_attempt_event = (
-  db: Database,
-  thread_id: string,
-  revision: number
-): ActivityDbRow | null =>
-  db
-    .query<ActivityDbRow, [string, number]>(
-      `SELECT * FROM activites
-       WHERE thread_id = ? AND revision >= ? AND type LIKE 'communication.%'
-       ORDER BY revision DESC LIMIT 1`
-    )
-    .get(thread_id, revision) ?? null
-
 export const project_communication_status_with_db = (
   db: Database,
   input: UpdateStatusInput
 ): {
   activity: Activity
   projected: boolean
-  transition: { activity: Activity; status: string; occurredAt: string } | null
+  transition: { activity: OutboundMessageActivity; status: string; occurredAt: string } | null
 } => {
   const occurred = new Date(input.occurred_at)
   if (Number.isNaN(occurred.getTime())) {
     throw new CommunicationsError('occurredAt invalide')
   }
   const occurredAt = activityTimestamp(occurred)
-  const existing = get_activity_with_db(db, input.activity_id)
-  if (!existing) throw new CommunicationsError('Communication introuvable', 'not_found')
-  if (!isCommunicationOpenedType(existing.type) || !existing.threadId || !existing.channel) {
-    throw new CommunicationsError('Le medium ne correspond pas', 'invalid_body')
-  }
-  if (!is_outbound_author(existing.auteur)) {
+
+  const row = get_activite_row_with_db(db, input.activity_id)
+  if (!row) throw new CommunicationsError('Communication introuvable', 'not_found')
+  if (row.type !== 'message_sortant') {
     throw new CommunicationsError('Une communication entrante est immuable', 'forbidden')
   }
 
-  const sourceRevision = existing.revision ?? 1
-  if (next_sent_revision(db, existing.threadId, sourceRevision) != null) {
-    return { activity: existing, projected: false, transition: null }
-  }
-  const latest = latest_attempt_event(db, existing.threadId, sourceRevision)
-  if (latest?.type === 'communication.failed') {
-    return { activity: existing, projected: false, transition: null }
-  }
-  const latestResult =
-    latest?.type === 'communication.ok'
-      ? parseCommunicationStatusContent(latest.contenu)?.result
-      : undefined
-  const followsDelivery = input.statut === 'read' || input.statut === 'opened'
-  const emailFailedAfterDelivery = existing.channel === 'email' && input.statut === 'failed'
-  if (latestResult) {
-    if (input.statut === 'sent') {
-      return { activity: existing, projected: false, transition: null }
-    } else if (latestResult !== 'sent' && !followsDelivery && !emailFailedAfterDelivery) {
-      return { activity: existing, projected: false, transition: null }
+  const currentStatus = row.statut as OutboundStatus
+  const { status: nextStatus, defaultReason } = normalize_provider_status(input.statut)
+
+  if (!transition_allowed(currentStatus, nextStatus, row.canal)) {
+    // Still attach reference_fournisseur if it was missing
+    if (input.id_externe && !row.reference_fournisseur) {
+      db.run('UPDATE activites SET reference_fournisseur = ? WHERE id_activite = ?', [
+        input.id_externe,
+        row.id_activite
+      ])
     }
+    return { activity: row_to_activity(row), projected: false, transition: null }
   }
 
-  const failed = FAILURE_STATUSES.has(input.statut)
-  const type = failed ? 'communication.failed' : 'communication.ok'
-  const contenu = JSON.stringify({
-    version: 1,
-    ...(failed
-      ? { reason: input.reason?.trim() || input.statut }
-      : {
-          result:
-            input.statut === 'sent'
-              ? 'sent'
-              : input.statut === 'read'
-                ? 'read'
-                : input.statut === 'opened'
-                  ? 'opened'
-                  : 'delivered'
-        })
-  })
-  const idempotency_key =
-    input.idempotency_key ?? `${existing.id}:${type}:${input.statut}:${occurredAt}`
-  const duplicate = db
-    .query<{ id: number }, [string]>('SELECT id FROM activites WHERE idempotency_key = ? LIMIT 1')
-    .get(idempotency_key)
-  if (duplicate) {
-    return { activity: existing, projected: false, transition: null }
+  const currentDetails = parse_details('message_sortant', row.details)
+  const technique = parse_technique(row.technique)
+  const prevMod = technique.date_heure_modification ?? row.date_heure
+  const nextMod = occurredAt > prevMod ? occurredAt : prevMod
+
+  const nextDetails = {
+    ...currentDetails,
+    ...(nextStatus === 'echoue'
+      ? { motif_echec: input.reason?.trim() || defaultReason || 'Échec d’acheminement' }
+      : {}),
+    historique_statuts: append_status_history(
+      currentDetails.historique_statuts,
+      currentStatus,
+      row.date_heure,
+      nextStatus,
+      nextMod
+    )
   }
 
-  const activity = insert_activity_row(db, {
-    date_creation: occurredAt,
-    rattachement: existing.rattachement,
-    auteur: existing.auteur,
-    destinataire: existing.destinataire,
-    facets: {
-      id_client: existing.id_client,
-      id_locataire: existing.id_locataire,
-      id_lot: existing.id_lot
-    },
-    type,
-    channel: existing.channel,
-    mentions: [],
-    contenu,
-    thread_id: existing.threadId,
-    revision: (latest?.revision ?? existing.revision ?? 1) + 1,
-    bulk_id: existing.bulkId,
-    execution_id: existing.executionId,
-    idempotency_key,
-    id_externe: input.id_externe ?? null
-  })
+  const isTerminalForTracking =
+    nextStatus === 'lu' ||
+    nextStatus === 'echoue' ||
+    (nextStatus === 'distribue' && row.canal !== 'email')
+
+  const nextTechnique = {
+    ...technique,
+    date_heure_modification: nextMod,
+    suivi_envoi: isTerminalForTracking
+      ? undefined
+      : technique.suivi_envoi
+        ? { ...technique.suivi_envoi, claimed_at: null, updated_at: nextMod }
+        : undefined
+  }
+
+  const updated = db
+    .query<ActiviteDbRow, [string, string, string | null, string | null, number]>(
+      `UPDATE activites
+       SET statut = ?, details = ?, reference_fournisseur = COALESCE(reference_fournisseur, ?), technique = ?
+       WHERE id_activite = ?
+       RETURNING *`
+    )
+    .get(
+      nextStatus,
+      JSON.stringify(nextDetails),
+      input.id_externe ?? null,
+      serialize_technique(nextTechnique),
+      row.id_activite
+    )
+  if (!updated) throw new CommunicationsError('Communication introuvable', 'not_found')
+
+  const activity = row_to_activity(updated) as OutboundMessageActivity
   return {
     activity,
     projected: true,
-    transition: { activity, status: input.statut, occurredAt }
+    transition: { activity, status: input.statut, occurredAt: nextMod }
   }
 }

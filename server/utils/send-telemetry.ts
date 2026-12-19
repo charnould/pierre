@@ -17,7 +17,7 @@ const instance_host = (): string => {
 }
 
 export const persist_telemetry = (db: Database, host: string, event: string): void => {
-  db.run(`INSERT INTO telemetry (recorded_at, host, event) VALUES (?, ?, ?)`, [
+  db.run(`INSERT INTO telemetry_events (created_at, host, event) VALUES (?, ?, ?)`, [
     activityTimestamp(),
     host,
     event

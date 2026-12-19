@@ -28,23 +28,23 @@ const paths = withTestDatastore('bulk_operations_store', {
 function seed_mouvements() {
   const db = new Database(`${paths.root}/datastore.sqlite`)
   db.run(`
-    CREATE TABLE comptes (
-      id_locataire TEXT,
+    CREATE TABLE ecritures_locataires (
+      id_bail TEXT,
       id_client TEXT,
-      montant_en_euros REAL,
-      date_exigibilite TEXT,
-      date_extraction TEXT
+      variation_dette_ttc_en_euros REAL,
+      exigible_le TEXT
     )
   `)
   db.run(`
     CREATE TABLE baux (
-      id_locataire TEXT,
+      id_bail TEXT,
       id_client TEXT,
-      email_locataire TEXT,
-      telephone_locataire TEXT
+      emails_titulaires TEXT,
+      telephones_titulaires TEXT
     )
   `)
-  db.run(`INSERT INTO comptes VALUES ('LOC-1', 'CLI-1', 120, '2026-01-01', '2026-01-31')`)
+  db.run(`INSERT INTO ecritures_locataires VALUES ('LOC-1', 'CLI-1', 120, '2026-01-01')`)
+  db.run(`INSERT INTO lease_balances VALUES ('LOC-1', 12000)`)
   db.run(`INSERT INTO baux VALUES ('LOC-1', 'CLI-1', 'ada@exemple.fr', '+33612345678')`)
   db.close()
 }
@@ -54,7 +54,7 @@ const insert_job = (bulkOperationId: string, status = 'in_progress') => {
   db.run(
     `INSERT INTO bulk_jobs (
        id, bulk_operation_id, execution_id, item_id, source, mode, report_status, payload
-     ) VALUES (?, ?, ?, ?, 'comptes', 'send', ?, '{}')`,
+     ) VALUES (?, ?, ?, ?, 'ecritures_locataires', 'send', ?, '{}')`,
     [Bun.randomUUIDv7(), bulkOperationId, Bun.randomUUIDv7(), Bun.randomUUIDv7(), status]
   )
 }
@@ -66,8 +66,8 @@ const definition = {
     steps: [
       {
         medium: 'sms' as const,
-        body: 'Bonjour {{id_locataire}}',
-        placeholderBindings: { id_locataire: 'id_locataire' },
+        body: 'Bonjour {{id_bail}}',
+        placeholderBindings: { id_bail: 'id_bail' },
         action: 'Relancer par SMS'
       }
     ]

@@ -113,7 +113,7 @@ bun server/tests/live/cm-channels.ts
 
 ## Nommage et données métier
 
-Les fichiers, fonctions, variables et types internes utilisent l’anglais. Le stockage et les payloads `activites` sont des contrats : ne jamais renommer ou traduire leurs champs, clés sérialisées, discriminants ou valeurs. Tout contenu métier humain enregistré dans `activites` reste en français. Un renommage interne est atomique : aucun ancien chemin, réexport, alias ou fallback de compatibilité ne subsiste.
+La table `activites` (colonnes, `module`, `type`, `statut`, `canal`, clés `details`, `*_le` / `date_heure`, jetons d’identité sans préfixe), la sortie `GET /timeline` et tout contenu métier humain suivent la grammaire Core Data HLM v1.0 en français `snake_case` sans accent. La frontière PII/interne est centralisée dans `shared/pii.ts` (`CORE_PII_COLUMNS` et `ACTIVITES_INTERNAL_COLUMNS`). Les contrats `shared/`, Desktop et l’API HTTP opérationnelle (`/activities`, `/communications/*`) utilisent l’anglais `camelCase` (hors clés Core Data HLM `id_client`, `id_bail`, `id_lot`, `id_reclamation` et valeurs métier françaises). Les fonctions internes serveur (`server/utils/*`) et les autres tables techniques SQLite utilisent l’anglais `snake_case` (hors frontière Better Auth). Un renommage interne est atomique : aucun ancien chemin, réexport, alias ou fallback de compatibilité ne subsiste.
 
 ## Design system
 

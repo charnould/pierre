@@ -17,35 +17,34 @@ export type BusinessModuleId = (typeof BUSINESS_MODULES)[number]['id']
 
 export const BUSINESS_MODULE_IDS = BUSINESS_MODULES.map(({ id }) => id)
 
+export const LEASE_WRITER_MODULES = [
+  'about',
+  'repayment',
+  'tickets',
+  'relocation',
+  'insurance'
+] as const satisfies readonly BusinessModuleId[]
+
 export function isBusinessModuleId(value: unknown): value is BusinessModuleId {
   return BUSINESS_MODULE_IDS.some((id) => id === value)
 }
 
-const ACTIVITY_MODULES = {
-  tickets: 'tickets',
+const ACTIVITY_MODULE_TO_BUSINESS = {
+  reclamations: 'tickets',
   a_qualifier: 'tickets',
-  repayment: 'repayment',
-  automations: 'automations',
-  intake: 'intake',
-  bulk: 'bulk'
+  impayes: 'repayment',
+  relocation: 'relocation',
+  assurances: 'insurance',
+  automatisations: 'automations',
+  collectes: 'intake',
+  campagnes: 'bulk'
 } as const satisfies Partial<Record<string, BusinessModuleId>>
 
-export function businessModuleForActivityContext(context: string): BusinessModuleId | null {
-  return ACTIVITY_MODULES[context as keyof typeof ACTIVITY_MODULES] ?? null
+export function businessModuleForActivityModule(module: string): BusinessModuleId | null {
+  return ACTIVITY_MODULE_TO_BUSINESS[module as keyof typeof ACTIVITY_MODULE_TO_BUSINESS] ?? null
 }
 
 export function businessModuleForSkillId(skillId: string): BusinessModuleId | null {
   const prompt = PROMPTS.find((item) => item.id === skillId)
   return prompt?.access ?? null
-}
-
-/** Modules whose checkbox fills exactly one knowledge database. */
-export function knowledgePublishModules() {
-  const ids = new Set<string>(PROMPTS.flatMap((prompt) => (prompt.publish ? [prompt.publish] : [])))
-  return BUSINESS_MODULES.filter((module) => ids.has(module.id))
-}
-
-export function publishModuleForPrompt(id: string): BusinessModuleId | null {
-  const prompt = PROMPTS.find((item) => item.id === id)
-  return prompt?.publish ?? null
 }

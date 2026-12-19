@@ -72,7 +72,7 @@ export function record_intake_submission(
 
     const { blob, manifest } = packIntakeFilesBlob(input.files)
     const fileSummaries = manifestToSubmittedFiles(manifest)
-    const activeConfig = parseStoredIntakeConfig(active.config)
+    const activeConfig = parseStoredIntakeConfig(active.payload)
     const dateCreation = new Date().toISOString()
     const businessCols = intakeBusinessColumns(activeConfig.form.fields)
     const cols = [
@@ -80,7 +80,7 @@ export function record_intake_submission(
       'date_creation',
       'rattachement',
       'id_client',
-      'id_locataire',
+      'id_bail',
       'id_lot',
       ...businessCols,
       '_files'
@@ -102,7 +102,7 @@ export function record_intake_submission(
       params
     )
 
-    if (active.publish_to_knowledge === 1) {
+    if (active.is_published === 1) {
       rebuild = syncIntakeKnowledgeRowInDb(db, active)
     }
 
@@ -110,7 +110,7 @@ export function record_intake_submission(
       {
         id: active.id,
         name: active.name,
-        owner: active.owner,
+        owner: active.created_by,
         mentions: parseMentionsJson(active.mentions),
         config: activeConfig
       },
@@ -145,7 +145,7 @@ export function get_intake_submission_file(
   using db = openDatastore({ readonly: true })
   const row = getIntakeRowById(db, intakeId)
   if (!row || row.published_at === null) return null
-  if (!canSeeCollaboratorResource(row.owner, parseMentionsJson(row.mentions), actor)) {
+  if (!canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)) {
     return null
   }
   const sub = db

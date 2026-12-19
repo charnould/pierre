@@ -41,7 +41,7 @@ app.use('/workflows', async (c, next) => {
 app.post('/workflows', controller)
 
 const answerPayload = JSON.stringify({
-  id_locataire: '121284',
+  id_bail: '121284',
   year_from: 2000,
   year_to: 2029
 })

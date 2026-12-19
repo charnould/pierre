@@ -1,8 +1,8 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
-import { parseContentJson } from '../../../../shared/activity-content'
 import { list_activities } from '../../../utils/activities/query'
+import { latest_repayment_states } from '../../../utils/activities/repayment'
 import { get_activity } from '../../../utils/activities/rows'
 import { create_activity, delete_activity, patch_activity } from '../../../utils/activities/write'
 import {
@@ -17,212 +17,170 @@ import {
 
 const paths = use_activities_test_env('action_lifecycle')
 
-const task_content = (assignee = BOB) =>
-  JSON.stringify({
-    version: 1,
-    task: {
-      title: 'Contacter le garant',
-      state: 'open',
-      assignee: { id: assignee, label: assignee },
-      due_date: '2026-08-30'
-    },
-    note: 'Premier contact.'
-  })
+const openTask = (targetRef: string, assignee = BOB, dueOn = '2026-08-30') => ({
+  module: 'impayes' as const,
+  targetRef,
+  type: 'tache' as const,
+  subject: 'Contacter le garant',
+  dueOn,
+  assignees: [assignee],
+  content: 'Premier contact.'
+})
 
 describe('action lifecycle', () => {
-  it('planifie, réalise, replanifie puis ignore une tâche append-only', async () => {
+  it('planifie, réalise, replanifie, ignore puis supprime une tâche in-place', async () => {
     await seed_users(ALICE, BOB, CLAIRE)
-    const created = create_activity(ALICE, {
-      contexte: 'repayment',
-      ref: 'LOC-ACTION',
-      type: 'task.created',
-      contenu: task_content()
-    })
-    const createdContent = created.contenu
+    const created = create_activity(ALICE, openTask('LOC-ACTION'))
 
-    expect(created).toMatchObject({ type: 'task.created', revision: 1 })
+    expect(created).toMatchObject({
+      type: 'tache',
+      status: 'ouvert',
+      subject: 'Contacter le garant',
+      dueOn: '2026-08-30',
+      content: 'Premier contact.'
+    })
     expect(
       list_activities(ALICE, {
-        rattachement: 'repayment:LOC-ACTION',
-        currentThreads: true,
-        state: 'open'
+        module: 'impayes',
+        targetRef: 'LOC-ACTION',
+        type: 'tache',
+        taskStatus: 'ouvert'
       }).map((row) => row.id)
     ).toEqual([created.id])
     expect(created.mentions).toContainEqual(mention(BOB, 'assignation'))
 
     const completed = patch_activity(CLAIRE, created.id, {
-      operation: 'complete_action',
-      resultat: 'Garant joint.'
-    })
-    expect(parseContentJson(completed.contenu)).toMatchObject({
-      version: 1,
-      task: { state: 'completed' },
+      operation: 'completeTask',
       result: 'Garant joint.'
     })
+    expect(completed.id).toBe(created.id)
+    expect(completed.updatedBy).toBe(user(CLAIRE))
     expect(completed).toMatchObject({
-      auteur: user(CLAIRE),
-      type: 'task.completed',
-      threadId: created.threadId,
-      revision: 2
+      type: 'tache',
+      status: 'termine',
+      details: {
+        assignes: [user(BOB)],
+        resultat: 'Garant joint.'
+      }
     })
-    expect(get_activity(created.id)?.contenu).toBe(createdContent)
-
-    expect(() =>
-      patch_activity(ALICE, created.id, {
-        operation: 'reopen_action',
-        assigneA: BOB,
-        dateEcheance: '2026-09-02'
-      })
-    ).toThrow(/changed since it was loaded/)
+    if (completed.type === 'tache') {
+      expect(completed.details.historique_statuts?.map((entry) => entry.statut)).toEqual([
+        'ouvert',
+        'termine'
+      ])
+    }
+    using completedDb = new Database(paths.database, { readonly: true })
+    expect(latest_repayment_states(completedDb, ['LOC-ACTION']).get('LOC-ACTION')).toMatchObject({
+      derniere_action_realisee: 'Contacter le garant'
+    })
 
     const reopened = patch_activity(ALICE, completed.id, {
-      operation: 'reopen_action',
-      assigneA: BOB,
-      dateEcheance: '2026-09-02'
+      operation: 'reopenTask',
+      assignees: [BOB],
+      dueOn: '2026-09-02'
     })
-    expect(parseContentJson(reopened.contenu)).toMatchObject({
-      version: 1,
-      task: {
-        state: 'open',
-        assignee: { id: user(BOB) },
-        due_date: '2026-09-02'
-      }
+    expect(reopened.id).toBe(created.id)
+    expect(reopened).toMatchObject({
+      type: 'tache',
+      status: 'ouvert',
+      dueOn: '2026-09-02',
+      details: { assignes: [user(BOB)] }
     })
 
     const ignored = patch_activity(ALICE, reopened.id, {
-      operation: 'ignore_action',
-      motif: 'Sans objet.'
-    })
-    expect(parseContentJson(ignored.contenu)).toMatchObject({
-      version: 1,
-      task: { state: 'ignored' },
+      operation: 'ignoreTask',
       reason: 'Sans objet.'
     })
+    expect(ignored.id).toBe(created.id)
+    expect(ignored.updatedBy).toBe(user(ALICE))
     expect(ignored).toMatchObject({
-      auteur: user(ALICE),
-      type: 'task.ignored',
-      revision: 4
+      type: 'tache',
+      status: 'ignore',
+      details: { motif: 'Sans objet.' }
     })
     expect(
       list_activities(ALICE, {
-        rattachement: 'repayment:LOC-ACTION',
-        currentThreads: true
+        module: 'impayes',
+        targetRef: 'LOC-ACTION',
+        type: 'tache'
       }).map((row) => row.id)
     ).toEqual([ignored.id])
 
     delete_activity(ALICE, ignored.id)
-    const rows = list_activities(ALICE, {
-      rattachement: 'repayment:LOC-ACTION',
-      currentThreads: true
-    })
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ type: 'task.deleted', revision: 5 })
-    expect(parseContentJson(rows[0]!.contenu)).toMatchObject({
-      version: 1,
-      task: { state: 'deleted' }
-    })
+    expect(get_activity(created.id)).toBeNull()
+    expect(
+      list_activities(ALICE, {
+        module: 'impayes',
+        targetRef: 'LOC-ACTION',
+        type: 'tache'
+      })
+    ).toEqual([])
   })
 
-  it('retire une note en ajoutant note.withdrawn', () => {
+  it('supprime une note par DELETE physique', () => {
     const message = create_activity(ALICE, {
-      contexte: 'repayment',
-      ref: 'LOC-MESSAGE',
-      type: 'note.published',
-      contenu: JSON.stringify({ version: 1, text: 'Message sensible' })
+      module: 'impayes',
+      targetRef: 'LOC-MESSAGE',
+      type: 'note',
+      content: 'Message sensible'
     })
 
-    const withdrawn = patch_activity(ALICE, message.id, { operation: 'withdraw_note' })
-    expect(withdrawn).toMatchObject({
-      type: 'note.withdrawn',
-      threadId: message.threadId,
-      revision: 2
-    })
-    expect(parseContentJson(withdrawn.contenu)).toEqual({ version: 1 })
-    expect(get_activity(message.id)).not.toBeNull()
+    delete_activity(ALICE, message.id)
+    expect(get_activity(message.id)).toBeNull()
   })
 
   it('refuse une tâche ouverte sans échéance', async () => {
     await seed_users(ALICE, BOB)
     expect(() =>
       create_activity(ALICE, {
-        contexte: 'repayment',
-        ref: 'LOC-NO-DUE',
-        type: 'task.created',
-        contenu: JSON.stringify({
-          version: 1,
-          task: {
-            title: 'Sans date',
-            state: 'open',
-            assignee: { id: BOB, label: BOB }
-          }
-        })
+        module: 'impayes',
+        targetRef: 'LOC-NO-DUE',
+        type: 'tache',
+        subject: 'Sans date',
+        assignees: [BOB]
       })
-    ).toThrow(/due date/)
+    ).toThrow(/échéance/)
   })
 
   it('liste mes tâches et celles que j’ai assignées, triées par échéance', async () => {
     await seed_users(ALICE, BOB, CLAIRE)
     const mineLater = create_activity(ALICE, {
-      contexte: 'repayment',
-      ref: 'LOC-MINE-LATER',
-      type: 'task.created',
-      contenu: JSON.stringify({
-        version: 1,
-        task: {
-          title: 'Plus tard',
-          state: 'open',
-          assignee: { id: ALICE, label: ALICE },
-          due_date: '2026-09-10'
-        }
-      })
+      module: 'impayes',
+      targetRef: 'LOC-MINE-LATER',
+      type: 'tache',
+      subject: 'Plus tard',
+      assignees: [ALICE],
+      dueOn: '2026-09-10'
     })
     const mineSooner = create_activity(ALICE, {
-      contexte: 'repayment',
-      ref: 'LOC-MINE-SOONER',
-      type: 'task.created',
-      contenu: JSON.stringify({
-        version: 1,
-        task: {
-          title: 'Plus tôt',
-          state: 'open',
-          assignee: { id: ALICE, label: ALICE },
-          due_date: '2026-09-02'
-        }
-      })
+      module: 'impayes',
+      targetRef: 'LOC-MINE-SOONER',
+      type: 'tache',
+      subject: 'Plus tôt',
+      assignees: [ALICE],
+      dueOn: '2026-09-02'
     })
     const delegated = create_activity(ALICE, {
-      contexte: 'repayment',
-      ref: 'LOC-DELEGATED',
-      type: 'task.created',
-      contenu: JSON.stringify({
-        version: 1,
-        task: {
-          title: 'Pour Bob',
-          state: 'open',
-          assignee: { id: BOB, label: BOB },
-          due_date: '2026-09-05'
-        }
-      })
+      module: 'impayes',
+      targetRef: 'LOC-DELEGATED',
+      type: 'tache',
+      subject: 'Pour Bob',
+      assignees: [BOB],
+      dueOn: '2026-09-05'
     })
     create_activity(BOB, {
-      contexte: 'repayment',
-      ref: 'LOC-BOB-OWN',
-      type: 'task.created',
-      contenu: JSON.stringify({
-        version: 1,
-        task: {
-          title: 'À Bob par Bob',
-          state: 'open',
-          assignee: { id: BOB, label: BOB },
-          due_date: '2026-09-01'
-        }
-      })
+      module: 'impayes',
+      targetRef: 'LOC-BOB-OWN',
+      type: 'tache',
+      subject: 'À Bob par Bob',
+      assignees: [BOB],
+      dueOn: '2026-09-01'
     })
 
     expect(
       list_activities(ALICE, {
-        currentThreads: true,
-        state: 'open',
+        type: 'tache',
+        taskStatus: 'ouvert',
         assignee: 'me',
         order: 'due_asc'
       }).map((row) => row.id)
@@ -230,8 +188,8 @@ describe('action lifecycle', () => {
 
     expect(
       list_activities(ALICE, {
-        currentThreads: true,
-        state: 'open',
+        type: 'tache',
+        taskStatus: 'ouvert',
         createdBy: 'me',
         assignee: 'other',
         order: 'due_asc'
@@ -241,76 +199,61 @@ describe('action lifecycle', () => {
 
   it('autorise tout collaborateur à ignorer une tâche ouverte', async () => {
     await seed_users(ALICE, BOB, CLAIRE)
-    const created = create_activity(ALICE, {
-      contexte: 'repayment',
-      ref: 'LOC-IGNORE',
-      type: 'task.created',
-      contenu: task_content()
-    })
+    const created = create_activity(ALICE, openTask('LOC-IGNORE'))
 
     const ignored = patch_activity(CLAIRE, created.id, {
-      operation: 'ignore_action',
-      motif: 'Plus nécessaire.'
+      operation: 'ignoreTask',
+      reason: 'Plus nécessaire.'
     })
 
     expect(ignored).toMatchObject({
-      auteur: user(CLAIRE),
-      type: 'task.ignored',
-      revision: 2
+      id: created.id,
+      updatedBy: user(CLAIRE),
+      type: 'tache',
+      status: 'ignore',
+      details: { motif: 'Plus nécessaire.' }
     })
-    expect(parseContentJson(ignored.contenu)['reason']).toBe('Plus nécessaire.')
   })
 
-  it('produit une enveloppe JSON autosuffisante pour un LLM', async () => {
+  it('stocke les colonnes métier 0-PII autosuffisantes pour un LLM', async () => {
     await seed_users(ALICE, BOB)
-    const created = create_activity(ALICE, {
-      contexte: 'repayment',
-      ref: 'LOC-LLM',
-      type: 'task.created',
-      contenu: task_content()
-    })
+    const created = create_activity(ALICE, openTask('LOC-LLM'))
     const completed = patch_activity(BOB, created.id, {
-      operation: 'complete_action',
-      resultat: 'Promesse confirmée.'
+      operation: 'completeTask',
+      result: 'Promesse confirmée.'
     })
     const db = new Database(paths.database)
     const rows = db
       .query<{ activity: string }, [string]>(
         `SELECT json_object(
-           'id', id,
-           'occurred_at', date_creation,
-           'actor', auteur,
+           'id_activite', id_activite,
+           'date_heure', date_heure,
+           'auteur', auteur,
            'type', type,
-           'thread_id', thread_id,
-           'revision', revision,
-           'content', json(contenu)
+           'statut', statut,
+           'objet', objet,
+           'details', json(details)
          ) AS activity
          FROM activites
-         WHERE rattachement = ?
-         ORDER BY date_creation ASC, id ASC`
+         WHERE module = 'impayes' AND id_dossier = ?
+         ORDER BY date_heure ASC, id_activite ASC`
       )
-      .all('repayment:LOC-LLM')
+      .all('LOC-LLM')
       .map((row) => JSON.parse(row.activity) as Record<string, unknown>)
     db.close()
 
-    expect(rows).toHaveLength(2)
+    expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actor: user(ALICE),
-      type: 'task.created',
-      thread_id: created.threadId,
-      revision: 1
-    })
-    expect(rows[1]).toMatchObject({
-      actor: user(BOB),
-      type: 'task.completed',
-      thread_id: created.threadId,
-      revision: 2,
-      content: {
-        version: 1,
-        task: { title: 'Contacter le garant', state: 'completed' },
-        result: 'Promesse confirmée.'
+      id_activite: created.id,
+      auteur: user(ALICE),
+      type: 'tache',
+      statut: 'termine',
+      objet: 'Contacter le garant',
+      details: {
+        assignes: [user(BOB)],
+        resultat: 'Promesse confirmée.'
       }
     })
-    expect(completed.id).not.toBe(created.id)
+    expect(completed.id).toBe(created.id)
   })
 })

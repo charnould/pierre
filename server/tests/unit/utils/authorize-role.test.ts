@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 
 import type { User } from '../../../utils/_schema'
 import {
-  activityContextsForUser,
+  activityModulesForUser,
   authorizeAdministrator,
   authorizeAnyModule,
   authorizeModule
@@ -77,9 +77,10 @@ describe('administrator authorization policy', () => {
     expect((await app.request('/tickets')).status).toBe(200)
   })
 
-  it('filters transversal activity contexts from module access', () => {
-    expect(activityContextsForUser({ ...user(false), moduleIds: ['tickets'] })).toEqual([
-      'tickets',
+  it('filters transversal activity modules from module access', () => {
+    expect(activityModulesForUser({ ...user(false), moduleIds: ['tickets'] })).toEqual([
+      'reclamations',
+      'bail',
       'a_qualifier'
     ])
   })

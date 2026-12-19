@@ -1,5 +1,5 @@
-import type { CommunicationChannel } from '../../../shared/activities'
-import { get_activity_with_db } from '../activities/rows'
+import { activityTimestamp, type CommunicationChannel } from '../../../shared/activities'
+import { type ActiviteDbRow, parse_technique, row_to_activity } from '../activities/rows'
 import { next_status_timestamp } from '../communications/parsing'
 import { readDatastore } from '../datastore-db'
 import { update_status } from '../delivery-status'
@@ -21,44 +21,54 @@ async function reconcileMaileva(): Promise<void> {
     password: providers.mailevaPassword
   }
   const account = mailevaAccount(providers.mailevaClientId, providers.mailevaUsername)
-  const cutoff = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString()
+  const cutoff = activityTimestamp(new Date(Date.now() - 60 * 24 * 60 * 60 * 1000))
   const { db } = readDatastore()
   const rows = db
-    .query<
-      { activity_id: number; sending_id: string; product: string; target: string; account: string },
-      [string, string, string]
-    >(
-      `SELECT operation.activity_id, operation.sending_id, operation.product, operation.target, operation.account
-       FROM communication_provider_operations operation
-       JOIN activites sent ON sent.id = operation.activity_id
-       WHERE operation.step = 'submitted'
-         AND operation.sending_id IS NOT NULL
-         AND operation.target = ? AND operation.account = ?
-         AND sent.date_creation >= ?
-         AND NOT EXISTS (
-           SELECT 1 FROM activites later
-           WHERE later.thread_id = sent.thread_id
-             AND (
-               later.type = 'communication.failed'
-               OR (
-                 json_valid(later.contenu)
-                 AND json_extract(later.contenu, '$.result') IN ('delivered', 'opened')
-               )
-             )
-         )
-       ORDER BY operation.updated_at
-       LIMIT 20`
+    .query<ActiviteDbRow, [string]>(
+      `SELECT * FROM activites
+       WHERE type = 'message_sortant'
+         AND statut IN ('soumis', 'envoye')
+         AND date_heure >= ?
+         AND technique IS NOT NULL
+       ORDER BY id_activite ASC`
     )
-    .all(target, account, cutoff)
+    .all(cutoff)
 
-  const items = rows.flatMap((row) => {
-    const activity = get_activity_with_db(db, row.activity_id)
-    const base = activity?.channel ? productPath(row.product) : null
-    const medium = activity?.channel ? mediumFor(activity.channel) : null
-    return activity && activity.channel && base && medium
-      ? [{ row, activity, channel: activity.channel, base, medium }]
-      : []
-  })
+  const items = rows
+    .flatMap((dbRow) => {
+      const tracking = parse_technique(dbRow.technique).suivi_envoi
+      if (
+        !tracking ||
+        tracking.step !== 'submitted' ||
+        !tracking.sending_id ||
+        !tracking.product ||
+        tracking.target !== target ||
+        tracking.account !== account
+      ) {
+        return []
+      }
+      const activity = row_to_activity(dbRow)
+      const base = activity.channel ? productPath(tracking.product) : null
+      const medium = activity.channel ? mediumFor(activity.channel) : null
+      return activity.channel && base && medium
+        ? [
+            {
+              row: {
+                activity_id: activity.id,
+                sending_id: tracking.sending_id,
+                product: tracking.product,
+                target: tracking.target,
+                account: tracking.account
+              },
+              activity,
+              channel: activity.channel,
+              base,
+              medium
+            }
+          ]
+        : []
+    })
+    .slice(0, 20)
 
   let cursor = 0
   await Promise.all(
@@ -111,7 +121,7 @@ export function mailevaResourceStatus(channel: CommunicationChannel, body: unkno
   const record = asRecord(body)
   if (!record) return null
   const postal =
-    channel === 'postal_letter' || channel === 'postal_registered_letter_with_acknowledgement'
+    channel === 'courrier_simple' || channel === 'lettre_recommandee_avec_accuse_de_reception'
   if (
     postal &&
     (text(record['last_delivery_status']) === 'N10' ||
@@ -132,9 +142,9 @@ export function mailevaResourceStatus(channel: CommunicationChannel, body: unkno
   ]
   for (const value of candidates) {
     if (value === 'DELIVERED' || value === 'DISTRIBUTED') {
-      return channel === 'electronic_registered_delivery' ? 'opened' : 'delivered'
+      return channel === 'envoi_recommande_electronique' ? 'opened' : 'delivered'
     }
-    if (value === 'ACCEPTED' && channel === 'electronic_registered_letter') return 'delivered'
+    if (value === 'ACCEPTED' && channel === 'lettre_recommandee_electronique') return 'delivered'
     if (value === 'REFUSED') return 'refused'
     if (value === 'NOT_CLAIMED' || value === 'EXPIRED') return 'unclaimed'
     if (value === 'UNDELIVERED' || value === 'PND') return postal ? 'returned' : 'undelivered'
@@ -149,7 +159,7 @@ export function mailevaResourceStatus(channel: CommunicationChannel, body: unkno
     }
   }
   if (
-    channel === 'postal_registered_letter_with_acknowledgement' &&
+    channel === 'lettre_recommandee_avec_accuse_de_reception' &&
     typeof record['acknowledgement_of_receipt_date'] === 'string' &&
     record['acknowledgement_of_receipt_date']
   ) {
@@ -178,13 +188,13 @@ function productPath(product: string): string | null {
 
 function mediumFor(channel: CommunicationChannel): string | null {
   switch (channel) {
-    case 'postal_letter':
+    case 'courrier_simple':
       return 'courrier'
-    case 'postal_registered_letter_with_acknowledgement':
+    case 'lettre_recommandee_avec_accuse_de_reception':
       return 'lrar'
-    case 'electronic_registered_delivery':
+    case 'envoi_recommande_electronique':
       return 'ere'
-    case 'electronic_registered_letter':
+    case 'lettre_recommandee_electronique':
       return 'lre'
     default:
       return null

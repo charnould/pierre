@@ -18,7 +18,7 @@ const SYSTEM_EXPORT_COLUMNS = [
   'date_creation',
   'rattachement',
   'id_client',
-  'id_locataire',
+  'id_bail',
   'id_lot'
 ] as const
 
@@ -66,7 +66,10 @@ export function export_intake_zip(
   {
     using db = openDatastore({ readonly: true })
     const row = getIntakeRowById(db, id)
-    if (!row || !canSeeCollaboratorResource(row.owner, parseMentionsJson(row.mentions), actor)) {
+    if (
+      !row ||
+      !canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)
+    ) {
       throw new IntakesError('Collecte introuvable', 'not_found')
     }
     if (row.published_at === null) {

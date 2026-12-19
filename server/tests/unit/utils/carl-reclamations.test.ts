@@ -1,8 +1,9 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
-import { FIELDS, type Mention } from '../../../utils/carl'
-import { CarlReclamationsError, qualifyReclamations } from '../../../utils/carl-reclamations'
+import { type Mention } from '../../../utils/carl'
+import { CarlReclamationsError, qualifyMissingReclamations } from '../../../utils/carl-reclamations'
+import { migrate_datastore } from '../../../utils/migrations'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const paths = withTestDatastore('carl_reclamations', { scope: 'each', init: 'none' })
@@ -17,104 +18,78 @@ const mention = {
   ton: 'neutre'
 } satisfies Mention
 
-const payload = {
-  columns: ['id_reclamation', 'message', 'canal', ...FIELDS],
-  rows: [
-    {
-      id_reclamation: 'a',
-      message: null,
-      canal: 'appel',
-      domaine: 'faux',
-      sous_domaine: 'faux',
-      motif: 'faux',
-      integrite_physique: 'faux',
-      lieu: 'faux',
-      obligation_reglementaire: 'faux',
-      ton: 'faux'
-    },
-    { id_reclamation: ' b ', message: '', canal: 'mail' },
-    { id_reclamation: 12, message: '   ', canal: 'agence' }
-  ]
+const seedReclamations = async (
+  rows: Array<{ id_reclamation: string; message_initial: string | null }>
+) => {
+  await migrate_datastore(paths.database)
+  const db = new Database(paths.database)
+  db.run('DROP TABLE IF EXISTS reclamations')
+  db.run('CREATE TABLE reclamations (id_reclamation TEXT PRIMARY KEY, message_initial TEXT)')
+  const insert = db.prepare(
+    'INSERT INTO reclamations (id_reclamation, message_initial) VALUES (?, ?)'
+  )
+  for (const row of rows) insert.run(row.id_reclamation, row.message_initial)
+  insert.finalize()
+  db.close()
 }
 
-describe('qualifyReclamations', () => {
-  it('classifies every message once, including empty text, and keeps that result', async () => {
+describe('qualifyMissingReclamations (delta-only)', () => {
+  it('classifies each missing reclamation once and caches results in carl_qualifications', async () => {
+    await seedReclamations([
+      { id_reclamation: 'a', message_initial: null },
+      { id_reclamation: 'b', message_initial: '' },
+      { id_reclamation: 'c', message_initial: '   ' }
+    ])
+
     const seen: string[] = []
-    const classify = async (text: string) => {
+    const first = await qualifyMissingReclamations(async (text) => {
       seen.push(text)
       return mention
-    }
-
-    const first = await qualifyReclamations(payload, classify)
+    })
+    expect(first).toBe(3)
     expect(seen).toEqual(['', '', '   '])
-    expect(first.columns).toEqual(['id_reclamation', 'message', 'canal', ...FIELDS])
-    expect(first.rows[0]).toMatchObject(mention)
-    expect(first.rows.map((row) => row['domaine'])).toEqual(['technique', 'technique', 'technique'])
-    expect(first.rows[0]?.['id_reclamation']).toBe('a')
 
+    // Second run: all cached -> zero calls
     seen.length = 0
-    const second = await qualifyReclamations(
-      {
-        columns: payload.columns,
-        rows: [{ id_reclamation: 'a', message: 'texte corrigé', motif: 'ancien' }]
-      },
-      async () => {
-        seen.push('unexpected')
-        return { ...mention, domaine: 'administratif' }
-      }
-    )
+    const second = await qualifyMissingReclamations(async () => {
+      seen.push('unexpected')
+      return { ...mention, domaine: 'administratif' }
+    })
+    expect(second).toBe(0)
     expect(seen).toEqual([])
-    expect(second.rows[0]).toMatchObject(mention)
-  })
 
-  it('drops rows without an identifier before classification', async () => {
-    const seen: string[] = []
-    const result = await qualifyReclamations(
-      {
-        columns: ['id_reclamation', 'message'],
-        rows: [
-          { id_reclamation: ' ', message: 'vide' },
-          { id_reclamation: null, message: 'nul' },
-          { id_reclamation: 'a', message: 'fuite' }
-        ]
-      },
-      async (text) => {
-        seen.push(text)
-        return mention
-      }
-    )
-    expect(seen).toEqual(['fuite'])
-    expect(result.rows.map((row) => row['id_reclamation'])).toEqual(['a'])
-  })
-
-  it('rejects an invalid file before writing the cache', async () => {
-    const classify = async () => mention
-    await expect(
-      qualifyReclamations({ columns: ['id_reclamation'], rows: [] }, classify)
-    ).rejects.toThrow(new CarlReclamationsError('La colonne message est absente.'))
-    await expect(
-      qualifyReclamations(
-        {
-          columns: ['id_reclamation', 'message'],
-          rows: [
-            { id_reclamation: 'a', message: 'x' },
-            { id_reclamation: ' a ', message: 'y' }
-          ]
-        },
-        classify
+    const db = new Database(paths.database, { readonly: true })
+    const row = db
+      .query<Mention, [string]>(
+        'SELECT domaine, sous_domaine, motif, integrite_physique, lieu, obligation_reglementaire, ton FROM carl_qualifications WHERE id_reclamation = ?'
       )
-    ).rejects.toThrow(new CarlReclamationsError('Identifiant de réclamation en double : a'))
-    expect(await Bun.file(paths.database).exists()).toBe(false)
+      .get('a')
+    db.close()
+    expect(row).toEqual(mention)
+  })
+
+  it('rejects a reclamations table missing message_initial', async () => {
+    await migrate_datastore(paths.database)
+    const db = new Database(paths.database)
+    db.run('CREATE TABLE reclamations (id_reclamation TEXT PRIMARY KEY)')
+    db.close()
+
+    await expect(qualifyMissingReclamations(async () => mention)).rejects.toThrow(
+      new CarlReclamationsError('La colonne message_initial est absente.')
+    )
   })
 
   it('keeps committed batches when classification fails and resumes the rest', async () => {
-    const rows = Array.from({ length: 101 }, (_, index) => ({
-      id_reclamation: `id-${index}`,
-      message: `message-${index}`
-    }))
+    await seedReclamations(
+      Array.from({ length: 101 }, (_, index) => ({
+        id_reclamation: `id-${index}`,
+        message_initial: `message-${index}`
+      }))
+    )
+
     let calls = 0
     await expect(
-      qualifyReclamations({ columns: ['id_reclamation', 'message'], rows }, async () => {
+      qualifyMissingReclamations(async () => {
         calls += 1
         if (calls === 101) throw new Error('panne')
         return mention
@@ -129,10 +104,11 @@ describe('qualifyReclamations', () => {
     expect(cached?.n).toBe(100)
 
     const resumed: string[] = []
-    await qualifyReclamations({ columns: ['id_reclamation', 'message'], rows }, async (text) => {
+    const remaining = await qualifyMissingReclamations(async (text) => {
       resumed.push(text)
       return mention
     })
+    expect(remaining).toBe(1)
     expect(resumed).toEqual(['message-100'])
   })
 })

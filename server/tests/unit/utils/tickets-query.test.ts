@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
+import { insert_activite_row } from '../../../utils/activities/rows'
 import { import_rows } from '../../../utils/knowledge/sqlite-table-import'
 import { writeSetup } from '../../../utils/setup-store'
 import {
@@ -23,28 +24,28 @@ const DATASTORE_SQLITE = paths.database
 export const FIXTURE_ROWS = [
   {
     id_reclamation: 'REQ-1',
-    id_locataire: 'LOC-A',
+    id_bail: 'LOC-A',
     id_lot: 'LOT-1',
     motif: 'fuite',
     type_affaire: 'sinistre'
   },
   {
     id_reclamation: 'REQ-2',
-    id_locataire: 'LOC-A',
+    id_bail: 'LOC-A',
     id_lot: 'LOT-2',
     motif: 'chauffage',
     type_affaire: 'technique'
   },
   {
     id_reclamation: 'REQ-3',
-    id_locataire: 'LOC-B',
+    id_bail: 'LOC-B',
     id_lot: 'LOT-1',
     motif: 'fuite',
     type_affaire: 'sinistre'
   },
   {
     id_reclamation: 'REQ-4',
-    id_locataire: 'LOC-B',
+    id_bail: 'LOC-B',
     id_lot: 'LOT-3',
     motif: 'ascenseur',
     type_affaire: 'technique'
@@ -76,16 +77,16 @@ const insert_ticket_bucket = (
 ): void => {
   const db = new Database(DATASTORE_SQLITE)
   try {
-    db.run(
-      `INSERT INTO activites (
-         date_creation, rattachement, auteur, type, mentions, contenu
-       ) VALUES (?, ?, 'user:test', 'case.bucket_changed', '[]', ?)`,
-      [
-        dateCreation,
-        `tickets:${idReclamation}`,
-        JSON.stringify({ version: 1, before: null, after: bucket })
-      ]
-    )
+    insert_activite_row(db, {
+      date_heure: dateCreation,
+      module: 'reclamations',
+      id_dossier: idReclamation,
+      auteur: '@test',
+      facets: { id_client: null, id_bail: null, id_lot: null, id_reclamation: idReclamation },
+      type: 'changement',
+      objet: 'etape',
+      details: { avant: null, apres: bucket }
+    })
   } finally {
     db.close()
   }
@@ -94,16 +95,16 @@ const insert_ticket_bucket = (
 const insert_ticket_tags = (idReclamation: string, tags: string[], dateCreation: string): void => {
   const db = new Database(DATASTORE_SQLITE)
   try {
-    db.run(
-      `INSERT INTO activites (
-         date_creation, rattachement, auteur, type, mentions, contenu
-       ) VALUES (?, ?, 'user:test', 'case.tags_changed', '[]', ?)`,
-      [
-        dateCreation,
-        `tickets:${idReclamation}`,
-        JSON.stringify({ version: 1, before: [], after: tags })
-      ]
-    )
+    insert_activite_row(db, {
+      date_heure: dateCreation,
+      module: 'reclamations',
+      id_dossier: idReclamation,
+      auteur: '@test',
+      facets: { id_client: null, id_bail: null, id_lot: null, id_reclamation: idReclamation },
+      type: 'changement',
+      objet: 'etiquettes',
+      details: { avant: [], apres: tags }
+    })
   } finally {
     db.close()
   }
@@ -126,7 +127,7 @@ describe('list_tickets', () => {
   it('returns schema meta when table exists but has no rows', () => {
     const db = new Database(DATASTORE_SQLITE)
     db.run(
-      'CREATE TABLE reclamations (id_reclamation TEXT, id_locataire TEXT, id_lot TEXT, motif TEXT, type_affaire TEXT)'
+      'CREATE TABLE reclamations (id_reclamation TEXT, id_bail TEXT, id_lot TEXT, motif TEXT, type_affaire TEXT)'
     )
     db.close()
 
@@ -135,10 +136,16 @@ describe('list_tickets', () => {
     expect(result.meta.total).toBe(0)
     expect(result.meta.columns.map((c) => c.name)).toEqual([
       'id_reclamation',
-      'id_locataire',
+      'id_bail',
       'id_lot',
       'motif',
-      'type_affaire'
+      'type_affaire',
+      'domaine',
+      'sous_domaine',
+      'integrite_physique',
+      'lieu',
+      'obligation_reglementaire',
+      'ton'
     ])
     expect(result.meta.defaultSort).toBe(DEFAULT_TICKETS_SORT)
   })
@@ -150,7 +157,9 @@ describe('list_tickets', () => {
     expect(result.data.every((row) => row['pierre_bucket'] === 'non_traitees')).toBe(true)
     expect(result.data.every((row) => Array.isArray(row['pierre_tags']))).toBe(true)
     expect(result.meta.total).toBe(4)
-    expect(result.meta.columns).toEqual(table_columns().map(({ name, type }) => ({ name, type })))
+    expect(result.meta.columns.slice(0, table_columns().length)).toEqual(
+      table_columns().map(({ name, type }) => ({ name, type }))
+    )
   })
 
   it('respects limit', async () => {
@@ -221,7 +230,7 @@ describe('list_tickets', () => {
     expect(home.data.map((row) => row['id_reclamation'])).not.toContain('REQ-1')
   })
 
-  it('accepts a case.bucket_changed fixture', async () => {
+  it('accepts an etape changement fixture', async () => {
     await seed_tickets()
     insert_ticket_bucket('REQ-1', 'non_traitees', '2026-01-01T10:00:00Z')
 
@@ -276,7 +285,7 @@ describe('list_tickets', () => {
     await seed_tickets()
     const result = list_tickets({
       ...TicketsPaginationQuery.parse({}),
-      filters: { id_locataire: ['LOC-B'], motif: ['fuite'] }
+      filters: { id_bail: ['LOC-B'], motif: ['fuite'] }
     })
     expect(result.data).toHaveLength(1)
     expect(result.data[0]?.['id_reclamation']).toBe('REQ-3')
@@ -304,26 +313,35 @@ describe('list_tickets', () => {
     expect(result.meta.defaultSort).toBe('-id_reclamation')
   })
 
-  it('attaches the lot address without adding table columns', async () => {
+  it('attaches the lot address and tenant contacts without adding table columns', async () => {
     await seed_tickets()
     const db = new Database(DATASTORE_SQLITE)
     db.run(
       `CREATE TABLE patrimoine (
-         id_lot TEXT PRIMARY KEY, adresse TEXT, code_postal TEXT, code_insee TEXT
+         id_lot TEXT PRIMARY KEY, adresse_voie TEXT, extra_code_postal TEXT, code_commune_insee TEXT
        )`
     )
     db.run(
-      `INSERT INTO patrimoine (id_lot, adresse, code_postal, code_insee) VALUES
+      `INSERT INTO patrimoine (id_lot, adresse_voie, extra_code_postal, code_commune_insee) VALUES
          ('LOT-1', '20, rue des Pyramides', '21000', '21231')`
     )
     db.run(
       `CREATE TABLE communes (
-         code_insee TEXT PRIMARY KEY, nom_commune TEXT
+         code_commune_insee TEXT PRIMARY KEY, nom_commune TEXT
        )`
     )
     db.run(
-      `INSERT INTO communes (code_insee, nom_commune) VALUES
+      `INSERT INTO communes (code_commune_insee, nom_commune) VALUES
          ('21231', 'Dijon')`
+    )
+    db.run(
+      `CREATE TABLE baux (
+         id_bail TEXT PRIMARY KEY, emails_titulaires TEXT, telephones_titulaires TEXT
+       )`
+    )
+    db.run(
+      `INSERT INTO baux (id_bail, emails_titulaires, telephones_titulaires) VALUES
+         ('LOC-A', 'alice@example.fr\ncotit@example.fr', '+33611111111\n+33622222222')`
     )
     db.close()
 
@@ -333,12 +351,16 @@ describe('list_tickets', () => {
     expect(lot1).toMatchObject({
       pierre_adresse: '20, rue des Pyramides',
       pierre_code_postal: '21000',
-      pierre_ville: 'Dijon'
+      pierre_ville: 'Dijon',
+      pierre_email: 'alice@example.fr',
+      pierre_telephone: '+33611111111'
     })
     expect(missing).toMatchObject({
       pierre_adresse: '',
       pierre_code_postal: '',
-      pierre_ville: ''
+      pierre_ville: '',
+      pierre_email: '',
+      pierre_telephone: ''
     })
     expect(result.meta.columns.map((column) => column.name)).not.toContain('pierre_adresse')
     expect(result.data).toHaveLength(4)
@@ -365,7 +387,7 @@ describe('list_tickets', () => {
 
   it('throws when core column is missing from schema', () => {
     const db = new Database(DATASTORE_SQLITE)
-    db.run('CREATE TABLE reclamations (id_reclamation TEXT, motif TEXT)')
+    db.run('CREATE TABLE reclamations (motif TEXT)')
     db.close()
 
     expect(() => list_tickets({ ...TicketsPaginationQuery.parse({}), filters: {} })).toThrow(
@@ -394,7 +416,7 @@ describe('get_ticket_column_facets', () => {
   it('returns filterable true at exactly 99 distinct values', async () => {
     const rows = Array.from({ length: 99 }, (_, i) => ({
       id_reclamation: `REQ-${i + 1}`,
-      id_locataire: 'LOC-A',
+      id_bail: 'LOC-A',
       id_lot: 'LOT-1',
       motif: `motif-${i + 1}`
     }))
@@ -408,7 +430,7 @@ describe('get_ticket_column_facets', () => {
   it('returns filterable false and empty values without q when distinct count exceeds 99', async () => {
     const rows = Array.from({ length: 100 }, (_, i) => ({
       id_reclamation: `REQ-${i + 1}`,
-      id_locataire: 'LOC-A',
+      id_bail: 'LOC-A',
       id_lot: 'LOT-1',
       motif: `motif-${i + 1}`
     }))
@@ -422,7 +444,7 @@ describe('get_ticket_column_facets', () => {
   it('returns search results with q when distinct count exceeds 99', async () => {
     const rows = Array.from({ length: 100 }, (_, i) => ({
       id_reclamation: `REQ-${i + 1}`,
-      id_locataire: 'LOC-A',
+      id_bail: 'LOC-A',
       id_lot: 'LOT-1',
       motif: i === 50 ? 'fuite-special' : `motif-${i + 1}`
     }))

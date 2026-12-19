@@ -21,7 +21,6 @@ import {
   get_bulk_operation,
   update_bulk_operation
 } from '../../../../utils/bulk/store'
-import { create_outbound } from '../../../../utils/communications/storage'
 import { insert_contact_if_absent } from '../../../../utils/contacts'
 import { update_status } from '../../../../utils/delivery-status'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
@@ -76,27 +75,31 @@ const operation = (reportsToKeep = 10) =>
 const seed = (withRows: boolean): void => {
   const db = new Database(DB_PATH)
   db.run(`
-    CREATE TABLE comptes (
-      id_locataire TEXT,
+    CREATE TABLE ecritures_locataires (
+      id_bail TEXT,
       id_client TEXT,
-      montant_en_euros REAL,
-      date_exigibilite TEXT,
-      date_extraction TEXT
+      variation_dette_ttc_en_euros REAL,
+      exigible_le TEXT
     )
   `)
   db.run(`
     CREATE TABLE baux (
-      id_locataire TEXT,
+      id_bail TEXT,
       id_client TEXT,
-      email_locataire TEXT,
-      telephone_locataire TEXT
+      emails_titulaires TEXT,
+      telephones_titulaires TEXT
     )
   `)
   if (withRows) {
     db.run(
-      `INSERT INTO comptes VALUES
-       ('LOC-OK', 'CLI-1', 40, '2026-01-01', '2026-01-31'),
-       ('LOC-NONE', 'CLI-2', 30, '2026-01-01', '2026-01-31')`
+      `INSERT INTO ecritures_locataires VALUES
+       ('LOC-OK', 'CLI-1', 40, '2026-01-01'),
+       ('LOC-NONE', 'CLI-2', 30, '2026-01-01')`
+    )
+    db.run(
+      `INSERT INTO lease_balances VALUES
+       ('LOC-OK', 4000),
+       ('LOC-NONE', 3000)`
     )
     db.run(
       `INSERT INTO baux VALUES
@@ -161,11 +164,11 @@ describe('bulk reports', () => {
          id, bulk_operation_id, execution_id, item_id, source, mode,
          report_status, outcome, completed_at, run_at, payload
        )
-       SELECT 'item-' || n, ?, ?, 'LOC-' || n, 'comptes',
+       SELECT 'item-' || n, ?, ?, 'LOC-' || n, 'ecritures_locataires',
               'apply_without_send', 'ok',
               json_object('code', 'applied', 'activity_id', n, 'created', json('true')),
               '2026-08-28T12:00:00Z', NULL,
-              '{"kind":"fallback","row":{"id_locataire":"LOC","id_client":null,"nom":null,"email":null,"telephone":null,"adresse":null,"gestionnaire":null,"gestionnaire_email":null,"values":{},"status":"eligible","route":null,"skipped_steps":[]},"stage":"attempt","step_index":0}'
+              '{"kind":"fallback","row":{"id_bail":"LOC","id_client":null,"nom":null,"email":null,"telephone":null,"adresse":null,"gestionnaire":null,"values":{},"status":"eligible","route":null,"skipped_steps":[]},"stage":"attempt","step_index":0}'
        FROM ids`,
       [bulk.id, result.executionId]
     )
@@ -261,21 +264,6 @@ describe('bulk reports', () => {
       statut: 'sent',
       occurred_at: new Date(Date.now() + 60_000).toISOString()
     })
-    const second = create_outbound({
-      actor: 'alice@example.org',
-      contexte: 'repayment',
-      ref: 'LOC-NONE',
-      type: 'email',
-      destinataire: 'none@example.org',
-      contenu: JSON.stringify({
-        version: 1,
-        sender: 'user:alice@example.org',
-        body: 'queued'
-      }),
-      bulk_id: bulk.id,
-      execution_id: result.executionId,
-      idempotency_key: `bulk:${result.executionId}:manual-queued`
-    })
 
     delete_bulk_operation(bulk.id)
 
@@ -284,36 +272,26 @@ describe('bulk reports', () => {
     expect(db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM bulk_jobs').get()?.n).toBe(0)
     expect(
       db
-        .query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM activites WHERE type = 'bulk.ran'`)
+        .query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM activites WHERE type = 'campagne'`)
         .get()?.n
     ).toBe(1)
-    const queuedRows = db
-      .query<{ type: string; contenu: string }, [string]>(
-        'SELECT type, contenu FROM activites WHERE thread_id = ? ORDER BY revision'
+    const queuedRow = db
+      .query<{ type: string; statut: string; details: string }, [number]>(
+        'SELECT type, statut, details FROM activites WHERE id_activite = ?'
       )
-      .all(queued.threadId!)
-    const cancelledRows = db
-      .query<{ type: string; contenu: string }, [string]>(
-        'SELECT type, contenu FROM activites WHERE thread_id = ? ORDER BY revision'
-      )
-      .all(second.threadId!)
+      .get(queued.id)
     db.close()
-    expect(queuedRows.map((row) => row.type)).toEqual([
-      'communication.sent',
-      'communication.ok',
-      'communication.failed'
+    expect(queuedRow?.type).toBe('message_sortant')
+    expect(queuedRow?.statut).toBe('echoue')
+    const details = JSON.parse(queuedRow!.details) as {
+      motif_echec?: string
+      historique_statuts?: Array<{ statut: string }>
+    }
+    expect(details.motif_echec).toBe('Opération bulk supprimée')
+    expect(details.historique_statuts?.map((entry) => entry.statut)).toEqual([
+      'soumis',
+      'envoye',
+      'echoue'
     ])
-    expect(cancelledRows.map((row) => row.type)).toEqual([
-      'communication.sent',
-      'communication.failed'
-    ])
-    expect(JSON.parse(queuedRows.at(-1)!.contenu)).toEqual({
-      version: 1,
-      reason: 'bulk_operation_deleted'
-    })
-    expect(JSON.parse(cancelledRows.at(-1)!.contenu)).toEqual({
-      version: 1,
-      reason: 'bulk_operation_deleted'
-    })
   })
 })

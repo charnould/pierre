@@ -1,7 +1,7 @@
 /** Shown when a stored phase is no longer in the configuration. Not a configurable phase. */
 export const RECLASSIFY_PHASE = 'À reclasser'
 
-export function configuredPhases(phases: readonly string[]): string[] {
+function configuredPhases(phases: readonly string[]): string[] {
   const seen = new Set<string>()
   return phases.flatMap((phase) => {
     const label = phase.trim()

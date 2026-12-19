@@ -17,23 +17,28 @@ const string_at = (value: unknown, ...path: string[]): string | null => {
   return typeof current === 'string' && current.trim() ? current.trim() : null
 }
 
+type JobRow = {
+  id: string
+  bulk_operation_id: string
+  execution_id: string
+  payload: string
+}
+
 export const handle_rich_rcs_status_with_db = (
   db: Database,
   activity: Activity,
   status: DeliveryStatus,
   occurredAt: string
 ): boolean => {
-  if (!activity.bulkId || !activity.executionId || !activity.id_locataire) return false
   const item = db
-    .query<{ id: string; payload: string }, [string, string, number]>(
-      `SELECT id, payload FROM bulk_jobs
-       WHERE execution_id = ? AND item_id = ? AND current_activity_id = ?
-         AND report_status = 'in_progress'
+    .query<JobRow, [number]>(
+      `SELECT id, bulk_operation_id, execution_id, payload FROM bulk_jobs
+       WHERE activity_id = ? AND report_status = 'in_progress'
        LIMIT 1`
     )
-    .get(activity.executionId, activity.id_locataire, activity.id)
+    .get(activity.id)
   if (!item) return false
-  const context = load_bulk_run_context_with_db(db, activity.executionId, activity.bulkId)
+  const context = load_bulk_run_context_with_db(db, item.execution_id, item.bulk_operation_id)
   const payload = parseStoredPayload(JSON.parse(item.payload))
   if (
     !context ||
@@ -85,21 +90,23 @@ export const handle_rich_rcs_reply = (
   inbound: Activity,
   rawPayload: Record<string, unknown>
 ): boolean => {
-  if (!source.bulkId || !source.executionId || !source.id_locataire) return false
   const db = openDatastore()
   let advanced = false
   db.run('BEGIN IMMEDIATE')
   try {
     const item = db
-      .query<{ id: string; payload: string }, [string, string, number]>(
-        `SELECT id, payload FROM bulk_jobs
-         WHERE execution_id = ? AND item_id = ? AND current_activity_id = ?
-           AND report_status = 'in_progress'
+      .query<JobRow, [number]>(
+        `SELECT id, bulk_operation_id, execution_id, payload FROM bulk_jobs
+         WHERE activity_id = ? AND report_status = 'in_progress'
          LIMIT 1`
       )
-      .get(source.executionId, source.id_locataire, source.id)
-    const context = load_bulk_run_context_with_db(db, source.executionId, source.bulkId)
-    if (!item || !context || context.operation.definition.delivery.kind !== 'rich_rcs') {
+      .get(source.id)
+    if (!item) {
+      db.run('COMMIT')
+      return false
+    }
+    const context = load_bulk_run_context_with_db(db, item.execution_id, item.bulk_operation_id)
+    if (!context || context.operation.definition.delivery.kind !== 'rich_rcs') {
       db.run('COMMIT')
       return false
     }
@@ -131,7 +138,7 @@ export const handle_rich_rcs_reply = (
         string_at(rawPayload, 'event', 'custom', 'label') ??
         postback,
       activityId: inbound.id,
-      occurredAt: inbound.createdAt
+      occurredAt: inbound.occurredAt
     }
     const nextPayload: BulkItemPayload = {
       ...payload,
@@ -149,7 +156,7 @@ export const handle_rich_rcs_reply = (
           activityId: source.id
         },
         currentActivityId: source.id,
-        completedAt: inbound.createdAt,
+        completedAt: inbound.occurredAt,
         payload: nextPayload
       })
     } else if (target) {
@@ -160,9 +167,9 @@ export const handle_rich_rcs_reply = (
       }
       db.run(
         `UPDATE bulk_jobs
-         SET current_activity_id = NULL, run_at = ?, payload = ?, last_error = NULL
+         SET activity_id = NULL, run_at = ?, payload = ?, last_error = NULL
          WHERE id = ?`,
-        [inbound.createdAt, stringifyStoredPayload(scheduled), item.id]
+        [inbound.occurredAt, stringifyStoredPayload(scheduled), item.id]
       )
       advanced = true
     } else {

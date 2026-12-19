@@ -1,7 +1,13 @@
 import { basename } from 'node:path'
 
-import type { IntakeSubmittedFile } from '../../../shared/activity-content'
 import { INTAKE_ALLOWED_MIMES, type IntakeAllowedMime } from '../../../shared/intakes'
+
+export type IntakeSubmittedFile = {
+  champ: string
+  nom_fichier: string
+  type_mime: string
+  taille_octets: number
+}
 
 export type IntakeFileManifestEntry = {
   field: string
@@ -240,14 +246,14 @@ export function unpackAllIntakeFiles(
   return manifest.map((entry) => sliceIntakeFile(blob, dataStart, entry))
 }
 
-/** Projects binary manifest entries into the public activity-content file metadata contract. */
+/** Projects binary manifest entries into the public activity file metadata contract. */
 export function manifestToSubmittedFiles(
   manifest: readonly IntakeFileManifestEntry[]
 ): IntakeSubmittedFile[] {
   return manifest.map(({ field, filename, mimeType, sizeBytes }) => ({
-    field,
-    filename,
-    mimeType,
-    sizeBytes
+    champ: field,
+    nom_fichier: filename,
+    type_mime: mimeType,
+    taille_octets: sizeBytes
   }))
 }

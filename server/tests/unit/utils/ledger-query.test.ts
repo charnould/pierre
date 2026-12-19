@@ -1,9 +1,11 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
+import { toCsv } from '../../../../shared/csv'
 import { emptyRepaymentCaseFile } from '../../../../shared/repayment-case-file'
+import { insert_activite_row } from '../../../utils/activities/rows'
 import { create_activity, create_trusted_activity } from '../../../utils/activities/write'
-import { import_rows } from '../../../utils/knowledge/sqlite-table-import'
+import { importCoreDataSnapshot } from '../../../utils/knowledge/core-import'
 import {
   get_ledger_column_facets,
   list_ledger_balances,
@@ -15,56 +17,128 @@ import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 withTestDatastore('ledger_query', { scope: 'each' })
 
+const enc = (text: string) => new TextEncoder().encode(text)
+
+const toStringRows = (rows: Record<string, unknown>[], columns: string[]) =>
+  rows.map((row) =>
+    Object.fromEntries(
+      columns.map((col) => {
+        const val = row[col]
+        return [col, val == null ? '' : String(val)]
+      })
+    )
+  )
+
 const seed = async (
   movements: Record<string, unknown>[],
   baux: Record<string, unknown>[] = [],
-  patrimoine: Record<string, unknown>[] = []
+  patrimoine: Record<string, unknown>[] = [],
+  dateRef = '2030-01-31'
 ): Promise<void> => {
-  const db = new Database(datastorePaths().database)
-  try {
-    await import_rows(db, 'comptes', movements)
-    if (baux.length > 0) await import_rows(db, 'baux', baux)
-    if (patrimoine.length > 0) await import_rows(db, 'patrimoine', patrimoine)
-  } finally {
-    db.close()
+  const bauxCols = [
+    ...new Set([
+      'id_bail',
+      'id_client',
+      'id_lot_principal',
+      'type_titulaire',
+      'debut_bail_le',
+      ...baux.flatMap((row) => Object.keys(row))
+    ])
+  ]
+  const patCols = [
+    ...new Set([
+      'id_lot',
+      'statut_patrimonial',
+      'nature_du_lot',
+      'code_commune_insee',
+      ...patrimoine.flatMap((row) => Object.keys(row))
+    ])
+  ]
+  const ecritCols = [
+    ...new Set([
+      'id_ecriture',
+      'id_bail',
+      'exigible_le',
+      'variation_dette_ttc_en_euros',
+      ...movements.flatMap((row) => Object.keys(row))
+    ])
+  ]
+
+  const normBaux = baux.map((row, idx) => ({
+    id_bail: `BAIL-${idx + 1}`,
+    id_client: `CLI-${idx + 1}`,
+    id_lot_principal: `LOT-${idx + 1}`,
+    type_titulaire: 'personne_physique',
+    debut_bail_le: '2025-01-01',
+    ...row
+  }))
+  const normPat = patrimoine.map((row, idx) => ({
+    id_lot: `LOT-${idx + 1}`,
+    statut_patrimonial: 'en_exploitation',
+    nature_du_lot: 'logement',
+    code_commune_insee: '21231',
+    ...row
+  }))
+  const normMovements = movements.map((row, idx) => ({
+    id_ecriture: `EC-${idx + 1}`,
+    ...row
+  }))
+
+  const files: Record<string, string> = {
+    'core.patrimoine.csv': toCsv(patCols, toStringRows(normPat, patCols)),
+    'core.baux.csv': toCsv(bauxCols, toStringRows(normBaux, bauxCols)),
+    'core.communes.csv':
+      'code_commune_insee,nom_commune,code_departement,nom_departement,nom_region\n21231,Dijon,21,Côte-d’Or,Bourgogne-Franche-Comté\n',
+    'core.ecritures_locataires.csv': toCsv(ecritCols, toStringRows(normMovements, ecritCols))
   }
+  const meta = JSON.stringify({
+    version_standard: '1.0',
+    fuseau_horaire_iana: 'Europe/Paris',
+    extractions: Object.fromEntries(Object.keys(files).map((name) => [name, `${dateRef}T06:00:00`]))
+  })
+
+  await importCoreDataSnapshot({
+    delivered: Object.entries(files).map(([name, text]) => ({ name, bytes: enc(text) })),
+    expectedCoreFilenames: new Set(Object.keys(files)),
+    manifestBytes: enc(meta),
+    validProfileIds: new Set(['default']),
+    autoBuild: false
+  })
 }
 
 const movement = (
-  idLocataire: string,
+  idBail: string,
   amount: unknown,
   date: string,
   extra: Record<string, unknown> = {}
 ) => ({
-  id_client: `CLIENT-${idLocataire}`,
-  id_locataire: idLocataire,
-  montant_en_euros: amount,
-  date_exigibilite: date,
-  date_extraction: '2030-01-31',
+  id_bail: idBail,
+  variation_dette_ttc_en_euros: amount,
+  exigible_le: date,
   ...extra
 })
 
 describe('ledger SQL queries', () => {
-  it('aggregates positive balances by dossier and uses the latest movement', async () => {
+  it('aggregates positive balances in lease_balances and enriches from baux/patrimoine/communes', async () => {
     await seed(
       [
-        movement('LOC-1', 500, '2030-01-01', { id_lot: 'LOT-1', categorie: 'loyer' }),
-        movement('LOC-1', -100, '2030-01-12', { id_lot: 'LOT-1', categorie: 'paiement' }),
-        movement('LOC-2', 100, '2030-01-01'),
-        movement('LOC-2', -100, '2030-01-02')
+        movement('BAIL-1', 500, '2030-01-01', { categorie_ecriture: 'loyer_principal' }),
+        movement('BAIL-1', -100, '2030-01-12', { categorie_ecriture: 'encaissement_locataire' }),
+        movement('BAIL-2', 100, '2030-01-01'),
+        movement('BAIL-2', -100, '2030-01-02')
       ],
       [
         {
-          id_client: 'CLIENT-LOC-1',
-          id_locataire: 'LOC-1',
-          id_lot: 'LOT-1',
-          debut_bail: '2029-01-01'
+          id_client: 'CLIENT-BAIL-1',
+          id_bail: 'BAIL-1',
+          id_lot_principal: 'LOT-1',
+          debut_bail_le: '2029-01-01'
         }
       ],
       [
         {
           id_lot: 'LOT-1',
-          id_locataire: 'LOC-1',
+          id_bail_occupant: 'BAIL-1',
           loyer_mensuel_hors_charges_en_euros: 650,
           charges_mensuelles_en_euros: 150
         }
@@ -78,89 +152,104 @@ describe('ledger SQL queries', () => {
 
     expect(result.data).toEqual([
       expect.objectContaining({
-        id_locataire: 'LOC-1',
+        id_bail: 'BAIL-1',
+        id_client: 'CLIENT-BAIL-1',
         solde_locataire: 400,
-        categorie: 'paiement',
         statut: 'client',
         ratio_dette_loyer: 0.5,
-        debut_bail: '2029-01-01'
+        debut_bail_le: '2029-01-01',
+        nom_commune: 'Dijon'
       })
     ])
-    expect(result.meta).toMatchObject({ total: 1, snapshotDate: '2030-01-31' })
+    expect(result.meta).toMatchObject({ total: 1 })
+    expect(result.meta).not.toHaveProperty('snapshotDate')
   })
 
-  it('aggregates French money exactly to cents and ignores invalid values', async () => {
+  it('aggregates canonical decimal money exactly to cents', async () => {
     await seed([
-      movement('LOC-1', '199,09', '2030-01-01'),
-      movement('LOC-1', '1\u202f000,91', '2030-01-02'),
-      movement('LOC-1', 'invalid', '2030-01-03'),
-      movement('LOC-1', '1,2,3', '2030-01-04')
+      movement('BAIL-1', 199.09, '2030-01-01'),
+      movement('BAIL-1', 1000.91, '2030-01-02')
     ])
 
     const result = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} })
     expect(result.data[0]?.['solde_locataire']).toBe(1_200)
   })
 
-  it('computes solde exigible by excluding movements with date_exigibilite after date_extraction', async () => {
-    await seed([
-      movement('LOC-1', 500, '2030-01-01', { date_extraction: '2030-01-31' }),
-      movement('LOC-1', 700, '2030-02-05', { date_extraction: '2030-01-31' }),
-      movement('LOC-2', 400, '2030-02-05', { date_extraction: '2030-01-31' })
-    ])
+  it('computes solde exigible by excluding movements with exigible_le after core.meta.json date_ref', async () => {
+    await seed(
+      [
+        movement('BAIL-1', 500, '2030-01-01'),
+        movement('BAIL-1', 700, '2030-02-05'),
+        movement('BAIL-2', 400, '2030-02-05')
+      ],
+      [],
+      [],
+      '2030-01-31'
+    )
 
     const result = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} })
     expect(result.data).toEqual([
       expect.objectContaining({
-        id_locataire: 'LOC-1',
+        id_bail: 'BAIL-1',
         solde_locataire: 500
       })
     ])
   })
 
-  it('uses chronological ISO/French date keys for latest movement and timeline order', async () => {
-    await seed([
-      movement('LOC-1', 10, '15/01/2030', { categorie: 'french', date_extraction: '2030-02-28' }),
-      movement('LOC-1', 20, '2030-02-01', { categorie: 'iso', date_extraction: '2030-02-28' }),
-      movement('LOC-1', 30, 'not-a-date', { categorie: 'invalid', date_extraction: '2030-02-28' })
-    ])
-
-    const balance = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} })
-    expect(balance.data[0]?.['categorie']).toBe('iso')
-    expect(list_ledger_movements('LOC-1').data.map((row) => row['categorie'])).toEqual([
-      'iso',
-      'french',
-      'invalid'
-    ])
-  })
-
-  it('marks former occupants as ex-client using patrimoine.id_locataire and computes rent CC ratio', async () => {
+  it('orders movements chronologically via ISO exigible_le and exposes variation_dette_ttc_en_euros', async () => {
     await seed(
       [
-        movement('LOC-OLD', 400, '2030-01-01', { id_lot: 'LOT-1', categorie: 'loyer' }),
-        movement('LOC-OTHER', 200, '2030-01-01', { id_lot: 'LOT-2', categorie: 'frais' })
+        movement('BAIL-1', 10, '2030-01-15', { categorie_ecriture: 'loyer_principal' }),
+        movement('BAIL-1', 20, '2030-02-01', { categorie_ecriture: 'provisions_charges' }),
+        {
+          id_bail: 'BAIL-1',
+          variation_dette_ttc_en_euros: 30,
+          exigible_le: null,
+          categorie_ecriture: 'frais'
+        }
+      ],
+      [],
+      [],
+      '2030-02-28'
+    )
+
+    const movements = list_ledger_movements('BAIL-1').data
+    expect(movements.map((row) => row['categorie_ecriture'])).toEqual([
+      'provisions_charges',
+      'loyer_principal',
+      'frais'
+    ])
+    expect(movements.map((row) => row['variation_dette_ttc_en_euros'])).toEqual([20, 10, 30])
+  })
+
+  it('marks former occupants as ex-client using patrimoine.id_bail_occupant and computes rent CC ratio', async () => {
+    await seed(
+      [
+        movement('BAIL-OLD', 400, '2030-01-01', { categorie_ecriture: 'loyer_principal' }),
+        movement('BAIL-OTHER', 200, '2030-01-01', { categorie_ecriture: 'frais' })
       ],
       [
         {
           id_client: 'CLIENT-OLD',
-          id_locataire: 'LOC-OLD',
-          id_lot: 'LOT-1',
-          debut_bail: '01/01/2021',
-          fin_bail: '31/12/2024'
+          id_bail: 'BAIL-OLD',
+          id_lot_principal: 'LOT-1',
+          debut_bail_le: '2021-01-01',
+          fin_juridique_bail_le: '2024-12-31'
         },
         {
           id_client: 'CLIENT-NEW',
-          id_locataire: 'LOC-NEW',
-          id_lot: 'LOT-1',
-          debut_bail: '01/01/2025',
-          fin_bail: null
+          id_bail: 'BAIL-NEW',
+          id_lot_principal: 'LOT-1',
+          debut_bail_le: '2025-01-01',
+          fin_juridique_bail_le: null
         }
       ],
       [
         {
           id_lot: 'LOT-1',
-          id_locataire: 'LOC-NEW',
-          loyer_mensuel_hors_charges_en_euros: '800,00',
-          charges_mensuelles_en_euros: '200,00'
+          id_bail_occupant: 'BAIL-NEW',
+          loyer_mensuel_hors_charges_en_euros: 800,
+          charges_mensuelles_en_euros: 200
         }
       ]
     )
@@ -173,12 +262,12 @@ describe('ledger SQL queries', () => {
     expect(firstPage.data).toHaveLength(1)
     expect(firstPage.meta.total).toBe(2)
     expect(full.data).toHaveLength(2)
-    expect(full.data.find((row) => row['id_locataire'] === 'LOC-OLD')).toEqual(
+    expect(full.data.find((row) => row['id_bail'] === 'BAIL-OLD')).toEqual(
       expect.objectContaining({
         statut: 'ex-client',
         ratio_dette_loyer: 0.4,
-        debut_bail: '01/01/2021',
-        fin_bail: '31/12/2024'
+        debut_bail_le: '2021-01-01',
+        fin_juridique_bail_le: '2024-12-31'
       })
     )
     expect(get_ledger_column_facets({ column: 'statut' })).toMatchObject({
@@ -187,69 +276,61 @@ describe('ledger SQL queries', () => {
     })
   })
 
-  it('uses id_locataire as a stable tie-break on every ledger sort', async () => {
+  it('uses id_bail as a stable tie-break on every ledger sort', async () => {
     await seed([
-      movement('LOC-C', 100, '2030-01-01'),
-      movement('LOC-A', 100, '2030-01-01'),
-      movement('LOC-B', 100, '2030-01-01')
+      movement('BAIL-C', 100, '2030-01-01'),
+      movement('BAIL-A', 100, '2030-01-01'),
+      movement('BAIL-B', 100, '2030-01-01')
     ])
 
     const page = (offset: number) =>
       list_ledger_balances({
         ...LedgerPaginationQuery.parse({ limit: 1, offset, sort: '-solde_locataire' }),
         filters: {}
-      }).data[0]?.['id_locataire']
-    expect([page(0), page(1), page(2)]).toEqual(['LOC-A', 'LOC-B', 'LOC-C'])
+      }).data[0]?.['id_bail']
+    expect([page(0), page(1), page(2)]).toEqual(['BAIL-A', 'BAIL-B', 'BAIL-C'])
   })
 
-  it('keeps sibling tenant dossiers isolated', async () => {
-    await seed([
-      movement('LOC-A', 120, '2030-01-01', { id_client: 'CLIENT-1' }),
-      movement('LOC-B', 240, '2030-01-02', { id_client: 'CLIENT-1' })
-    ])
+  it('keeps sibling lease dossiers isolated', async () => {
+    await seed([movement('BAIL-A', 120, '2030-01-01'), movement('BAIL-B', 240, '2030-01-02')])
 
-    const movements = list_ledger_movements('LOC-A')
+    const movements = list_ledger_movements('BAIL-A')
     expect(movements.data).toHaveLength(1)
-    expect(movements.data[0]?.['id_locataire']).toBe('LOC-A')
+    expect(movements.data[0]?.['id_bail']).toBe('BAIL-A')
   })
 
   it('overlays repayment phase, assignment and last completed action', async () => {
-    await seed([movement('LOC-1', 300, '2030-01-01')])
-    create_trusted_activity('agent@example.org', {
-      contexte: 'repayment',
-      ref: 'LOC-1',
-      type: 'case.group_changed',
-      contenu: JSON.stringify({ version: 1, before: null, after: 'amiable' }),
-      auteur: 'system:repayment'
+    await seed([movement('BAIL-1', 300, '2030-01-01')])
+    create_trusted_activity({
+      module: 'impayes',
+      targetRef: 'BAIL-1',
+      type: 'changement',
+      field: 'etape',
+      after: 'amiable',
+      author: 'systeme'
     })
-    create_trusted_activity('agent@example.org', {
-      contexte: 'repayment',
-      ref: 'LOC-1',
-      type: 'case.assignee_changed',
-      contenu: JSON.stringify({
-        version: 1,
-        before: null,
-        after: { id: 'user:agent@example.org', label: 'agent@example.org' }
-      }),
-      auteur: 'system:repayment'
+    create_trusted_activity({
+      module: 'impayes',
+      targetRef: 'BAIL-1',
+      type: 'changement',
+      field: 'referents',
+      after: ['@alice'],
+      author: 'systeme'
     })
-    create_trusted_activity('agent@example.org', {
-      contexte: 'repayment',
-      ref: 'LOC-1',
-      type: 'task.completed',
-      contenu: JSON.stringify({
-        version: 1,
-        task: { title: 'Relancer', state: 'completed' }
-      }),
-      auteur: 'system:repayment'
+    create_activity('alice@example.org', {
+      module: 'impayes',
+      targetRef: 'BAIL-1',
+      type: 'tache',
+      status: 'termine',
+      subject: 'Relancer'
     })
-
-    create_trusted_activity('agent@example.org', {
-      contexte: 'repayment',
-      ref: 'LOC-1',
-      type: 'case.tags_changed',
-      contenu: JSON.stringify({ version: 1, before: [], after: ['Décès', '+65 ans'] }),
-      auteur: 'system:repayment'
+    create_trusted_activity({
+      module: 'impayes',
+      targetRef: 'BAIL-1',
+      type: 'changement',
+      field: 'etiquettes',
+      after: ['Décès', '+65 ans'],
+      author: 'systeme'
     })
 
     expect(
@@ -257,42 +338,36 @@ describe('ledger SQL queries', () => {
     ).toEqual(
       expect.objectContaining({
         bucket: 'amiable',
-        gestionnaire: 'agent@example.org',
+        gestionnaire: '@alice',
         derniere_action_realisee: 'Relancer',
         repayment_tags: ['Décès', '+65 ans']
       })
     )
   })
 
-  it('ignores ticket activities carrying the same id_locataire', async () => {
-    await seed([movement('LOC-1', 300, '2030-01-01')])
+  it('ignores ticket activities carrying the same id_bail', async () => {
+    await seed([movement('BAIL-1', 300, '2030-01-01')])
     const db = new Database(datastorePaths().database)
-    db.run(
-      `INSERT INTO activites (
-         date_creation, rattachement, auteur, id_locataire, type, mentions, contenu
-       ) VALUES (?, ?, ?, ?, ?, '[]', ?)`,
-      [
-        '2030-02-01',
-        'repayment:LOC-1',
-        'system:repayment',
-        'LOC-1',
-        'case.group_changed',
-        JSON.stringify({ version: 1, before: null, after: 'amiable' })
-      ]
-    )
-    db.run(
-      `INSERT INTO activites (
-         date_creation, rattachement, auteur, id_locataire, type, mentions, contenu
-       ) VALUES (?, ?, ?, ?, ?, '[]', ?)`,
-      [
-        '2030-03-01',
-        'tickets:TICKET-1',
-        'system:test',
-        'LOC-1',
-        'case.group_changed',
-        JSON.stringify({ version: 1, before: 'amiable', after: 'contentieux' })
-      ]
-    )
+    insert_activite_row(db, {
+      date_heure: '2030-02-01T00:00:00Z',
+      module: 'impayes',
+      id_dossier: 'BAIL-1',
+      auteur: 'systeme',
+      facets: { id_client: null, id_bail: 'BAIL-1', id_lot: null, id_reclamation: null },
+      type: 'changement',
+      objet: 'etape',
+      details: { avant: null, apres: 'amiable' }
+    })
+    insert_activite_row(db, {
+      date_heure: '2030-03-01T00:00:00Z',
+      module: 'reclamations',
+      id_dossier: 'TICKET-1',
+      auteur: 'systeme',
+      facets: { id_client: null, id_bail: 'BAIL-1', id_lot: null, id_reclamation: 'TICKET-1' },
+      type: 'changement',
+      objet: 'etape',
+      details: { avant: 'amiable', apres: 'contentieux' }
+    })
     db.close()
 
     expect(
@@ -300,61 +375,58 @@ describe('ledger SQL queries', () => {
     ).toBe('amiable')
   })
 
-  it('lists a repayment dossier when comptes is absent', () => {
+  it('lists a repayment dossier when ecritures_locataires is absent', () => {
     const forms = emptyRepaymentCaseFile()
     forms.donnees_communes.identification.id_client = 'CLI-9'
-    forms.donnees_communes.identification.id_locataire = 'LOC-9'
+    forms.donnees_communes.identification.id_bail = 'BAIL-9'
     forms.donnees_communes.compte_locataire.solde_compte_en_euros = 300
     forms.donnees_communes.budget.charges_mensuelles[0]!.montant_en_euros = 100
-    forms.donnees_communes.bail.debut_bail = '2024-01-01'
+    forms.donnees_communes.bail.debut_bail_le = '2024-01-01'
     forms.donnees_communes.foyer.adultes[0]!.prenom = 'Ada'
     forms.donnees_communes.foyer.adultes[0]!.nom = 'Lovelace'
-    create_activity('agent@example.org', {
-      contexte: 'repayment',
-      ref: 'LOC-9',
-      type: 'repayment_plan.created',
-      contenu: JSON.stringify(forms),
-      chronologie: []
+    create_activity('alice@example.org', {
+      module: 'impayes',
+      targetRef: 'BAIL-9',
+      type: 'dossier_impayes',
+      caseFile: forms
     })
-    create_trusted_activity('agent@example.org', {
-      contexte: 'repayment',
-      ref: 'LOC-9',
-      type: 'case.group_changed',
-      contenu: JSON.stringify({ version: 1, before: null, after: 'amiable' }),
-      auteur: 'system:repayment'
+    create_trusted_activity({
+      module: 'impayes',
+      targetRef: 'BAIL-9',
+      type: 'changement',
+      field: 'etape',
+      after: 'amiable',
+      author: 'systeme'
     })
-    create_trusted_activity('agent@example.org', {
-      contexte: 'repayment',
-      ref: 'LOC-9',
-      type: 'case.assignee_changed',
-      contenu: JSON.stringify({
-        version: 1,
-        before: null,
-        after: { id: 'user:agent@example.org', label: 'agent@example.org' }
-      }),
-      auteur: 'system:repayment'
+    create_trusted_activity({
+      module: 'impayes',
+      targetRef: 'BAIL-9',
+      type: 'changement',
+      field: 'referents',
+      after: ['@alice'],
+      author: 'systeme'
     })
-    create_trusted_activity('agent@example.org', {
-      contexte: 'repayment',
-      ref: 'LOC-9',
-      type: 'case.tags_changed',
-      contenu: JSON.stringify({ version: 1, before: [], after: ['Décès', '+65 ans'] }),
-      auteur: 'system:repayment'
+    create_trusted_activity({
+      module: 'impayes',
+      targetRef: 'BAIL-9',
+      type: 'changement',
+      field: 'etiquettes',
+      after: ['Décès', '+65 ans'],
+      author: 'systeme'
     })
 
     const result = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} })
     expect(result.data).toEqual([
       expect.objectContaining({
-        id_locataire: 'LOC-9',
+        id_bail: 'BAIL-9',
         id_client: 'CLI-9',
         solde_locataire: 300,
         ratio_dette_loyer: 3,
-        debut_bail: '2024-01-01',
-        prenom: 'Ada',
-        nom: 'Lovelace',
+        debut_bail_le: '2024-01-01',
+        noms_titulaires: 'Lovelace Ada',
         statut: 'client',
         bucket: 'amiable',
-        gestionnaire: 'agent@example.org',
+        gestionnaire: '@alice',
         repayment_tags: ['Décès', '+65 ans']
       })
     ])
@@ -363,56 +435,60 @@ describe('ledger SQL queries', () => {
   })
 
   it('adds a repayment dossier that is absent from the ledger and does not duplicate one', async () => {
-    await seed([movement('LOC-1', 400, '2030-01-01', { id_client: 'CLI-1' })])
+    await seed(
+      [movement('BAIL-1', 400, '2030-01-01')],
+      [{ id_client: 'CLI-1', id_bail: 'BAIL-1', id_lot_principal: 'LOT-1' }]
+    )
     const accounted = emptyRepaymentCaseFile()
     accounted.donnees_communes.identification.id_client = 'CLI-1'
-    accounted.donnees_communes.identification.id_locataire = 'LOC-1'
+    accounted.donnees_communes.identification.id_bail = 'BAIL-1'
     accounted.donnees_communes.compte_locataire.solde_compte_en_euros = 1
-    create_activity('agent@example.org', {
-      contexte: 'repayment',
-      ref: 'LOC-1',
-      type: 'repayment_plan.created',
-      contenu: JSON.stringify(accounted),
-      chronologie: []
+    create_activity('alice@example.org', {
+      module: 'impayes',
+      targetRef: 'BAIL-1',
+      type: 'dossier_impayes',
+      caseFile: accounted
     })
     const manual = emptyRepaymentCaseFile()
     manual.donnees_communes.identification.id_client = 'CLI-2'
-    manual.donnees_communes.identification.id_locataire = 'LOC-2'
+    manual.donnees_communes.identification.id_bail = 'BAIL-2'
     manual.donnees_communes.compte_locataire.solde_compte_en_euros = 50
-    create_activity('agent@example.org', {
-      contexte: 'repayment',
-      ref: 'LOC-2',
-      type: 'repayment_plan.created',
-      contenu: JSON.stringify(manual),
-      chronologie: []
+    create_activity('alice@example.org', {
+      module: 'impayes',
+      targetRef: 'BAIL-2',
+      type: 'dossier_impayes',
+      caseFile: manual
     })
 
     const rows = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} }).data
-    expect(rows.map((row) => row['id_locataire']).sort()).toEqual(['LOC-1', 'LOC-2'])
-    expect(rows.find((row) => row['id_locataire'] === 'LOC-1')).toEqual(
+    expect(rows.map((row) => row['id_bail']).sort()).toEqual(['BAIL-1', 'BAIL-2'])
+    expect(rows.find((row) => row['id_bail'] === 'BAIL-1')).toEqual(
       expect.objectContaining({ solde_locataire: 400, id_client: 'CLI-1' })
     )
-    expect(rows.find((row) => row['id_locataire'] === 'LOC-2')).toEqual(
+    expect(rows.find((row) => row['id_bail'] === 'BAIL-2')).toEqual(
       expect.objectContaining({ solde_locataire: 50, id_client: 'CLI-2', statut: 'client' })
     )
   })
 
-  it('filters, sorts and facets only declared output columns', async () => {
-    await seed([
-      movement('LOC-A', 100, '2030-01-01', { categorie: 'loyer' }),
-      movement('LOC-B', 200, '2030-01-02', { categorie: 'frais' })
-    ])
+  it('filters, sorts and facets only declared output columns from baux/patrimoine', async () => {
+    await seed(
+      [movement('BAIL-A', 100, '2030-01-01'), movement('BAIL-B', 200, '2030-01-02')],
+      [
+        { id_client: 'CLI-A', id_bail: 'BAIL-A', extra_agence: 'Nord' },
+        { id_client: 'CLI-B', id_bail: 'BAIL-B', extra_agence: 'Sud' }
+      ]
+    )
 
     const result = list_ledger_balances({
       ...LedgerPaginationQuery.parse({ sort: 'solde_locataire' }),
-      filters: { categorie: ['loyer'] }
+      filters: { extra_agence: ['Nord'] }
     })
-    expect(result.data.map((row) => row['id_locataire'])).toEqual(['LOC-A'])
-    expect(get_ledger_column_facets({ column: 'categorie' }).values).toEqual(['frais', 'loyer'])
+    expect(result.data.map((row) => row['id_bail'])).toEqual(['BAIL-A'])
+    expect(get_ledger_column_facets({ column: 'extra_agence' }).values).toEqual(['Nord', 'Sud'])
     expect(() =>
       list_ledger_balances({
         ...LedgerPaginationQuery.parse({}),
-        filters: { 'categorie" OR 1=1 --': ['loyer'] }
+        filters: { 'extra_agence" OR 1=1 --': ['nord'] }
       })
     ).toThrow(LedgerQueryError)
   })

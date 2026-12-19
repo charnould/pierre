@@ -151,6 +151,81 @@ const applied_version = (db: Database, migrations: readonly DatastoreMigration[]
   return current
 }
 
+const OBSOLETE_TABLES = [
+  'activities',
+  'cases',
+  'suivi_dossiers',
+  'activity_mentions',
+  'activity_user_states',
+  'communication_deliveries',
+  'setup',
+  'telemetry',
+  'comptes',
+  'travaux'
+] as const
+
+const REQUIRED_TABLES = ['activites', 'lease_balances', 'settings', 'telemetry_events'] as const
+
+const REQUIRED_INDEXES = [
+  'idx_users_login',
+  'idx_activites_dossier',
+  'idx_activites_changements',
+  'idx_activites_bail',
+  'idx_activites_lot',
+  'idx_activites_ouvertes',
+  'idx_activites_dossier_impayes_actif',
+  'idx_activites_fournisseur',
+  'idx_activites_idempotence'
+] as const
+
+const has_column = (db: Database, table: string, column: string): boolean =>
+  db
+    .query<{ name: string }, []>(`PRAGMA table_info("${table}")`)
+    .all()
+    .some((row) => row.name === column)
+
+const assert_no_obsolete_tables = (db: Database): void => {
+  const tables = new Set(
+    db
+      .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+      .all()
+      .map((row) => row.name)
+  )
+  const obsolete = OBSOLETE_TABLES.filter((name) => tables.has(name))
+  if (obsolete.length > 0) {
+    throw new Error('Datastore schema is outdated. Delete datastore.sqlite and restart.')
+  }
+}
+
+const assert_current_schema_baseline = (db: Database): void => {
+  const tables = new Set(
+    db
+      .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+      .all()
+      .map((row) => row.name)
+  )
+  const indexes = new Set(
+    db
+      .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'index'`)
+      .all()
+      .map((row) => row.name)
+  )
+  const missingTables = REQUIRED_TABLES.filter((name) => !tables.has(name))
+  const missingIndexes = REQUIRED_INDEXES.filter((name) => !indexes.has(name))
+  if (
+    missingTables.length > 0 ||
+    missingIndexes.length > 0 ||
+    !has_column(db, 'activites', 'id_activite') ||
+    !has_column(db, 'activites', 'module') ||
+    !has_column(db, 'activites', 'details') ||
+    !has_column(db, 'activites', 'technique') ||
+    has_column(db, 'activites', 'rattachement') ||
+    !has_column(db, 'lease_balances', 'id_bail')
+  ) {
+    throw new Error('Datastore schema is outdated. Delete datastore.sqlite and restart.')
+  }
+}
+
 export const migrate_datastore = async (
   path: string,
   migrations: readonly DatastoreMigration[] = APP_MIGRATIONS
@@ -162,8 +237,11 @@ export const migrate_datastore = async (
   const db = open_existing(path)
   try {
     const current = applied_version(db, migrations)
+    const isCurrentBaseline = migrations[0]?.sql === baselineSql
+    if (isCurrentBaseline && current > 0) assert_no_obsolete_tables(db)
     const applied = apply(db, migrations.slice(current))
     recreate_missing_tables(db, migrations)
+    if (isCurrentBaseline) assert_current_schema_baseline(db)
     return applied
   } finally {
     db.close()

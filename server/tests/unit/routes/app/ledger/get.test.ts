@@ -19,15 +19,15 @@ withTestDatastore('ledger_controller', {
   scope: 'each',
   afterInit: async (p) => {
     const db = new Database(p.database)
-    await import_rows(db, 'comptes', [
+    await import_rows(db, 'ecritures_locataires', [
       {
-        id_client: 'CLIENT-1',
-        id_locataire: 'LOC-1',
-        montant_en_euros: 150,
-        date_exigibilite: '2030-01-15',
-        date_extraction: '2030-01-31'
+        id_ecriture: 'EC-1',
+        id_bail: 'BAIL-1',
+        variation_dette_ttc_en_euros: 150,
+        exigible_le: '2030-01-15'
       }
     ])
+    db.run('INSERT INTO lease_balances (id_bail, balance_cents) VALUES (?, ?)', ['BAIL-1', 15000])
     db.close()
   }
 })
@@ -47,8 +47,8 @@ describe('GET /ledger', () => {
     expect(first.status).toBe(200)
     expect(await first.clone().json()).toEqual(await second.json())
     expect(await first.json()).toMatchObject({
-      data: [{ id_locataire: 'LOC-1', solde_locataire: 150 }],
-      meta: { total: 1, limit: 1, offset: 0, snapshotDate: '2030-01-31' }
+      data: [{ id_bail: 'BAIL-1', solde_locataire: 150 }],
+      meta: { total: 1, limit: 1, offset: 0 }
     })
   })
 

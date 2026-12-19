@@ -20,6 +20,7 @@ import { datastore } from './routes/datastore'
 import { intakes } from './routes/intakes'
 import { knowledge } from './routes/knowledge'
 import { ledger } from './routes/ledger'
+import { otto } from './routes/otto'
 import { publicRoutes } from './routes/public'
 import { publicIntake } from './routes/public-intake'
 import { repayment } from './routes/repayment'
@@ -27,6 +28,7 @@ import { setup } from './routes/setup'
 import { getSpeech, postSpeech, speechBodyLimit } from './routes/speech'
 import { postTelemetry } from './routes/telemetry'
 import { tickets } from './routes/tickets'
+import { timeline } from './routes/timeline'
 import { webhooks } from './routes/webhooks'
 import { workflows } from './routes/workflows'
 import { getAuth } from './utils/auth'
@@ -197,12 +199,14 @@ export const createApp = () => {
   app.route('/intakes', intakes)
   app.route('/bulk', bulk)
   app.route('/tickets', tickets)
+  app.route('/timeline', timeline)
   app.route('/ledger', ledger)
   app.route('/repayment', repayment)
   app.route('/datastore', datastore)
   app.route('/setup', setup)
   app.route('/admin', admin)
   app.route('/knowledge', knowledge)
+  app.route('/otto', otto)
   app.route('/communications', communications)
   app.route('/webhooks', webhooks)
   app.route('/chat', chat)

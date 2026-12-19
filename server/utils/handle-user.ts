@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite'
 
+import { isValidUserLogin, loginFromEmail } from '../../shared/activities'
 import { type User, User as UserSchema } from './_schema'
 import { hashPassword } from './auth'
 import { openDatastore, readDatastore } from './datastore-db'
@@ -151,7 +152,25 @@ function findProfileIdByName(db: Database, name: string): string | undefined {
     ?.id
 }
 
+function loginTaken(db: Database, email: string): boolean {
+  const login = loginFromEmail(email)
+  return (
+    db
+      .query<{ found: number }, [string]>(
+        `SELECT 1 AS found FROM users
+         WHERE instr(email, '@') > 1
+           AND lower(substr(email, 1, instr(email, '@') - 1)) = ?
+         LIMIT 1`
+      )
+      .get(login) != null
+  )
+}
+
 function insertUser(db: Database, user: User & { profileId: string | null }, passwordHash: string) {
+  const login = loginFromEmail(user.email)
+  if (!isValidUserLogin(login)) {
+    throw new Error(`Invalid login derived from email: ${user.email}`)
+  }
   const id = Bun.randomUUIDv7()
   const now = new Date().toISOString()
   const columns = accessColumns(
@@ -259,14 +278,19 @@ export const getUserProfiles = async (): Promise<UserProfile[]> => {
 }
 
 type CreateUserResult =
-  { ok: true; user: AdminUser } | { ok: false; code: 'user_exists' | 'profile_not_found' }
+  | { ok: true; user: AdminUser }
+  | { ok: false; code: 'user_exists' | 'profile_not_found' | 'invalid_login' | 'login_taken' }
 
 export const createUser = async (input: UserWrite): Promise<CreateUserResult> => {
   const user = normalizeUser(input)
+  if (!isValidUserLogin(loginFromEmail(user.email))) {
+    return { ok: false, code: 'invalid_login' }
+  }
   const passwordHash = await hashPassword(input.password)
   using db = openDatastore()
   const create = db.transaction((): CreateUserResult => {
     if (getStoredUserFromDatabase(db, user.email)) return { ok: false, code: 'user_exists' }
+    if (loginTaken(db, user.email)) return { ok: false, code: 'login_taken' }
     if (input.profileId) {
       const profile = getProfileFromDatabase(db, input.profileId)
       if (!profile) return { ok: false, code: 'profile_not_found' }

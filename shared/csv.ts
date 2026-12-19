@@ -1,108 +1,346 @@
-export type CsvRecord = { fields: string[]; line: number }
+// Parseur RFC 4180 streaming strict à tranches (virgule `,`, UTF-8 sans BOM) et sérialiseur Core Data HLM.
 
-/** Incremental RFC 4180 CSV parser with configurable delimiter. */
-export class CsvRecordParser {
-  readonly #delimiter: string
-  readonly #records: CsvRecord[] = []
-  #fields: string[] = []
-  #field = ''
-  #state: 'unquoted' | 'quoted' | 'after_quote' = 'unquoted'
-  #line = 1
-  #recordLine = 1
-  #lastWasCr = false
+export type Row = Record<string, string>
 
-  constructor(delimiter = ';') {
-    this.#delimiter = delimiter
+export class CsvSyntaxError extends Error {
+  constructor(
+    readonly code: 'ERR_INVALID_UTF8' | 'ERR_CSV_SYNTAX',
+    readonly line: number,
+    message: string
+  ) {
+    super(message)
+    this.name = 'CsvSyntaxError'
+  }
+}
+
+export type ParsedCsvRecord = {
+  fields: string[]
+  line: number
+  blank: boolean
+}
+
+export type CsvStreamMeta = {
+  hasBom: boolean
+  recordCount: number
+}
+
+const STATE_START = 0
+const STATE_UNQUOTED = 1
+const STATE_QUOTED = 2
+const STATE_AFTER_QUOTE = 3
+
+const isAsyncIterable = (value: unknown): value is AsyncIterable<Uint8Array> =>
+  typeof value === 'object' && value !== null && Symbol.asyncIterator in value
+
+/** Parse un flux d’octets UTF-8 RFC 4180 ligne par ligne par tranches contiguës (sans concaténation char par char). */
+export const parseCsvStream = async (
+  source: AsyncIterable<Uint8Array> | Uint8Array | string,
+  onRecord: (record: ParsedCsvRecord) => void,
+  delimiter = ','
+): Promise<CsvStreamMeta> => {
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+  const delimCode = delimiter.charCodeAt(0)
+  let firstChunk = true
+  let hasBom = false
+  let recordCount = 0
+
+  let fields: string[] = []
+  let field = ''
+  let fieldQuoted = false
+  let line = 1
+  let recordLine = 1
+  let lastWasCr = false
+  let quotedLastWasCr = false
+  let state = STATE_START
+
+  const record: ParsedCsvRecord = { fields: [], line: 1, blank: false }
+
+  const emitRecord = () => {
+    fields.push(field)
+    record.fields = fields
+    record.line = recordLine
+    record.blank = fields.length === 1 && fields[0] === '' && !fieldQuoted
+    onRecord(record)
+    recordCount++
+    fields = []
+    field = ''
+    fieldQuoted = false
+    state = STATE_START
   }
 
-  push(chunk: string): CsvRecord[] {
-    for (const character of chunk) this.#pushCharacter(character)
-    return this.#drain()
-  }
-
-  finish(): CsvRecord[] {
-    if (this.#state === 'quoted') {
-      throw new Error(`CSV line ${this.#recordLine}: unterminated quoted field`)
-    }
-    if (this.#fields.length > 0 || this.#field !== '' || this.#state === 'after_quote') {
-      this.#emitRecord()
-    }
-    return this.#drain()
-  }
-
-  #pushCharacter(character: string): void {
-    if (this.#lastWasCr) {
-      this.#lastWasCr = false
-      if (character === '\n') return
-    }
-
-    if (this.#state === 'quoted') {
-      if (character === '"') this.#state = 'after_quote'
-      else {
-        this.#field += character
-        if (character === '\n') this.#line++
+  const pushText = (chunk: string) => {
+    const len = chunk.length
+    if (len === 0) return
+    let i = 0
+    if (firstChunk) {
+      firstChunk = false
+      if (chunk.charCodeAt(0) === 0xfeff) {
+        hasBom = true
+        i = 1
       }
+    }
+
+    // Chemin rapide SIMD (indexOf + split natifs JSC) pour les blocs LF sans guillemets.
+    if (
+      state === STATE_START &&
+      fields.length === 0 &&
+      field.length === 0 &&
+      !lastWasCr &&
+      !chunk.includes('"') &&
+      !chunk.includes('\r')
+    ) {
+      let pos = i
+      while (pos < len) {
+        const nl = chunk.indexOf('\n', pos)
+        if (nl === -1) {
+          i = pos
+          break
+        }
+        if (nl === pos) {
+          record.fields = ['']
+          record.line = line
+          record.blank = true
+        } else {
+          record.fields = chunk.slice(pos, nl).split(delimiter)
+          record.line = line
+          record.blank = false
+        }
+        onRecord(record)
+        recordCount++
+        line++
+        recordLine = line
+        pos = nl + 1
+        if (pos >= len) return
+      }
+    }
+
+    while (i < len) {
+      if (state === STATE_QUOTED) {
+        if (quotedLastWasCr) {
+          quotedLastWasCr = false
+          if (chunk.charCodeAt(i) === 10) {
+            i++
+            continue
+          }
+        }
+        const segStart = i
+        while (i < len) {
+          const ch = chunk.charCodeAt(i)
+          if (ch === 34 || ch === 10 || ch === 13) break
+          i++
+        }
+        if (i > segStart) {
+          const seg = chunk.slice(segStart, i)
+          field = field.length === 0 ? seg : field + seg
+        }
+        if (i >= len) break
+        const ch = chunk.charCodeAt(i)
+        if (ch === 34) {
+          state = STATE_AFTER_QUOTE
+          i++
+        } else if (ch === 13) {
+          field += '\n'
+          line++
+          quotedLastWasCr = true
+          i++
+        } else {
+          field += '\n'
+          line++
+          i++
+        }
+        continue
+      }
+
+      if (lastWasCr) {
+        lastWasCr = false
+        if (chunk.charCodeAt(i) === 10) {
+          i++
+          continue
+        }
+      }
+
+      if (state === STATE_AFTER_QUOTE) {
+        const ch = chunk.charCodeAt(i)
+        if (ch === 34) {
+          field += '"'
+          state = STATE_QUOTED
+          i++
+          continue
+        }
+        if (ch === delimCode) {
+          fields.push(field)
+          field = ''
+          fieldQuoted = false
+          state = STATE_START
+          i++
+          continue
+        }
+        if (ch === 10 || ch === 13) {
+          emitRecord()
+          line++
+          recordLine = line
+          if (ch === 13) lastWasCr = true
+          i++
+          continue
+        }
+        throw new CsvSyntaxError(
+          'ERR_CSV_SYNTAX',
+          line,
+          `Caractère inattendu après guillemet fermant (« ${chunk[i]} »).`
+        )
+      }
+
+      // STATE_START ou STATE_UNQUOTED
+      if (state === STATE_START) {
+        const ch = chunk.charCodeAt(i)
+        if (ch === 34) {
+          state = STATE_QUOTED
+          fieldQuoted = true
+          i++
+          continue
+        }
+        if (ch === delimCode) {
+          fields.push('')
+          i++
+          continue
+        }
+        if (ch === 10 || ch === 13) {
+          emitRecord()
+          line++
+          recordLine = line
+          if (ch === 13) lastWasCr = true
+          i++
+          continue
+        }
+      }
+
+      const segStart = i
+      while (i < len) {
+        const ch = chunk.charCodeAt(i)
+        if (ch === delimCode || ch === 10 || ch === 13 || ch === 34) break
+        i++
+      }
+      if (i > segStart) {
+        const seg = chunk.slice(segStart, i)
+        field = field.length === 0 ? seg : field + seg
+        state = STATE_UNQUOTED
+      }
+      if (i >= len) break
+
+      const ch = chunk.charCodeAt(i)
+      if (ch === delimCode) {
+        fields.push(field)
+        field = ''
+        fieldQuoted = false
+        state = STATE_START
+        i++
+      } else if (ch === 10 || ch === 13) {
+        emitRecord()
+        line++
+        recordLine = line
+        if (ch === 13) lastWasCr = true
+        i++
+      } else {
+        throw new CsvSyntaxError(
+          'ERR_CSV_SYNTAX',
+          line,
+          'Guillemet non échappé à l’intérieur d’un champ non guillemeté.'
+        )
+      }
+    }
+  }
+
+  const decodeBytes = (bytes: Uint8Array, stream: boolean): string => {
+    try {
+      return decoder.decode(bytes, { stream })
+    } catch {
+      throw new CsvSyntaxError('ERR_INVALID_UTF8', line, 'Encodage UTF-8 invalide.')
+    }
+  }
+
+  if (typeof source === 'string') {
+    pushText(source)
+  } else if (source instanceof Uint8Array) {
+    pushText(decodeBytes(source, false))
+  } else if (isAsyncIterable(source)) {
+    for await (const chunk of source) {
+      pushText(decodeBytes(chunk, true))
+    }
+    pushText(decodeBytes(new Uint8Array(), false))
+  }
+
+  if (state === STATE_QUOTED) {
+    throw new CsvSyntaxError('ERR_CSV_SYNTAX', recordLine, 'Champ guillemeté non refermé.')
+  }
+  if (fields.length > 0 || field !== '' || fieldQuoted) {
+    emitRecord()
+  }
+
+  return { hasBom, recordCount }
+}
+
+export const csvField = (value: string): string =>
+  value.includes(',') || value.includes('"') || value.includes('\n') || value.includes('\r')
+    ? `"${value.replaceAll('"', '""')}"`
+    : value
+
+/** Sérialise des lignes positionnelles en CSV RFC 4180 (virgule `,`, UTF-8 sans BOM, LF). */
+export const toCsvTuples = (
+  columns: readonly string[],
+  rows: readonly (readonly string[])[]
+): string => {
+  const colCount = columns.length
+  const lines: string[] = [columns.join(',')]
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r]!
+    if (colCount === 0) {
+      lines.push('')
+      continue
+    }
+    let line = csvField(row[0] ?? '')
+    for (let c = 1; c < colCount; c++) {
+      line += `,${csvField(row[c] ?? '')}`
+    }
+    lines.push(line)
+  }
+  return `${lines.join('\n')}\n`
+}
+
+/** Sérialise des objets ligne en CSV RFC 4180 (virgule `,`, UTF-8 sans BOM, LF). */
+export const toCsv = (columns: readonly string[], rows: readonly Row[]): string => {
+  const colCount = columns.length
+  const lines: string[] = [columns.join(',')]
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r]!
+    if (colCount === 0) {
+      lines.push('')
+      continue
+    }
+    let line = csvField(row[columns[0]!] ?? '')
+    for (let c = 1; c < colCount; c++) {
+      line += `,${csvField(row[columns[c]!] ?? '')}`
+    }
+    lines.push(line)
+  }
+  return `${lines.join('\n')}\n`
+}
+
+export const parseCsvText = async (
+  text: string
+): Promise<{ header: string[]; rows: Row[]; hasBom: boolean }> => {
+  let header: string[] | null = null
+  const rows: Row[] = []
+  const meta = await parseCsvStream(text, (record) => {
+    if (header === null) {
+      header = record.fields
       return
     }
-
-    if (this.#state === 'after_quote') {
-      if (character === '"') {
-        this.#field += '"'
-        this.#state = 'quoted'
-        return
-      }
-      if (character !== this.#delimiter && character !== '\n' && character !== '\r') {
-        throw new Error(`CSV line ${this.#line}: unexpected character after closing quote`)
-      }
-      this.#state = 'unquoted'
+    if (record.blank) return
+    const row: Row = {}
+    for (let i = 0; i < header.length; i++) {
+      row[header[i]!] = record.fields[i] ?? ''
     }
-
-    if (character === this.#delimiter) {
-      this.#fields.push(this.#field)
-      this.#field = ''
-    } else if (character === '\n' || character === '\r') {
-      this.#emitRecord()
-      this.#line++
-      if (character === '\r') this.#lastWasCr = true
-      this.#recordLine = this.#line
-    } else if (character === '"') {
-      if (this.#field !== '') {
-        throw new Error(`CSV line ${this.#line}: quote inside an unquoted field`)
-      }
-      this.#state = 'quoted'
-    } else {
-      this.#field += character
-    }
-  }
-
-  #emitRecord(): void {
-    this.#fields.push(this.#field)
-    this.#records.push({ fields: this.#fields, line: this.#recordLine })
-    this.#fields = []
-    this.#field = ''
-  }
-
-  #drain(): CsvRecord[] {
-    return this.#records.splice(0)
-  }
+    rows.push(row)
+  })
+  return { header: header ?? [], rows, hasBom: meta.hasBom }
 }
-
-export const parseCsvLine = (line: string, delimiter = ';'): string[] => {
-  const parser = new CsvRecordParser(delimiter)
-  const records = [...parser.push(line), ...parser.finish()]
-  if (records.length !== 1) throw new Error('Expected exactly one CSV record')
-  return records[0]!.fields
-}
-
-export const parseCsv = (text: string, delimiter = ';'): string[][] => {
-  const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
-  const parser = new CsvRecordParser(delimiter)
-  const rows = [...parser.push(source), ...parser.finish()]
-    .map((record) => record.fields)
-    .filter((fields) => fields.length > 1 || fields[0] !== '')
-  if (rows.length === 0) throw new Error('CSV is empty')
-  return rows
-}
-
-export const csvField = (value: string, delimiter = ';'): string =>
-  value.includes(delimiter) || /["\r\n]/u.test(value) ? `"${value.replaceAll('"', '""')}"` : value

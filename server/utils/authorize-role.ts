@@ -1,8 +1,12 @@
 import type { Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 
-import { ACTIVITY_CONTEXTS, type ActivityContext } from '../../shared/activities'
-import { businessModuleForActivityContext, type BusinessModuleId } from '../../shared/modules'
+import { ACTIVITY_MODULES, type ActivityModule } from '../../shared/activities'
+import {
+  businessModuleForActivityModule,
+  type BusinessModuleId,
+  LEASE_WRITER_MODULES
+} from '../../shared/modules'
 import type { User } from './_schema'
 import type { AuthEnv } from './authenticate-user'
 
@@ -12,9 +16,16 @@ const forbidden = (c: Context) =>
 export const userCanAccessModule = (user: User, moduleId: BusinessModuleId | null): boolean =>
   moduleId !== null && user.moduleIds.includes(moduleId)
 
-export const activityContextsForUser = (user: User): ActivityContext[] =>
-  ACTIVITY_CONTEXTS.filter((context) =>
-    userCanAccessModule(user, businessModuleForActivityContext(context))
+export const userCanWriteActivityModule = (user: User, module: ActivityModule): boolean => {
+  if (module === 'bail') {
+    return LEASE_WRITER_MODULES.some((id) => user.moduleIds.includes(id))
+  }
+  return userCanAccessModule(user, businessModuleForActivityModule(module))
+}
+
+export const activityModulesForUser = (user: User): ActivityModule[] =>
+  ACTIVITY_MODULES.filter((module) =>
+    module === 'bail' ? true : userCanAccessModule(user, businessModuleForActivityModule(module))
   )
 
 export const authorizeAdministrator = createMiddleware<AuthEnv>(async (c, next) => {

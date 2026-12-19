@@ -1,4 +1,4 @@
-import { login_from_email } from './activities/rows'
+import { loginFromEmail } from '../../shared/activities'
 import { openDatastore } from './datastore-db'
 import { parseStoredUserPreferences } from './user-preferences-stored'
 
@@ -115,7 +115,7 @@ export function list_user_identities(): UserIdentity[] {
       )
       .all()
       .map((row) => {
-        const login = login_from_email(row.email)
+        const login = loginFromEmail(row.email)
         return {
           login,
           email: row.email,

@@ -1,109 +1,90 @@
 import { describe, expect, it } from 'bun:test'
 
-import { ACTIVITY_TYPES, activityTimestamp, mentionOf } from '../../../../shared/activities'
 import {
-  activityPayload,
-  activityText,
-  parseCaseChangeContent,
-  parseContentJson
-} from '../../../../shared/activity-content'
+  ACTIVITY_DETAILS_SCHEMAS,
+  ACTIVITY_MODULES,
+  ACTIVITY_TYPES,
+  activityTimestamp,
+  actorToken,
+  isHumanActor,
+  isValidActor,
+  mentionOf
+} from '../../../../shared/activities'
 
 describe('shared/activities helpers', () => {
-  it('activityPayload exige un payload canonique version 1', () => {
-    expect(() => activityPayload('note.published', 'Bonjour')).toThrow()
+  it('valide strictement les schémas details des 10 types', () => {
+    expect(ACTIVITY_DETAILS_SCHEMAS.note.parse(null)).toBeNull()
+    expect(() => ACTIVITY_DETAILS_SCHEMAS.note.parse({ text: 'Bonjour' })).toThrow()
+    expect(
+      ACTIVITY_DETAILS_SCHEMAS.tache.parse({
+        assignes: ['@alice'],
+        resultat: 'Fait'
+      })
+    ).toEqual({ assignes: ['@alice'], resultat: 'Fait' })
+    expect(
+      ACTIVITY_DETAILS_SCHEMAS.message_sortant.parse({
+        destinataire: 'locataire',
+        action: 'Relance'
+      })
+    ).toEqual({ destinataire: 'locataire', action: 'Relance' })
+    expect(
+      ACTIVITY_DETAILS_SCHEMAS.changement.parse({
+        avant: ['décès'],
+        apres: ['+65 ans']
+      })
+    ).toEqual({ avant: ['décès'], apres: ['+65 ans'] })
     expect(() =>
-      activityPayload('note.published', JSON.stringify({ version: 2, text: 'Bonjour' }))
-    ).toThrow()
-    expect(
-      activityPayload('note.published', JSON.stringify({ version: 1, text: 'Bonjour' }))
-    ).toEqual({
-      version: 1,
-      text: 'Bonjour'
-    })
-    expect(
-      activityPayload(
-        'communication.sent',
-        JSON.stringify({ version: 1, sender: 'user:alice@example.org', body: 'Corps' })
-      )
-    ).toEqual({ version: 1, sender: 'user:alice@example.org', body: 'Corps' })
-  })
-
-  it('activityText lit uniquement les payloads canoniques', () => {
-    expect(activityText('note.published', JSON.stringify({ version: 1, text: 'Texte' }))).toBe(
-      'Texte'
-    )
-    expect(
-      activityText(
-        'task.created',
-        JSON.stringify({ version: 1, task: { title: 'Relancer', state: 'open' } })
-      )
-    ).toBe('Relancer')
-    expect(
-      activityText(
-        'communication.sent',
-        JSON.stringify({ version: 1, sender: 'user:alice@example.org', body: 'Corps' })
-      )
-    ).toBe('Corps')
-    expect(() =>
-      activityText('note.published', JSON.stringify({ version: 2, text: 'Ancien' }))
+      ACTIVITY_DETAILS_SCHEMAS.changement.parse({ before: null, after: 'amiable' })
     ).toThrow()
   })
 
-  it('parseContentJson rejette les tableaux et le JSON invalide', () => {
-    expect(() => parseContentJson('[]')).toThrow()
-    expect(() => parseContentJson('null')).toThrow()
-    expect(() => parseContentJson('{')).toThrow()
-    expect(parseContentJson('{"before":null,"after":"amiable"}')).toEqual({
-      before: null,
-      after: 'amiable'
-    })
+  it('normalise et valide les jetons acteurs sans préfixe', () => {
+    expect(actorToken('Alice.Dupont@Exemple.fr')).toBe('@alice.dupont')
+    expect(isHumanActor('@alice')).toBe(true)
+    expect(isHumanActor('@agent')).toBe(false)
+    expect(isValidActor('@alice')).toBe(true)
+    expect(isValidActor('@agent')).toBe(true)
+    expect(isValidActor('locataire')).toBe(true)
+    expect(isValidActor('erp')).toBe(true)
+    expect(isValidActor('user:alice@exemple.fr')).toBe(false)
   })
 
-  it('mentionOf retrouve le destinataire exact', () => {
+  it('mentionOf retrouve l’acteur exact', () => {
     const mentions = [
-      { destinataire: 'user:alice@exemple.fr', motif: 'mention' as const },
-      { destinataire: 'user:bob@exemple.fr', motif: 'assignation' as const }
+      { actor: '@alice', role: 'mention' as const },
+      { actor: '@bob', role: 'assignation' as const }
     ]
-    expect(mentionOf(mentions, 'user:alice@exemple.fr')).toEqual(mentions[0]!)
+    expect(mentionOf(mentions, '@alice')).toEqual(mentions[0]!)
     expect(mentionOf(mentions, 'alice@exemple.fr')).toBeNull()
-  })
-
-  it('parseCaseChangeContent conserve before/after et normalise la note', () => {
-    expect(
-      parseCaseChangeContent(
-        JSON.stringify({
-          version: 1,
-          before: ['décès'],
-          after: ['+65 ans'],
-          note: '  Suivi  '
-        })
-      )
-    ).toEqual({
-      version: 1,
-      before: ['décès'],
-      after: ['+65 ans'],
-      note: 'Suivi'
-    })
-    expect(
-      parseCaseChangeContent(JSON.stringify({ version: 2, before: null, after: [] }))
-    ).toBeNull()
   })
 
   it('activityTimestamp strippe les millisecondes et conserve UTC', () => {
     expect(activityTimestamp(new Date('2026-08-15T09:17:00.123Z'))).toBe('2026-08-15T09:17:00Z')
   })
 
-  it('expose les types d’activité', () => {
-    expect(ACTIVITY_TYPES).toContain('note.published')
-    expect(ACTIVITY_TYPES).toContain('task.created')
-    expect(ACTIVITY_TYPES).toContain('case.bucket_changed')
-    expect(ACTIVITY_TYPES).toContain('communication.sent')
-    expect(ACTIVITY_TYPES).toContain('automation.reported')
-    expect(ACTIVITY_TYPES).toContain('bulk.ran')
-    expect(ACTIVITY_TYPES).toContain('activity.unread')
-    expect(ACTIVITY_TYPES).not.toContain('note')
-    expect(ACTIVITY_TYPES).not.toContain('action')
-    expect(ACTIVITY_TYPES).not.toContain('case_bucket_change')
-    expect(ACTIVITY_TYPES).not.toContain('email')
+  it('expose les 10 types et les 9 modules canoniques en français', () => {
+    expect(ACTIVITY_TYPES).toEqual([
+      'note',
+      'tache',
+      'message_sortant',
+      'message_entrant',
+      'changement',
+      'dossier_impayes',
+      'campagne',
+      'automatisation',
+      'collecte',
+      'brouillon_ia'
+    ])
+    expect(ACTIVITY_MODULES).toEqual([
+      'impayes',
+      'reclamations',
+      'bail',
+      'relocation',
+      'assurances',
+      'campagnes',
+      'automatisations',
+      'collectes',
+      'a_qualifier'
+    ])
   })
 })

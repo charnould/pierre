@@ -1,13 +1,22 @@
 import { Database } from 'bun:sqlite'
 
 import {
-  type CoreDataContract,
+  CORE_META_FILENAME,
   coreDataContractForFilename,
   resemblesCoreDataFilename
 } from '../../../shared/core-data'
-import { isKnowledgeSourceAssigned, type WorkbookSheetConfig } from '../../../shared/knowledge'
+import {
+  isKnowledgeSourceAssigned,
+  isKnowledgeSourceConfigured,
+  normalize_knowledge_name
+} from '../../../shared/knowledge'
 import { openDatastore } from '../datastore-db'
-import type { KnowledgeSource, KnowledgeSourceDocumentInput } from './catalog-schema'
+import {
+  isReservedCoreDataTitle,
+  type KnowledgeSource,
+  type KnowledgeSourceDocumentInput
+} from './catalog-schema'
+import { type CoreCsvInput, CoreImportError, importCoreDataSnapshot } from './core-import'
 import { type ParsedTable } from './ingest-files'
 import {
   assertKnowledgeCatalogValidInDb,
@@ -16,10 +25,13 @@ import {
   updateKnowledgeSourceFileInDb
 } from './knowledge-sources'
 import {
+  detectHeaderRowFromGrid,
+  extractZipEntries,
   KnowledgeUploadError,
-  type ParsedSheet,
   parseKnowledgeUpload,
-  parseWorkbook
+  parseStoredSheetGrid,
+  type UnmergedWorkbookSheet,
+  unmergeWorkbook
 } from './parse-upload'
 import { listKnowledgeProfiles } from './profiles'
 import { dropSourceTable, sourceTableName } from './source-tables'
@@ -42,16 +54,21 @@ export type ImportedKnowledgeSource = {
 }
 
 type FileType = Exclude<KnowledgeSource['fileType'], 'intake'>
-type UploadOrigin = 'ui' | 'cli'
+type IncomingFile = { name: string; bytes: Uint8Array }
 
 type PreparedSourceWrite =
-  | { existing: KnowledgeSource; changed: false }
+  | {
+      existing: KnowledgeSource
+      changed: false
+      fileHashUpdate?: { fileHash: string; sizeBytes: number }
+    }
   | {
       existing: KnowledgeSource | null
       changed: true
       document: KnowledgeSourceDocumentInput
-      markdown: string | null
+      content: string | null
       table: ParsedTable | null
+      dropTable?: boolean
     }
 
 export const inferKnowledgeFileType = (name: string): FileType | null => {
@@ -65,6 +82,8 @@ export const inferKnowledgeFileType = (name: string): FileType | null => {
   return null
 }
 
+const isZipFilename = (name: string): boolean => name.toLowerCase().endsWith('.zip')
+
 const hashBytes = (bytes: Uint8Array): string =>
   new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
 
@@ -74,17 +93,14 @@ const writeTable = (db: Database, sourceId: string, table: ParsedTable): void =>
   dropSourceTable(db, sourceId)
   void import_rows(db, sourceTableName(sourceId), table.rows, {
     columns: table.columns,
-    transaction: false,
-    refreshPostalReference: false
+    transaction: false
   })
 }
 
-const prepareSingleUpload = async (
+const prepareSingleAnnexUpload = async (
   fileType: 'csv' | 'md' | 'docx',
   bytes: Uint8Array,
   originalName: string,
-  origin: UploadOrigin,
-  coreContract: CoreDataContract | null,
   existing: KnowledgeSource | null
 ): Promise<PreparedSourceWrite> => {
   const contentHash = hashBytes(bytes)
@@ -101,15 +117,14 @@ const prepareSingleUpload = async (
         fileType,
         sizeBytes: bytes.byteLength,
         contentHash,
-        origin,
-        title: coreContract?.table ?? existing?.title ?? stemWithoutExtension(originalName),
+        fileHash: contentHash,
+        title: existing?.title ?? stemWithoutExtension(originalName),
         sheetName: null,
         headerRow: null,
         headerHash: null,
-        profileIds: existing?.profileIds ?? [],
-        moduleIds: existing?.moduleIds ?? []
+        profileIds: existing?.profileIds ?? []
       },
-      markdown: parsed.kind === 'document' ? parsed.markdown : null,
+      content: parsed.kind === 'document' ? parsed.markdown : null,
       table: parsed.kind === 'table' ? parsed.table : null
     }
   } catch (error) {
@@ -120,26 +135,121 @@ const prepareSingleUpload = async (
   }
 }
 
+const defaultSheetTitle = (originalName: string, sheetName: string): string => {
+  const normalized = normalize_knowledge_name(sheetName)
+  if (!normalized || isReservedCoreDataTitle(normalized)) {
+    return `${stemWithoutExtension(originalName)} — ${sheetName}`
+  }
+  return sheetName
+}
+
 const prepareWorkbookSheetWrite = (
-  meta: { originalName: string; sizeBytes: number; origin: UploadOrigin },
-  sheet: ParsedSheet,
-  existing: KnowledgeSource | null,
-  sheetConfig: WorkbookSheetConfig | null
+  meta: { originalName: string; sizeBytes: number; fileHash: string },
+  sheet: UnmergedWorkbookSheet,
+  existing: KnowledgeSource | null
 ): PreparedSourceWrite => {
-  const rewriteTable =
-    !existing ||
-    existing.contentHash !== sheet.contentHash ||
-    existing.headerRow !== sheet.headerRow ||
-    existing.headerHash !== sheet.headerHash
-  const nextTitle = sheetConfig ? sheetConfig.title.trim() : (existing?.title ?? sheet.name)
-  const metadataChanged =
-    !existing ||
-    existing.originalName !== meta.originalName ||
-    existing.title !== nextTitle ||
-    existing.sheetName !== sheet.name
-  if (existing && !rewriteTable && !metadataChanged) {
+  const nextTitle = existing?.title ?? defaultSheetTitle(meta.originalName, sheet.name)
+
+  if (existing && existing.headerRow !== null && existing.headerHash !== null) {
+    if (
+      existing.contentHash === sheet.contentHash &&
+      existing.fileHash === meta.fileHash &&
+      existing.originalName === meta.originalName &&
+      existing.sheetName === sheet.name
+    ) {
+      return { existing, changed: false }
+    }
+
+    let parsed: ReturnType<typeof parseStoredSheetGrid> | null = null
+    try {
+      const candidate = parseStoredSheetGrid(sheet.grid, existing.headerRow, meta.originalName)
+      if (candidate.headerHash === existing.headerHash) parsed = candidate
+    } catch {
+      parsed = null
+    }
+
+    if (parsed) {
+      const contentChanged = existing.contentHash !== sheet.contentHash
+      if (!contentChanged) {
+        return {
+          existing,
+          changed: false,
+          fileHashUpdate: { fileHash: meta.fileHash, sizeBytes: meta.sizeBytes }
+        }
+      }
+      return {
+        existing,
+        changed: true,
+        document: {
+          originalName: meta.originalName,
+          fileType: 'xlsx',
+          sizeBytes: meta.sizeBytes,
+          contentHash: sheet.contentHash,
+          fileHash: meta.fileHash,
+          title: nextTitle,
+          sheetName: sheet.name,
+          headerRow: parsed.headerRow,
+          headerHash: parsed.headerHash,
+          profileIds: existing.profileIds
+        },
+        content: sheet.serializedGrid,
+        table: { columns: parsed.columns, rows: parsed.rows }
+      }
+    }
+
+    return {
+      existing,
+      changed: true,
+      document: {
+        originalName: meta.originalName,
+        fileType: 'xlsx',
+        sizeBytes: meta.sizeBytes,
+        contentHash: sheet.contentHash,
+        fileHash: meta.fileHash,
+        title: nextTitle,
+        sheetName: sheet.name,
+        headerRow: null,
+        headerHash: null,
+        profileIds: existing.profileIds
+      },
+      content: sheet.serializedGrid,
+      table: null,
+      dropTable: true
+    }
+  }
+
+  if (
+    existing &&
+    existing.contentHash === sheet.contentHash &&
+    existing.fileHash === meta.fileHash &&
+    existing.headerRow === null
+  ) {
     return { existing, changed: false }
   }
+
+  const autoHeaderRow = detectHeaderRowFromGrid(sheet.grid)
+  if (autoHeaderRow !== null) {
+    const parsed = parseStoredSheetGrid(sheet.grid, autoHeaderRow, meta.originalName)
+    return {
+      existing,
+      changed: true,
+      document: {
+        originalName: meta.originalName,
+        fileType: 'xlsx',
+        sizeBytes: meta.sizeBytes,
+        contentHash: sheet.contentHash,
+        fileHash: meta.fileHash,
+        title: nextTitle,
+        sheetName: sheet.name,
+        headerRow: parsed.headerRow,
+        headerHash: parsed.headerHash,
+        profileIds: existing?.profileIds ?? []
+      },
+      content: sheet.serializedGrid,
+      table: { columns: parsed.columns, rows: parsed.rows }
+    }
+  }
+
   return {
     existing,
     changed: true,
@@ -148,27 +258,25 @@ const prepareWorkbookSheetWrite = (
       fileType: 'xlsx',
       sizeBytes: meta.sizeBytes,
       contentHash: sheet.contentHash,
-      origin: meta.origin,
+      fileHash: meta.fileHash,
       title: nextTitle,
       sheetName: sheet.name,
-      headerRow: sheet.headerRow,
-      headerHash: sheet.headerHash,
-      profileIds: existing?.profileIds ?? [],
-      moduleIds: existing?.moduleIds ?? []
+      headerRow: null,
+      headerHash: null,
+      profileIds: existing?.profileIds ?? []
     },
-    markdown: null,
-    table: rewriteTable ? { columns: sheet.columns, rows: sheet.rows } : null
+    content: sheet.serializedGrid,
+    table: null,
+    dropTable: existing !== null
   }
 }
 
 const prepareWorkbookUpload = (
   bytes: Uint8Array,
   originalName: string,
-  origin: UploadOrigin,
-  existingSources: readonly KnowledgeSource[],
-  sheetConfig?: WorkbookSheetConfig
+  existingSources: readonly KnowledgeSource[]
 ): PreparedSourceWrite[] => {
-  const meta = { originalName, sizeBytes: bytes.byteLength, origin }
+  const meta = { originalName, sizeBytes: bytes.byteLength, fileHash: hashBytes(bytes) }
   const existingBySheet = new Map(
     existingSources
       .filter((source) => source.sheetName !== null)
@@ -176,42 +284,14 @@ const prepareWorkbookUpload = (
   )
 
   try {
-    if (sheetConfig) {
-      const [parsedSheet] = parseWorkbook(bytes, {
-        filename: originalName,
-        specs: [{ sheetName: sheetConfig.sheetName, headerRow: sheetConfig.headerRow }]
-      })
-      return [
-        prepareWorkbookSheetWrite(
-          meta,
-          parsedSheet!,
-          existingBySheet.get(parsedSheet!.name.toLocaleLowerCase('fr')) ?? null,
-          sheetConfig
-        )
-      ]
-    }
-
-    if (existingSources.length > 0) {
-      const parsedSheets = parseWorkbook(bytes, {
-        filename: originalName,
-        specs: existingSources.map((source) => ({
-          sheetName: source.sheetName!,
-          headerRow: source.headerRow!,
-          expectedHeaderHash: source.headerHash
-        }))
-      })
-      return parsedSheets.map((sheet) =>
-        prepareWorkbookSheetWrite(
-          meta,
-          sheet,
-          existingBySheet.get(sheet.name.toLocaleLowerCase('fr'))!,
-          null
-        )
+    const sheets = unmergeWorkbook(bytes, originalName)
+    return sheets.map((sheet) =>
+      prepareWorkbookSheetWrite(
+        meta,
+        sheet,
+        existingBySheet.get(sheet.name.toLocaleLowerCase('fr')) ?? null
       )
-    }
-
-    const parsedSheets = parseWorkbook(bytes, { filename: originalName })
-    return parsedSheets.map((sheet) => prepareWorkbookSheetWrite(meta, sheet, null, null))
+    )
   } catch (error) {
     if (error instanceof KnowledgeUploadError) {
       throw new KnowledgeImportError(400, error.code, error.message)
@@ -220,67 +300,56 @@ const prepareWorkbookUpload = (
   }
 }
 
-const prepareUploads = async (
-  files: File[],
-  origin: UploadOrigin,
-  sheetConfig?: WorkbookSheetConfig
+const prepareAnnexEntries = async (
+  entries: readonly IncomingFile[]
 ): Promise<PreparedSourceWrite[]> => {
-  if (sheetConfig && (files.length !== 1 || inferKnowledgeFileType(files[0]!.name) !== 'xlsx')) {
-    throw new KnowledgeImportError(
-      400,
-      'invalid_config',
-      'La configuration d’onglet ne s’applique qu’à un seul classeur Excel.'
-    )
-  }
-
   const writes: PreparedSourceWrite[] = []
   const seen = new Set<string>()
-  for (const file of files) {
-    const fileType = inferKnowledgeFileType(file.name)
+
+  for (const entry of entries) {
+    const originalName = entry.name.normalize('NFC')
+    if (resemblesCoreDataFilename(originalName)) {
+      throw new KnowledgeImportError(
+        400,
+        'core_zip_required',
+        'Déposez une archive .zip produite par otto (otto build ou otto demo) pour importer Core Data HLM.'
+      )
+    }
+
+    const fileType = inferKnowledgeFileType(originalName)
     if (!fileType) {
       throw new KnowledgeImportError(
         400,
         'unsupported_file',
-        `Format non pris en charge : ${file.name}`
+        `Format non pris en charge : ${originalName}`
       )
     }
-    const originalName = file.name.normalize('NFC')
-    const coreContract = coreDataContractForFilename(originalName)
-    if (resemblesCoreDataFilename(originalName) && !coreContract) {
-      throw new KnowledgeImportError(
-        400,
-        'invalid_core_filename',
-        `Nom Core Data invalide : ${originalName}`
-      )
-    }
-    const filenameKey = originalName.toLocaleLowerCase('fr')
-    if (seen.has(filenameKey)) {
+
+    const key = originalName.toLocaleLowerCase('fr')
+    if (seen.has(key)) {
       throw new KnowledgeImportError(
         409,
         'filename_conflict',
         `${originalName} est envoyé plusieurs fois.`
       )
     }
-    seen.add(filenameKey)
+    seen.add(key)
 
     const existingSources = findKnowledgeSourcesByFilename(originalName)
-    const bytes = new Uint8Array(await file.arrayBuffer())
-    if (fileType !== 'xlsx') {
+    if (fileType === 'xlsx') {
+      writes.push(...prepareWorkbookUpload(entry.bytes, originalName, existingSources))
+    } else {
       writes.push(
-        await prepareSingleUpload(
+        await prepareSingleAnnexUpload(
           fileType,
-          bytes,
+          entry.bytes,
           originalName,
-          origin,
-          coreContract,
           existingSources[0] ?? null
         )
       )
-      continue
     }
-
-    writes.push(...prepareWorkbookUpload(bytes, originalName, origin, existingSources, sheetConfig))
   }
+
   return writes
 }
 
@@ -300,19 +369,18 @@ const conflictMessage = (error: unknown): string | null => {
   return null
 }
 
-const isUnchangedWrite = (
-  write: PreparedSourceWrite
-): write is Extract<PreparedSourceWrite, { changed: false }> => !write.changed
-
-const applyUploads = (
-  writes: PreparedSourceWrite[],
-  origin: UploadOrigin,
+const applyAnnexWrites = (options: {
+  writes: PreparedSourceWrite[]
   validProfileIds: ReadonlySet<string>
-): { sources: ImportedKnowledgeSource[]; shouldBuild: boolean } => {
-  if (writes.every(isUnchangedWrite)) {
+  autoBuild: boolean
+}): { sources: ImportedKnowledgeSource[]; shouldBuild: boolean; removedCount: number } => {
+  const { writes, validProfileIds, autoBuild } = options
+  const hasMetadataRefresh = writes.some((write) => !write.changed && Boolean(write.fileHashUpdate))
+  if (!hasMetadataRefresh && writes.every((write) => !write.changed)) {
     return {
-      sources: writes.map((write) => ({ source: write.existing, changed: false })),
-      shouldBuild: false
+      sources: writes.map((write) => ({ source: write.existing!, changed: false })),
+      shouldBuild: false,
+      removedCount: 0
     }
   }
 
@@ -325,34 +393,53 @@ const applyUploads = (
 
         for (const write of writes) {
           if (!write.changed) {
-            results.push({ source: write.existing, changed: false })
+            if (write.fileHashUpdate) {
+              const refreshed = updateKnowledgeSourceFileInDb(db, write.existing.id, {
+                fileHash: write.fileHashUpdate.fileHash,
+                sizeBytes: write.fileHashUpdate.sizeBytes
+              })
+              results.push({ source: refreshed ?? write.existing, changed: false })
+            } else {
+              results.push({ source: write.existing, changed: false })
+            }
             continue
           }
           if (write.existing) {
-            const wasAssigned = isKnowledgeSourceAssigned(write.existing)
+            const wasPublishable =
+              isKnowledgeSourceConfigured(write.existing) &&
+              isKnowledgeSourceAssigned(write.existing)
             const source = updateKnowledgeSourceFileInDb(
               db,
               write.existing.id,
               write.document,
-              write.markdown
+              write.content
             )
             if (!source) throw new Error('Knowledge source disappeared during upload')
             if (write.table) writeTable(db, source.id, write.table)
-            if (origin === 'cli' && (wasAssigned || isKnowledgeSourceAssigned(source))) {
+            else if (write.dropTable) dropSourceTable(db, source.id)
+            const isPublishable =
+              isKnowledgeSourceConfigured(source) && isKnowledgeSourceAssigned(source)
+            if (autoBuild && (wasPublishable || isPublishable)) {
               shouldBuild = true
             }
             results.push({ source, changed: true })
             continue
           }
 
-          const source = insertKnowledgeSourceInDb(db, write.document, write.markdown)
+          const source = insertKnowledgeSourceInDb(db, write.document, write.content)
           if (write.table) writeTable(db, source.id, write.table)
-          if (origin === 'cli' && isKnowledgeSourceAssigned(source)) shouldBuild = true
+          if (
+            autoBuild &&
+            isKnowledgeSourceConfigured(source) &&
+            isKnowledgeSourceAssigned(source)
+          ) {
+            shouldBuild = true
+          }
           results.push({ source, changed: true })
         }
 
         assertKnowledgeCatalogValidInDb(db, validProfileIds)
-        return { sources: results, shouldBuild }
+        return { sources: results, shouldBuild, removedCount: 0 }
       })
       .immediate()
   } catch (error) {
@@ -372,14 +459,143 @@ const applyUploads = (
   }
 }
 
+const wrapCoreImportError = (error: unknown): never => {
+  if (error instanceof CoreImportError) {
+    throw new KnowledgeImportError(error.status, error.code, error.message)
+  }
+  const message = conflictMessage(error)
+  if (message === 'upload_conflict') {
+    throw new KnowledgeImportError(409, 'upload_conflict', 'Un fichier est déjà en cours d’import.')
+  }
+  if (message) throw new KnowledgeImportError(409, 'source_conflict', message)
+  throw error
+}
+
+/** UI Admin upload (`POST /knowledge/sources`): annexes directes ou archive `.zip` Core Data OTTO. */
 export const importKnowledgeFiles = async (
-  files: File[],
-  origin: UploadOrigin,
-  sheetConfig?: WorkbookSheetConfig
-): Promise<{ sources: ImportedKnowledgeSource[]; shouldBuild: boolean }> => {
+  files: File[]
+): Promise<{ sources: ImportedKnowledgeSource[] }> => {
   if (files.length === 0) {
     throw new KnowledgeImportError(400, 'missing_file', 'Aucun fichier fourni.')
   }
+
+  const zipFiles = files.filter((file) => isZipFilename(file.name))
+  const regularFiles = files.filter((file) => !isZipFilename(file.name))
+
+  if (zipFiles.length > 0 && (zipFiles.length > 1 || regularFiles.length > 0)) {
+    throw new KnowledgeImportError(
+      400,
+      'invalid_zip_batch',
+      'Déposez une archive Core Data .zip seule, sans la mélanger à d’autres fichiers.'
+    )
+  }
+
   const validProfileIds = new Set((await listKnowledgeProfiles()).map((profile) => profile.id))
-  return applyUploads(await prepareUploads(files, origin, sheetConfig), origin, validProfileIds)
+
+  if (zipFiles.length === 1) {
+    const zipFile = zipFiles[0]!
+    const bytes = new Uint8Array(await zipFile.arrayBuffer())
+    let entries: IncomingFile[]
+    try {
+      entries = extractZipEntries(bytes, zipFile.name.normalize('NFC'))
+    } catch (error) {
+      if (error instanceof KnowledgeUploadError) {
+        throw new KnowledgeImportError(400, error.code, error.message)
+      }
+      throw error
+    }
+
+    let manifestBytes: Uint8Array | null = null
+    const expectedCoreFilenames = new Set<string>()
+    const delivered: CoreCsvInput[] = []
+    for (const entry of entries) {
+      const name = entry.name.normalize('NFC')
+      if (name === CORE_META_FILENAME) {
+        manifestBytes = entry.bytes
+        continue
+      }
+      const contract = coreDataContractForFilename(name)
+      if (!contract) {
+        throw new KnowledgeImportError(
+          400,
+          'invalid_core_filename',
+          `Fichier Core Data non reconnu : ${name}`
+        )
+      }
+      expectedCoreFilenames.add(contract.filename)
+      delivered.push({ name: contract.filename, bytes: entry.bytes })
+    }
+
+    if (manifestBytes === null) {
+      throw new KnowledgeImportError(
+        400,
+        'missing_core_manifest',
+        'L’archive Core Data HLM doit inclure core.meta.json (généré par otto build ou otto demo).'
+      )
+    }
+
+    try {
+      const { sources } = await importCoreDataSnapshot({
+        delivered,
+        expectedCoreFilenames,
+        manifestBytes,
+        validProfileIds,
+        autoBuild: false
+      })
+      return { sources }
+    } catch (error) {
+      return wrapCoreImportError(error)
+    }
+  }
+
+  const entries: IncomingFile[] = []
+  for (const file of regularFiles) {
+    entries.push({
+      name: file.name.normalize('NFC'),
+      bytes: new Uint8Array(await file.arrayBuffer())
+    })
+  }
+  const writes = await prepareAnnexEntries(entries)
+  const { sources } = applyAnnexWrites({ writes, validProfileIds, autoBuild: false })
+  return { sources }
+}
+
+/** Récepteur `/otto` (`COMMIT`, mode `core`): streaming direct sur disque, zéro copie double. */
+export const importOttoCoreFiles = async (options: {
+  delivered: readonly CoreCsvInput[]
+  manifestBytes: Uint8Array | null
+  allFilenames: readonly string[]
+}): Promise<{
+  sources: ImportedKnowledgeSource[]
+  shouldBuild: boolean
+  removedCount: number
+}> => {
+  const validProfileIds = new Set((await listKnowledgeProfiles()).map((profile) => profile.id))
+  const expectedCoreFilenames = new Set(
+    options.allFilenames.filter((name) => name !== CORE_META_FILENAME)
+  )
+  try {
+    return await importCoreDataSnapshot({
+      delivered: options.delivered,
+      expectedCoreFilenames,
+      manifestBytes: options.manifestBytes,
+      validProfileIds,
+      autoBuild: true
+    })
+  } catch (error) {
+    return wrapCoreImportError(error)
+  }
+}
+
+/** Récepteur `/otto` (`COMMIT`, mode `files`): upsert annexes. */
+export const importOttoFiles = async (options: {
+  delivered: readonly IncomingFile[]
+}): Promise<{
+  sources: ImportedKnowledgeSource[]
+  shouldBuild: boolean
+  removedCount: number
+}> => {
+  const validProfileIds = new Set((await listKnowledgeProfiles()).map((profile) => profile.id))
+  const writes = await prepareAnnexEntries(options.delivered)
+  return applyAnnexWrites({ writes, validProfileIds, autoBuild: true })
 }

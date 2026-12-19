@@ -1,5 +1,4 @@
-import type { DatastoreTable } from './core-data'
-import type { BusinessModuleId } from './modules'
+import type { CoreMeta, DatastoreTable } from './core-data'
 
 export type KnowledgeSource = {
   id: string
@@ -7,22 +6,15 @@ export type KnowledgeSource = {
   fileType: 'csv' | 'md' | 'docx' | 'xlsx' | 'intake'
   sizeBytes: number
   contentHash: string | null
-  origin: 'ui' | 'cli'
+  fileHash: string | null
   title: string
   sheetName: string | null
   headerRow: number | null
   headerHash: string | null
   profileIds: string[]
-  moduleIds: BusinessModuleId[]
   coreDataTable: DatastoreTable | null
   createdAt: string
   updatedAt: string
-}
-
-export type WorkbookSheetConfig = {
-  sheetName: string
-  headerRow: number
-  title: string
 }
 
 export type WorkbookInspectCell = {
@@ -76,7 +68,7 @@ type KnowledgeDiagnostic = {
 export type KnowledgeBuild = {
   id: string
   status: 'queued' | 'running' | 'succeeded' | 'failed'
-  trigger: 'startup' | 'cron' | 'upload' | 'patch' | 'delete' | 'manual' | 'chatbot' | 'intake'
+  trigger: 'startup' | 'cron' | 'otto' | 'patch' | 'delete' | 'manual' | 'chatbot' | 'intake'
   requestedBy: string | null
   catalogFingerprint: string | null
   startedAt: string | null
@@ -101,6 +93,7 @@ export type KnowledgeData = {
   sources: KnowledgeSource[]
   profiles: KnowledgeProfile[]
   coreDataTables: Array<{ table: DatastoreTable; filename: string; label: string }>
+  coreMeta: CoreMeta | null
   lastBuild: KnowledgeBuild | null
   needsRebuild: boolean
 }
@@ -126,30 +119,43 @@ export type KnowledgeUploadResponse =
       }
     }
   | KnowledgeApiError
-export type WorkbookInspectResponse =
+export type KnowledgeSourcePreviewResponse =
   | {
       data: {
         originalName: string
-        sheets: WorkbookInspectSheet[]
+        sheet: WorkbookInspectSheet
       }
     }
   | KnowledgeApiError
 
-export const isKnowledgeSourceAssigned = (
-  source: Pick<KnowledgeSource, 'profileIds' | 'moduleIds'>
-): boolean => source.profileIds.length > 0 || source.moduleIds.length > 0
+export const isKnowledgeSourceConfigured = (
+  source: Pick<KnowledgeSource, 'fileType' | 'headerRow'>
+): boolean => source.fileType !== 'xlsx' || source.headerRow !== null
+
+export const isKnowledgeSourceAssigned = (source: Pick<KnowledgeSource, 'profileIds'>): boolean =>
+  source.profileIds.length > 0
+
+/**
+ * Normalizes text values stored in SQLite tables to lowercase ASCII without
+ * accents or extra whitespace (`Saint-Denis-lès-Bourg` → `saint-denis-les-bourg`).
+ */
+const normalize_text_value = (value: string): string =>
+  value
+    .normalize('NFC')
+    .trim()
+    .toLowerCase()
+    .replace(/œ/g, 'oe')
+    .replace(/æ/g, 'ae')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/gu, ' ')
 
 /**
  * Normalizes knowledge labels, table names, and column names to
  * lowercase ASCII `snake_case` (`Nom complet` → `nom_complet`).
  */
 export const normalize_knowledge_name = (value: string): string =>
-  value
-    .normalize('NFC')
-    .toLowerCase()
-    .replace(/œ/g, 'oe')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+  normalize_text_value(value)
     .replace(/[^a-z0-9_]+/g, '_')
     .replace(/^_+|_+$/g, '')
 

@@ -1,7 +1,10 @@
 import { coreDataContractForFilename } from '../../../shared/core-data'
 import { intakeTableNameFromOriginalName } from '../../../shared/intakes'
-import { isKnowledgeSourceAssigned, normalize_knowledge_name } from '../../../shared/knowledge'
-import { publishModuleForPrompt } from '../../../shared/modules'
+import {
+  isKnowledgeSourceAssigned,
+  isKnowledgeSourceConfigured,
+  normalize_knowledge_name
+} from '../../../shared/knowledge'
 import { version } from '../../package.json' with { type: 'json' }
 import {
   isReservedCoreDataTitle,
@@ -10,22 +13,7 @@ import {
   type KnowledgeSource
 } from './catalog-schema'
 
-const PROFILE_BUILD_EPOCH = `${version}:direct-import-3`
-
-export const knowledgePublishTargets = (
-  source: Pick<KnowledgeSource, 'profileIds' | 'moduleIds'>,
-  knownIds: Iterable<string>
-): string[] => {
-  const known = new Set(knownIds)
-  const targets = new Set([...source.profileIds].filter((id) => known.has(id)))
-  if (source.moduleIds.length === 0) return [...targets].sort()
-  const modules = new Set(source.moduleIds)
-  for (const id of known) {
-    const moduleId = publishModuleForPrompt(id)
-    if (moduleId && modules.has(moduleId)) targets.add(id)
-  }
-  return [...targets].sort()
-}
+const PROFILE_BUILD_EPOCH = `${version}:direct-import-4`
 
 const knowledgeOutputName = (
   source: Pick<KnowledgeSource, 'fileType' | 'originalName' | 'title'>
@@ -64,11 +52,9 @@ export const assertNoOutputCollisions = (
       if (validProfileIds && !validProfileIds.has(profileId)) {
         throw new Error(`Unknown knowledge profile: ${profileId}`)
       }
-    }
-    for (const access of knowledgePublishTargets(source, validProfileIds ?? [])) {
-      const output = `${access}:${key}`
+      const output = `${profileId}:${key}`
       if (outputs.has(output)) {
-        throw new Error(`Knowledge title already used for profile ${access}: ${source.title}`)
+        throw new Error(`Knowledge title already used for profile ${profileId}: ${source.title}`)
       }
       outputs.set(output, source.id)
     }
@@ -78,8 +64,11 @@ export const assertNoOutputCollisions = (
 const isCoreDataSource = (source: Pick<KnowledgeSource, 'originalName'>): boolean =>
   coreDataContractForFilename(source.originalName) !== null
 
+const isPublishableSource = (source: KnowledgeSource): boolean =>
+  isKnowledgeSourceConfigured(source) && isKnowledgeSourceAssigned(source)
+
 const isFingerprintSource = (source: KnowledgeSource): boolean =>
-  isKnowledgeSourceAssigned(source) || isCoreDataSource(source)
+  isPublishableSource(source) || isCoreDataSource(source)
 
 export const catalogFingerprint = (sources: readonly KnowledgeSource[]): string => {
   const inputs = sources
@@ -93,8 +82,7 @@ export const catalogFingerprint = (sources: readonly KnowledgeSource[]): string 
       sheetName: source.sheetName,
       headerRow: source.headerRow,
       headerHash: source.headerHash,
-      profileIds: [...source.profileIds].sort(),
-      moduleIds: [...source.moduleIds].sort()
+      profileIds: [...source.profileIds].sort()
     }))
     .sort((left, right) => {
       const leftValue = JSON.stringify(left)
@@ -105,7 +93,7 @@ export const catalogFingerprint = (sources: readonly KnowledgeSource[]): string 
 }
 
 export const assignedKnowledgeItemKeys = (snapshot: KnowledgeCatalogSnapshot): string[] =>
-  snapshot.sources.filter(isKnowledgeSourceAssigned).map((source) => source.id)
+  snapshot.sources.filter(isPublishableSource).map((source) => source.id)
 
 export const coreDataFingerprint = (sources: readonly KnowledgeSource[]): string => {
   const inputs = sources
@@ -127,27 +115,34 @@ export const coreDataFingerprint = (sources: readonly KnowledgeSource[]): string
 export const knowledgeProjections = (
   snapshot: KnowledgeCatalogSnapshot,
   knownIds: Iterable<string> = []
-): KnowledgeProjection[] =>
-  snapshot.sources.flatMap((source) => {
+): KnowledgeProjection[] => {
+  const known = new Set(knownIds)
+  return snapshot.sources.flatMap((source) => {
+    if (!isKnowledgeSourceConfigured(source)) return []
     const coreDataTable = coreDataContractForFilename(source.originalName)?.table ?? null
     const outputName = knowledgeOutputName(source)
-    return knowledgePublishTargets(source, knownIds).map((access) => ({
-      sourceId: source.id,
-      outputName,
-      access,
-      title: source.title,
-      description: source.description ?? null,
-      fileType: source.fileType,
-      contentHash: source.contentHash,
-      headerRow: source.headerRow,
-      headerHash: source.headerHash,
-      coreDataTable
-    }))
+    return source.profileIds
+      .filter((id) => known.has(id))
+      .sort()
+      .map((access) => ({
+        sourceId: source.id,
+        outputName,
+        access,
+        title: source.title,
+        description: source.description ?? null,
+        fileType: source.fileType,
+        contentHash: source.contentHash,
+        headerRow: source.headerRow,
+        headerHash: source.headerHash,
+        coreDataTable
+      }))
   })
+}
 
 export const profileBuildFingerprint = (
   profile: { id: string; communityKnowledge: boolean },
-  projections: readonly KnowledgeProjection[]
+  projections: readonly KnowledgeProjection[],
+  carlCount = 0
 ): string => {
   const sources = projections
     .map((projection) => ({
@@ -170,6 +165,7 @@ export const profileBuildFingerprint = (
         epoch: PROFILE_BUILD_EPOCH,
         profileId: profile.id,
         communityKnowledge: profile.communityKnowledge,
+        carlCount,
         sources
       })
     )

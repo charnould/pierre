@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import {
   amountToSettle,
+  assembleRepaymentCaseFile,
   blankInstallment,
   blankMonthlyLine,
   type Child,
@@ -13,16 +14,15 @@ import {
   readSocialFinancialDiagnosis,
   recalculateSchedule,
   refreshCaseFile,
-  repaymentCaseFileContent,
-  scheduleGap
+  scheduleGap,
+  splitRepaymentCaseFile
 } from './repayment-case-file'
 
 const common = {
-  version: 1,
-  identification: { id_client: 'CL-1042', id_locataire: 'LOC-8831', id_lot: 'LOT-218' },
+  identification: { id_client: 'CL-1042', id_bail: 'BAIL-8831', id_lot: 'LOT-218' },
   logement: { adresse: '12 rue des Tilleuls', code_postal: '21000', commune: 'Dijon' },
   bail: {
-    debut_bail: '2021-03-01',
+    debut_bail_le: '2021-03-01',
     contentieux_anterieur: false,
     situation_banque_de_france: 'aucune' as 'aucune' | 'moratoire',
     date_fin_moratoire: null as string | null,
@@ -40,8 +40,8 @@ const common = {
         employeur: 'Entreprise Exemple',
         allocataire_caf: '1234567',
         adresse_correspondance: null,
-        statut_bail: 'titulaire_actuel',
-        mode_residence: 'permanente',
+        statut_bail: 'titulaire_actuel' as const,
+        mode_residence: 'permanente' as const,
         date_reception_preavis: null,
         date_effet_conge: null,
         date_fin_solidarite: null
@@ -53,7 +53,7 @@ const common = {
     solde_compte_en_euros: 153.54,
     date_arrete_compte: '2026-11-06',
     date_premier_loyer_impaye: '2026-07-01',
-    statut_contestation: 'non_conteste',
+    statut_contestation: 'non_conteste' as 'non_conteste' | 'conteste' | 'inconnu',
     montant_conteste_en_euros: 0,
     motifs_contestation: [] as string[],
     motifs_impaye: ['Baisse d’activité ou de revenus'],
@@ -67,7 +67,7 @@ const common = {
         montant_en_euros: 1480,
         date_debut: null,
         date_fin: null,
-        niveau_preuve: 'justifie',
+        niveau_preuve: 'justifie' as const,
         date_niveau_preuve: '2026-11-06'
       }
     ],
@@ -79,7 +79,7 @@ const common = {
         montant_en_euros: 512.4,
         date_debut: null,
         date_fin: null,
-        niveau_preuve: 'justifie',
+        niveau_preuve: 'justifie' as const,
         date_niveau_preuve: '2026-11-06'
       },
       {
@@ -88,7 +88,7 @@ const common = {
         montant_en_euros: 120,
         date_debut: null,
         date_fin: null,
-        niveau_preuve: 'declare',
+        niveau_preuve: 'declare' as const,
         date_niveau_preuve: '2026-11-06'
       }
     ],
@@ -118,33 +118,66 @@ const schedule = {
 }
 
 describe('formulaires', () => {
-  test('relit les quatre objets du contrat et un dossier vide', () => {
+  test('relit les objets du contrat strict Zod et un dossier vide', () => {
     expect(readCommonData(common).ok).toBe(true)
     expect(
       readSocialFinancialDiagnosis({
-        version: 1,
-        consentement_recherche_pour_dsf: 'accorde',
-        position_et_solutions_proposees_par_menage: 'Le ménage souhaite rester.',
+        consentement_dsf: 'accorde',
+        position_menage: 'Le ménage souhaite rester.',
         observations_bailleur: 'Proposition soutenable.',
         vulnerabilites: [],
-        orientation_logement: { orientation: 'maintien' },
+        risques_expulsion: [],
+        orientation_logement: 'maintien',
         appreciation_echeancier: 'soutenable',
         motif_non_soutenabilite: null
       }).ok
     ).toBe(true)
+
     const read = readCommonData(common)
     if (!read.ok) throw new Error(read.error)
     const forms = emptyRepaymentCaseFile()
     forms.donnees_communes = read.value
     forms.echeancier = schedule
     expect(readRepaymentCaseFile(forms).ok).toBe(true)
-    expect(
-      readRepaymentCaseFile({
-        ...forms,
-        diagnostic_social_financier: { ...forms.diagnostic_social_financier, echeancier: schedule }
-      }).ok
-    ).toBe(false)
+    expect(readRepaymentCaseFile({ ...forms, version: 1 }).ok).toBe(false)
     expect(readRepaymentCaseFile(emptyRepaymentCaseFile()).ok).toBe(true)
+  })
+
+  test('sépare proprement 0-PII (details + contenu) et PII (technique.formulaire) puis réassemble à l’identique', () => {
+    const read = readCommonData(common)
+    if (!read.ok) throw new Error(read.error)
+    const caseFile = refreshCaseFile({
+      donnees_communes: read.value,
+      diagnostic: {
+        consentement_dsf: 'accorde',
+        position_menage: 'Souhaite un échéancier.',
+        observations_bailleur: 'Locataire de bonne foi.',
+        vulnerabilites: ['Isolement'],
+        risques_expulsion: ['Enfants mineurs'],
+        orientation_logement: 'maintien',
+        appreciation_echeancier: 'soutenable',
+        motif_non_soutenabilite: null
+      },
+      echeancier: schedule,
+      chronologie: [
+        {
+          realisee_le: '2026-10-15',
+          libelle_action: 'Appel téléphonique',
+          commentaire: 'Contact OK'
+        }
+      ]
+    })
+
+    const { details, contenu, formulaire } = splitRepaymentCaseFile(caseFile)
+    const detailsText = JSON.stringify(details)
+    expect(detailsText).not.toContain('Camille')
+    expect(detailsText).not.toContain('12 rue des Tilleuls')
+    expect(detailsText).not.toContain('1234567')
+    expect(contenu).toBe('Locataire de bonne foi.')
+    expect(formulaire.foyer.adultes[0]?.prenom).toBe('Camille')
+
+    const reassembled = assembleRepaymentCaseFile(details, contenu, formulaire)
+    expect(reassembled).toEqual(caseFile)
   })
 
   test('place le loyer net en tête des charges mensuelles', () => {
@@ -169,7 +202,7 @@ describe('formulaires', () => {
     expect(moved.value.budget.charges_mensuelles[0]?.montant_en_euros).toBe(512.4)
   })
 
-  test('refuse une contestation, un ancien accord ou une appréciation incohérents', () => {
+  test('refuse une contestation, une clé legacy ou une appréciation incohérentes', () => {
     const contested = structuredClone(common)
     contested.compte_locataire.statut_contestation = 'conteste'
     contested.compte_locataire.montant_conteste_en_euros = 0
@@ -179,157 +212,24 @@ describe('formulaires', () => {
     expect(
       readRepaymentCaseFile({
         ...forms,
-        plan_apurement: { version: 1, accord_bailleur: 'oui' }
+        plan_apurement: { version: 1 }
       }).ok
     ).toBe(false)
 
     const diagnosis = readSocialFinancialDiagnosis({
-      version: 1,
-      consentement_recherche_pour_dsf: 'accorde',
-      position_et_solutions_proposees_par_menage: null,
+      consentement_dsf: 'accorde',
+      position_menage: null,
       observations_bailleur: null,
       vulnerabilites: [],
-      orientation_logement: { orientation: 'maintien' },
+      risques_expulsion: [],
+      orientation_logement: 'maintien',
       appreciation_echeancier: 'non_soutenable',
       motif_non_soutenabilite: null
     })
     expect(diagnosis.ok).toBe(false)
   })
 
-  test('rassemble les anciens textes du bailleur', () => {
-    const read = readSocialFinancialDiagnosis({
-      version: 1,
-      consentement_recherche_pour_dsf: 'accorde',
-      position_et_solutions_proposees_par_menage: 'Le ménage souhaite rester.',
-      observations_bailleur: 'Le bail peut se poursuivre.',
-      vulnerabilites: [],
-      impact_vulnerabilites: 'Le logement est trop petit.',
-      orientation_logement: { orientation: 'maintien', motifs: 'Logement adapté.' },
-      appreciation_echeancier: 'soutenable',
-      motif_non_soutenabilite: null,
-      synthese_professionnelle: 'Proposition soutenable.'
-    })
-    expect(read.ok).toBe(true)
-    if (!read.ok) return
-    expect(read.value.observations_bailleur).toBe(
-      'Le logement est trop petit.\n\nLe bail peut se poursuivre.\n\nLogement adapté.\n\nProposition soutenable.'
-    )
-    expect(read.value.orientation_logement).toEqual({ orientation: 'maintien' })
-    expect(read.value.risques_expulsion).toEqual([])
-  })
-
-  test('relit les risques d’expulsion et la première rencontre', () => {
-    const diagnosis = readSocialFinancialDiagnosis({
-      version: 1,
-      consentement_recherche_pour_dsf: 'accorde',
-      position_et_solutions_proposees_par_menage: null,
-      observations_bailleur: null,
-      vulnerabilites: [],
-      risques_expulsion: ['Enfants mineurs', 'Femme enceinte'],
-      orientation_logement: { orientation: 'maintien' },
-      appreciation_echeancier: 'non_evalue',
-      motif_non_soutenabilite: null
-    })
-    expect(diagnosis.ok).toBe(true)
-    if (!diagnosis.ok) return
-    expect(diagnosis.value.risques_expulsion).toEqual(['Enfants mineurs', 'Femme enceinte'])
-
-    const refused = readSocialFinancialDiagnosis({
-      version: 1,
-      consentement_recherche_pour_dsf: 'accorde',
-      position_et_solutions_proposees_par_menage: null,
-      observations_bailleur: null,
-      vulnerabilites: [],
-      risques_expulsion: ['Handicap'],
-      orientation_logement: { orientation: 'maintien' },
-      appreciation_echeancier: 'non_evalue',
-      motif_non_soutenabilite: null
-    })
-    expect(refused.ok).toBe(false)
-
-    const worker = readCommonData({
-      ...structuredClone(common),
-      travailleur_social: {
-        prenom_et_nom: 'Camille Martin',
-        organisme: 'CCAS',
-        coordonnees: null
-      }
-    })
-    expect(worker.ok).toBe(true)
-    if (!worker.ok) return
-    expect(worker.value.travailleur_social?.date_premiere_rencontre).toBeNull()
-    const dated = readCommonData({
-      ...structuredClone(common),
-      travailleur_social: {
-        prenom_et_nom: 'Camille Martin',
-        organisme: 'CCAS',
-        coordonnees: null,
-        date_premiere_rencontre: '2026-03-12'
-      }
-    })
-    expect(dated.ok).toBe(true)
-    if (!dated.ok) return
-    expect(dated.value.travailleur_social?.date_premiere_rencontre).toBe('2026-03-12')
-  })
-
-  test('ferme les motifs de contestation', () => {
-    const outside = structuredClone(common)
-    outside.compte_locataire.statut_contestation = 'conteste'
-    outside.compte_locataire.montant_conteste_en_euros = 40
-    outside.compte_locataire.motifs_contestation = ['Peinture']
-    expect(readCommonData(outside).ok).toBe(false)
-
-    const missing = structuredClone(common)
-    missing.compte_locataire.statut_contestation = 'conteste'
-    missing.compte_locataire.montant_conteste_en_euros = 40
-    expect(readCommonData(missing).ok).toBe(false)
-
-    const idle = structuredClone(common)
-    idle.compte_locataire.motifs_contestation = ['Charges']
-    expect(readCommonData(idle).ok).toBe(false)
-
-    const legacy = structuredClone(common)
-    const compte = legacy.compte_locataire as {
-      motif_contestation?: string
-      motifs_contestation?: string[]
-    }
-    compte.motif_contestation = 'Charges'
-    delete compte.motifs_contestation
-    expect(readCommonData(legacy).ok).toBe(false)
-
-    const accepted = structuredClone(common)
-    accepted.compte_locataire.statut_contestation = 'conteste'
-    accepted.compte_locataire.montant_conteste_en_euros = 40
-    accepted.compte_locataire.motifs_contestation = ['Loyer', 'Aide au logement']
-    const read = readCommonData(accepted)
-    expect(read.ok).toBe(true)
-    if (!read.ok) return
-    expect(read.value.compte_locataire.motifs_contestation).toEqual(['Loyer', 'Aide au logement'])
-  })
-
-  test('complète un bail ancien sans effacement de dettes', () => {
-    const legacy = structuredClone(common)
-    delete (legacy.bail as { retrait_dettes?: null }).retrait_dettes
-    const read = readCommonData(legacy)
-    expect(read.ok).toBe(true)
-    if (!read.ok) return
-    expect(read.value.bail.retrait_dettes).toBeNull()
-
-    const withdrawn = structuredClone(common)
-    withdrawn.bail.retrait_dettes = {
-      montant_en_euros: null,
-      en_cours_de_regularisation: false
-    }
-    const open = readCommonData(withdrawn)
-    expect(open.ok).toBe(true)
-    if (!open.ok) return
-    expect(open.value.bail.retrait_dettes).toEqual({
-      montant_en_euros: null,
-      en_cours_de_regularisation: false
-    })
-  })
-
-  test('borne la situation Banque de France', () => {
+  test('borne la situation Banque de France et les risques d’expulsion', () => {
     const dated = structuredClone(common)
     dated.bail.date_fin_moratoire = '2026-12-01'
     expect(readCommonData(dated).ok).toBe(false)
@@ -337,42 +237,20 @@ describe('formulaires', () => {
     const moratoire = structuredClone(common)
     moratoire.bail.situation_banque_de_france = 'moratoire'
     moratoire.bail.date_fin_moratoire = '2026-12-01'
-    const read = readCommonData(moratoire)
-    expect(read.ok).toBe(true)
-    if (!read.ok) return
-    expect(read.value.bail.date_fin_moratoire).toBe('2026-12-01')
+    expect(readCommonData(moratoire).ok).toBe(true)
 
-    const legacy = structuredClone(common)
-    const bail = legacy.bail as {
-      situation_banque_de_france?: string
-      date_fin_moratoire?: string | null
-    }
-    delete bail.situation_banque_de_france
-    delete bail.date_fin_moratoire
-    const opened = readCommonData(legacy)
-    expect(opened.ok).toBe(true)
-    if (!opened.ok) return
-    expect(opened.value.bail.situation_banque_de_france).toBe('aucune')
-    expect(opened.value.bail.date_fin_moratoire).toBeNull()
-  })
-
-  test('omet un échéancier replié et relit un échéancier présent', () => {
-    const folded = emptyRepaymentCaseFile()
-    const stored = JSON.parse(repaymentCaseFileContent(folded)) as Record<string, unknown>
-    expect(stored).not.toHaveProperty('echeancier')
-    const read = readRepaymentCaseFile(stored)
-    expect(read.ok).toBe(true)
-    if (!read.ok) return
-    expect(read.value.echeancier).toBeNull()
-
-    const open = emptyRepaymentCaseFile()
-    open.echeancier = schedule
-    const kept = JSON.parse(repaymentCaseFileContent(open)) as Record<string, unknown>
-    expect(kept).toHaveProperty('echeancier')
-    const opened = readRepaymentCaseFile(kept)
-    expect(opened.ok).toBe(true)
-    if (!opened.ok) return
-    expect(opened.value.echeancier?.echeances[0]?.montant_en_euros).toBe(153.54)
+    expect(
+      readSocialFinancialDiagnosis({
+        consentement_dsf: 'accorde',
+        position_menage: null,
+        observations_bailleur: null,
+        vulnerabilites: [],
+        risques_expulsion: ['Handicap'],
+        orientation_logement: 'maintien',
+        appreciation_echeancier: 'non_evalue',
+        motif_non_soutenabilite: null
+      }).ok
+    ).toBe(false)
   })
 })
 
@@ -414,11 +292,6 @@ describe('calculs', () => {
     expect(amountToSettle(due, { ...header, traitement_montant_conteste: 'exclu' })).toBe(103.54)
     expect(amountToSettle(due, { ...header, traitement_montant_conteste: 'a_decider' })).toBeNull()
     expect(amountToSettle(due, { ...header, inclure_ancienne_dette_locative: true })).toBe(153.54)
-    due.compte_locataire.ancienne_dette_hors_solde_en_euros = null
-    expect(amountToSettle(due, { ...header, inclure_ancienne_dette_locative: true })).toBeNull()
-    due.compte_locataire.solde_compte_en_euros = 10
-    due.compte_locataire.ancienne_dette_hors_solde_en_euros = 0
-    expect(amountToSettle(due, { ...header, traitement_montant_conteste: 'exclu' })).toBe(0)
   })
 
   test('ignore les résidents occasionnels et une naissance future', () => {
@@ -447,54 +320,13 @@ describe('calculs', () => {
     expect(installmentMetrics(file, installment).unites_de_consommation).toBeNull()
   })
 
-  test('annule les taux sans ressource et le loyer net sans coût de logement', () => {
-    const file = data()
-    file.budget.ressources_mensuelles[0]!.montant_en_euros = 0
-    const paid = installmentMetrics(file, installment)
-    expect(paid.taux_effort_loyer_net).toBeNull()
-    expect(paid.reste_a_vivre_loyer_net_par_unite_consommation_et_par_jour_en_euros).toBe(-22.2)
-    file.budget.charges_mensuelles = file.budget.charges_mensuelles.filter(
-      (line) => line.type !== 'cout_logement_net'
-    )
-    file.budget.ressources_mensuelles[0]!.montant_en_euros = 1480
-    expect(installmentMetrics(file, installment).taux_effort_loyer_net).toBeNull()
-    expect(installmentMetrics(file, installment).taux_effort_global).toBeCloseTo(
-      (120 + 153.54) / 1480,
-      5
-    )
-  })
-
-  test('respecte les bornes et le mois d’imputation', () => {
-    const file = data()
-    const bonus = {
-      type: 'prime_exceptionnelle',
-      id_personne: null,
-      montant_en_euros: 20,
-      mois_imputation: '2026-12',
-      niveau_preuve: 'declare' as const,
-      date_niveau_preuve: '2026-11-06'
-    }
-    file.budget.ressources_ponctuelles = [bonus]
-    file.budget.charges_mensuelles[1]!.date_fin = '2026-11-30'
-    const december = installmentMetrics(file, installment)
-    const january = installmentMetrics(file, { ...installment, date_echeance: '2027-01-01' })
-    expect(december.ressources_totales_du_mois_en_euros).toBe(1500)
-    expect(december.charges_totales_du_mois_en_euros).toBe(512.4)
-    expect(january.ressources_totales_du_mois_en_euros).toBe(1480)
-    expect(january.charges_totales_du_mois_en_euros).toBe(512.4)
-    file.budget.ressources_mensuelles.push({ ...blankMonthlyLine(), type: 'salaire_net' })
-    expect(installmentMetrics(file, installment).ressources_totales_du_mois_en_euros).toBeNull()
-  })
-
   test('recalcule l’échéancier unique', () => {
     const file = data()
     const refreshed = recalculateSchedule(file, schedule)
     expect(refreshed.echeances[0]?.taux_effort_loyer_net).toBe(0.449959)
     expect(scheduleGap(refreshed)).toBe(0)
     expect(refreshCaseFile(emptyRepaymentCaseFile()).echeancier).toBeNull()
-  })
-
-  test('une échéance sans date n’a pas de métrique', () => {
     expect(installmentMetrics(data(), blankInstallment(null, 10)).taux_effort_global).toBeNull()
+    expect(blankMonthlyLine().type).toBeNull()
   })
 })

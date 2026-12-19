@@ -50,7 +50,7 @@ describe('datastore migrations', () => {
     ).toEqual([{ version: 1, name: 'baseline' }])
     expect(
       db
-        .query<{ n: number }, []>("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'setup'")
+        .query<{ n: number }, []>("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'settings'")
         .get()?.n
     ).toBe(1)
     expect(
@@ -61,118 +61,90 @@ describe('datastore migrations', () => {
         .get()?.n
     ).toBe(1)
 
-    const objects = db
+    const tables = db
       .query<{ name: string }, []>(
         `SELECT name FROM sqlite_master
-         WHERE name IN (
-           'account',
-           'activites',
-           'automations',
-           'bulk_operations',
-           'bulk_jobs',
-           'communication_dispatch_claims',
-           'communication_provider_operations',
-           'contacts',
-           'conversations',
-           'intakes',
-           'knowledge_records',
-           'llm_runs',
-           'session',
-           'telemetry',
-           'user_profiles',
-           'users',
-           'verification',
-           'idx_activites_locataire',
-           'idx_activites_rattachement',
-           'idx_activites_type',
-           'idx_bulk_jobs_due',
-           'idx_conversations_updated_at',
-           'idx_llm_runs_started_at'
-         )
+         WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
          ORDER BY name`
       )
       .all()
       .map((row) => row.name)
 
-    expect(objects).toEqual([
+    expect(tables).toEqual([
       'account',
       'activites',
       'automations',
       'bulk_jobs',
       'bulk_operations',
-      'communication_dispatch_claims',
-      'communication_provider_operations',
+      'carl_qualifications',
       'contacts',
       'conversations',
-      'idx_activites_locataire',
-      'idx_activites_rattachement',
-      'idx_activites_type',
-      'idx_bulk_jobs_due',
-      'idx_conversations_updated_at',
-      'idx_llm_runs_started_at',
       'intakes',
       'knowledge_records',
+      'lease_balances',
       'llm_runs',
+      'schema_migrations',
       'session',
-      'telemetry',
+      'settings',
+      'telemetry_events',
       'user_profiles',
       'users',
       'verification'
     ])
-    expect(
-      ['account', 'session', 'users', 'verification'].every((name) => objects.includes(name))
-    ).toBe(true)
 
     const explicitIndexes = db
-      .query<{ name: string }, []>(
-        `SELECT name FROM sqlite_master
+      .query<{ name: string; sql: string }, []>(
+        `SELECT name, sql FROM sqlite_master
          WHERE type = 'index' AND sql IS NOT NULL
          ORDER BY name`
       )
       .all()
-      .map((row) => row.name)
-    expect(explicitIndexes).toEqual([
-      'idx_activites_auteur_date',
-      'idx_activites_bulk_type',
-      'idx_activites_idempotency',
-      'idx_activites_locataire',
-      'idx_activites_rattachement',
-      'idx_activites_repayment_plan_snapshot',
-      'idx_activites_thread_rev',
-      'idx_activites_type',
-      'idx_activites_type_rattachement',
+    expect(explicitIndexes.map((row) => row.name)).toEqual([
+      'idx_activites_bail',
+      'idx_activites_changements',
+      'idx_activites_dossier',
+      'idx_activites_dossier_impayes_actif',
+      'idx_activites_fournisseur',
+      'idx_activites_idempotence',
+      'idx_activites_lot',
+      'idx_activites_ouvertes',
       'idx_bulk_jobs_due',
       'idx_conversations_updated_at',
       'idx_knowledge_records_active_build',
       'idx_knowledge_records_source_sheet',
-      'idx_llm_runs_started_at'
+      'idx_lease_balances_debt',
+      'idx_llm_runs_started_at',
+      'idx_users_login'
     ])
+    for (const row of explicitIndexes) {
+      if (row.name.startsWith('idx_activites_')) {
+        expect(row.sql.toLowerCase()).not.toContain('json_extract')
+      }
+    }
 
-    const userColumns = db
-      .query<{ name: string }, []>('PRAGMA table_info(users)')
+    const triggers = db
+      .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'trigger'`)
       .all()
-      .map(({ name }) => name)
+    expect(triggers).toEqual([])
+
     expect(
       db
         .query<{ name: string }, []>('PRAGMA table_info(conversations)')
         .all()
         .map(({ name }) => name)
-    ).toEqual([
-      'conv_id',
-      'config_id',
-      'user_email',
-      'started_at',
-      'updated_at',
-      'messages',
-      'review'
-    ])
+    ).toEqual(['id', 'config_id', 'user_email', 'started_at', 'updated_at', 'messages', 'review'])
     expect(
       db
         .query<{ name: string }, []>('PRAGMA table_info(knowledge_records)')
         .all()
         .map(({ name }) => name)
-    ).toContain('content')
-    expect(userColumns).toEqual([
+    ).toEqual(['id', 'kind', 'created_at', 'updated_at', 'payload', 'content'])
+    expect(
+      db
+        .query<{ name: string }, []>('PRAGMA table_info(users)')
+        .all()
+        .map(({ name }) => name)
+    ).toEqual([
       'id',
       'name',
       'email',
@@ -197,32 +169,27 @@ describe('datastore migrations', () => {
         .all()
         .map(({ name }) => name)
     ).toEqual([
-      'id',
-      'date_creation',
-      'rattachement',
-      'auteur',
-      'destinataire',
-      'id_client',
-      'id_locataire',
-      'id_lot',
+      'id_activite',
+      'id_fil',
+      'module',
       'type',
-      'channel',
-      'mentions',
+      'id_dossier',
+      'id_bail',
+      'id_lot',
+      'id_reclamation',
+      'id_client',
+      'date_heure',
+      'echeance_le',
+      'auteur',
+      'canal',
+      'statut',
+      'objet',
       'contenu',
-      'thread_id',
-      'revision',
-      'bulk_id',
-      'execution_id',
-      'idempotency_key',
-      'id_externe'
+      'details',
+      'cle_idempotence',
+      'reference_fournisseur',
+      'technique'
     ])
-    expect(
-      db
-        .query<{ sql: string }, []>(
-          "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'activites_no_update'"
-        )
-        .get()?.sql
-    ).toContain('NEW.id_externe IS OLD.id_externe')
   })
 
   it('fails without deleting an existing database that has no schema_migrations', async () => {
@@ -237,10 +204,10 @@ describe('datastore migrations', () => {
     expect(db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM obsolete_data').get()?.n).toBe(1)
   })
 
-  it('does not rebuild a hand-dropped application index', async () => {
+  it('does not rebuild a hand-dropped optional application index', async () => {
     await migrate_datastore(PATH)
     const damaged = open()
-    damaged.run('DROP INDEX idx_activites_type')
+    damaged.run('DROP INDEX idx_conversations_updated_at')
     damaged.close()
 
     await migrate_datastore(PATH)
@@ -250,7 +217,7 @@ describe('datastore migrations', () => {
       db
         .query<{ n: number }, []>(
           `SELECT COUNT(*) AS n FROM sqlite_master
-           WHERE type = 'index' AND name = 'idx_activites_type'`
+           WHERE type = 'index' AND name = 'idx_conversations_updated_at'`
         )
         .get()?.n
     ).toBe(0)
@@ -272,7 +239,7 @@ describe('datastore migrations', () => {
          (id, name, email, emailVerified, createdAt, updatedAt, role)
        VALUES ('user-1', 'Kept', 'kept@example.com', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'admin')`
     )
-    seeded.run('CREATE TABLE reclamations (id_reclamation TEXT, id_locataire TEXT)')
+    seeded.run('CREATE TABLE reclamations (id_reclamation TEXT, id_bail TEXT)')
     seeded.run('CREATE INDEX idx_reclamations_dynamic ON reclamations (id_reclamation)')
     seeded.run("INSERT INTO reclamations VALUES ('REQ-1', 'LOC-1')")
     seeded.close()
@@ -341,7 +308,7 @@ describe('datastore migrations', () => {
     ).toBe(1)
   })
 
-  it('recreates dropped application tables at the latest schema with indexes and triggers', async () => {
+  it('recreates dropped application tables at the latest schema with indexes', async () => {
     const withColumn: DatastoreMigration = {
       version: APP_MIGRATIONS.length + 1,
       name: 'conversations-tag',
@@ -357,8 +324,6 @@ describe('datastore migrations', () => {
        VALUES ('u-1', 'Kept', 'kept@example.com', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'admin')`
     )
     seeded.run('PRAGMA foreign_keys = OFF')
-    seeded.run('DROP TABLE communication_dispatch_claims')
-    seeded.run('DROP TABLE communication_provider_operations')
     seeded.run('DROP TABLE activites')
     seeded.run('DROP TABLE bulk_jobs')
     seeded.run('DROP TABLE conversations')
@@ -381,18 +346,19 @@ describe('datastore migrations', () => {
          WHERE name IN (
            'activites',
            'bulk_jobs',
-           'communication_dispatch_claims',
-           'communication_provider_operations',
            'conversations',
            'llm_runs',
-           'idx_activites_locataire',
-           'idx_activites_rattachement',
-           'idx_activites_type',
+           'idx_activites_bail',
+           'idx_activites_changements',
+           'idx_activites_dossier',
+           'idx_activites_dossier_impayes_actif',
+           'idx_activites_fournisseur',
+           'idx_activites_idempotence',
+           'idx_activites_lot',
+           'idx_activites_ouvertes',
            'idx_bulk_jobs_due',
            'idx_conversations_updated_at',
-           'idx_llm_runs_started_at',
-           'activites_no_update',
-           'activites_no_delete'
+           'idx_llm_runs_started_at'
          )
          ORDER BY name`
       )
@@ -400,19 +366,49 @@ describe('datastore migrations', () => {
       .map((row) => row.name)
     expect(recreated).toEqual([
       'activites',
-      'activites_no_delete',
-      'activites_no_update',
       'bulk_jobs',
-      'communication_dispatch_claims',
-      'communication_provider_operations',
       'conversations',
-      'idx_activites_locataire',
-      'idx_activites_rattachement',
-      'idx_activites_type',
+      'idx_activites_bail',
+      'idx_activites_changements',
+      'idx_activites_dossier',
+      'idx_activites_dossier_impayes_actif',
+      'idx_activites_fournisseur',
+      'idx_activites_idempotence',
+      'idx_activites_lot',
+      'idx_activites_ouvertes',
       'idx_bulk_jobs_due',
       'idx_conversations_updated_at',
       'idx_llm_runs_started_at',
       'llm_runs'
     ])
+  })
+
+  it('rejects an obsolete datastore before mutating it', async () => {
+    const legacy = open()
+    legacy.run('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL)')
+    legacy.run("INSERT INTO schema_migrations VALUES (1, 'baseline')")
+    legacy.run('CREATE TABLE activities (id INTEGER PRIMARY KEY)')
+    legacy.run('CREATE TABLE setup (id TEXT PRIMARY KEY, content BLOB NOT NULL)')
+    legacy.run('CREATE TABLE telemetry (id INTEGER PRIMARY KEY)')
+    legacy.close()
+
+    await expect(migrate_datastore(PATH)).rejects.toThrow(/datastore\.sqlite/)
+
+    using db = open()
+    const tables = db
+      .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+      .all()
+      .map((row) => row.name)
+    expect(tables).not.toContain('activites')
+    expect(tables).not.toContain('settings')
+  })
+
+  it('fails fast on startup when a required baseline index is missing', async () => {
+    await migrate_datastore(PATH)
+    const outdated = open()
+    outdated.run('DROP INDEX idx_activites_ouvertes')
+    outdated.close()
+
+    await expect(migrate_datastore(PATH)).rejects.toThrow(/datastore\.sqlite/)
   })
 })

@@ -32,36 +32,36 @@ export const load_bulk_run_context_with_db = (
     .query<
       {
         auteur: string
-        date_creation: string
+        date_heure: string
         id: string
         name: string
         description: string
-        definition: string
+        payload: string
         reports_to_keep: number
       },
       [string, string | null, string | null]
     >(
-      `SELECT run.auteur, run.date_creation, operation.id, operation.name,
-              operation.description, operation.definition, operation.reports_to_keep
+      `SELECT run.auteur, run.date_heure, operation.id, operation.name,
+              operation.description, operation.payload, operation.reports_to_keep
        FROM activites run
-       JOIN bulk_operations operation ON operation.id = run.bulk_id
-       WHERE run.type = 'bulk.ran'
-         AND run.execution_id = ?
-         AND (? IS NULL OR run.bulk_id = ?)
+       JOIN bulk_operations operation ON operation.id = run.id_dossier
+       WHERE run.type = 'campagne'
+         AND run.reference_fournisseur = ?
+         AND (? IS NULL OR run.id_dossier = ?)
        LIMIT 1`
     )
     .get(executionId, bulkOperationId ?? null, bulkOperationId ?? null)
   if (!run) return null
   return {
-    actor: run.auteur.replace(/^[^:]+:/, ''),
+    actor: run.auteur,
     operation: {
       id: run.id,
       name: run.name,
       description: run.description,
-      definition: parseStoredDefinition(JSON.parse(run.definition)),
+      definition: parseStoredDefinition(JSON.parse(run.payload)),
       reportsToKeep: run.reports_to_keep
     },
-    confirmedAt: run.date_creation
+    confirmedAt: run.date_heure
   }
 }
 
@@ -70,25 +70,34 @@ export const enrich_final_failure = (
   _activityId: number,
   _reason: Record<string, unknown>
 ): void => {
-  // Append-only: the communication.failed event already carries the reason.
+  // Status and motif_echec are already updated in place on the message_sortant row.
 }
+
+type BulkJobLink = {
+  id: string
+  bulk_operation_id: string
+  execution_id: string
+  payload: string
+}
+
+const find_open_job_for_activity = (db: Database, activityId: number): BulkJobLink | null =>
+  db
+    .query<BulkJobLink, [number]>(
+      `SELECT id, bulk_operation_id, execution_id, payload
+       FROM bulk_jobs
+       WHERE activity_id = ? AND report_status = 'in_progress'
+       LIMIT 1`
+    )
+    .get(activityId) ?? null
 
 export const schedule_bulk_fallback_with_db = (
   db: Database,
   activity: Activity,
   occurredAt: string
 ): boolean => {
-  if (!activity.executionId || !activity.id_locataire || !activity.bulkId) return false
-  const item = db
-    .query<{ id: string; payload: string }, [string, string, number]>(
-      `SELECT id, payload FROM bulk_jobs
-       WHERE execution_id = ? AND item_id = ?
-         AND current_activity_id = ? AND report_status = 'in_progress'
-       LIMIT 1`
-    )
-    .get(activity.executionId, activity.id_locataire, activity.id)
+  const item = find_open_job_for_activity(db, activity.id)
   if (!item) return false
-  const context = load_bulk_run_context_with_db(db, activity.executionId, activity.bulkId)
+  const context = load_bulk_run_context_with_db(db, item.execution_id, item.bulk_operation_id)
   if (!context || context.operation.definition.delivery.kind !== 'fallback') return false
   const payload = parseStoredPayload(JSON.parse(item.payload))
   if (payload.kind !== 'fallback') return false
@@ -96,10 +105,9 @@ export const schedule_bulk_fallback_with_db = (
   if (nextStep >= context.operation.definition.delivery.steps.length) {
     const finalFailure = {
       code: 'all_delivery_attempts_failed' as const,
-      status: activity.type === 'communication.failed' ? 'failed' : activity.type,
+      status: 'failed',
       occurredAt
     }
-    enrich_final_failure(db, activity.id, finalFailure)
     finalize_bulk_item_with_db(db, {
       jobId: item.id,
       status: 'ko',
@@ -110,7 +118,6 @@ export const schedule_bulk_fallback_with_db = (
     })
     return false
   }
-  const nextStepDefinition = context.operation.definition.delivery.steps[nextStep]!
   const nextPayload: BulkItemPayload = {
     ...payload,
     stage: 'attempt',
@@ -124,31 +131,31 @@ export const schedule_bulk_fallback_with_db = (
      WHERE id = ?`,
     [occurredAt, stringifyStoredPayload(nextPayload), item.id]
   )
-  void nextStepDefinition
   return true
 }
 
 export const apply_sent_bucket_effect_with_db = (db: Database, activity: Activity): void => {
-  if (!activity.executionId || !activity.id_locataire || !activity.bulkId) return
   const item = db
-    .query<{ id: string; payload: string }, [string, string]>(
-      `SELECT id, payload FROM bulk_jobs
-       WHERE execution_id = ? AND item_id = ? LIMIT 1`
+    .query<BulkJobLink, [number]>(
+      `SELECT id, bulk_operation_id, execution_id, payload
+       FROM bulk_jobs
+       WHERE activity_id = ?
+       LIMIT 1`
     )
-    .get(activity.executionId, activity.id_locataire)
-  const context = load_bulk_run_context_with_db(db, activity.executionId, activity.bulkId)
-  if (!item || !context) return
+    .get(activity.id)
+  if (!item) return
+  const context = load_bulk_run_context_with_db(db, item.execution_id, item.bulk_operation_id)
+  if (!context) return
   const payload = parseStoredPayload(JSON.parse(item.payload))
   if (payload.effectsAppliedAt) return
   apply_bucket_effect(db, {
     actor: context.actor,
-    bulkId: activity.bulkId,
-    executionId: activity.executionId,
+    executionId: item.execution_id,
     row: payload.row,
     bucketId: context.operation.definition.bucketId,
     notifyManager: context.operation.definition.notifyManager
   })
-  const nextPayload: BulkItemPayload = { ...payload, effectsAppliedAt: activity.createdAt }
+  const nextPayload: BulkItemPayload = { ...payload, effectsAppliedAt: activity.occurredAt }
   db.run('UPDATE bulk_jobs SET payload = ? WHERE id = ?', [
     stringifyStoredPayload(nextPayload),
     item.id
@@ -161,22 +168,8 @@ export const settle_bulk_item_for_status_with_db = (
   status: DeliveryStatus,
   occurredAt: string
 ): void => {
-  if (
-    !activity.executionId ||
-    !activity.id_locataire ||
-    !activity.bulkId ||
-    (status !== 'delivered' && status !== 'read')
-  ) {
-    return
-  }
-  const item = db
-    .query<{ id: string; payload: string }, [string, string, number]>(
-      `SELECT id, payload FROM bulk_jobs
-       WHERE execution_id = ? AND item_id = ?
-         AND current_activity_id = ? AND report_status = 'in_progress'
-       LIMIT 1`
-    )
-    .get(activity.executionId, activity.id_locataire, activity.id)
+  if (status !== 'delivered' && status !== 'read') return
+  const item = find_open_job_for_activity(db, activity.id)
   if (!item) return
   const payload = parseStoredPayload(JSON.parse(item.payload))
   if (payload.kind !== 'fallback') return

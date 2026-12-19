@@ -1,88 +1,122 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
+import { actorToken } from '../../../../shared/activities'
 import {
-  get_activity,
-  insert_activity_row,
-  user_destinataire
-} from '../../../utils/activities/rows'
-import { create_activity } from '../../../utils/activities/write'
+  emptyRepaymentCaseFile,
+  type RepaymentCaseFile
+} from '../../../../shared/repayment-case-file'
+import { insert_activite_row } from '../../../utils/activities/rows'
+import { create_activity, delete_activity, patch_activity } from '../../../utils/activities/write'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const paths = withTestDatastore('activities_schema', { scope: 'each' })
 const DATASTORE_PATH = paths.database
 const ALICE = 'alice@exemple.fr'
-const user = (email: string) => user_destinataire(email)
+const user = (email: string) => actorToken(email)
+
+const caseFileFixture = (): RepaymentCaseFile => {
+  const forms = emptyRepaymentCaseFile()
+  forms.donnees_communes.identification.id_client = 'CLI-1'
+  forms.donnees_communes.identification.id_bail = 'LOC-1'
+  return forms
+}
 
 describe('activites schema', () => {
   it('crée un id entier autoincrement et un timestamp ISO sans millisecondes', () => {
     const created = create_activity(ALICE, {
-      contexte: 'tickets',
-      ref: 'REQ-1',
-      type: 'note.published',
-      contenu: JSON.stringify({ version: 1, text: 'Bonjour' })
+      module: 'reclamations',
+      targetRef: 'REQ-1',
+      type: 'note',
+      content: 'Bonjour'
     })
     expect(typeof created.id).toBe('number')
     expect(Number.isInteger(created.id)).toBe(true)
     expect(created.id).toBeGreaterThan(0)
-    expect(created.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
-    expect(created.auteur).toBe(user(ALICE))
+    expect(created.type).toBe('note')
+    expect(created.occurredAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+    expect(created.author).toBe(user(ALICE))
     expect(created.mentions).toEqual([])
-    expect(created.threadId).toBeTruthy()
-    expect(created.revision).toBe(1)
+    expect(created.threadId).toBeNull()
   })
 
-  it('exige un canal pour une communication et interdit UPDATE/DELETE', () => {
+  it('interdit l’édition et la suppression d’une communication côté serveur', () => {
     const db = new Database(DATASTORE_PATH)
-    const communication = {
-      date_creation: '2026-01-01T00:00:00Z',
-      rattachement: 'repayment:LOC-1',
+    const inserted = insert_activite_row(db, {
+      date_heure: '2026-01-01T00:00:00Z',
+      module: 'impayes',
+      id_dossier: 'LOC-1',
       auteur: user(ALICE),
-      facets: { id_client: null, id_locataire: null, id_lot: null },
-      type: 'communication.sent' as const,
-      mentions: [],
-      contenu: JSON.stringify({ version: 1, sender: 'Alice', body: 'Hi' }),
-      thread_id: 'thread-1',
-      revision: 1
-    }
-    expect(() => insert_activity_row(db, communication)).toThrow()
-    insert_activity_row(db, { ...communication, channel: 'email' })
-    expect(() =>
-      db.run('UPDATE activites SET auteur = ? WHERE id = 1', ['user:eve@x.fr'])
-    ).toThrow()
-    expect(() => db.run('DELETE FROM activites WHERE id = 1')).toThrow()
+      facets: { id_client: null, id_bail: 'LOC-1', id_lot: null, id_reclamation: null },
+      type: 'message_sortant',
+      canal: 'email',
+      statut: 'soumis',
+      contenu: 'Hi',
+      details: { destinataire: 'locataire' }
+    })
     db.close()
+
+    expect(() =>
+      patch_activity(ALICE, inserted.id_activite, {
+        operation: 'editNote',
+        content: 'Modifié'
+      })
+    ).toThrow(/immutable/)
+    expect(() => delete_activity(ALICE, inserted.id_activite)).toThrow(/Forbidden/)
   })
 
-  it('indexe les parcours chauds du journal', () => {
+  it('impose l’unicité d’un dossier d’impayés actif par bail et interdit sa suppression', () => {
+    const created = create_activity(ALICE, {
+      module: 'impayes',
+      targetRef: 'LOC-1',
+      type: 'dossier_impayes',
+      caseFile: caseFileFixture()
+    })
+    expect(() =>
+      create_activity(ALICE, {
+        module: 'impayes',
+        targetRef: 'LOC-1',
+        type: 'dossier_impayes',
+        caseFile: caseFileFixture()
+      })
+    ).toThrow(/existe déjà/)
+    expect(() => delete_activity(ALICE, created.id)).toThrow(/Forbidden/)
+  })
+
+  it('indexe les 8 parcours chauds de la table activites et le login unique users', () => {
     const db = new Database(DATASTORE_PATH)
     const indexes = db
       .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'index'")
       .all()
       .map((row) => row.name)
     db.close()
-    expect(indexes).toContain('idx_activites_rattachement')
-    expect(indexes).toContain('idx_activites_locataire')
-    expect(indexes).toContain('idx_activites_type')
-    expect(indexes).toContain('idx_activites_idempotency')
-    expect(indexes).toContain('idx_activites_repayment_plan_snapshot')
+    expect(indexes).toContain('idx_activites_dossier')
+    expect(indexes).toContain('idx_activites_changements')
+    expect(indexes).toContain('idx_activites_bail')
+    expect(indexes).toContain('idx_activites_lot')
+    expect(indexes).toContain('idx_activites_ouvertes')
+    expect(indexes).toContain('idx_activites_dossier_impayes_actif')
+    expect(indexes).toContain('idx_activites_fournisseur')
+    expect(indexes).toContain('idx_activites_idempotence')
+    expect(indexes).toContain('idx_users_login')
   })
 
-  it('refuse explicitement un contenu stocké hors contrat', () => {
+  it('rejette un JSON non objet ou un auteur préfixé à la frontière SQLite CHECK', () => {
     using db = new Database(DATASTORE_PATH)
-    db.run(
-      `INSERT INTO activites (
-         date_creation, rattachement, auteur, type, mentions, contenu, thread_id, revision
-       ) VALUES (?, ?, ?, ?, '[]', ?, ?, 1)`,
-      [
-        '2026-01-01T00:00:00Z',
-        'tickets:REQ-1',
-        user(ALICE),
-        'note.published',
-        JSON.stringify({ version: 1, legacyText: 'Bonjour' }),
-        'thread-legacy'
-      ]
-    )
-    expect(() => get_activity(1)).toThrow('Invalid stored note.published content')
+    expect(() =>
+      db.run(
+        `INSERT INTO activites (
+           module, type, id_dossier, date_heure, auteur, details
+         ) VALUES ('reclamations', 'note', 'REQ-1', '2026-01-01T00:00:00Z', ?, '[]')`,
+        [user(ALICE)]
+      )
+    ).toThrow(/CHECK/)
+    expect(() =>
+      db.run(
+        `INSERT INTO activites (
+           module, type, id_dossier, date_heure, auteur
+         ) VALUES ('reclamations', 'note', 'REQ-1', '2026-01-01T00:00:00Z', 'user:alice@exemple.fr')`
+      )
+    ).toThrow(/CHECK/)
   })
 })

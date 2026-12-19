@@ -4,11 +4,12 @@ export const BULK_MEDIA = ['rcs', 'sms', 'email', 'courrier', 'lrar', 'lre'] as 
 export type BulkMedium = (typeof BULK_MEDIA)[number]
 
 export const BULK_SOURCES = [
-  'comptes',
+  'ecritures_locataires',
   'patrimoine',
   'baux',
   'candidatures',
-  'reclamations'
+  'reclamations',
+  'bons_travaux'
 ] as const
 export type BulkSource = (typeof BULK_SOURCES)[number]
 
@@ -91,7 +92,7 @@ export type BulkOperationQueryDefinition = Pick<
 >
 
 export const emptyBulkOperationQueryDefinition = (): BulkOperationQueryDefinition => ({
-  source: 'comptes',
+  source: 'ecritures_locataires',
   requiredBuckets: [],
   requiredActions: [],
   requiredTags: [],
@@ -99,7 +100,7 @@ export const emptyBulkOperationQueryDefinition = (): BulkOperationQueryDefinitio
 })
 
 export const emptyBulkOperationDefinition = (): BulkOperationDefinition => ({
-  source: 'comptes',
+  source: 'ecritures_locataires',
   bucketId: 'Non traités',
   delivery: {
     kind: 'fallback',
@@ -172,14 +173,13 @@ type PreviewRoute =
   { kind: 'fallback'; medium: BulkMedium; stepIndex: number } | { kind: 'rich_rcs'; medium: 'rcs' }
 
 export type PreviewRow = {
-  id_locataire: string
+  id_bail: string
   id_client: string | null
   nom: string | null
   email: string | null
   telephone: string | null
   adresse: string | null
   gestionnaire: string | null
-  gestionnaire_email: string | null
   values: Record<string, unknown>
   status: PreviewRowStatus
   route: PreviewRoute | null

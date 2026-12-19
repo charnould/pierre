@@ -12,14 +12,15 @@ import {
 
 describe('placeholders', () => {
   it('collecte les clés dans une chaîne et un objet RCS', () => {
-    expect(
-      [...collect_placeholders('Bonjour {{ nom_locataire }} ({{id_locataire}})')].sort()
-    ).toEqual(['id_locataire', 'nom_locataire'])
+    expect([...collect_placeholders('Bonjour {{ nom_locataire }} ({{id_bail}})')].sort()).toEqual([
+      'id_bail',
+      'nom_locataire'
+    ])
     expect([
       ...collect_placeholders({
-        conversation: [{ text: 'Réf. {{id_locataire}}' }, { amount: 12 }]
+        conversation: [{ text: 'Réf. {{id_bail}}' }, { amount: 12 }]
       })
-    ]).toEqual(['id_locataire'])
+    ]).toEqual(['id_bail'])
   })
 
   it('remplace uniquement les chaînes, récursivement', () => {

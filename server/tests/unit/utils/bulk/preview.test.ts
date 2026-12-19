@@ -15,28 +15,33 @@ withTestDatastore('bulk_operations_preview', {
   afterInit: (p) => {
     const db = new Database(p.database)
     db.run(`
-      CREATE TABLE comptes (
-        id_locataire TEXT, id_client TEXT, id_lot TEXT, date_exigibilite TEXT,
-        date_extraction TEXT, montant_en_euros REAL
+      CREATE TABLE ecritures_locataires (
+        id_bail TEXT, exigible_le TEXT, variation_dette_ttc_en_euros REAL
       )
     `)
     db.run(`
       CREATE TABLE baux (
-        id_locataire TEXT, id_client TEXT, id_lot TEXT, nom_locataire TEXT,
-        email_locataire TEXT, telephone_locataire TEXT
+        id_bail TEXT, id_client TEXT, id_lot_principal TEXT, noms_titulaires TEXT,
+        emails_titulaires TEXT, telephones_titulaires TEXT
       )
     `)
     db.run(`
       CREATE TABLE patrimoine (
-        id_lot TEXT, id_locataire TEXT, adresse TEXT,
+        id_lot TEXT, id_bail_occupant TEXT, adresse_voie TEXT,
         loyer_mensuel_hors_charges_en_euros REAL, charges_mensuelles_en_euros REAL
       )
     `)
     db.run(
-      `INSERT INTO comptes VALUES
-        ('RCS', 'C1', 'L1', '2026-01-01', '2026-01-31', 100),
-        ('EMAIL', 'C2', 'L2', '2026-01-01', '2026-01-31', 50),
-        ('NONE', 'C3', 'L3', '2026-01-01', '2026-01-31', 20)`
+      `INSERT INTO ecritures_locataires VALUES
+        ('RCS', '2026-01-01', 100),
+        ('EMAIL', '2026-01-01', 50),
+        ('NONE', '2026-01-01', 20)`
+    )
+    db.run(
+      `INSERT INTO lease_balances VALUES
+        ('RCS', 10000),
+        ('EMAIL', 5000),
+        ('NONE', 2000)`
     )
     db.run(
       `INSERT INTO baux VALUES
@@ -66,14 +71,14 @@ const fallback = (): BulkOperationDefinition => ({
         medium: 'rcs',
         action: 'RCS',
         body: 'Bonjour {{nom}}',
-        placeholderBindings: { nom: 'nom_locataire' }
+        placeholderBindings: { nom: 'noms_titulaires' }
       },
       {
         medium: 'email',
         action: 'Courriel',
         subject: 'Relance {{id}}',
         body: 'Bonjour {{nom}}',
-        placeholderBindings: { id: 'id_locataire', nom: 'nom_locataire' }
+        placeholderBindings: { id: 'id_bail', nom: 'noms_titulaires' }
       }
     ]
   }
@@ -82,22 +87,22 @@ const fallback = (): BulkOperationDefinition => ({
 describe('bulk preview', () => {
   it('resolves fallback routes without copying content into rows', () => {
     const preview = preview_query({ definition: fallback() })
-    expect(preview.rows.find((row) => row.id_locataire === 'RCS')?.route).toEqual({
+    expect(preview.rows.find((row) => row.id_bail === 'RCS')?.route).toEqual({
       kind: 'fallback',
       medium: 'rcs',
       stepIndex: 0
     })
-    expect(preview.rows.find((row) => row.id_locataire === 'EMAIL')?.route).toEqual({
+    expect(preview.rows.find((row) => row.id_bail === 'EMAIL')?.route).toEqual({
       kind: 'fallback',
       medium: 'email',
       stepIndex: 1
     })
-    expect(preview.rows.find((row) => row.id_locataire === 'EMAIL')?.skippedSteps[0]).toEqual({
+    expect(preview.rows.find((row) => row.id_bail === 'EMAIL')?.skippedSteps[0]).toEqual({
       medium: 'rcs',
       stepIndex: 0,
       reasons: [{ code: 'missing_destination' }]
     })
-    expect(preview.rows.find((row) => row.id_locataire === 'NONE')?.route).toBeNull()
+    expect(preview.rows.find((row) => row.id_bail === 'NONE')?.route).toBeNull()
   })
 
   it('uses the same route policy for preview and execution', () => {
@@ -112,7 +117,7 @@ describe('bulk preview', () => {
   })
 
   it('renders inline text through explicit bindings', async () => {
-    const result = await preview_message({ definition: fallback(), id_locataire: 'EMAIL' })
+    const result = await preview_message({ definition: fallback(), id_bail: 'EMAIL' })
     expect(result).toMatchObject({
       kind: 'text',
       medium: 'email',
@@ -128,7 +133,7 @@ describe('bulk preview', () => {
         kind: 'rich_rcs',
         action: 'Relancer',
         replyTimeoutHours: 72,
-        placeholderBindings: { nom: 'nom_locataire' },
+        placeholderBindings: { nom: 'noms_titulaires' },
         nodes: [
           {
             id: 'message_1',
@@ -164,7 +169,7 @@ describe('bulk preview', () => {
     expect(page.offset).toBe(2)
     const result = await preview_message({
       definition,
-      id_locataire: 'RCS',
+      id_bail: 'RCS',
       nodeId: 'message_2'
     })
     expect(result).toMatchObject({

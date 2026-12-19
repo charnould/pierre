@@ -39,13 +39,13 @@ function texts(): Record<string, string | null> {
   const db = openDatastore()
   try {
     const rows = db
-      .query<{ id: string; content: Uint8Array }, []>('SELECT id, content FROM setup')
+      .query<{ key: string; value: Uint8Array }, []>('SELECT key, value FROM settings')
       .all()
     const result: Record<string, string | null> = {}
     for (const id of TEXT) result[id] = null
     for (const row of rows) {
-      if (!isSetupText(row.id)) continue
-      result[row.id] = new TextDecoder().decode(row.content)
+      if (!isSetupText(row.key)) continue
+      result[row.key] = new TextDecoder().decode(row.value)
     }
     return result
   } finally {
@@ -57,9 +57,9 @@ function binaries(): string[] {
   const db = openDatastore()
   try {
     return db
-      .query<{ id: string }, []>('SELECT id FROM setup ORDER BY id')
+      .query<{ key: string }, []>('SELECT key FROM settings ORDER BY key')
       .all()
-      .map((row) => row.id)
+      .map((row) => row.key)
       .filter((id) => setupFileContentType(id) !== null)
   } finally {
     db.close()

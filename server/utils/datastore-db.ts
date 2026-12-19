@@ -47,7 +47,11 @@ export function openDatastore(options?: {
   db.run('PRAGMA foreign_keys = ON')
   db.run('PRAGMA temp_store = MEMORY')
   db.run('PRAGMA cache_size = -32768')
-  if (!options?.readonly) db.run('PRAGMA synchronous = NORMAL')
+  db.run('PRAGMA mmap_size = 268435456')
+  if (!options?.readonly) {
+    db.run('PRAGMA synchronous = NORMAL')
+    db.run('PRAGMA journal_size_limit = 67108864')
+  }
   return db
 }
 

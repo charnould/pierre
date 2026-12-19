@@ -85,14 +85,13 @@ describe('stored JSON', () => {
     const payload: BulkJobPayload = {
       kind: 'fallback',
       row: {
-        id_locataire: 'LOC-1',
+        id_bail: 'LOC-1',
         id_client: null,
         nom: 'Ada',
         email: null,
         telephone: null,
         adresse: null,
         gestionnaire: null,
-        gestionnaire_email: null,
         values: {},
         status: 'eligible',
         route: { kind: 'fallback', medium: 'email', stepIndex: 1 },

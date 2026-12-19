@@ -1,10 +1,16 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 
-import { ACTIVITY_CONTEXTS, type ActivityFeedSyncData } from '../../shared/activities'
-import { businessModuleForActivityContext } from '../../shared/modules'
+import {
+  ACTIVITY_MODULES,
+  ACTIVITY_TYPES,
+  type ActivityFeedSyncData,
+  ACTOR_HANDLE_RE,
+  actorToken,
+  TASK_STATUSES
+} from '../../shared/activities'
 import { list_activities } from '../utils/activities/query'
-import { build_rattachement, get_activity, parse_rattachement } from '../utils/activities/rows'
+import { get_activity } from '../utils/activities/rows'
 import {
   ActivitiesError,
   ActivityPatchInput,
@@ -12,23 +18,25 @@ import {
 } from '../utils/activities/schema'
 import { create_activity, delete_activity, patch_activity } from '../utils/activities/write'
 import { type AuthContext, authenticate, type AuthEnv } from '../utils/authenticate-user'
-import { activityContextsForUser, userCanAccessModule } from '../utils/authorize-role'
+import { activityModulesForUser, userCanWriteActivityModule } from '../utils/authorize-role'
 import { readDatastore } from '../utils/datastore-db'
 import { readJsonBody } from '../utils/http-body'
 
+const AuthorHandleList = z
+  .string()
+  .default('')
+  .transform((value) => [
+    ...new Set(
+      value
+        .split(',')
+        .map((entry) => entry.trim().toLowerCase())
+        .filter(Boolean)
+    )
+  ])
+  .pipe(z.array(z.string().regex(ACTOR_HANDLE_RE)))
+
 export const ActivityFeedQuery = z.object({
-  auteurs: z
-    .string()
-    .default('')
-    .transform((value) => [
-      ...new Set(
-        value
-          .split(',')
-          .map((entry) => entry.trim())
-          .filter(Boolean)
-      )
-    ])
-    .pipe(z.array(z.string().regex(/^user:[^,\s]+$/))),
+  authors: AuthorHandleList,
   unreadOnly: z
     .enum(['true', 'false'])
     .default('false')
@@ -39,9 +47,8 @@ export const ActivityFeedQuery = z.object({
 
 export const ListActivitiesQuery = z
   .object({
-    rattachement: z.string().trim().min(1).optional(),
-    contexte: z.enum(ACTIVITY_CONTEXTS).optional(),
-    ref: z.string().trim().min(1).optional(),
+    module: z.enum(ACTIVITY_MODULES).optional(),
+    targetRef: z.string().trim().min(1).optional(),
     inbox: z
       .enum(['true', 'false'])
       .optional()
@@ -50,36 +57,29 @@ export const ListActivitiesQuery = z
       .enum(['true', 'false'])
       .optional()
       .transform((value) => value === 'true'),
-    auteurs: z
+    authors: z
       .string()
       .trim()
       .min(1)
-      .transform((value) => [...new Set(value.split(',').map((entry) => entry.trim()))])
-      .pipe(z.array(z.string().regex(/^user:[^,\s]+$/)).min(1))
+      .transform((value) => [
+        ...new Set(value.split(',').map((entry) => entry.trim().toLowerCase()))
+      ])
+      .pipe(z.array(z.string().regex(ACTOR_HANDLE_RE)).min(1))
       .optional(),
     id_client: z.string().trim().min(1).optional(),
-    id_locataire: z.string().trim().min(1).optional(),
+    id_bail: z.string().trim().min(1).optional(),
     id_lot: z.string().trim().min(1).optional(),
-    type: z.string().trim().min(1).optional(),
-    currentThreads: z
-      .enum(['true', 'false'])
-      .optional()
-      .transform((value) => value === 'true'),
-    state: z.enum(['open', 'completed', 'ignored', 'deleted']).optional(),
+    id_reclamation: z.string().trim().min(1).optional(),
+    type: z.enum(ACTIVITY_TYPES).optional(),
+    taskStatus: z.enum(TASK_STATUSES).optional(),
     assignee: z.enum(['me', 'other']).optional(),
     createdBy: z.enum(['me']).optional(),
     order: z.enum(['due_asc']).optional(),
     limit: z.coerce.number().int().positive().max(500).optional(),
     offset: z.coerce.number().int().nonnegative().optional()
   })
-  .refine((value) => Boolean(value.contexte) === Boolean(value.ref), {
-    message: 'contexte and ref must be provided together'
-  })
-  .refine((value) => !(value.rattachement && value.contexte), {
-    message: 'use rattachement or contexte/ref, not both'
-  })
-  .refine((value) => !value.currentThreads || !value.type || value.type.startsWith('task.'), {
-    message: 'currentThreads filters task threads'
+  .refine((value) => Boolean(value.module) === Boolean(value.targetRef), {
+    message: 'module and targetRef must be provided together'
   })
 
 export const etagForActivityFeed = (data: ActivityFeedSyncData): string =>
@@ -113,11 +113,9 @@ const activityErrorResponse = (c: AuthContext, error: ActivitiesError) => {
 
 const syncActivityFeed = async (c: AuthContext) => {
   const user = c.get('user')
+  const actor = actorToken(user.email)
 
   const searchParams = new URL(c.req.url).searchParams
-  if (['unread_only', 'inbox_limit', 'authored_limit'].some((key) => searchParams.has(key))) {
-    return c.json({ error: { code: 'invalid_query', message: 'Unknown query field' } }, 400)
-  }
   const parsed = ActivityFeedQuery.safeParse(Object.fromEntries(searchParams))
   if (!parsed.success) {
     return c.json(
@@ -131,10 +129,10 @@ const syncActivityFeed = async (c: AuthContext) => {
     )
   }
 
-  const contexts = activityContextsForUser(user)
+  const modules = activityModulesForUser(user)
   const { version } = readDatastore()
   const etags = currentFeedEtags(version)
-  const feedKey = `${user.email}|${contexts.join(',')}|${parsed.data.unreadOnly ? 1 : 0}|${parsed.data.inboxLimit}|${parsed.data.authoredLimit}|${parsed.data.auteurs.join(',')}`
+  const feedKey = `${actor}|${modules.join(',')}|${parsed.data.unreadOnly ? 1 : 0}|${parsed.data.inboxLimit}|${parsed.data.authoredLimit}|${parsed.data.authors.join(',')}`
   const ifNoneMatch = c.req.header('If-None-Match')
   const cachedEtag = etags.get(feedKey)
   if (cachedEtag && ifNoneMatch === cachedEtag) {
@@ -144,19 +142,19 @@ const syncActivityFeed = async (c: AuthContext) => {
   }
 
   const data: ActivityFeedSyncData = {
-    notifications: list_activities(user.email, {
-      contexts,
+    notifications: list_activities(actor, {
+      modules,
       inbox: true,
       unreadOnly: parsed.data.unreadOnly,
       limit: parsed.data.inboxLimit,
       offset: 0
     }),
     authored:
-      parsed.data.auteurs.length === 0
+      parsed.data.authors.length === 0
         ? []
-        : list_activities(user.email, {
-            contexts,
-            auteurs: parsed.data.auteurs,
+        : list_activities(actor, {
+            modules,
+            authors: parsed.data.authors,
             limit: parsed.data.authoredLimit,
             offset: 0
           })
@@ -172,10 +170,8 @@ const syncActivityFeed = async (c: AuthContext) => {
 
 const listActivities = async (c: AuthContext) => {
   const user = c.get('user')
+  const actor = actorToken(user.email)
   const searchParams = new URL(c.req.url).searchParams
-  if (['unread_only', 'current_threads', 'created_by'].some((key) => searchParams.has(key))) {
-    return c.json({ error: { code: 'invalid_query', message: 'Unknown query field' } }, 400)
-  }
   const parsed = ListActivitiesQuery.safeParse(Object.fromEntries(searchParams))
   if (!parsed.success) {
     return c.json(
@@ -188,33 +184,28 @@ const listActivities = async (c: AuthContext) => {
       400
     )
   }
-  const { contexte, ref, unreadOnly, currentThreads, createdBy, ...options } = parsed.data
-  const rattachement = contexte && ref ? build_rattachement(contexte, ref) : options.rattachement
-  const targetContext =
-    contexte ?? (rattachement ? parse_rattachement(rattachement)?.contexte : null)
-  if (
-    targetContext &&
-    !userCanAccessModule(user, businessModuleForActivityContext(targetContext))
-  ) {
+  const modules = activityModulesForUser(user)
+  const { module, targetRef, unreadOnly, createdBy, ...options } = parsed.data
+  if (module && !modules.includes(module)) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
-  const data = list_activities(user.email, {
+  const data = list_activities(actor, {
     ...options,
+    module,
+    targetRef,
     unreadOnly,
-    currentThreads,
     createdBy,
-    rattachement,
-    contexts: activityContextsForUser(user)
+    modules
   })
   return c.json({ data })
 }
 
 export const createActivity = async (c: AuthContext) => {
   const user = c.get('user')
+  const actor = actorToken(user.email)
   const raw = await readJsonBody(c, 'Invalid JSON body')
   if (!raw.ok) return raw.response
-  const body = raw.data
-  const parsed = CreateActivityInput.safeParse(body)
+  const parsed = CreateActivityInput.safeParse(raw.data)
   if (!parsed.success) {
     return c.json(
       {
@@ -226,27 +217,15 @@ export const createActivity = async (c: AuthContext) => {
       400
     )
   }
-  if (!userCanAccessModule(user, businessModuleForActivityContext(parsed.data.contexte))) {
+  if (!userCanWriteActivityModule(user, parsed.data.module)) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
   try {
-    return c.json({
-      data: create_activity(user.email, parsed.data)
-    })
+    return c.json({ data: create_activity(actor, parsed.data) }, 201)
   } catch (error) {
-    if (error instanceof ActivitiesError || error instanceof z.ZodError) {
-      const forbidden = error instanceof ActivitiesError && error.code === 'forbidden'
-      const conflict = error instanceof ActivitiesError && error.code === 'conflict'
-      const status = forbidden ? 403 : conflict ? 409 : 400
-      return c.json(
-        {
-          error: {
-            code: forbidden ? 'forbidden' : conflict ? 'conflict' : 'invalid_body',
-            message: error.message
-          }
-        },
-        status
-      )
+    if (error instanceof ActivitiesError) return activityErrorResponse(c, error)
+    if (error instanceof z.ZodError) {
+      return c.json({ error: { code: 'invalid_body', message: error.message } }, 400)
     }
     throw error
   }
@@ -254,22 +233,19 @@ export const createActivity = async (c: AuthContext) => {
 
 export const patchActivity = async (c: AuthContext) => {
   const user = c.get('user')
+  const actor = actorToken(user.email)
   const id = z.coerce.number().int().positive().safeParse(c.req.param('id'))
   if (!id.success) {
     return c.json({ error: { code: 'invalid_body', message: 'Activity id required' } }, 400)
   }
   const activity = get_activity(id.data)
-  const context = activity ? parse_rattachement(activity.rattachement)?.contexte : null
-  if (
-    activity &&
-    (!context || !userCanAccessModule(user, businessModuleForActivityContext(context)))
-  ) {
+  const allowedModules = activityModulesForUser(user)
+  if (activity && !allowedModules.includes(activity.module)) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
   const raw = await readJsonBody(c, 'Invalid JSON body')
   if (!raw.ok) return raw.response
-  const body = raw.data
-  const parsed = ActivityPatchInput.safeParse(body)
+  const parsed = ActivityPatchInput.safeParse(raw.data)
   if (!parsed.success) {
     return c.json(
       {
@@ -282,7 +258,7 @@ export const patchActivity = async (c: AuthContext) => {
     )
   }
   try {
-    const data = patch_activity(user.email, id.data, parsed.data)
+    const data = patch_activity(actor, id.data, parsed.data)
     return c.json({ data })
   } catch (error) {
     if (error instanceof ActivitiesError) return activityErrorResponse(c, error)
@@ -292,20 +268,18 @@ export const patchActivity = async (c: AuthContext) => {
 
 export const deleteActivity = async (c: AuthContext) => {
   const user = c.get('user')
+  const actor = actorToken(user.email)
   const id = z.coerce.number().int().positive().safeParse(c.req.param('id'))
   if (!id.success) {
     return c.json({ error: { code: 'invalid_body', message: 'Activity id required' } }, 400)
   }
   const activity = get_activity(id.data)
-  const context = activity ? parse_rattachement(activity.rattachement)?.contexte : null
-  if (
-    activity &&
-    (!context || !userCanAccessModule(user, businessModuleForActivityContext(context)))
-  ) {
+  const allowedModules = activityModulesForUser(user)
+  if (activity && !allowedModules.includes(activity.module)) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
   try {
-    delete_activity(user.email, id.data)
+    delete_activity(actor, id.data)
     return c.json({ data: { deleted: true } })
   } catch (error) {
     if (error instanceof ActivitiesError) return activityErrorResponse(c, error)

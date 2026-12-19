@@ -1,7 +1,7 @@
-/** Stable recipient stored in activity mentions for the desktop agent. */
-export const DESKTOP_AGENT_DESTINATAIRE = 'agent:desktop'
+/** Stable prefix-free actor token for the desktop AI agent. */
+export const DESKTOP_AGENT_ACTOR = '@agent'
 
-/** Derive the selectable @handle from the configured desktop agent name. */
+/** Derive the selectable @handle from the configured desktop agent display name. */
 export function desktopAgentMentionHandle(name: unknown): string {
   if (typeof name !== 'string') return 'agent'
   const handle = name
@@ -16,5 +16,6 @@ export function desktopAgentMentionHandle(name: unknown): string {
 export function isDesktopAgentIdentity(value: unknown, name: unknown): boolean {
   if (typeof value !== 'string') return false
   const normalized = value.trim().toLowerCase()
-  return normalized === DESKTOP_AGENT_DESTINATAIRE || normalized === desktopAgentMentionHandle(name)
+  const handle = desktopAgentMentionHandle(name)
+  return normalized === DESKTOP_AGENT_ACTOR || normalized === `@${handle}` || normalized === handle
 }

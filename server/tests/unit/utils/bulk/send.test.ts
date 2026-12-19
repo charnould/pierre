@@ -42,18 +42,19 @@ const paths = withTestDatastore('bulk_operations_send', {
     await writeProviders(emptyProviders())
     const db = new Database(p.database)
     db.run(`
-      CREATE TABLE comptes (
-        id_locataire TEXT, id_client TEXT, montant_en_euros REAL,
-        date_exigibilite TEXT, date_extraction TEXT
+      CREATE TABLE ecritures_locataires (
+        id_bail TEXT, id_client TEXT, variation_dette_ttc_en_euros REAL,
+        exigible_le TEXT
       )
     `)
     db.run(`
       CREATE TABLE baux (
-        id_locataire TEXT, id_client TEXT, nom_locataire TEXT,
-        email_locataire TEXT, telephone_locataire TEXT
+        id_bail TEXT, id_client TEXT, noms_titulaires TEXT,
+        emails_titulaires TEXT, telephones_titulaires TEXT
       )
     `)
-    db.run(`INSERT INTO comptes VALUES ('LOC-1', 'CLI-1', 40, '2026-01-01', '2026-01-31')`)
+    db.run(`INSERT INTO ecritures_locataires VALUES ('LOC-1', 'CLI-1', 40, '2026-01-01')`)
+    db.run(`INSERT INTO lease_balances VALUES ('LOC-1', 4000)`)
     db.run(`INSERT INTO baux VALUES ('LOC-1', 'CLI-1', 'Ada', 'ada@example.org', '+33612345678')`)
     insert_contact_if_absent(db, 'ada@example.org', 'ok')
     insert_contact_if_absent(db, '+33612345678', 'rcs_compatible')
@@ -83,7 +84,7 @@ describe('bulk execution', () => {
               action: 'Courriel',
               subject: 'Relance {{id}}',
               body: 'Bonjour {{nom}}',
-              placeholderBindings: { id: 'id_locataire', nom: 'nom_locataire' }
+              placeholderBindings: { id: 'id_bail', nom: 'noms_titulaires' }
             }
           ]
         }
@@ -96,31 +97,27 @@ describe('bulk execution', () => {
     })
     await drain_bulk_jobs(now)
     const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
-    const run = JSON.parse(
-      db
-        .query<{ contenu: string }, [string]>(
-          `SELECT contenu FROM activites WHERE type = 'bulk.ran' AND execution_id = ?`
-        )
-        .get(result.executionId)!.contenu
-    )
+    const run = db
+      .query<{ reference_fournisseur: string; details: string }, [string]>(
+        `SELECT reference_fournisseur, details FROM activites WHERE type = 'campagne' AND reference_fournisseur = ?`
+      )
+      .get(result.executionId)!
     const job = db
       .query<{ payload: string }, [string]>('SELECT payload FROM bulk_jobs WHERE execution_id = ?')
       .get(result.executionId)!
     const storedOperation = JSON.parse(
       db
-        .query<{ definition: string }, [string]>(
-          'SELECT definition FROM bulk_operations WHERE id = ?'
-        )
-        .get(operation.id)!.definition
+        .query<{ payload: string }, [string]>('SELECT payload FROM bulk_operations WHERE id = ?')
+        .get(operation.id)!.payload
     )
     db.close()
-    expect(run.version).toBe(1)
-    expect(run.values.execution_id).toBe(result.executionId)
+    expect(run.reference_fournisseur).toBe(result.executionId)
+    expect(JSON.parse(run.details)).toMatchObject({ mode: 'envoi', source: 'ecritures_locataires' })
     expect(storedOperation.delivery.steps[0].body).toContain('{{nom}}')
     expect(job.payload).not.toContain('Bonjour {{nom}}')
     expect(
       get_activity_by_idempotency_key(`bulk:${result.executionId}:recipient:LOC-1:attempt:0`)
-        ?.contenu
+        ?.content
     ).toContain('Bonjour Ada')
   })
 
@@ -171,8 +168,8 @@ describe('bulk execution', () => {
     const activity = get_activity_by_idempotency_key(
       `bulk:${result.executionId}:recipient:LOC-1:attempt:0`
     )
-    expect(activity?.contenu).toContain('NOUVEAU')
-    expect(activity?.contenu).not.toContain('ANCIEN')
+    expect(activity?.content).toContain('NOUVEAU')
+    expect(activity?.content).not.toContain('ANCIEN')
   })
 
   it('rolls back activity creation with its job link and retries idempotently', async () => {
@@ -209,17 +206,17 @@ describe('bulk execution', () => {
       db
         .query<{ n: number }, [string]>(
           `SELECT COUNT(*) AS n FROM activites
-           WHERE execution_id = ? AND type = 'communication.sent'`
+           WHERE cle_idempotence LIKE ? AND type = 'message_sortant'`
         )
-        .get(result.executionId)?.n
+        .get(`bulk:${result.executionId}:%`)?.n
     ).toBe(0)
     expect(
       db
-        .query<{ current_activity_id: number | null; attempts: number }, [string]>(
-          'SELECT current_activity_id, attempts FROM bulk_jobs WHERE execution_id = ?'
+        .query<{ activity_id: number | null; attempts: number }, [string]>(
+          'SELECT activity_id, attempts FROM bulk_jobs WHERE execution_id = ?'
         )
         .get(result.executionId)
-    ).toEqual({ current_activity_id: null, attempts: 1 })
+    ).toEqual({ activity_id: null, attempts: 1 })
     db.close()
 
     set_bulk_transaction_hook_for_tests(null)
@@ -236,10 +233,10 @@ describe('bulk execution', () => {
       db
         .query<{ type: string }, [string]>(
           `SELECT type FROM activites
-           WHERE execution_id = ? AND type = 'communication.sent'`
+           WHERE cle_idempotence LIKE ? AND type = 'message_sortant'`
         )
-        .get(result.executionId)?.type
-    ).toBe('communication.sent')
+        .get(`bulk:${result.executionId}:%`)?.type
+    ).toBe('message_sortant')
     expect(
       db
         .query<{ report_status: string }, [string]>(
@@ -260,9 +257,9 @@ describe('bulk execution', () => {
       db
         .query<{ n: number }, [string]>(
           `SELECT COUNT(*) AS n FROM activites
-           WHERE execution_id = ? AND type = 'communication.sent'`
+           WHERE cle_idempotence LIKE ? AND type = 'message_sortant'`
         )
-        .get(result.executionId)?.n
+        .get(`bulk:${result.executionId}:%`)?.n
     ).toBe(1)
     expect(
       db
@@ -304,7 +301,7 @@ describe('bulk execution', () => {
           kind: 'rich_rcs',
           action: 'Relancer',
           replyTimeoutHours: 72,
-          placeholderBindings: { nom: 'nom_locataire' },
+          placeholderBindings: { nom: 'noms_titulaires' },
           nodes: [
             {
               id: 'message_1',
@@ -337,16 +334,16 @@ describe('bulk execution', () => {
     const first = get_activity_by_idempotency_key(
       `bulk:${result.executionId}:recipient:LOC-1:node:message_1`
     )!
-    expect(first).toMatchObject({ type: 'communication.sent', channel: 'rcs' })
+    expect(first).toMatchObject({ type: 'message_sortant', channel: 'rcs', status: 'envoye' })
     const inbound = create_inbound({
-      contexte: 'repayment',
-      ref: 'LOC-1',
-      type: 'rcs',
-      auteur: 'tenant:LOC-1',
-      contenu: JSON.stringify({ version: 1, sender: 'tenant:LOC-1', body: 'Suite' }),
-      occurred_at: next_status_timestamp(first, now),
-      thread_id: first.threadId ?? undefined,
-      idempotency_key: 'cm:reply-1'
+      module: 'impayes',
+      targetRef: 'LOC-1',
+      channel: 'rcs',
+      senderRole: 'locataire',
+      body: 'Suite',
+      occurredAt: next_status_timestamp(first, now),
+      threadId: first.threadId ?? first.id,
+      idempotencyKey: 'cm:reply-1'
     })
     const replyPayload = {
       event: { custom: { label: 'Suite', postbackdata: 'suite' } },
@@ -377,9 +374,9 @@ describe('bulk execution', () => {
       db
         .query<{ n: number }, [string]>(
           `SELECT COUNT(*) AS n FROM activites
-           WHERE execution_id = ? AND type = 'case.group_changed'`
+           WHERE cle_idempotence LIKE ? AND type = 'changement' AND objet = 'etape'`
         )
-        .get(result.executionId)?.n
+        .get(`bulk:${result.executionId}:%`)?.n
     ).toBe(1)
     db.close()
   })
@@ -509,7 +506,7 @@ describe('bulk execution', () => {
               action: 'Courriel',
               subject: 'Relance {{id}}',
               body: 'Bonjour {{nom}}',
-              placeholderBindings: { id: 'id_locataire', nom: 'nom_locataire' }
+              placeholderBindings: { id: 'id_bail', nom: 'noms_titulaires' }
             }
           ]
         }
@@ -522,25 +519,29 @@ describe('bulk execution', () => {
     const activity = get_activity_by_idempotency_key(
       `bulk:${result.executionId}:recipient:LOC-1:attempt:0`
     )!
-    expect(activity).toMatchObject({ type: 'communication.sent', channel: 'email' })
-    expect(activity.contenu).toContain('Courriel')
-    expect(activity.contenu).toContain('Bonjour Ada')
+    expect(activity).toMatchObject({
+      type: 'message_sortant',
+      status: 'hors_envoi',
+      channel: 'email'
+    })
+    expect(activity.type === 'message_sortant' ? activity.details.action : null).toBe('Courriel')
+    expect(activity.content).toContain('Bonjour Ada')
     const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
     expect(
       db
         .query<{ n: number }, [string]>(
           `SELECT COUNT(*) AS n FROM activites
-           WHERE execution_id = ? AND type = 'bulk.applied'`
+           WHERE cle_idempotence LIKE ? AND type = 'message_sortant' AND statut = 'hors_envoi'`
         )
-        .get(result.executionId)?.n
+        .get(`bulk:${result.executionId}:%`)?.n
     ).toBe(1)
     expect(
       db
         .query<{ n: number }, [string]>(
           `SELECT COUNT(*) AS n FROM activites
-           WHERE execution_id = ? AND type = 'case.group_changed'`
+           WHERE cle_idempotence LIKE ? AND type = 'changement' AND objet = 'etape'`
         )
-        .get(result.executionId)?.n
+        .get(`bulk:${result.executionId}:%`)?.n
     ).toBe(1)
     expect(result.totals.applied).toBe(1)
     db.close()

@@ -1,8 +1,10 @@
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import type { ActivityModule } from '../../shared/activities'
 import { promptById } from '../../shared/prompts'
+import type { TimelineAnchor } from '../../shared/timeline'
 import { cleanupConversationWorkspace } from './ai-attachments'
 import { datastorePaths, resolvePathWithin } from './paths'
 import { PiRpcClient } from './pi-rpc'
@@ -31,6 +33,21 @@ export const UI_RESPONSE_TIMEOUT_MS = Number.isFinite(configuredUiResponseTimeou
 // VM registry
 // ---------------------------------------------------------------------------
 
+export const TIMELINE_TOKEN_FILENAME = '.pierre-timeline-token'
+export const MAX_TIMELINE_CALLS_PER_VM = 30
+
+export type TimelineGrantSpec = {
+  allowedLeaseIds?: ReadonlySet<string>
+  allowedReclamationIds?: ReadonlySet<string>
+  allowedLotIds?: ReadonlySet<string>
+  allowLedger: boolean
+  allowedContexts: ReadonlySet<ActivityModule>
+}
+
+export type ActiveTimelineGrant = TimelineGrantSpec & {
+  calls: number
+}
+
 type VmEntry = {
   instance: PierreInstance
   configId: string
@@ -42,6 +59,7 @@ type VmEntry = {
   timer: ReturnType<typeof setTimeout> | null
   activeRequests: number
   pendingUiRequest: PendingUiRequest | null
+  timelineGrantHash: string | null
   uploadsSignature: string
 }
 
@@ -79,6 +97,7 @@ type PendingUiRequest = UiResponseCapability & {
 }
 
 const registry = new Map<string, VmEntry>()
+const timelineGrantsByHash = new Map<string, ActiveTimelineGrant>()
 const conversationReservations = new Map<string, number>()
 const deferredDestructions = new Set<string>()
 const pendingCreations = new Set<string>()
@@ -182,6 +201,74 @@ export function vmOwnerEmail(convId: string): string | null | undefined {
   return entry ? entry.ownerEmail : undefined
 }
 
+function hashTimelineToken(token: string): string {
+  return new Bun.CryptoHasher('sha256').update(token).digest('hex')
+}
+
+function generateTimelineToken(): string {
+  const bytes = new Uint8Array(24)
+  crypto.getRandomValues(bytes)
+  return bytes.toBase64({ alphabet: 'base64url', omitPadding: true })
+}
+
+function hasTimelineGrantScope(grant: TimelineGrantSpec | null): grant is TimelineGrantSpec {
+  if (!grant) return false
+  return (
+    (grant.allowedLeaseIds?.size ?? 0) > 0 ||
+    (grant.allowedReclamationIds?.size ?? 0) > 0 ||
+    (grant.allowedLotIds?.size ?? 0) > 0
+  )
+}
+
+function setEntryTimelineGrant(entry: VmEntry, grant: TimelineGrantSpec | null): void {
+  if (entry.timelineGrantHash !== null) {
+    timelineGrantsByHash.delete(entry.timelineGrantHash)
+    entry.timelineGrantHash = null
+  }
+  const workRoot = entry.instance.slotWorkPath ?? entry.instance.workspacePath
+  const tokenPath = join(workRoot, TIMELINE_TOKEN_FILENAME)
+  if (!hasTimelineGrantScope(grant)) {
+    if (existsSync(tokenPath)) rmSync(tokenPath, { force: true })
+    return
+  }
+  const token = generateTimelineToken()
+  const hash = hashTimelineToken(token)
+  mkdirSync(workRoot, { recursive: true })
+  writeFileSync(tokenPath, `${token}\n`, { mode: 0o600 })
+  timelineGrantsByHash.set(hash, { ...grant, calls: 0 })
+  entry.timelineGrantHash = hash
+}
+
+export function findTimelineGrant(token: string): ActiveTimelineGrant | null {
+  if (!token) return null
+  return timelineGrantsByHash.get(hashTimelineToken(token)) ?? null
+}
+
+export function authorizeTimelineGrantCall(
+  grant: ActiveTimelineGrant,
+  anchor: TimelineAnchor
+): { ok: true } | { ok: false; status: 403 | 429; code: string; message: string } {
+  const authorized =
+    anchor.type === 'bail'
+      ? (grant.allowedLeaseIds?.has(anchor.id) ?? false)
+      : anchor.type === 'reclamation'
+        ? (grant.allowedReclamationIds?.has(anchor.id) ?? false)
+        : (grant.allowedLotIds?.has(anchor.id) ?? false)
+  if (!authorized) {
+    return { ok: false, status: 403, code: 'forbidden', message: 'Target not authorized' }
+  }
+  if (grant.calls >= MAX_TIMELINE_CALLS_PER_VM) {
+    return {
+      ok: false,
+      status: 429,
+      code: 'rate_limited',
+      message: 'Timeline call limit reached for this session'
+    }
+  }
+  grant.calls++
+  return { ok: true }
+}
+
 /**
  * Returns the VM entry for `convId`, acquiring a hot pool VM or creating a cold VM if needed.
  * Increments the active-request counter and pauses the inactivity timer so a
@@ -191,7 +278,8 @@ export async function acquireVm(
   convId: string,
   configId: string,
   dependencies: AcquireVmDependencies = defaultAcquireVmDependencies,
-  ownerEmail: string | null = null
+  ownerEmail: string | null = null,
+  timelineGrant?: TimelineGrantSpec | null
 ): Promise<VmEntry> {
   let entry = registry.get(convId)
 
@@ -211,6 +299,9 @@ export async function acquireVm(
         entry.timer = null
       }
       entry.activeRequests++
+      if (timelineGrant !== undefined) {
+        setEntryTimelineGrant(entry, timelineGrant)
+      }
       if (entry.instance.slotWorkPath) {
         const uploadsPath = getConversationUploadsPath(configId, convId)
         const signature = uploadsDirSignature(uploadsPath)
@@ -298,9 +389,13 @@ export async function acquireVm(
     timer: null,
     activeRequests: 1,
     pendingUiRequest: null,
+    timelineGrantHash: null,
     uploadsSignature: instance.slotWorkPath
       ? uploadsDirSignature(getConversationUploadsPath(configId, convId))
       : ''
+  }
+  if (timelineGrant !== undefined) {
+    setEntryTimelineGrant(entry, timelineGrant)
   }
   registry.set(convId, entry)
   readyClient.onClose(() => {
@@ -497,6 +592,7 @@ async function teardownVmEntry(
     entry.timer = null
   }
   cancelPendingUiRequestForEntry(entry)
+  setEntryTimelineGrant(entry, null)
   entry.piClient.dispose()
   try {
     entry.instance.piProcess.kill()

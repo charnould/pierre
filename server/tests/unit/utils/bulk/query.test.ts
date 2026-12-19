@@ -12,6 +12,7 @@ import {
 } from '../../../../utils/bulk/query'
 import type { LedgerColumnMeta } from '../../../../utils/ledger/schema'
 import { build_ledger_view_sql } from '../../../../utils/ledger/view'
+import baselineSql from '../../../../utils/migrations/000.sql' with { type: 'text' }
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 
@@ -20,29 +21,22 @@ withTestDatastore('bulk_query_schema', {
   afterInit: () => seedInstanceSetup()
 })
 
-const movementColumns = [
-  'id_locataire',
-  'id_client',
-  'id_lot',
-  'date_exigibilite',
-  'date_extraction',
-  'montant_en_euros'
-]
+const movementColumns = ['id_bail', 'exigible_le', 'variation_dette_ttc_en_euros']
 const movementColumnSet = new Set(movementColumns)
 const bauxColumns = [
-  'id_locataire',
+  'id_bail',
   'id_client',
-  'id_lot',
-  'email_locataire',
-  'telephone_locataire',
-  'debut_bail',
-  'fin_bail'
+  'id_lot_principal',
+  'emails_titulaires',
+  'telephones_titulaires',
+  'debut_bail_le',
+  'fin_juridique_bail_le'
 ]
 const bauxColumnSet = new Set(bauxColumns)
 const patrimoineColumns = [
   'id_lot',
-  'id_locataire',
-  'adresse',
+  'id_bail_occupant',
+  'adresse_voie',
   'loyer_mensuel_hors_charges_en_euros',
   'charges_mensuelles_en_euros'
 ]
@@ -55,23 +49,18 @@ const base = (): BulkOperationQueryDefinition => emptyBulkOperationQueryDefiniti
 
 const database = (): Database => {
   const db = new Database(':memory:')
-  db.run(`CREATE TABLE comptes (
-    id_locataire TEXT, id_client TEXT, id_lot TEXT, date_exigibilite TEXT,
-    date_extraction TEXT, montant_en_euros REAL
+  db.run(baselineSql)
+  db.run(`CREATE TABLE ecritures_locataires (
+    id_bail TEXT, exigible_le TEXT, variation_dette_ttc_en_euros REAL
   )`)
   db.run(`CREATE TABLE baux (
-    id_locataire TEXT, id_client TEXT, id_lot TEXT,
-    email_locataire TEXT, telephone_locataire TEXT,
-    debut_bail TEXT, fin_bail TEXT
+    id_bail TEXT, id_client TEXT, id_lot_principal TEXT,
+    emails_titulaires TEXT, telephones_titulaires TEXT,
+    debut_bail_le TEXT, fin_juridique_bail_le TEXT
   )`)
   db.run(`CREATE TABLE patrimoine (
-    id_lot TEXT, id_locataire TEXT, adresse TEXT,
+    id_lot TEXT, id_bail_occupant TEXT, adresse_voie TEXT,
     loyer_mensuel_hors_charges_en_euros REAL, charges_mensuelles_en_euros REAL
-  )`)
-  db.run('CREATE TABLE contacts (value TEXT PRIMARY KEY, status TEXT, checked_at TEXT)')
-  db.run(`CREATE TABLE activites (
-    id INTEGER PRIMARY KEY, id_locataire TEXT, id_client TEXT, type TEXT, date_creation TEXT,
-    contenu TEXT, rattachement TEXT
   )`)
   return db
 }
@@ -119,12 +108,7 @@ describe('BulkOperationQueryDefinitionSchema', () => {
 
 describe('compile_query', () => {
   it('encapsule exactement le builder SQL de la vue Impayés', () => {
-    const ledger = build_ledger_view_sql(
-      toMeta(movementColumns),
-      toMeta(bauxColumns),
-      toMeta(patrimoineColumns),
-      true
-    )
+    const ledger = build_ledger_view_sql(toMeta(bauxColumns), toMeta(patrimoineColumns), true)
     const compiled = compile_query(
       base(),
       movementColumnSet,
@@ -136,29 +120,27 @@ describe('compile_query', () => {
     expect(compiled.sql.replace(ledger, '')).not.toContain('LIMIT')
   })
 
-  it('conserve solde positif, dernier mouvement, lot, coordonnées et ratio arrondi', () => {
+  it('conserve solde positif, lot, coordonnées et ratio arrondi', () => {
     const db = database()
-    db.run(`INSERT INTO comptes VALUES
-      ('LOC-1', 'CLI-1', 'LOT-1', '2026-01-01', '2026-02-28', 300),
-      ('LOC-1', 'CLI-1', 'LOT-1', '2026-02-01', '2026-02-28', 155),
-      ('LOC-0', 'CLI-0', 'LOT-0', '2026-01-01', '2026-02-28', 0)`)
+    db.run(`INSERT INTO lease_balances VALUES ('LOC-1', 45500), ('LOC-0', 0)`)
     db.run(`INSERT INTO baux VALUES
       ('LOC-1', 'CLI-1', 'LOT-1', 'new@example.org', '+33612345678', '2025-01-01', NULL)`)
     db.run(`INSERT INTO patrimoine VALUES
       ('LOT-1', 'LOC-1', '1 rue Neuve', 250, 50)`)
     db.run(`INSERT INTO contacts VALUES
-      ('new@example.org', 'ok', ''), ('+33612345678', 'rcs_compatible', '')`)
+      ('new@example.org', 'ok', '2026-01-01T00:00:00Z'),
+      ('+33612345678', 'rcs_compatible', '2026-01-01T00:00:00Z')`)
 
     const rows = run(db, base())
     expect(rows).toEqual([
       expect.objectContaining({
-        id_locataire: 'LOC-1',
+        id_bail: 'LOC-1',
         solde_locataire: 455,
         ratio_dette_loyer: 1.5,
         id_client: 'CLI-1',
-        email_locataire: 'new@example.org',
-        telephone_locataire: '+33612345678',
-        adresse: '1 rue Neuve',
+        emails_titulaires: 'new@example.org',
+        telephones_titulaires: '+33612345678',
+        adresse_voie: '1 rue Neuve',
         email_status: 'ok',
         telephone_status: 'rcs_compatible'
       })
@@ -168,10 +150,13 @@ describe('compile_query', () => {
 
   it('applique les deux ranges inclusivement et exclut un ratio NULL quand actif', () => {
     const db = database()
-    db.run(`INSERT INTO comptes VALUES
-      ('MIN', 'C1', 'L1', '2026-01-01', '2026-01-31', 100),
-      ('MAX', 'C2', 'L2', '2026-01-01', '2026-01-31', 200),
-      ('NULL-RATIO', 'C3', 'L3', '2026-01-01', '2026-01-31', 150)`)
+    db.run(
+      `INSERT INTO lease_balances VALUES ('MIN', 10000), ('MAX', 20000), ('NULL-RATIO', 15000)`
+    )
+    db.run(`INSERT INTO baux VALUES
+      ('MIN', 'C1', 'L1', NULL, NULL, NULL, NULL),
+      ('MAX', 'C2', 'L2', NULL, NULL, NULL, NULL),
+      ('NULL-RATIO', 'C3', 'L3', NULL, NULL, NULL, NULL)`)
     db.run(`INSERT INTO patrimoine VALUES
       ('L1', 'MIN', NULL, 80, 20), ('L2', 'MAX', NULL, 100, 0)`)
 
@@ -180,33 +165,32 @@ describe('compile_query', () => {
         ...base(),
         amountRange: { from: '100', to: '200' },
         unpaidMonthsRange: { from: '1', to: '2' }
-      }).map((row) => row['id_locataire'])
+      }).map((row) => row['id_bail'])
     ).toEqual(['MAX', 'MIN'])
     db.close()
   })
 
-  it('applique requiredTags en ALL et excludedTags en NONE sur le dernier snapshot', () => {
+  it('applique requiredTags en ALL et excludedTags en NONE depuis activites', () => {
     const db = database()
     for (const id of ['ALL', 'OLD', 'NONE']) {
-      db.run(`INSERT INTO comptes VALUES (?, ?, NULL, '2026-01-01', '2026-01-31', 100)`, [id, id])
+      db.run(`INSERT INTO lease_balances VALUES (?, 10000)`, [id])
+      db.run(`INSERT INTO baux VALUES (?, ?, NULL, NULL, NULL, NULL, NULL)`, [id, id])
     }
-    db.run(`INSERT INTO activites
-      (id, id_locataire, type, date_creation, contenu, rattachement) VALUES
-      (1, 'ALL', 'case_tag_change', '2026-01-01', '{"version":1,"tags_precedents":[],"tags":["décès","+65 ans"]}', 'repayment:ALL'),
-      (2, 'OLD', 'case_tag_change', '2026-01-01', '{"version":1,"tags_precedents":[],"tags":["décès","+65 ans"]}', 'repayment:OLD'),
-      (3, 'OLD', 'case_tag_change', '2026-02-01', '{"version":1,"tags_precedents":["décès","+65 ans"],"tags":["décès","Redémarrage APL"]}', 'repayment:OLD'),
-      (4, 'ALL', 'case_tag_change', '2099-01-01', '{"version":1,"tags_precedents":[],"tags":["Redémarrage APL"]}', 'tickets:REQ-ALL')`)
+    db.run(`INSERT INTO activites (module, type, id_dossier, date_heure, auteur, objet, details) VALUES
+      ('impayes', 'changement', 'ALL', '2026-01-01T00:00:00Z', '@alice', 'etiquettes', '{"avant":[],"apres":["décès","+65 ans"]}'),
+      ('impayes', 'changement', 'OLD', '2026-02-01T00:00:00Z', '@alice', 'etiquettes', '{"avant":[],"apres":["décès","Redémarrage APL"]}'),
+      ('reclamations', 'changement', 'ALL', '2099-01-01T00:00:00Z', '@alice', 'etiquettes', '{"avant":[],"apres":["Redémarrage APL"]}')`)
 
     expect(
       run(db, {
         ...base(),
         requiredTags: ['décès', '+65 ans'],
         excludedTags: ['Redémarrage APL']
-      }).map((row) => row['id_locataire'])
+      }).map((row) => row['id_bail'])
     ).toEqual(['ALL'])
-    expect(
-      run(db, { ...base(), excludedTags: ['décès'] }).map((row) => row['id_locataire'])
-    ).toEqual(['NONE'])
+    expect(run(db, { ...base(), excludedTags: ['décès'] }).map((row) => row['id_bail'])).toEqual([
+      'NONE'
+    ])
     db.close()
   })
 
@@ -215,8 +199,8 @@ describe('compile_query', () => {
     db.run(`WITH RECURSIVE ids(n) AS (
       SELECT 1 UNION ALL SELECT n + 1 FROM ids WHERE n < 2005
     )
-    INSERT INTO comptes
-    SELECT 'LOC-' || n, 'CLI-' || n, NULL, '2026-01-01', '2026-01-31', 1 FROM ids`)
+    INSERT INTO lease_balances
+    SELECT 'LOC-' || n, 100 FROM ids`)
     expect(run(db, base())).toHaveLength(2005)
     db.close()
   })

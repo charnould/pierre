@@ -10,6 +10,10 @@ export const SERVER_ROOT = existsSync(join(moduleDir, 'assets/dist/manifest.json
   ? moduleDir
   : resolve(moduleDir, '..')
 
+export const COMMUNITY_KNOWLEDGE_DIR = existsSync(join(SERVER_ROOT, 'knowledge'))
+  ? join(SERVER_ROOT, 'knowledge')
+  : resolve(SERVER_ROOT, '../docs/public/core-intelligence-hlm/knowledge')
+
 // Set by systemd on the VPS. Absent on the Mac, where everything stays in the repo.
 const PIERRE_HOME = Bun.env['PIERRE_HOME'] || undefined
 const DATASTORES_ROOT = PIERRE_HOME ?? join(SERVER_ROOT, 'datastores')

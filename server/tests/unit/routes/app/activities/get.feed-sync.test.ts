@@ -8,44 +8,50 @@ import {
 
 const activity = (read: boolean): ActivityListItem => ({
   id: 1,
-  createdAt: '2026-08-31T10:00:00.000Z',
-  rattachement: 'tickets:REC-1',
-  auteur: 'user:alice@example.test',
-  destinataire: null,
-  id_client: null,
-  id_locataire: null,
+  threadId: null,
+  module: 'reclamations',
+  targetRef: 'REC-1',
+  id_bail: null,
   id_lot: null,
-  type: 'note.published',
+  id_reclamation: 'REC-1',
+  id_client: null,
+  occurredAt: '2026-08-31T10:00:00Z',
+  updatedAt: null,
+  author: '@alice',
+  updatedBy: null,
+  dueOn: null,
   channel: null,
-  mentions: [{ destinataire: 'user:bob@example.test' }],
-  contenu: JSON.stringify({ version: 1, text: 'Test' }),
-  threadId: 'thread-1',
-  revision: 1,
-  bulkId: null,
-  executionId: null,
-  idempotencyKey: null,
+  recipient: null,
   externalId: null,
-  my: { destinataire: 'user:bob@example.test' },
+  idempotencyKey: null,
+  mentions: [{ actor: '@bob', role: 'mention' }],
+  type: 'note',
+  status: null,
+  subject: null,
+  content: 'Test',
+  details: null,
+  my: { actor: '@bob', role: 'mention' },
   read,
-  reaction: null
+  reaction: null,
+  reactions: {}
 })
 
 describe('GET /activities/feed', () => {
   test('parses bounded feed windows and unique authors', () => {
     const parsed = Query.parse({
-      auteurs: 'user:alice@example.test,user:alice@example.test',
+      authors: '@alice,@alice',
       unreadOnly: 'false',
       inboxLimit: '75',
       authoredLimit: '80'
     })
     expect(parsed).toMatchObject({
-      auteurs: ['user:alice@example.test'],
+      authors: ['@alice'],
       unreadOnly: false,
       inboxLimit: 75,
       authoredLimit: 80
     })
     expect(Query.parse({})).toMatchObject({
-      auteurs: [],
+      authors: [],
       unreadOnly: false,
       inboxLimit: 50,
       authoredLimit: 50

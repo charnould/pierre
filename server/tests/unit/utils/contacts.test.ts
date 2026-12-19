@@ -5,7 +5,7 @@ import { activityTimestamp } from '../../../../shared/activities'
 import {
   clean_phone_digits,
   insert_contact_if_absent,
-  insert_contacts_from_rows,
+  insert_core_contacts,
   normalize_email,
   normalize_telephone,
   parse_contact_row,
@@ -18,10 +18,10 @@ const open_contacts_db = (): Database => {
   const db = new Database(':memory:')
   db.run(`
     CREATE TABLE contacts (
-      value TEXT PRIMARY KEY,
+      address TEXT PRIMARY KEY NOT NULL,
       status TEXT NOT NULL,
       checked_at TEXT NOT NULL
-    )
+    ) STRICT, WITHOUT ROWID
   `)
   return db
 }
@@ -129,15 +129,13 @@ describe('contacts registry insert-only', () => {
   const read = (db: Database, value: string): { status: string; checked_at: string } | null =>
     db
       .query<{ status: string; checked_at: string }, [string]>(
-        'SELECT status, checked_at FROM contacts WHERE value = ?'
+        'SELECT status, checked_at FROM contacts WHERE address = ?'
       )
       .get(value) ?? null
 
   it('inserts mobile as rcs_compatible with checked_at', () => {
     const db = open_contacts_db()
-    insert_contacts_from_rows(db, [
-      { telephone_locataire: '06 11 56 39 59', email_locataire: 'henri@gmail.com' }
-    ])
+    insert_core_contacts(db, ['henri@gmail.com'], ['+33611563959'])
     const phone = read(db, '+33611563959')
     const email = read(db, 'henri@gmail.com')
     expect(phone?.status).toBe('rcs_compatible')
@@ -148,7 +146,7 @@ describe('contacts registry insert-only', () => {
   it('does not overwrite existing status on conflict', () => {
     const db = open_contacts_db()
     insert_contact_if_absent(db, '+33611563959', 'sms_compatible', '2020-01-01T00:00:00')
-    insert_contacts_from_rows(db, [{ telephone_locataire: '+33611563959' }])
+    insert_core_contacts(db, [], ['+33611563959'])
     expect(read(db, '+33611563959')).toEqual({
       status: 'sms_compatible',
       checked_at: '2020-01-01T00:00:00'
@@ -157,14 +155,14 @@ describe('contacts registry insert-only', () => {
 
   it('preserves API sms_compatible downgrade across re-ingest', () => {
     const db = open_contacts_db()
-    insert_contacts_from_rows(db, [{ telephone_locataire: '06 11 56 39 59' }])
+    insert_core_contacts(db, [], ['+33611563959'])
     expect(read(db, '+33611563959')?.status).toBe('rcs_compatible')
-    db.run(`UPDATE contacts SET status = ?, checked_at = ? WHERE value = ?`, [
+    db.run(`UPDATE contacts SET status = ?, checked_at = ? WHERE address = ?`, [
       'sms_compatible',
       '2024-01-01T00:00:00',
       '+33611563959'
     ])
-    insert_contacts_from_rows(db, [{ telephone_locataire: '+33611563959' }])
+    insert_core_contacts(db, [], ['+33611563959'])
     expect(read(db, '+33611563959')).toEqual({
       status: 'sms_compatible',
       checked_at: '2024-01-01T00:00:00'
@@ -173,24 +171,15 @@ describe('contacts registry insert-only', () => {
 
   it('adds a new email when the tenant changes address', () => {
     const db = open_contacts_db()
-    insert_contacts_from_rows(db, [{ email_locataire: 'old@example.com' }])
-    insert_contacts_from_rows(db, [{ email_locataire: 'new@example.com' }])
+    insert_core_contacts(db, ['old@example.com'], [])
+    insert_core_contacts(db, ['new@example.com'], [])
     expect(read(db, 'old@example.com')?.status).toBe('ok')
     expect(read(db, 'new@example.com')?.status).toBe('ok')
   })
 
-  it('ignores staff-like columns not in contact sets', () => {
-    const db = open_contacts_db()
-    insert_contacts_from_rows(db, [
-      { gestionnaire: 'collab@bailleur.fr', telephone_autre: '0611563959' }
-    ])
-    const count = db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM contacts').get()?.n
-    expect(count).toBe(0)
-  })
-
   it('stores invalid contacts in the registry', () => {
     const db = open_contacts_db()
-    insert_contacts_from_rows(db, [{ telephone_candidat: '06xx', email_candidat: 'bad' }])
+    insert_core_contacts(db, ['bad'], ['06xx'])
     expect(read(db, 'bad')?.status).toBe('invalid')
     expect(read(db, '06xx')?.status).toBe('invalid')
   })
@@ -207,7 +196,7 @@ describe('refresh_stale_sms_contacts', () => {
   const read = (db: Database, value: string) =>
     db
       .query<{ status: string; checked_at: string }, [string]>(
-        'SELECT status, checked_at FROM contacts WHERE value = ?'
+        'SELECT status, checked_at FROM contacts WHERE address = ?'
       )
       .get(value)
 

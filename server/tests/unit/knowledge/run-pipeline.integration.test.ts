@@ -2,11 +2,10 @@ import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 import { mkdir, readdir } from 'node:fs/promises'
 
+import PizZip from 'pizzip'
 import * as XLSX from 'xlsx'
 
-import type { BusinessModuleId } from '../../../../shared/modules'
 import { FIELDS } from '../../../utils/carl'
-import { CORE_DATA_CONTRACT } from '../../../utils/datastore-tables'
 import { create_intake, publish_intake } from '../../../utils/intakes/store'
 import { importKnowledgeFiles } from '../../../utils/knowledge/import-files'
 import { updateKnowledgeSourceMetadata } from '../../../utils/knowledge/knowledge-sources'
@@ -20,24 +19,58 @@ const PROFILES = new Set(['default', 'repayment', 'about', 'report', 'replies'])
 
 const knowledgeDatabase = () => `${datastorePaths().knowledge}/${TEST_PROFILE}/db.sqlite`
 
-const upload = async (
+const BASE_CORE_FILES: Record<string, string> = {
+  'core.patrimoine.csv':
+    'id_lot,id_bail_occupant,statut_patrimonial,nature_du_lot,code_commune_insee\n' +
+    'LOT-1,BAIL-1,en_exploitation,logement,21231\n',
+  'core.baux.csv':
+    'id_bail,id_client,id_lot_principal,type_titulaire,debut_bail_le\n' +
+    'BAIL-1,CLI-1,LOT-1,personne_physique,2020-01-01\n',
+  'core.communes.csv':
+    'code_commune_insee,nom_commune,code_departement,nom_departement,nom_region\n' +
+    '21231,Dijon,21,Côte-d’Or,Bourgogne-Franche-Comté\n'
+}
+
+const uploadCoreZip = async (
+  overrides: Record<string, string>,
+  assignments: Record<string, string[]> = {},
+  stamp = '2026-12-02T06:00:00'
+) => {
+  const files = { ...BASE_CORE_FILES, ...overrides }
+  const meta = JSON.stringify({
+    version_standard: '1.0',
+    fuseau_horaire_iana: 'Europe/Paris',
+    extractions: Object.fromEntries(Object.keys(files).map((name) => [name, stamp]))
+  })
+  const zip = new PizZip()
+  zip.file('core.meta.json', meta)
+  for (const [name, content] of Object.entries(files)) {
+    zip.file(name, content)
+  }
+  const file = new File([new Uint8Array(zip.generate({ type: 'uint8array' }))], 'core-data-hlm.zip')
+  const imported = await importKnowledgeFiles([file])
+  for (const { source } of imported.sources) {
+    const profileIds = assignments[source.title]
+    if (profileIds) {
+      updateKnowledgeSourceMetadata(source.id, { title: source.title, profileIds }, PROFILES)
+    }
+  }
+  return imported.sources
+}
+
+const uploadAnnex = async (
   filename: string,
   body: string,
-  entry: {
-    profileIds?: string[]
-    moduleIds?: BusinessModuleId[]
-    title?: string
-  } = {}
+  entry: { profileIds?: string[]; title?: string } = {}
 ) => {
-  const imported = await importKnowledgeFiles([new File([body], filename)], 'ui')
+  const imported = await importKnowledgeFiles([new File([body], filename)])
   const source = imported.sources[0]!.source
-  if (!entry.profileIds && !entry.moduleIds && !entry.title) return source
+  if (!entry.profileIds && !entry.title) return source
   return updateKnowledgeSourceMetadata(
     source.id,
     {
       title: entry.title ?? source.title,
-      profileIds: entry.profileIds ?? source.profileIds,
-      moduleIds: entry.moduleIds ?? source.moduleIds
+      profileIds: entry.profileIds ?? source.profileIds
     },
     PROFILES
   )!
@@ -56,7 +89,7 @@ describe('knowledge pipeline', () => {
   it('indexes an assigned Markdown source and keeps only db.sqlite in the profile directory', async () => {
     await mkdir(`${datastorePaths().knowledge}/${TEST_PROFILE}`, { recursive: true })
     await Bun.write(`${datastorePaths().knowledge}/${TEST_PROFILE}/stale.txt`, 'old')
-    await upload('Guide.md', '# Guide test\n\nContenu propriétaire.', {
+    await uploadAnnex('Guide.md', '# Guide test\n\nContenu propriétaire.', {
       title: 'Guide test',
       profileIds: [TEST_PROFILE]
     })
@@ -74,13 +107,17 @@ describe('knowledge pipeline', () => {
     expect(await readdir(`${datastorePaths().knowledge}/${TEST_PROFILE}`)).toEqual(['db.sqlite'])
   }, 20_000)
 
-  it('publishes Core CSV PII only to the datastore', async () => {
-    const contract = CORE_DATA_CONTRACT.find(({ table }) => table === 'baux')!
-    await upload(
-      contract.filename,
-      'id_locataire;id_lot;email_locataire;telephone_locataire;numero_allocataire_caf\n' +
-        'LOC-1;LOT-1;locataire@example.org;06 11 56 39 59;0012345',
-      { profileIds: [TEST_PROFILE] }
+  it('publishes Core CSV PII only to the datastore and keeps zero duplicate knowledge_source_* tables', async () => {
+    await uploadCoreZip(
+      {
+        'core.baux.csv':
+          'id_bail,id_client,id_lot_principal,type_titulaire,noms_titulaires,emails_titulaires,telephones_titulaires,debut_bail_le\n' +
+          'BAIL-1,CLI-1,LOT-1,personne_physique,Alice Martin,titulaire@example.org,+33611563959,2020-01-01\n',
+        'core.candidatures.csv':
+          'id_candidature,id_lot,numero_demande_sne,proposition_emise_le\n' +
+          'CAND-1,LOT-1,0012345,2026-01-01\n'
+      },
+      { baux: [TEST_PROFILE], candidatures: [TEST_PROFILE] }
     )
 
     await runKnowledgePipeline(Bun.randomUUIDv7())
@@ -88,36 +125,51 @@ describe('knowledge pipeline', () => {
     const datastore = new Database(paths.database, { readonly: true })
     expect(
       datastore
-        .query<{ email_locataire: string; telephone_locataire: string }, []>(
-          'SELECT email_locataire, telephone_locataire FROM baux'
+        .query<{ emails_titulaires: string; telephones_titulaires: string }, []>(
+          'SELECT emails_titulaires, telephones_titulaires FROM baux'
         )
         .get()
     ).toEqual({
-      email_locataire: 'locataire@example.org',
-      telephone_locataire: '+33611563959'
+      emails_titulaires: 'titulaire@example.org',
+      telephones_titulaires: '+33611563959'
     })
     expect(
       datastore
-        .query<{ value: string; status: string }, [string]>(
-          'SELECT value, status FROM contacts WHERE value = ?'
+        .query<{ address: string; status: string }, [string]>(
+          'SELECT address, status FROM contacts WHERE address = ?'
         )
         .get('+33611563959')
-    ).toEqual({ value: '+33611563959', status: 'rcs_compatible' })
+    ).toEqual({ address: '+33611563959', status: 'rcs_compatible' })
+    expect(
+      datastore
+        .query<{ n: number }, []>(
+          "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name LIKE 'knowledge_source_%'"
+        )
+        .get()?.n
+    ).toBe(0)
     datastore.close()
+
     const knowledge = new Database(knowledgeDatabase(), { readonly: true })
-    const columns = knowledge
+    const bauxCols = knowledge
       .query<{ name: string }, []>('PRAGMA table_info("baux")')
       .all()
       .map(({ name }) => name)
+    const candCols = knowledge
+      .query<{ name: string }, []>('PRAGMA table_info("candidatures")')
+      .all()
+      .map(({ name }) => name)
     knowledge.close()
-    expect(columns).not.toContain('email_locataire')
-    expect(columns).not.toContain('telephone_locataire')
-    expect(columns).not.toContain('numero_allocataire_caf')
+    expect(bauxCols).not.toContain('emails_titulaires')
+    expect(bauxCols).not.toContain('telephones_titulaires')
+    expect(bauxCols).not.toContain('noms_titulaires')
+    expect(candCols).not.toContain('numero_demande_sne')
   }, 20_000)
 
   it('publishes an unassigned Core CSV to the datastore only', async () => {
-    const contract = CORE_DATA_CONTRACT.find(({ table }) => table === 'travaux')!
-    await upload(contract.filename, 'id_travaux;contexte\nTRV-1;toiture')
+    await uploadCoreZip({
+      'core.bons_travaux.csv':
+        'id_bon_travaux,contexte_intervention,bon_emis_le\nTRV-1,entretien_courant,2026-11-01\n'
+    })
 
     const result = await runKnowledgePipeline(Bun.randomUUIDv7())
 
@@ -125,41 +177,56 @@ describe('knowledge pipeline', () => {
     const datastore = new Database(paths.database, { readonly: true })
     expect(
       datastore
-        .query<{ id_travaux: string; contexte: string }, []>(
-          'SELECT id_travaux, contexte FROM travaux'
+        .query<{ id_bon_travaux: string; contexte_intervention: string }, []>(
+          'SELECT id_bon_travaux, contexte_intervention FROM bons_travaux'
         )
         .get()
-    ).toEqual({ id_travaux: 'TRV-1', contexte: 'toiture' })
+    ).toEqual({ id_bon_travaux: 'TRV-1', contexte_intervention: 'entretien_courant' })
     datastore.close()
+
     const knowledge = new Database(knowledgeDatabase(), { readonly: true })
     const tables = knowledge
       .query<{ name: string }, []>(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'travaux'"
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'bons_travaux'"
       )
       .all()
     knowledge.close()
     expect(tables).toHaveLength(0)
   }, 20_000)
 
-  it('publishes Core CSV assigned only to a module without skills', async () => {
-    const contract = CORE_DATA_CONTRACT.find(({ table }) => table === 'comptes')!
-    await upload(contract.filename, 'id_locataire;id_client;montant_en_euros\nLOC-1;CLI-1;120', {
-      moduleIds: ['repayment']
-    })
+  it('stores ecritures_locataires verbatim with exact lease_balances and restricts profile exposure', async () => {
+    await uploadCoreZip(
+      {
+        'core.ecritures_locataires.csv':
+          'id_ecriture,id_bail,exigible_le,categorie_ecriture,variation_dette_ttc_en_euros\n' +
+          'EC-1,BAIL-1,2026-11-01,loyer_principal,120\n'
+      },
+      { ecritures_locataires: ['repayment'] }
+    )
 
     await runKnowledgePipeline(Bun.randomUUIDv7())
 
     const datastore = new Database(paths.database, { readonly: true })
     expect(
       datastore
-        .query<{ montant_en_euros: number }, []>('SELECT montant_en_euros FROM comptes')
+        .query<{ variation_dette_ttc_en_euros: number }, []>(
+          'SELECT variation_dette_ttc_en_euros FROM ecritures_locataires'
+        )
         .get()
-    ).toEqual({ montant_en_euros: 120 })
+    ).toEqual({ variation_dette_ttc_en_euros: 120 })
+    expect(
+      datastore
+        .query<{ id_bail: string; balance_cents: number }, []>(
+          'SELECT id_bail, balance_cents FROM lease_balances'
+        )
+        .get()
+    ).toEqual({ id_bail: 'BAIL-1', balance_cents: 12000 })
     datastore.close()
+
     const knowledge = new Database(knowledgeDatabase(), { readonly: true })
     const tables = knowledge
       .query<{ name: string }, []>(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'comptes'"
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ecritures_locataires'"
       )
       .all()
     knowledge.close()
@@ -167,7 +234,7 @@ describe('knowledge pipeline', () => {
   }, 20_000)
 
   it('does not index an unassigned source', async () => {
-    await upload('Private.md', '# Non affecté')
+    await uploadAnnex('Private.md', '# Non affecté')
     await runKnowledgePipeline(Bun.randomUUIDv7())
 
     const db = new Database(knowledgeDatabase(), { readonly: true })
@@ -179,45 +246,25 @@ describe('knowledge pipeline', () => {
   }, 20_000)
 
   it('rejects assignments to profiles that no longer exist', async () => {
-    const source = await upload('Retired.md', '# Retiré')
+    const source = await uploadAnnex('Retired.md', '# Retiré')
     expect(() =>
       updateKnowledgeSourceMetadata(
         source.id,
-        {
-          title: source.title,
-          profileIds: ['retired-profile'],
-          moduleIds: source.moduleIds
-        },
+        { title: source.title, profileIds: ['retired-profile'] },
         PROFILES
       )
     ).toThrow('Unknown knowledge profile: retired-profile')
   })
 
-  it('drops a Core table that the catalog does not own', async () => {
-    const db = new Database(datastorePaths().database)
-    db.run('CREATE TABLE reclamations (id_reclamation TEXT PRIMARY KEY)')
-    db.run("INSERT INTO reclamations VALUES ('REQ-EXISTING-DATA')")
-    db.close()
-
-    await runKnowledgePipeline(Bun.randomUUIDv7())
-
-    const updated = new Database(datastorePaths().database, { readonly: true })
-    const tables = updated
-      .query<{ name: string }, []>(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'reclamations'"
-      )
-      .all()
-    updated.close()
-    expect(tables).toHaveLength(0)
-  }, 20_000)
-
   it('keeps the live database when canonical content disappears', async () => {
-    const source = await upload('Guide.md', '# Version valide', { profileIds: [TEST_PROFILE] })
+    const source = await uploadAnnex('Guide.md', '# Version valide', {
+      profileIds: [TEST_PROFILE]
+    })
     await runKnowledgePipeline(Bun.randomUUIDv7())
     const db = new Database(paths.database)
     db.run(
       `UPDATE knowledge_records
-       SET content = NULL, document = json_set(document, '$.content_hash', ?)
+       SET content = NULL, payload = json_set(payload, '$.content_hash', ?)
        WHERE id = ?`,
       ['b'.repeat(64), source.id]
     )
@@ -235,7 +282,7 @@ describe('knowledge pipeline', () => {
     expect(row?.content).toContain('Version valide')
   }, 20_000)
 
-  it('publishes cached CARL columns for an unassigned reclamations file', async () => {
+  it('projects cached CARL columns into assigned profiles via pure-SQL LEFT JOIN without rewriting reclamations', async () => {
     const db = new Database(paths.database)
     db.run(
       `INSERT INTO carl_qualifications (
@@ -244,47 +291,13 @@ describe('knowledge pipeline', () => {
        ) VALUES ('req-1', 'cache-preuve', 'sous', 'motif', 'intacte', 'logement', 'bailleur', 'neutre')`
     )
     db.close()
-    await upload('core.reclamations.csv', 'id_reclamation;message;domaine\nreq-1;fuite;source')
-
-    await runKnowledgePipeline(Bun.randomUUIDv7())
-
-    const datastore = new Database(paths.database, { readonly: true })
-    const columns = datastore
-      .query<{ name: string }, []>('PRAGMA table_info("reclamations")')
-      .all()
-      .map(({ name }) => name)
-    const row = datastore.query<{ domaine: string }, []>('SELECT domaine FROM reclamations').get()
-    const activities = datastore
-      .query<{ n: number }, []>(
-        "SELECT COUNT(*) AS n FROM activites WHERE type = 'ticket.field_changed'"
-      )
-      .get()?.n
-    datastore.close()
-    expect(columns).toEqual(['id_reclamation', 'message', ...FIELDS])
-    expect(row).toEqual({ domaine: 'cache-preuve' })
-    expect(activities).toBe(0)
-    const knowledge = new Database(knowledgeDatabase(), { readonly: true })
-    const tables = knowledge
-      .query<{ n: number }, []>(
-        "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'reclamations'"
-      )
-      .get()?.n
-    knowledge.close()
-    expect(tables).toBe(0)
-  }, 20_000)
-
-  it('publishes the same CARL columns to an assigned knowledge profile', async () => {
-    const db = new Database(paths.database)
-    db.run(
-      `INSERT INTO carl_qualifications (
-         id_reclamation, domaine, sous_domaine, motif, integrite_physique, lieu,
-         obligation_reglementaire, ton
-       ) VALUES ('req-1', 'cache-preuve', 'sous', 'motif', 'intacte', 'logement', 'bailleur', 'neutre')`
+    await uploadCoreZip(
+      {
+        'core.reclamations.csv':
+          'id_reclamation,date_heure_creation,message_initial\nreq-1,2026-12-01T08:00:00,fuite\n'
+      },
+      { reclamations: [TEST_PROFILE] }
     )
-    db.close()
-    await upload('core.reclamations.csv', 'id_reclamation;message;domaine\nreq-1;fuite;source', {
-      profileIds: [TEST_PROFILE]
-    })
 
     await runKnowledgePipeline(Bun.randomUUIDv7())
 
@@ -295,47 +308,18 @@ describe('knowledge pipeline', () => {
       .map(({ name }) => name)
     const row = knowledge.query<{ domaine: string }, []>('SELECT domaine FROM reclamations').get()
     knowledge.close()
-    expect(columns).toEqual(['id_reclamation', 'message', ...FIELDS])
+    expect(columns).toEqual(['id_reclamation', 'date_heure_creation', 'message_initial', ...FIELDS])
     expect(row).toEqual({ domaine: 'cache-preuve' })
   }, 20_000)
 
-  it('creates CARL columns for a header-only reclamations file', async () => {
-    await upload('core.reclamations.csv', 'id_reclamation;message\n')
-
-    await runKnowledgePipeline(Bun.randomUUIDv7())
-
-    const datastore = new Database(paths.database, { readonly: true })
-    const columns = datastore
-      .query<{ name: string }, []>('PRAGMA table_info("reclamations")')
-      .all()
-      .map(({ name }) => name)
-    const count = datastore.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM reclamations').get()
-    datastore.close()
-    expect(columns).toEqual(['id_reclamation', 'message', ...FIELDS])
-    expect(count?.n).toBe(0)
-  }, 20_000)
-
-  it('does not publish reclamations when the message column is missing', async () => {
-    const db = new Database(paths.database)
-    db.run('CREATE TABLE reclamations (id_reclamation TEXT PRIMARY KEY)')
-    db.run("INSERT INTO reclamations VALUES ('REQ-EXISTING')")
-    db.close()
-    await upload('core.reclamations.csv', 'id_reclamation;canal\nreq-1;appel')
+  it('fails CARL qualification cleanly when message_initial column is missing', async () => {
+    await uploadCoreZip({
+      'core.reclamations.csv': 'id_reclamation,date_heure_creation\nreq-1,2026-12-01T08:00:00\n'
+    })
 
     await expect(runKnowledgePipeline(Bun.randomUUIDv7())).rejects.toThrow(
-      'La colonne message est absente.'
+      'La colonne message_initial est absente.'
     )
-
-    const datastore = new Database(paths.database, { readonly: true })
-    const row = datastore
-      .query<{ id_reclamation: string }, []>('SELECT id_reclamation FROM reclamations')
-      .get()
-    const cached = datastore
-      .query<{ n: number }, []>('SELECT COUNT(*) AS n FROM carl_qualifications')
-      .get()?.n
-    datastore.close()
-    expect(row).toEqual({ id_reclamation: 'REQ-EXISTING' })
-    expect(cached).toBe(0)
   }, 20_000)
 
   it('publishes selected multi-sheet xlsx tables with custom headers and merges into the profile database', async () => {
@@ -361,23 +345,23 @@ describe('knowledge pipeline', () => {
     XLSX.utils.book_append_sheet(book, contacts, 'Contacts')
     const bytes = new Uint8Array(XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as number[])
 
-    const first = await importKnowledgeFiles([new File([bytes], 'Carnet.xlsx')], 'ui', {
-      sheetName: 'Patrimoine',
-      headerRow: 2,
-      title: 'Inventaire'
-    })
-    const second = await importKnowledgeFiles([new File([bytes], 'Carnet.xlsx')], 'ui', {
-      sheetName: 'Contacts',
-      headerRow: 1,
-      title: 'Contacts agences'
-    })
-    for (const source of [first.sources[0]!.source, second.sources[0]!.source]) {
-      updateKnowledgeSourceMetadata(
-        source.id,
-        { title: source.title, profileIds: [TEST_PROFILE], moduleIds: [] },
-        PROFILES
-      )
-    }
+    const imported = await importKnowledgeFiles([new File([bytes], 'Carnet.xlsx')])
+    const patSource = imported.sources.find(
+      (item) => item.source.sheetName === 'Patrimoine'
+    )!.source
+    const contactsSource = imported.sources.find(
+      (item) => item.source.sheetName === 'Contacts'
+    )!.source
+    updateKnowledgeSourceMetadata(
+      patSource.id,
+      { title: 'Inventaire', headerRow: 2, profileIds: [TEST_PROFILE] },
+      PROFILES
+    )
+    updateKnowledgeSourceMetadata(
+      contactsSource.id,
+      { title: 'Contacts agences', headerRow: 1, profileIds: [TEST_PROFILE] },
+      PROFILES
+    )
 
     await runKnowledgePipeline(Bun.randomUUIDv7())
 
@@ -385,17 +369,17 @@ describe('knowledge pipeline', () => {
     expect(
       db.query<{ categorie: string; residence: string }, []>('SELECT * FROM inventaire').all()
     ).toEqual([
-      { categorie: 'collectif', residence: 'les lilas' },
-      { categorie: 'collectif', residence: 'les acacias' }
+      { categorie: 'Collectif', residence: 'Les Lilas' },
+      { categorie: 'Collectif', residence: 'Les Acacias' }
     ])
     expect(
       db.query<{ nom: string; agence: string }, []>('SELECT * FROM contacts_agences').all()
-    ).toEqual([{ nom: 'alice', agence: 'nord' }])
+    ).toEqual([{ nom: 'Alice', agence: 'Nord' }])
     db.close()
   }, 20_000)
 
   it('does not rebuild an unchanged profile', async () => {
-    await upload('Guide.md', '# Stable', { profileIds: [TEST_PROFILE] })
+    await uploadAnnex('Guide.md', '# Stable', { profileIds: [TEST_PROFILE] })
     await runKnowledgePipeline(Bun.randomUUIDv7())
     const first = await Bun.file(knowledgeDatabase()).arrayBuffer()
     await runKnowledgePipeline(Bun.randomUUIDv7())
@@ -404,7 +388,7 @@ describe('knowledge pipeline', () => {
   }, 20_000)
 
   it('only attaches intake descriptions to profiles where that intake is assigned', async () => {
-    await upload('interventions.csv', 'code;libelle\nA1;Ascenseur\n', {
+    await uploadAnnex('interventions.csv', 'code;libelle\nA1;Ascenseur\n', {
       profileIds: [TEST_PROFILE],
       title: 'interventions'
     })

@@ -1,6 +1,7 @@
 import { stream } from 'hono/streaming'
 
 import { businessModuleForSkillId } from '../../../shared/modules'
+import type { User } from '../../utils/_schema'
 import {
   assertAttachmentLimits,
   assertCanonicalConversationId,
@@ -11,16 +12,21 @@ import {
   processUploadedAttachments
 } from '../../utils/ai-attachments'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { userCanAccessModule } from '../../utils/authorize-role'
+import { activityModulesForUser, userCanAccessModule } from '../../utils/authorize-role'
 import { streamCopilot } from '../../utils/copilot-agent'
+import { readDatastore } from '../../utils/datastore-db'
 import { findConversationOwner } from '../../utils/handle-conversation'
 import { send_telemetry } from '../../utils/send-telemetry'
 import { loadConfiguredSkill, SkillRequestError } from '../../utils/skill-config'
 import { getWorkspacesPath } from '../../utils/smolvm'
 import { copilotChunkToNdjson, ndjsonLine } from '../../utils/stream-to-ndjson'
 import { buildWorkflowTelemetryEvent } from '../../utils/telemetry-event'
-import { reserveConversation, vmOwnerEmail } from '../../utils/vm-registry'
-import { parseWorkflowPayload, WORKFLOW_USER_PROMPT } from '../../utils/workflow-payload'
+import { reserveConversation, type TimelineGrantSpec, vmOwnerEmail } from '../../utils/vm-registry'
+import {
+  parseWorkflowPayload,
+  WORKFLOW_USER_PROMPT,
+  type WorkflowPayload
+} from '../../utils/workflow-payload'
 
 type PostAnswerDependencies = {
   stream: typeof streamCopilot
@@ -30,6 +36,94 @@ type PostAnswerDependencies = {
 const defaultDependencies: PostAnswerDependencies = {
   stream: streamCopilot,
   telemetry: send_telemetry
+}
+
+function resolveClientLeaseIds(idClient: string): string[] {
+  const { db } = readDatastore()
+  const cols = new Set(
+    db
+      .query<{ name: string }, []>('PRAGMA table_info("baux")')
+      .all()
+      .map((row) => row.name)
+  )
+  if (!cols.has('id_bail') || !cols.has('id_client')) return []
+  return db
+    .query<{ id_bail: string | null }, [string]>(
+      'SELECT DISTINCT id_bail FROM baux WHERE id_client = ? AND id_bail IS NOT NULL'
+    )
+    .all(idClient)
+    .map((row) => row.id_bail?.trim() ?? '')
+    .filter((id) => id.length > 0)
+}
+
+function resolveReclamationLeaseId(idReclamation: string): string | null {
+  const { db } = readDatastore()
+  const cols = new Set(
+    db
+      .query<{ name: string }, []>('PRAGMA table_info("reclamations")')
+      .all()
+      .map((row) => row.name)
+  )
+  if (!cols.has('id_reclamation') || !cols.has('id_bail')) return null
+  const row = db
+    .query<{ id_bail: string | null }, [string]>(
+      'SELECT id_bail FROM reclamations WHERE id_reclamation = ? LIMIT 1'
+    )
+    .get(idReclamation)
+  const idBail = row?.id_bail?.trim()
+  return idBail ? idBail : null
+}
+
+function resolveLotLeaseId(idLot: string): string | null {
+  const { db } = readDatastore()
+  const cols = new Set(
+    db
+      .query<{ name: string }, []>('PRAGMA table_info("patrimoine")')
+      .all()
+      .map((row) => row.name)
+  )
+  if (!cols.has('id_lot') || !cols.has('id_bail_occupant')) return null
+  const row = db
+    .query<{ id_bail_occupant: string | null }, [string]>(
+      'SELECT id_bail_occupant FROM patrimoine WHERE id_lot = ? LIMIT 1'
+    )
+    .get(idLot)
+  const idBail = row?.id_bail_occupant?.trim()
+  return idBail ? idBail : null
+}
+
+export function resolveWorkflowTimelineGrant(
+  user: User,
+  payload: WorkflowPayload
+): TimelineGrantSpec | null {
+  const allowedLeaseIds = new Set<string>()
+  const allowedReclamationIds = new Set<string>()
+  const allowedLotIds = new Set<string>()
+
+  if ('id_bail' in payload && payload.id_bail) {
+    allowedLeaseIds.add(payload.id_bail)
+  } else if ('id_client' in payload && payload.id_client) {
+    for (const id of resolveClientLeaseIds(payload.id_client)) allowedLeaseIds.add(id)
+  } else if ('id_reclamation' in payload && payload.id_reclamation) {
+    allowedReclamationIds.add(payload.id_reclamation)
+    const idBail = resolveReclamationLeaseId(payload.id_reclamation)
+    if (idBail) allowedLeaseIds.add(idBail)
+  } else if ('id_lot' in payload && payload.id_lot) {
+    allowedLotIds.add(payload.id_lot)
+    const idBail = resolveLotLeaseId(payload.id_lot)
+    if (idBail) allowedLeaseIds.add(idBail)
+  }
+
+  if (allowedLeaseIds.size === 0 && allowedReclamationIds.size === 0 && allowedLotIds.size === 0) {
+    return null
+  }
+  return {
+    ...(allowedLeaseIds.size > 0 ? { allowedLeaseIds } : {}),
+    ...(allowedReclamationIds.size > 0 ? { allowedReclamationIds } : {}),
+    ...(allowedLotIds.size > 0 ? { allowedLotIds } : {}),
+    allowLedger: userCanAccessModule(user, 'repayment'),
+    allowedContexts: new Set(activityModulesForUser(user))
+  }
 }
 
 /**
@@ -134,6 +228,7 @@ export const createPostAnswerController =
               undefined,
               {
                 workflowPayload,
+                timelineGrant: resolveWorkflowTimelineGrant(user, workflowPayload),
                 onVmAcquired: claimAttachments,
                 usage: { operation: 'workflow', userEmail: user.email }
               }

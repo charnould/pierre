@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite'
 
-import { user_destinataire } from '../../../utils/activities/rows'
+import { actorToken } from '../../../../shared/activities'
+import { insert_activite_row } from '../../../utils/activities/rows'
 import { datastorePaths, testDatastorePaths } from '../../../utils/paths'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { createTestUser } from '../../test-user'
@@ -15,11 +16,11 @@ export const JEAN = 'jean.dupont@exemple.fr'
 export const ADMIN = 'admin@exemple.fr'
 export const CDUBOIS = 'cdubois@example.org'
 
-export const user = (email: string) => user_destinataire(email)
+export const user = (email: string) => actorToken(email)
 
-export const mention = (email: string, motif?: 'mention' | 'assignation') => ({
-  destinataire: user(email),
-  ...(motif ? { motif } : {})
+export const mention = (email: string, role: 'mention' | 'assignation' = 'mention') => ({
+  actor: user(email),
+  role
 })
 
 export const seed_users = async (...emails: string[]): Promise<void> => {
@@ -33,36 +34,30 @@ export const seed_users = async (...emails: string[]): Promise<void> => {
   }
 }
 
-export const insert_repayment_activity = (
-  type:
-    | 'case.group_changed'
-    | 'case.bucket_changed'
-    | 'case.assignee_changed'
-    | 'case.tags_changed'
-    | 'task.created',
-  id_locataire: string,
-  date_creation: string,
-  contenu: Record<string, unknown>
+export const insert_repayment_change = (
+  field: 'etape' | 'referents' | 'etiquettes',
+  id_bail: string,
+  occurred_at: string,
+  before: string | string[] | null,
+  after: string | string[] | null,
+  content: string | null = null
 ) => {
   const db = new Database(datastorePaths().database)
-  const action = type === 'task.created'
-  db.run(
-    `INSERT INTO activites (
-       date_creation, rattachement, auteur, id_locataire, type, mentions, contenu,
-       thread_id, revision
-     ) VALUES (?, ?, ?, ?, ?, '[]', ?, ?, ?)`,
-    [
-      date_creation,
-      `repayment:${id_locataire}`,
-      user(ALICE),
-      id_locataire,
-      type,
-      JSON.stringify(contenu),
-      action ? Bun.randomUUIDv7() : null,
-      action ? 1 : null
-    ]
-  )
-  db.close()
+  try {
+    insert_activite_row(db, {
+      module: 'impayes',
+      type: 'changement',
+      id_dossier: id_bail,
+      facets: { id_client: null, id_bail, id_lot: null, id_reclamation: null },
+      date_heure: occurred_at,
+      auteur: user(ALICE),
+      objet: field,
+      contenu: content,
+      details: { avant: before, apres: after }
+    })
+  } finally {
+    db.close()
+  }
 }
 
 export function use_activities_test_env(label = 'activites') {

@@ -58,11 +58,11 @@ it('coalesces concurrent rebuild requests into one persisted build', async () =>
 })
 
 it('persists success and failure per assigned item', async () => {
-  const imported = await importKnowledgeFiles([new File(['# Guide'], 'Guide.md')], 'ui')
+  const imported = await importKnowledgeFiles([new File(['# Guide'], 'Guide.md')])
   const source = imported.sources[0]!.source
   updateKnowledgeSourceMetadata(
     source.id,
-    { title: 'Guide', profileIds: ['default'], moduleIds: [] },
+    { title: 'Guide', profileIds: ['default'] },
     new Set(['default'])
   )
 
@@ -73,14 +73,14 @@ it('persists success and failure per assigned item', async () => {
   const db = new Database(`${datastorePaths().root}/datastore.sqlite`)
   db.run(
     `UPDATE knowledge_records
-     SET content = NULL, document = json_set(document, '$.content_hash', ?)
+     SET content = NULL, payload = json_set(payload, '$.content_hash', ?)
      WHERE id = ?`,
     ['b'.repeat(64), source.id]
   )
   db.close()
   const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
   try {
-    const failed = await waitForBuild(requestKnowledgeBuild('upload', null).id)
+    const failed = await waitForBuild(requestKnowledgeBuild('otto', null).id)
     expect(failed.status).toBe('failed')
     expect(failed.items).toEqual([{ key: source.id, status: 'failed' }])
     expect(errorSpy).toHaveBeenCalledTimes(1)

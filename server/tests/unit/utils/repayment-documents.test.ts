@@ -83,7 +83,7 @@ describe('documents d’apurement', () => {
 
   it('refuse d’exporter quand une balise du modèle n’est pas renseignée', async () => {
     const incomplete = filledRepaymentCaseFile()
-    incomplete.donnees_communes.bail.debut_bail = null
+    incomplete.donnees_communes.bail.debut_bail_le = null
     await expect(
       renderRepaymentDocument({
         document: 'diagnostic',

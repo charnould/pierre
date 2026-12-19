@@ -1,8 +1,5 @@
 import type { Context } from 'hono'
 
-import { ACTIVITY_CONTENT_VERSION } from '../../../shared/activities'
-import { parseCommunicationOpenedContent } from '../../../shared/activity-content'
-import { parse_rattachement } from '../../utils/activities/rows'
 import { communication_from_reference } from '../../utils/communications/parsing'
 import { create_inbound, create_unmatched_inbound } from '../../utils/communications/storage'
 import { normalize_email } from '../../utils/contacts'
@@ -120,47 +117,40 @@ const receive = (
       ].flatMap(message_references_in)
     )
   ]
-  const subject = as_string(body['subject'])
+  const subject = as_string(body['subject']) || null
   const text = as_string(body['textBody']) || text_of_html(as_string(body['htmlBody']))
-  const contenu = JSON.stringify({
-    version: ACTIVITY_CONTENT_VERSION,
-    sender: sender.value,
-    ...(subject ? { subject } : {}),
-    body: text
-  })
+
   for (const echo of echoes) {
     const activity = communication_from_reference(echo)
-    const attachment = activity ? parse_rattachement(activity.rattachement) : null
-    const content = activity ? parseCommunicationOpenedContent(activity.contenu) : null
     if (
       activity?.channel === 'email' &&
-      (activity.destinataire === sender.value || content?.sender === sender.value) &&
-      activity.threadId &&
-      attachment
+      (activity.recipient === sender.value || activity.type === 'message_entrant')
     ) {
       create_inbound({
-        contexte: attachment.contexte,
-        ref: attachment.ref,
-        type: 'email',
-        auteur: activity.id_locataire
-          ? `tenant:${activity.id_locataire}`
-          : `external:${sender.value}`,
-        contenu,
-        occurred_at: occurredAt,
-        thread_id: activity.threadId,
-        idempotency_key: idempotencyKey,
-        ...(messageId ? { id_externe: messageId } : {})
+        module: activity.module,
+        targetRef: activity.targetRef,
+        channel: 'email',
+        senderRole: activity.id_bail ? 'locataire' : 'tiers',
+        senderAddress: sender.value,
+        subject,
+        body: text,
+        occurredAt,
+        threadId: activity.threadId ?? activity.id,
+        idempotencyKey,
+        externalId: messageId || null
       })
       return true
     }
   }
   create_unmatched_inbound({
-    type: 'email',
-    auteur: `external:${sender.value}`,
-    contenu,
-    occurred_at: occurredAt,
-    idempotency_key: idempotencyKey,
-    ...(messageId ? { id_externe: messageId } : {})
+    channel: 'email',
+    senderRole: 'tiers',
+    senderAddress: sender.value,
+    subject,
+    body: text,
+    occurredAt,
+    idempotencyKey,
+    externalId: messageId || null
   })
   return true
 }

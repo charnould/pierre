@@ -19,39 +19,14 @@ const all_missing = (): DatastoreTableStatus[] =>
 
 describe('get_datastore_tables', () => {
   it('exposes the canonical Core Data contract in business order', () => {
-    expect(
-      CORE_DATA_CONTRACT.map(({ table, filename, label }) => ({ table, filename, label }))
-    ).toEqual([
-      {
-        table: 'patrimoine',
-        filename: 'core.patrimoine.csv',
-        label: 'Patrimoine physique en gestion et pointeur occupant'
-      },
-      {
-        table: 'baux',
-        filename: 'core.baux.csv',
-        label: 'Baux et dossiers locataires'
-      },
-      {
-        table: 'comptes',
-        filename: 'core.comptes.csv',
-        label: 'Écritures comptables des comptes locataires'
-      },
-      {
-        table: 'reclamations',
-        filename: 'core.reclamations.csv',
-        label: 'Réclamations, demandes et relation client'
-      },
-      {
-        table: 'candidatures',
-        filename: 'core.candidatures.csv',
-        label: 'Candidatures et propositions de logement'
-      },
-      {
-        table: 'travaux',
-        filename: 'core.travaux.csv',
-        label: 'Bons de commande de travaux et diagnostics'
-      }
+    expect(CORE_DATA_CONTRACT.map(({ table, filename }) => ({ table, filename }))).toEqual([
+      { table: 'patrimoine', filename: 'core.patrimoine.csv' },
+      { table: 'baux', filename: 'core.baux.csv' },
+      { table: 'communes', filename: 'core.communes.csv' },
+      { table: 'ecritures_locataires', filename: 'core.ecritures_locataires.csv' },
+      { table: 'reclamations', filename: 'core.reclamations.csv' },
+      { table: 'candidatures', filename: 'core.candidatures.csv' },
+      { table: 'bons_travaux', filename: 'core.bons_travaux.csv' }
     ])
   })
 
@@ -74,13 +49,13 @@ describe('get_datastore_tables', () => {
     const db = new Database(DATASTORE_SQLITE)
     try {
       await import_rows(db, 'reclamations', [
-        { id_reclamation: 'REQ-1', id_locataire: 'LOC-A', id_lot: 'LOT-1' }
+        { id_reclamation: 'REQ-1', id_bail: 'BAIL-A', id_lot: 'LOT-1' }
       ])
-      await import_rows(db, 'comptes', [
+      await import_rows(db, 'ecritures_locataires', [
         {
-          id_locataire: 'LOC-A',
-          id_client: 'CLI-A',
-          montant_en_euros: 450
+          id_ecriture: 'EC-1',
+          id_bail: 'BAIL-A',
+          variation_dette_ttc_en_euros: 450
         }
       ])
     } finally {
@@ -90,15 +65,16 @@ describe('get_datastore_tables', () => {
     const result = get_datastore_tables()
 
     expect(result.tables.map((t) => t.name)).toEqual([
-      'comptes',
+      'ecritures_locataires',
       'reclamations',
       'baux',
+      'bons_travaux',
       'candidatures',
-      'patrimoine',
-      'travaux'
+      'communes',
+      'patrimoine'
     ])
     expect(result.tables.filter((t) => t.exists).map((t) => t.name)).toEqual([
-      'comptes',
+      'ecritures_locataires',
       'reclamations'
     ])
   })

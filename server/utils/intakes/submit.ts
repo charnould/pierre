@@ -1,6 +1,6 @@
 import { z } from 'zod/v4'
 
-import { isCivilDay } from '../../../shared/activity-content'
+import { isCivilDate } from '../../../shared/activities'
 import {
   INTAKE_LONG_TEXT_MAX,
   INTAKE_MAX_FILE_BYTES,
@@ -39,7 +39,7 @@ export type IntakeSubmissionValidationResult =
 function isValidLocalDateTime(value: string): boolean {
   const match = DATETIME_LOCAL_RE.exec(value)
   if (!match) return false
-  if (!isCivilDay(match[1])) return false
+  if (!isCivilDate(match[1])) return false
   const hour = Number(match[2])
   const minute = Number(match[3])
   return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59
@@ -148,7 +148,7 @@ function validateScalarField(
         : { ok: false, error: 'Veuillez saisir un nombre valide.' }
     }
     case 'date':
-      return isCivilDay(text)
+      return isCivilDate(text)
         ? { ok: true, value: text }
         : { ok: false, error: 'Veuillez saisir une date valide (AAAA-MM-JJ).' }
     case 'datetime':

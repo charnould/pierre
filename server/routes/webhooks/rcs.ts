@@ -1,8 +1,6 @@
 import type { Context } from 'hono'
 
-import { type Activity, ACTIVITY_CONTENT_VERSION } from '../../../shared/activities'
-import { parseCommunicationOpenedContent } from '../../../shared/activity-content'
-import { parse_rattachement } from '../../utils/activities/rows'
+import type { OutboundMessageActivity } from '../../../shared/activities'
 import { handle_rich_rcs_reply } from '../../utils/bulk/rich-rcs'
 import {
   cm_webhook_authorized,
@@ -67,6 +65,13 @@ const number_at = (value: unknown, ...path: string[]): number | null => {
   return Number.isFinite(number) ? number : null
 }
 
+const provider_event_id = (payload: Record<string, unknown>): string | null =>
+  string_at(payload, 'messageId') ??
+  string_at(payload, 'message', 'id') ??
+  string_at(payload, 'event', 'id') ??
+  string_at(payload, 'id') ??
+  (string_at(payload, 'messageContext') ? string_at(payload, 'reference') : null)
+
 const inbound_idempotency_key = (
   payload: Record<string, unknown>,
   phone: string,
@@ -80,13 +85,6 @@ const inbound_idempotency_key = (
     : `fingerprint:${phone}\0${occurred_at}\0${content}\0${context_reference ?? ''}`
   return `cm:inbound:${new Bun.CryptoHasher('sha256').update(identity).digest('hex')}`
 }
-
-const provider_event_id = (payload: Record<string, unknown>): string | null =>
-  string_at(payload, 'messageId') ??
-  string_at(payload, 'message', 'id') ??
-  string_at(payload, 'event', 'id') ??
-  string_at(payload, 'id') ??
-  (string_at(payload, 'messageContext') ? string_at(payload, 'reference') : null)
 
 const content_from = (payload: Record<string, unknown>): string | null => {
   const text = string_at(payload, 'message', 'text')
@@ -135,18 +133,17 @@ const handle_status = async (payload: Record<string, unknown>): Promise<void> =>
   })
 }
 
-const dispatch_sms_fallback = async (sms: Activity): Promise<void> => {
-  if (!sms.destinataire) return
-  const content = parseCommunicationOpenedContent(sms.contenu)
-  const phone = to_cm_number(sms.destinataire)
-  if (!content?.body || !phone) return
+const dispatch_sms_fallback = async (sms: OutboundMessageActivity): Promise<void> => {
+  if (!sms.recipient || !sms.content) return
+  const phone = to_cm_number(sms.recipient)
+  if (!phone) return
   const dispatch = claim_outbound_dispatch(sms.id)
   if (dispatch === 'pending') throw new Error('SMS fallback dispatch pending')
   if (dispatch === 'not_queued') return
   try {
     await send_sms_message({
       phone,
-      body: content.body,
+      body: sms.content,
       reference: communication_reference(sms.id)
     })
   } catch (error) {
@@ -200,44 +197,39 @@ const handle_inbound = (payload: Record<string, unknown>): void => {
     content,
     contextReference
   )
-  const sourceContent = source ? parseCommunicationOpenedContent(source.contenu) : null
   const exact =
-    (source?.channel === 'rcs' || source?.channel === 'sms') &&
-    (source.destinataire === phone.value ||
-      source.auteur === `external:${phone.value}` ||
-      sourceContent?.sender === `external:${phone.value}` ||
-      source.type === 'communication.received') &&
-    parse_rattachement(source.rattachement)
+    source &&
+    (source.channel === 'rcs' || source.channel === 'sms') &&
+    (source.recipient === phone.value || source.type === 'message_entrant')
       ? source
       : null
 
   if (exact) {
-    const attachment = parse_rattachement(exact.rattachement)!
     const inbound = create_inbound({
-      contexte: attachment.contexte,
-      ref: attachment.ref,
-      type: channel,
-      auteur: exact.id_locataire ? `tenant:${exact.id_locataire}` : `external:${phone.value}`,
-      contenu: JSON.stringify({ version: ACTIVITY_CONTENT_VERSION, body: content }),
-      occurred_at: occurredAt,
-      thread_id: exact.threadId ?? undefined,
-      idempotency_key: idempotencyKey,
-      id_externe: provider_event_id(payload) ?? undefined
+      module: exact.module,
+      targetRef: exact.targetRef,
+      channel,
+      senderRole: exact.id_bail ? 'locataire' : 'tiers',
+      senderAddress: phone.value,
+      body: content,
+      occurredAt,
+      threadId: exact.threadId ?? exact.id,
+      idempotencyKey,
+      externalId: provider_event_id(payload)
     })
-    if (exact.bulkId && exact.executionId) {
-      handle_rich_rcs_reply(exact, inbound, payload)
-    }
+    handle_rich_rcs_reply(exact, inbound, payload)
     return
   }
 
   if (contextReference) {
     create_unmatched_inbound({
-      type: channel,
-      auteur: `external:${phone.value}`,
-      contenu: JSON.stringify({ version: ACTIVITY_CONTENT_VERSION, body: content }),
-      occurred_at: occurredAt,
-      idempotency_key: idempotencyKey,
-      id_externe: provider_event_id(payload) ?? undefined
+      channel,
+      senderRole: 'tiers',
+      senderAddress: phone.value,
+      body: content,
+      occurredAt,
+      idempotencyKey,
+      externalId: provider_event_id(payload)
     })
     return
   }
@@ -245,31 +237,32 @@ const handle_inbound = (payload: Record<string, unknown>): void => {
   const recent = find_recent_thread('mobile', phone.value, new Date(occurredAt))
   if (recent) {
     create_inbound({
-      contexte: recent.contexte,
-      ref: recent.ref,
-      type: channel,
-      auteur: recent.id_locataire ? `tenant:${recent.id_locataire}` : `external:${phone.value}`,
-      contenu: JSON.stringify({ version: ACTIVITY_CONTENT_VERSION, body: content }),
-      occurred_at: occurredAt,
-      thread_id: recent.thread_id,
-      idempotency_key: idempotencyKey,
-      id_externe: provider_event_id(payload) ?? undefined
+      module: recent.module,
+      targetRef: recent.targetRef,
+      channel,
+      senderRole: recent.id_bail ? 'locataire' : 'tiers',
+      senderAddress: phone.value,
+      body: content,
+      occurredAt,
+      threadId: recent.threadId,
+      idempotencyKey,
+      externalId: provider_event_id(payload)
     })
     return
   }
 
   create_unmatched_inbound({
-    type: channel,
-    auteur: `external:${phone.value}`,
-    contenu: JSON.stringify({ version: ACTIVITY_CONTENT_VERSION, body: content }),
-    occurred_at: occurredAt,
-    idempotency_key: idempotencyKey,
-    id_externe: provider_event_id(payload) ?? undefined
+    channel,
+    senderRole: 'tiers',
+    senderAddress: phone.value,
+    body: content,
+    occurredAt,
+    idempotencyKey,
+    externalId: provider_event_id(payload)
   })
 }
 
 export const receiveRcsWebhook = async (c: Context) => {
-  // Channels n’a pas de champ header : le secret y voyage dans l’URL.
   const secret = c.req.header('Webhook-Secret') ?? c.req.query('webhook_secret')
   if (!cm_webhook_authorized(secret)) {
     return c.json({ error: { code: 'unauthorized', message: 'Webhook key invalide' } }, 401)

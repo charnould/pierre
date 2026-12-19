@@ -47,7 +47,7 @@ export const drain_bulk_jobs = async (now?: Date): Promise<void> => {
         jobs = db
           .query<Job, [string]>(
             `SELECT id, bulk_operation_id, execution_id, item_id, attempts,
-                    current_activity_id, payload
+                    activity_id, payload
              FROM bulk_jobs
              WHERE report_status = 'in_progress'
                AND run_at IS NOT NULL

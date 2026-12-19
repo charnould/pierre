@@ -2,14 +2,21 @@ import { Database } from 'bun:sqlite'
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
+import { type ActivityModule } from '../../../shared/activities'
+import { coreDataContractForTable } from '../../../shared/core-data'
+import { HIERARCHY_CONVENTION, isHierarchyColumn } from '../../../shared/hierarchy'
 import { normalize_knowledge_name } from '../../../shared/knowledge'
-import { SERVER_ROOT } from '../paths'
-import { is_knowledge_pii_column } from '../pii-columns'
-import { finishProfileDatabase } from './build-knowledge'
-import { type DataRow, import_rows } from './sqlite-table-import'
-import { COMMUNES_TABLE } from './zipcodes'
+import {
+  ACTIVITES_PUBLIC_COLUMNS,
+  isActivitesInternalColumn,
+  isPiiColumn
+} from '../../../shared/pii'
+import { FIELDS as CARL_FIELDS } from '../carl'
+import { COMMUNITY_KNOWLEDGE_DIR } from '../paths'
 
 const quote = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
+
+const DISCRETE_THRESHOLD = 20
 
 export type ProfileDocument = {
   filename: string
@@ -22,11 +29,8 @@ export type ProfileSqlTable = {
   target: string
 }
 
-export type ProfileRowTable = {
-  target: string
-  columns: string[]
-  rows: DataRow[]
-}
+type TableRow = { name: string }
+type ColRow = { name: string; type: string; notnull: number }
 
 export const documentParts = (raw: string): { content: string; url: string | null } => {
   const match = raw.match(/^---\n([\s\S]*?)\n---\n+/)
@@ -39,7 +43,7 @@ let communityCache: Promise<ProfileDocument[]> | null = null
 
 export const communityDocuments = (): Promise<ProfileDocument[]> => {
   communityCache ??= (async () => {
-    const root = join(SERVER_ROOT, 'knowledge')
+    const root = COMMUNITY_KNOWLEDGE_DIR
     const documents: ProfileDocument[] = []
     for await (const path of new Bun.Glob('**/*.md').scan({ cwd: root, onlyFiles: true })) {
       const filename = normalize_knowledge_name(basename(path, '.md'))
@@ -82,34 +86,371 @@ export const publishedProfileFingerprint = (path: string): string | null => {
   }
 }
 
+const distinctValues = (db: Database, table: string, column: string): string[] | null => {
+  const values = db
+    .query<{ v: string | number | null }, []>(
+      `SELECT DISTINCT ${quote(column)} AS v FROM ${quote(table)} WHERE ${quote(column)} IS NOT NULL LIMIT ${DISCRETE_THRESHOLD + 1}`
+    )
+    .all()
+    .map((row) => String(row.v))
+    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+  return values.length <= DISCRETE_THRESHOLD ? values : null
+}
+
+const ACTIVITES_DISCRETE_COLUMNS = new Set(['module', 'type', 'canal', 'statut'])
+const ACTIVITES_DATE_COLUMNS = new Set(['date_heure', 'echeance_le'])
+const ACTIVITES_INT_COLUMNS = new Set(['id_activite', 'id_fil'])
+
+const describeColumn = (db: Database, table: string, col: ColRow): Record<string, unknown> => {
+  const { name, type, notnull } = col
+  const not_null = notnull === 1
+
+  if (table === 'activites') {
+    if (ACTIVITES_DISCRETE_COLUMNS.has(name)) {
+      const values = distinctValues(db, table, name)
+      if (values !== null) {
+        return { name, type, not_null, nature: 'discrete', discrete_count: values.length, values }
+      }
+    }
+    if (ACTIVITES_DATE_COLUMNS.has(name)) {
+      const range = db
+        .query<{ min: string | null; max: string | null }, []>(
+          `SELECT MIN(${quote(name)}) AS min, MAX(${quote(name)}) AS max FROM ${quote(table)}`
+        )
+        .get()
+      return range?.min != null && range.max != null
+        ? { name, type, not_null, nature: 'date', min: range.min, max: range.max }
+        : { name, type, not_null, nature: 'date' }
+    }
+    if (ACTIVITES_INT_COLUMNS.has(name)) {
+      return { name, type, not_null, nature: 'continuous_numeric' }
+    }
+    return { name, type, not_null, nature: 'continuous_text' }
+  }
+
+  const contract = coreDataContractForTable(table)
+  const coreCol = contract?.columnByName.get(name)
+
+  if (coreCol?.format === 'hierarchy' || isHierarchyColumn(name)) {
+    return { name, type, not_null, nature: 'hierarchy' }
+  }
+
+  // Schema-driven fast path for Core Data HLM tables (avoids full-table scans on PKs/IDs/free_text).
+  if (coreCol) {
+    if (coreCol.type === 'DATE' || coreCol.type === 'DATETIME') {
+      const range = db
+        .query<{ min: string | null; max: string | null }, []>(
+          `SELECT MIN(${quote(name)}) AS min, MAX(${quote(name)}) AS max FROM ${quote(table)}`
+        )
+        .get()
+      return range?.min != null && range.max != null
+        ? { name, type, not_null, nature: 'date', min: range.min, max: range.max }
+        : { name, type, not_null, nature: 'date' }
+    }
+    if (coreCol.type === 'INTEGER' || coreCol.type === 'REAL') {
+      const range = db
+        .query<{ min: number | null; max: number | null }, []>(
+          `SELECT MIN(${quote(name)}) AS min, MAX(${quote(name)}) AS max FROM ${quote(table)}`
+        )
+        .get()
+      return range?.min != null && range.max != null
+        ? { name, type, not_null, nature: 'continuous_numeric', min: range.min, max: range.max }
+        : { name, type, not_null, nature: 'continuous_numeric' }
+    }
+    if (coreCol.type === 'BOOL' || coreCol.enum || coreCol.openReference) {
+      const values = distinctValues(db, table, name)
+      if (values !== null) {
+        const hasLong = values.some((v) => v.length > 40)
+        return hasLong
+          ? { name, type, not_null, nature: 'discrete', discrete_count: values.length }
+          : { name, type, not_null, nature: 'discrete', discrete_count: values.length, values }
+      }
+    }
+    return { name, type, not_null, nature: 'continuous_text' }
+  }
+
+  // Generic introspection for non-core tables (Excel, annex CSV, intakes, CARL columns).
+  const values = distinctValues(db, table, name)
+  if (values !== null) {
+    const hasLong = values.some((v) => v.length > 40)
+    return hasLong
+      ? { name, type, not_null, nature: 'discrete', discrete_count: values.length }
+      : { name, type, not_null, nature: 'discrete', discrete_count: values.length, values }
+  }
+
+  if (type === 'INTEGER' || type === 'REAL') {
+    const range = db
+      .query<{ min: number | null; max: number | null }, []>(
+        `SELECT MIN(${quote(name)}) AS min, MAX(${quote(name)}) AS max FROM ${quote(table)}`
+      )
+      .get()
+    return range?.min != null && range.max != null
+      ? { name, type, not_null, nature: 'continuous_numeric', min: range.min, max: range.max }
+      : { name, type, not_null, nature: 'continuous_numeric' }
+  }
+
+  if (type === 'TEXT') {
+    const hasValue = db
+      .query<{ ok: number }, []>(
+        `SELECT 1 AS ok FROM ${quote(table)} WHERE ${quote(name)} IS NOT NULL LIMIT 1`
+      )
+      .get()
+    if (hasValue) {
+      const nonDate = db
+        .query<{ ok: number }, []>(
+          `SELECT 1 AS ok FROM ${quote(table)}
+           WHERE ${quote(name)} IS NOT NULL
+             AND NOT (${quote(name)} GLOB '????-??-??' AND length(${quote(name)}) = 10)
+           LIMIT 1`
+        )
+        .get()
+      if (!nonDate) {
+        const range = db
+          .query<{ min: string; max: string }, []>(
+            `SELECT MIN(${quote(name)}) AS min, MAX(${quote(name)}) AS max FROM ${quote(table)}`
+          )
+          .get()!
+        return { name, type, not_null, nature: 'date', min: range.min, max: range.max }
+      }
+    }
+  }
+
+  return { name, type, not_null, nature: 'continuous_text' }
+}
+
+const buildReadme = (
+  db: Database,
+  tableDescriptions?: ReadonlyMap<string, string>
+): string | null => {
+  const tables = db
+    .query<TableRow, []>(
+      `SELECT name FROM sqlite_master WHERE type='table'
+       AND name NOT LIKE '%_config' AND name NOT LIKE '%_content'
+       AND name NOT LIKE '%_data' AND name NOT LIKE '%_docsize' AND name NOT LIKE '%_idx'
+       AND name NOT IN ('_readme', '_sources', '_build', 'documents')
+       ORDER BY name`
+    )
+    .all()
+
+  const docCount = db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM documents').get()!.n
+  if (tables.length === 0 && docCount === 0) return null
+
+  const schema: Record<string, unknown> = { access: 'read-only' }
+  const describedTables = tables.map(({ name }) => {
+    const rows = db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM ${quote(name)}`).get()!.n
+    const cols = db.query<ColRow, []>(`PRAGMA table_info(${quote(name)})`).all()
+    const columns = cols.map((col) => describeColumn(db, name, col))
+    const description =
+      tableDescriptions?.get(name)?.trim() || coreDataContractForTable(name)?.label
+    return {
+      name,
+      ...(description ? { description } : {}),
+      rows,
+      columns
+    }
+  })
+  schema['tables'] = describedTables
+
+  if (
+    describedTables.some((table) =>
+      table.columns.some((column) => column['nature'] === 'hierarchy')
+    )
+  ) {
+    schema['conventions'] = { hierarchy: HIERARCHY_CONVENTION }
+  }
+
+  if (docCount > 0) {
+    ;(schema['tables'] as unknown[]).push({
+      name: 'documents',
+      description:
+        'Documents applicable to the current context. Each record represents one complete document and is not chunked or split into partial content.',
+      engine: 'fts5',
+      tokenizer: "unicode61 remove_diacritics 2 tokenchars '-'",
+      rows: docCount,
+      columns: [
+        { name: 'rowid', indexed: true },
+        { name: 'content', indexed: true },
+        { name: 'filename', indexed: false },
+        { name: 'url', indexed: false }
+      ],
+      query_examples: [
+        "SELECT rowid, content, filename, url FROM documents WHERE documents MATCH 'chauffage';",
+        "SELECT rowid, content, filename, snippet(documents, 0, '[', ']', '...', 20) FROM documents WHERE documents MATCH 'ascenseur';",
+        'SELECT rowid, content, filename FROM documents WHERE documents MATCH \'"dégât des eaux" AND urgence\';'
+      ]
+    })
+  }
+
+  return `\`\`\`json\n${JSON.stringify(schema)}\n\`\`\``
+}
+
+const canonicalTableExists = (db: Database, table: string): boolean =>
+  (db
+    .query<{ n: number }, [string]>(`SELECT COUNT(*) AS n FROM pragma_table_info(?, 'canonical')`)
+    .get(table)?.n ?? 0) > 0
+
 const copySqlTable = (db: Database, table: ProfileSqlTable): void => {
   const columns = db
-    .query<{ name: string; type: string }, [string, string]>(
-      `SELECT name, type FROM pragma_table_info(?, ?) ORDER BY cid`
+    .query<{ name: string; type: string; pk: number }, [string]>(
+      `SELECT name, type, pk FROM pragma_table_info(?, 'canonical') ORDER BY cid`
     )
-    .all(table.source, 'canonical')
-    .filter(
-      (column) =>
-        column.type.trim().toUpperCase() !== 'BLOB' && !is_knowledge_pii_column(column.name)
-    )
+    .all(table.source)
+    .filter((column) => column.type.trim().toUpperCase() !== 'BLOB' && !isPiiColumn(column.name))
   if (columns.length === 0) return
+
+  const target = quote(table.target)
+  const source = `canonical.${quote(table.source)}`
+
+  // Project reclamations with CARL qualification columns directly in SQLite C (zero JS copy).
+  if (
+    table.source === 'reclamations' &&
+    table.target === 'reclamations' &&
+    canonicalTableExists(db, 'carl_qualifications')
+  ) {
+    const carlSet = new Set<string>(CARL_FIELDS)
+    const baseCols = columns.filter((col) => !carlSet.has(col.name))
+    const defs = [
+      ...baseCols.map((col) => `${quote(col.name)} ${col.type || 'TEXT'}`),
+      ...CARL_FIELDS.map((field) => `${quote(field)} TEXT`)
+    ].join(', ')
+    const insertCols = [
+      ...baseCols.map((col) => quote(col.name)),
+      ...CARL_FIELDS.map((field) => quote(field))
+    ].join(', ')
+    const selectCols = [
+      ...baseCols.map((col) => `r.${quote(col.name)}`),
+      ...CARL_FIELDS.map((field) => `q.${quote(field)}`)
+    ].join(', ')
+    db.run(`CREATE TABLE ${target} (${defs})`)
+    db.run(
+      `INSERT INTO ${target} (${insertCols})
+       SELECT ${selectCols}
+       FROM ${source} r
+       LEFT JOIN canonical.carl_qualifications q ON q.id_reclamation = r.id_reclamation`
+    )
+    return
+  }
+
   const definitions = columns
     .map((column) => `${quote(column.name)} ${column.type || 'TEXT'}`)
     .join(', ')
   const names = columns.map((column) => quote(column.name)).join(', ')
-  const target = quote(table.target)
   db.run(`CREATE TABLE ${target} (${definitions})`)
-  db.run(`INSERT INTO ${target} (${names}) SELECT ${names} FROM canonical.${quote(table.source)}`)
+  db.run(`INSERT INTO ${target} (${names}) SELECT ${names} FROM ${source}`)
+}
+
+const utcToLocalIso = (utcIso: string, formatter: Intl.DateTimeFormat): string => {
+  const date = new Date(utcIso)
+  if (Number.isNaN(date.getTime())) return utcIso
+  return formatter.format(date).replace(' ', 'T')
+}
+
+const localizeActiviteDetails = (
+  raw: string | null,
+  formatter: Intl.DateTimeFormat
+): string | null => {
+  if (!raw || !raw.includes('historique_statuts')) return raw
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const history = parsed['historique_statuts']
+    if (!Array.isArray(history)) return raw
+    parsed['historique_statuts'] = history.map((entry) => {
+      if (
+        entry &&
+        typeof entry === 'object' &&
+        typeof (entry as Record<string, unknown>)['date_heure'] === 'string'
+      ) {
+        const record = entry as Record<string, unknown>
+        return {
+          ...record,
+          date_heure: utcToLocalIso(String(record['date_heure']), formatter)
+        }
+      }
+      return entry
+    })
+    return JSON.stringify(parsed)
+  } catch {
+    return raw
+  }
+}
+
+export type ProfileActivitesOptions = {
+  allowedModules: readonly ActivityModule[]
+  timeZone: string
+}
+
+const copyActivitesTable = (db: Database, options: ProfileActivitesOptions): void => {
+  if (options.allowedModules.length === 0 || !canonicalTableExists(db, 'activites')) return
+  const publicCols = ACTIVITES_PUBLIC_COLUMNS.filter((col) => !isActivitesInternalColumn(col))
+  const colTypes: Record<string, string> = {
+    id_activite: 'INTEGER PRIMARY KEY',
+    id_fil: 'INTEGER'
+  }
+  const defs = publicCols.map((col) => `${quote(col)} ${colTypes[col] ?? 'TEXT'}`).join(', ')
+  db.run(`CREATE TABLE "activites" (${defs})`)
+
+  const selectNames = publicCols.map(quote).join(', ')
+  const placeholders = options.allowedModules.map(() => '?').join(', ')
+  const rows = db
+    .query<Record<string, string | number | null>, string[]>(
+      `SELECT ${selectNames}
+       FROM canonical."activites"
+       WHERE "type" != 'brouillon_ia'
+         AND "module" IN (${placeholders})`
+    )
+    .all(...options.allowedModules)
+
+  const formatter = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: options.timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  })
+
+  const insertMarks = publicCols.map(() => '?').join(', ')
+  const insert = db.prepare(`INSERT INTO "activites" (${selectNames}) VALUES (${insertMarks})`)
+  try {
+    for (const row of rows) {
+      const values = publicCols.map((col) => {
+        const val = row[col] ?? null
+        if (col === 'date_heure' && typeof val === 'string') return utcToLocalIso(val, formatter)
+        if (col === 'details' && typeof val === 'string') {
+          return localizeActiviteDetails(val, formatter)
+        }
+        return val
+      })
+      insert.run(...values)
+    }
+  } finally {
+    insert.finalize()
+  }
+
+  db.run(
+    'CREATE INDEX idx_activites_bail ON "activites"("id_bail", "date_heure" DESC, "id_activite" DESC) WHERE "id_bail" IS NOT NULL'
+  )
+  db.run(
+    'CREATE INDEX idx_activites_lot ON "activites"("id_lot", "date_heure" DESC, "id_activite" DESC) WHERE "id_lot" IS NOT NULL'
+  )
+  db.run(
+    'CREATE INDEX idx_activites_dossier ON "activites"("module", "id_dossier", "date_heure" DESC, "id_activite" DESC)'
+  )
+  db.run(
+    `CREATE INDEX idx_activites_changements ON "activites"("module", "objet", "id_dossier", "date_heure" DESC, "id_activite" DESC) WHERE "type" = 'changement'`
+  )
 }
 
 export const buildProfileDatabase = (options: {
   path: string
   datastorePath: string
   sqlTables: readonly ProfileSqlTable[]
-  rowTables: readonly ProfileRowTable[]
   documents: readonly ProfileDocument[]
   fingerprint: string
   tableDescriptions?: ReadonlyMap<string, string>
+  activites?: ProfileActivitesOptions
 }): void => {
   const db = new Database(options.path, { create: true })
   try {
@@ -121,35 +462,49 @@ export const buildProfileDatabase = (options: {
     const attached = options.datastorePath.replaceAll("'", "''")
     db.run(`ATTACH DATABASE '${attached}' AS canonical`)
     db.transaction(() => {
-      for (const table of options.sqlTables) copySqlTable(db, table)
-      for (const table of options.rowTables) {
-        const columns = table.columns.filter((column) => !is_knowledge_pii_column(column))
-        void import_rows(db, table.target, table.rows, {
-          columns,
-          restrictToColumns: true,
-          transaction: false,
-          refreshPostalReference: false
-        })
+      const copiedTargets = new Set<string>()
+      for (const table of options.sqlTables) {
+        copySqlTable(db, table)
+        copiedTargets.add(table.target)
       }
-      const communes = db
-        .query<{ n: number }, [string, string]>(`SELECT COUNT(*) AS n FROM pragma_table_info(?, ?)`)
-        .get(COMMUNES_TABLE, 'canonical')?.n
-      if (communes) {
-        copySqlTable(db, {
-          source: COMMUNES_TABLE,
-          target: COMMUNES_TABLE
-        })
-        db.run(`CREATE UNIQUE INDEX idx_communes_code_insee ON "${COMMUNES_TABLE}"("code_insee")`)
+      // Guarantee `communes` accompanies `patrimoine` (FK target of code_commune_insee).
+      if (
+        copiedTargets.has('patrimoine') &&
+        !copiedTargets.has('communes') &&
+        canonicalTableExists(db, 'communes')
+      ) {
+        copySqlTable(db, { source: 'communes', target: 'communes' })
+        copiedTargets.add('communes')
+      }
+      if (copiedTargets.has('communes')) {
+        db.run(
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_communes_code_commune_insee ON "communes"("code_commune_insee")'
+        )
+      }
+      if (options.activites && !copiedTargets.has('activites')) {
+        copyActivitesTable(db, options.activites)
+        copiedTargets.add('activites')
       }
       db.run('DROP TABLE IF EXISTS documents')
       db.run(
         `CREATE VIRTUAL TABLE documents USING fts5(content, filename UNINDEXED, url UNINDEXED, tokenize = "unicode61 remove_diacritics 2 tokenchars '-'")`
       )
       const insert = db.prepare('INSERT INTO documents (content, filename, url) VALUES (?, ?, ?)')
-      for (const document of options.documents) {
-        insert.run(document.content, document.filename, document.url)
+      try {
+        for (const document of options.documents) {
+          insert.run(document.content, document.filename, document.url)
+        }
+      } finally {
+        insert.finalize()
       }
-      finishProfileDatabase(db, options.fingerprint, options.tableDescriptions)
+      db.run('DROP TABLE IF EXISTS _readme')
+      db.run('CREATE TABLE _readme (content TEXT)')
+      db.run('INSERT INTO _readme (content) VALUES (?)', [
+        buildReadme(db, options.tableDescriptions)
+      ])
+      db.run('DROP TABLE IF EXISTS _build')
+      db.run('CREATE TABLE _build (fingerprint TEXT NOT NULL)')
+      db.run('INSERT INTO _build (fingerprint) VALUES (?)', [options.fingerprint])
     }).immediate()
     db.run('DETACH DATABASE canonical')
   } finally {

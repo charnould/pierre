@@ -25,7 +25,7 @@ export type IntakeKnowledgeRow = {
   name: string
   table_name: string
   description: string
-  publish_to_knowledge: number
+  is_published: number
   published_at: string | null
   column_types: string
 }
@@ -49,7 +49,7 @@ export function syncIntakeKnowledgeRowInDb(
   db: Database,
   row: IntakeKnowledgeRow
 ): IntakeKnowledgeRebuildMode {
-  if (row.published_at === null || row.publish_to_knowledge !== 1) {
+  if (row.published_at === null || row.is_published !== 1) {
     return removeIntakeKnowledgeInDb(db, row.table_name)
   }
 
@@ -70,14 +70,12 @@ export function syncIntakeKnowledgeRowInDb(
         fileType: 'intake',
         sizeBytes: 0,
         contentHash,
-        origin: 'ui',
         title: displayTitle,
         description,
         sheetName: null,
         headerRow: null,
         headerHash: null,
-        profileIds: [],
-        moduleIds: []
+        profileIds: []
       },
       null
     )

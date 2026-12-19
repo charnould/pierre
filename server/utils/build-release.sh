@@ -3,10 +3,26 @@ set -euo pipefail
 
 ROOT=$(cd "${1:-$(dirname "$0")/../..}" && pwd)
 SERVER="$ROOT/server"
+KNOWLEDGE_SRC="$ROOT/docs/public/core-intelligence-hlm/knowledge"
 OUT="$ROOT/release-assets"
+
+if [ -e "$SERVER/knowledge" ]; then
+  echo "Unexpected existing $SERVER/knowledge" >&2
+  exit 1
+fi
+
+STAGE=""
+cleanup() {
+  rm -rf "$SERVER/knowledge"
+  if [ -n "$STAGE" ]; then
+    rm -rf "$STAGE"
+  fi
+}
+trap cleanup EXIT
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
+cp -R "$KNOWLEDGE_SRC" "$SERVER/knowledge"
 
 cd "$SERVER"
 bun build --compile --target=bun \
@@ -15,6 +31,7 @@ bun build --compile --target=bun \
   --asset ./assets \
   --asset ./knowledge \
   ./serve.ts --outfile "$OUT/pierre"
+rm -rf "$SERVER/knowledge"
 
 ONNX=$(dirname "$(node -p "require.resolve('onnxruntime-node/package.json')")")
 cp "$ONNX/bin/napi-v6/linux/x64/libonnxruntime.so.1" "$OUT/libonnxruntime.so.1"

@@ -18,7 +18,7 @@ import { openDatastore } from './datastore-db'
 import { datastorePaths } from './paths'
 
 type ConversationRow = {
-  conv_id: string
+  id: string
   config_id: string
   user_email: string | null
   started_at: string
@@ -28,7 +28,7 @@ type ConversationRow = {
 }
 
 type SummaryRow = {
-  conv_id: string
+  id: string
   config_id: string
   user_email: string | null
   started_at: string
@@ -70,7 +70,7 @@ const parseMessages = (value: string): ConversationMessage[] => {
 }
 
 const detail = (row: ConversationRow): ConversationDetail => ({
-  convId: row.conv_id,
+  convId: row.id,
   configId: row.config_id,
   userEmail: row.user_email,
   startedAt: row.started_at,
@@ -84,7 +84,7 @@ export const findConversationOwner = (convId: string): string | null | undefined
   using db = openDatastore({ readonly: true })
   const row = db
     .query<{ user_email: string | null }, [string]>(
-      'SELECT user_email FROM conversations WHERE conv_id = ?'
+      'SELECT user_email FROM conversations WHERE id = ?'
     )
     .get(convId)
   return row ? row.user_email : undefined
@@ -102,9 +102,9 @@ export const save_reply = async (context: AIContext): Promise<void> => {
   using db = openDatastore()
   db.run(
     `INSERT INTO conversations (
-       conv_id, config_id, user_email, started_at, updated_at, messages, review
+       id, config_id, user_email, started_at, updated_at, messages, review
      ) VALUES (?, ?, ?, ?, ?, json_array(json(?)), NULL)
-     ON CONFLICT(conv_id) DO UPDATE SET
+     ON CONFLICT(id) DO UPDATE SET
        messages = json_insert(conversations.messages, '$[#]', json(?)),
        updated_at = ?,
        user_email = COALESCE(conversations.user_email, ?)`,
@@ -164,7 +164,7 @@ export const list_conversations = (
       .get(...values)?.total ?? 0
   const rows = db
     .query<SummaryRow, Array<string | number>>(
-      `SELECT conv_id, config_id, user_email, started_at, updated_at,
+      `SELECT id, config_id, user_email, started_at, updated_at,
               json_array_length(messages) AS message_count,
               (
                 SELECT json_extract(value, '$.content') FROM json_each(messages)
@@ -189,7 +189,7 @@ export const list_conversations = (
     total,
     chatbots,
     conversations: rows.map((row) => ({
-      convId: row.conv_id,
+      convId: row.id,
       configId: row.config_id,
       userEmail: row.user_email,
       startedAt: row.started_at,
@@ -206,8 +206,8 @@ export const get_conversation = (convId: string): ConversationDetail | null => {
   using db = openDatastore()
   const row = db
     .query<ConversationRow, [string]>(
-      `SELECT conv_id, config_id, user_email, started_at, updated_at, messages, review
-       FROM conversations WHERE conv_id = ?`
+      `SELECT id, config_id, user_email, started_at, updated_at, messages, review
+       FROM conversations WHERE id = ?`
     )
     .get(convId)
   return row ? detail(row) : null
@@ -238,7 +238,7 @@ export const save_conversation_review = (
   const saved = db.run(
     `UPDATE conversations
      SET review = ?
-     WHERE conv_id = ?
+     WHERE id = ?
        AND (
          (? IS NULL AND review IS NULL)
          OR json_extract(review, '$.updatedAt') = ?

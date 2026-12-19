@@ -1,7 +1,6 @@
 import { Database } from 'bun:sqlite'
 
-import { type Activity } from '../../shared/activities'
-import { get_activity_with_db } from './activities/rows'
+import type { Activity } from '../../shared/activities'
 import {
   apply_sent_bucket_effect_with_db,
   type DeliveryStatus,
@@ -25,6 +24,7 @@ export const set_delivery_status_hook_for_tests = (hook: (() => void) | null): v
 
 const fallback_status = (type: string | undefined, status: string): boolean =>
   status === 'failed' ||
+  status === 'echoue' ||
   (type === 'courrier' && status === 'returned') ||
   (type === 'lrar' && (status === 'returned' || status === 'refused')) ||
   ((type === 'lre' || type === 'ere') &&
@@ -34,7 +34,6 @@ export const update_status_with_db = (
   db: Database,
   input: UpdateStatusInput
 ): { activity: Activity; fallbackScheduled: boolean; projected: boolean } => {
-  const source = get_activity_with_db(db, input.activity_id)
   const result = project_communication_status_with_db(db, input)
   complete_outbound_dispatch_with_db(db, input.activity_id)
   if (!result.transition) {
@@ -43,23 +42,15 @@ export const update_status_with_db = (
 
   transitionHook?.()
   const { activity, status, occurredAt } = result.transition
-  const trackedActivity = source ?? activity
-  if (status === 'sent') apply_sent_bucket_effect_with_db(db, trackedActivity)
+  if (status === 'sent' || status === 'envoye') apply_sent_bucket_effect_with_db(db, activity)
   const deliveryStatus = status as DeliveryStatus
-  const richConsumed = handle_rich_rcs_status_with_db(
-    db,
-    trackedActivity,
-    deliveryStatus,
-    occurredAt
-  )
+  const richConsumed = handle_rich_rcs_status_with_db(db, activity, deliveryStatus, occurredAt)
   if (!richConsumed) {
-    settle_bulk_item_for_status_with_db(db, trackedActivity, deliveryStatus, occurredAt)
+    settle_bulk_item_for_status_with_db(db, activity, deliveryStatus, occurredAt)
   }
   const failed = fallback_status(input.type, status)
   const fallbackScheduled =
-    !richConsumed && failed
-      ? schedule_bulk_fallback_with_db(db, trackedActivity, occurredAt)
-      : false
+    !richConsumed && failed ? schedule_bulk_fallback_with_db(db, activity, occurredAt) : false
   return { activity, fallbackScheduled, projected: true }
 }
 

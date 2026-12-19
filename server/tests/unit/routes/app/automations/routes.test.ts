@@ -186,7 +186,7 @@ describe('automation route classes', () => {
 
   it('falls back to Europe/Paris when the instance has no global setup', async () => {
     const db = new Database(paths.database)
-    db.run("DELETE FROM setup WHERE id = 'global'")
+    db.run("DELETE FROM settings WHERE key = 'global'")
     db.close()
     const response = await app.request('/automations', request('POST', reportBody))
     expect(response.status).toBe(201)

@@ -1,7 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it, spyOn } from 'bun:test'
 
-import { build_rattachement } from '../../../../utils/activities/rows'
 import { create_trusted_activity } from '../../../../utils/activities/write'
 import {
   abort_automation_run,
@@ -163,16 +162,13 @@ describe('automations worker', () => {
 
     const db = new Database(paths.database)
     const row = db
-      .query<{ mentions: string }, [string]>(
-        `SELECT mentions FROM activites WHERE rattachement = ? LIMIT 1`
+      .query<{ technique: string | null }, [string]>(
+        `SELECT technique FROM activites WHERE module = 'automatisations' AND id_dossier = ? LIMIT 1`
       )
-      .get(build_rattachement('automations', auto.id))
+      .get(auto.id)
     db.close()
-    const mentions = JSON.parse(row!.mentions) as Array<{ destinataire: string }>
-    expect(mentions.map((mention) => mention.destinataire).sort()).toEqual([
-      'user:alice@example.com',
-      'user:bob@example.com'
-    ])
+    const interactions = JSON.parse(row?.technique ?? '{}').interactions ?? {}
+    expect(Object.keys(interactions).sort()).toEqual(['@alice', '@bob'])
   })
 
   it('claim is exclusive', async () => {
@@ -247,22 +243,23 @@ describe('automations worker', () => {
       maxReports: 2
     })
     for (let i = 0; i < 4; i++) {
-      create_trusted_activity(alice.email, {
-        contexte: 'automations',
-        ref: auto.id,
-        type: 'automation.reported',
+      create_trusted_activity({
+        module: 'automatisations',
+        targetRef: auto.id,
+        type: 'automatisation',
+        subject: `Rapport ${i}`,
+        content: `<p>Rapport ${i}</p>`,
         recipients: [alice.email],
-        contenu: JSON.stringify({ version: 1, title: `Rapport ${i}` }),
-        auteur: `automation:${auto.id}`
+        author: 'automatisation'
       })
     }
     trim_report_activities(auto.id, 2)
     const db = new Database(paths.database)
     const count = db
       .query<{ n: number }, [string]>(
-        `SELECT COUNT(*) as n FROM activites WHERE rattachement = ? AND type = 'automation.reported'`
+        `SELECT COUNT(*) as n FROM activites WHERE module = 'automatisations' AND id_dossier = ? AND type = 'automatisation'`
       )
-      .get(build_rattachement('automations', auto.id))
+      .get(auto.id)
     db.close()
     expect(count!.n).toBe(4)
   })
@@ -361,8 +358,10 @@ describe('automations worker', () => {
 
     const db = new Database(paths.database)
     const count = db
-      .query<{ n: number }, [string]>('SELECT COUNT(*) AS n FROM activites WHERE rattachement = ?')
-      .get(build_rattachement('automations', auto.id))
+      .query<{ n: number }, [string]>(
+        `SELECT COUNT(*) AS n FROM activites WHERE module = 'automatisations' AND id_dossier = ?`
+      )
+      .get(auto.id)
     const bobRow = db
       .query<{ preferences: string }, [string]>('SELECT preferences FROM users WHERE email = ?')
       .get('bob@example.com')
@@ -418,9 +417,9 @@ describe('automations worker', () => {
       const db = new Database(paths.database)
       const count = db
         .query<{ n: number }, [string]>(
-          'SELECT COUNT(*) AS n FROM activites WHERE rattachement = ?'
+          `SELECT COUNT(*) AS n FROM activites WHERE module = 'automatisations' AND id_dossier = ?`
         )
-        .get(build_rattachement('automations', auto.id))
+        .get(auto.id)
       db.close()
       expect(count!.n).toBe(0)
     } finally {

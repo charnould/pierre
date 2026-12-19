@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'bun:test'
 
+import PizZip from 'pizzip'
 import * as XLSX from 'xlsx'
 
 import {
-  inspectWorkbook,
+  detectHeaderRowFromGrid,
+  extractZipEntries,
   parseKnowledgeUpload,
-  parseWorkbook
+  parseStoredSheetGrid,
+  previewStoredSheetGrid,
+  unmergeWorkbook
 } from '../../../utils/knowledge/parse-upload'
 
 const toBytes = (book: XLSX.WorkBook): Uint8Array =>
@@ -21,20 +25,19 @@ const workbook = (sheets: Array<[string, unknown[][]]>) => {
 
 describe('parseKnowledgeUpload', () => {
   it('accepts a header-only sheet and ignores an empty one', () => {
-    const sheets = parseWorkbook(
+    const sheets = unmergeWorkbook(
       workbook([
         ['Vide', []],
         ['Données', [['nom', 'valeur']]]
       ])
     )
-    expect(sheets).toMatchObject([
-      {
-        name: 'Données',
-        headerRow: 1,
-        columns: ['nom', 'valeur'],
-        rows: []
-      }
-    ])
+    expect(sheets).toHaveLength(1)
+    expect(parseStoredSheetGrid(sheets[0]!.serializedGrid, 1)).toMatchObject({
+      name: 'Données',
+      headerRow: 1,
+      columns: ['nom', 'valeur'],
+      rows: []
+    })
   })
 
   it('automatically unmerges vertical and horizontal merges and drops pure spacer columns', () => {
@@ -53,18 +56,16 @@ describe('parseKnowledgeUpload', () => {
     ]
     const book = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(book, sheet, 'Garage')
-    const bytes = toBytes(book)
+    const unmerged = unmergeWorkbook(toBytes(book))[0]!
+    expect(detectHeaderRowFromGrid(unmerged.grid)).toBe(2)
 
-    const sheets = parseWorkbook(bytes, {
-      specs: [{ sheetName: 'Garage', headerRow: 2 }]
-    })
-    expect(sheets[0]).toMatchObject({
+    expect(parseStoredSheetGrid(unmerged.serializedGrid, 2)).toMatchObject({
       name: 'Garage',
       headerRow: 2,
       columns: ['categorie', 'designation', 'qte'],
       rows: [
-        { categorie: 'eau', designation: 'rouleau téflon', qte: 2 },
-        { categorie: 'eau', designation: 'rubalise', qte: 5 }
+        { categorie: 'Eau', designation: 'Rouleau téflon', qte: 2 },
+        { categorie: 'Eau', designation: 'Rubalise', qte: 5 }
       ]
     })
   })
@@ -83,12 +84,10 @@ describe('parseKnowledgeUpload', () => {
     ]
     const book = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(book, sheet, 'Marchés')
-    const sheets = parseWorkbook(toBytes(book), {
-      specs: [{ sheetName: 'Marchés', headerRow: 3 }]
-    })
-    expect(sheets[0]).toMatchObject({
+    const unmerged = unmergeWorkbook(toBytes(book))[0]!
+    expect(parseStoredSheetGrid(unmerged.serializedGrid, 3)).toMatchObject({
       columns: ['nom', 'secteur_a', 'secteur_b'],
-      rows: [{ nom: 'couverture', secteur_a: 'alice', secteur_b: 'alice' }]
+      rows: [{ nom: 'Couverture', secteur_a: 'Alice', secteur_b: 'Alice' }]
     })
   })
 
@@ -102,83 +101,82 @@ describe('parseKnowledgeUpload', () => {
     }
     const book = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(book, sheet, 'Vacance')
-    const bytes = toBytes(book)
+    const unmerged = unmergeWorkbook(toBytes(book))[0]!
 
-    const inspected = inspectWorkbook(bytes)
-    expect(inspected[0]?.totalRows).toBe(4)
-    expect(inspected[0]?.rows[2]?.rowNumber).toBe(3)
-    expect(inspected[0]?.rows[2]?.cells.map((cell) => cell.value)).toEqual(['Code', 'Taux'])
+    const preview = previewStoredSheetGrid(unmerged.serializedGrid)
+    expect(preview.totalRows).toBe(4)
+    expect(preview.rows[2]?.rowNumber).toBe(3)
+    expect(preview.rows[2]?.cells.map((cell) => cell.value)).toEqual(['Code', 'Taux'])
 
-    const parsed = parseWorkbook(bytes, {
-      specs: [{ sheetName: 'Vacance', headerRow: 3 }]
-    })
-    expect(parsed[0]?.rows).toEqual([{ code: 'res-1', taux: 0.25 }])
+    const parsed = parseStoredSheetGrid(unmerged.serializedGrid, 3)
+    expect(parsed.rows).toEqual([{ code: 'RES-1', taux: 0.25 }])
   })
 
-  it('keeps headerHash stable when a banner above headerRow changes and rejects shifted or renamed headers', () => {
-    const v1 = workbook([
-      ['Patrimoine', [['Extraction janvier 2026'], ['Code', 'Nom'], ['A1', 'Résidence A']]]
-    ])
-    const v2 = workbook([
-      [
-        'Patrimoine',
-        [['Extraction février 2026'], ['Code', 'Nom'], ['A1', 'Résidence A'], ['A2', 'Résidence B']]
-      ]
-    ])
-    const v3 = workbook([
-      ['Patrimoine', [['Extraction mars 2026'], ['Code', 'Libellé'], ['A1', 'Résidence A']]]
-    ])
+  it('keeps headerHash stable when a banner above headerRow changes and changes when headers rename', () => {
+    const v1 = unmergeWorkbook(
+      workbook([
+        ['Patrimoine', [['Extraction janvier 2026'], ['Code', 'Nom'], ['A1', 'Résidence A']]]
+      ])
+    )[0]!
+    const v2 = unmergeWorkbook(
+      workbook([
+        [
+          'Patrimoine',
+          [
+            ['Extraction février 2026'],
+            ['Code', 'Nom'],
+            ['A1', 'Résidence A'],
+            ['A2', 'Résidence B']
+          ]
+        ]
+      ])
+    )[0]!
+    const v3 = unmergeWorkbook(
+      workbook([
+        ['Patrimoine', [['Extraction mars 2026'], ['Code', 'Libellé'], ['A1', 'Résidence A']]]
+      ])
+    )[0]!
 
-    const first = parseWorkbook(v1, {
-      specs: [{ sheetName: 'Patrimoine', headerRow: 2 }]
-    })[0]!
-    const second = parseWorkbook(v2, {
-      specs: [
-        {
-          sheetName: 'Patrimoine',
-          headerRow: 2,
-          expectedHeaderHash: first.headerHash
-        }
-      ]
-    })[0]!
+    const first = parseStoredSheetGrid(v1.grid, 2)
+    const second = parseStoredSheetGrid(v2.grid, 2)
+    const third = parseStoredSheetGrid(v3.grid, 2)
     expect(second.headerHash).toBe(first.headerHash)
     expect(second.contentHash).not.toBe(first.contentHash)
-
-    expect(() =>
-      parseWorkbook(v3, {
-        specs: [
-          {
-            sheetName: 'Patrimoine',
-            headerRow: 2,
-            expectedHeaderHash: first.headerHash
-          }
-        ]
-      })
-    ).toThrow(/ont changé/)
+    expect(third.headerHash).not.toBe(first.headerHash)
   })
 
   it('rejects untitled columns with data, duplicate headers with column letters, and empty workbooks', () => {
-    expect(() =>
-      parseWorkbook(
-        workbook([
+    const holes = unmergeWorkbook(
+      workbook([
+        [
+          'Trous',
           [
-            'Trous',
-            [
-              ['nom', null],
-              ['alpha', 'sans-titre']
-            ]
+            ['nom', null],
+            ['alpha', 'sans-titre']
           ]
-        ])
-      )
-    ).toThrow(expect.objectContaining({ code: 'invalid_spreadsheet_header' }))
+        ]
+      ])
+    )[0]!
+    expect(() => parseStoredSheetGrid(holes.grid, 1)).toThrow(
+      expect.objectContaining({ code: 'invalid_spreadsheet_header' })
+    )
 
-    expect(() => parseWorkbook(workbook([['Doublons', [['Nom', 'nom']]]]))).toThrow(
+    const dupes = unmergeWorkbook(workbook([['Doublons', [['Nom', 'nom']]]]))[0]!
+    expect(() => parseStoredSheetGrid(dupes.grid, 1)).toThrow(
       expect.objectContaining({ code: 'duplicate_spreadsheet_header' })
     )
 
-    expect(() => parseWorkbook(workbook([['Vide', [[]]]]))).toThrow(
+    expect(() => unmergeWorkbook(workbook([['Vide', [[]]]]))).toThrow(
       expect.objectContaining({ code: 'empty_workbook' })
     )
+  })
+
+  it('extracts a single-wrapper ZIP while ignoring __MACOSX entries', () => {
+    const zip = new PizZip()
+    zip.file('export-2026/core.patrimoine.csv', 'id_lot\nL1\n')
+    zip.file('__MACOSX/export-2026/._core.patrimoine.csv', 'junk')
+    const entries = extractZipEntries(zip.generate({ type: 'uint8array' }), 'export.zip')
+    expect(entries.map((entry) => entry.name)).toEqual(['core.patrimoine.csv'])
   })
 
   it('rejects a corrupt docx file with invalid_file', async () => {

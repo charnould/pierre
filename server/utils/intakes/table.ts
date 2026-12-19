@@ -62,7 +62,7 @@ export function createIntakeTable(
     'date_creation TEXT NOT NULL',
     'rattachement TEXT',
     'id_client TEXT',
-    'id_locataire TEXT',
+    'id_bail TEXT',
     'id_lot TEXT',
     ...userColumns,
     '_files BLOB'
@@ -72,7 +72,7 @@ export function createIntakeTable(
   db.run(
     `CREATE INDEX ${quoteSqlIdent(`idx_${physical}_date_creation`)} ON ${quotedTable} (date_creation DESC)`
   )
-  for (const facet of ['rattachement', 'id_client', 'id_locataire', 'id_lot'] as const) {
+  for (const facet of ['rattachement', 'id_client', 'id_bail', 'id_lot'] as const) {
     db.run(
       `CREATE INDEX ${quoteSqlIdent(`idx_${physical}_${facet}`)} ON ${quotedTable} (${facet}) WHERE ${facet} IS NOT NULL`
     )

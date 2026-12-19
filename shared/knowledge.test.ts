@@ -7,10 +7,10 @@ import {
 } from './knowledge'
 
 describe('isKnowledgeSourceAssigned', () => {
-  it('is assigned when a profile or a module is selected', () => {
-    expect(isKnowledgeSourceAssigned({ profileIds: [], moduleIds: [] })).toBe(false)
-    expect(isKnowledgeSourceAssigned({ profileIds: ['default'], moduleIds: [] })).toBe(true)
-    expect(isKnowledgeSourceAssigned({ profileIds: [], moduleIds: ['tickets'] })).toBe(true)
+  it('is assigned when at least one profile is selected', () => {
+    expect(isKnowledgeSourceAssigned({ profileIds: [] })).toBe(false)
+    expect(isKnowledgeSourceAssigned({ profileIds: ['default'] })).toBe(true)
+    expect(isKnowledgeSourceAssigned({ profileIds: ['repayment'] })).toBe(true)
   })
 })
 

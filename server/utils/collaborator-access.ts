@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 
-import { login_from_email } from './activities/rows'
+import { loginFromEmail } from '../../shared/activities'
 
 export type CollaboratorActor = {
   email: string
@@ -32,7 +32,7 @@ export function canonicalMentions(
   const emailSet = new Set(emails)
   const byLogin = new Map<string, string[]>()
   for (const email of emails) {
-    const login = login_from_email(email)
+    const login = loginFromEmail(email)
     byLogin.set(login, [...(byLogin.get(login) ?? []), email])
   }
   return [

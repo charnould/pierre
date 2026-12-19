@@ -5,43 +5,50 @@ import { Hono } from 'hono'
 
 import type { User } from '../../../utils/_schema'
 import { getAuth } from '../../../utils/auth'
-import { authenticate, authenticateAdministratorApi } from '../../../utils/authenticate-user'
+import { authenticate, authenticateOtto } from '../../../utils/authenticate-user'
 import { datastorePaths } from '../../../utils/paths'
 import { createTestUser } from '../../test-user'
 import { use_identity_test_env } from './identity-test-env'
 
 const SECRET = '0123456789abcdef0123456789abcdef'
 const ORIGINAL_AUTH_SECRET = Bun.env['AUTH_SECRET']
-const ORIGINAL_AUTH_BEARER = Bun.env['AUTH_BEARER']
+const ORIGINAL_OTTO_TOKEN = Bun.env['OTTO_TOKEN']
 
 use_identity_test_env('_test_authenticate_user')
 
 beforeAll(() => {
   Bun.env['AUTH_SECRET'] = SECRET
-  Bun.env['AUTH_BEARER'] = 'knowledge-test-token'
+  Bun.env['OTTO_TOKEN'] = 'otto-test-token'
 })
 
 afterAll(() => {
   if (ORIGINAL_AUTH_SECRET === undefined) delete Bun.env['AUTH_SECRET']
   else Bun.env['AUTH_SECRET'] = ORIGINAL_AUTH_SECRET
-  if (ORIGINAL_AUTH_BEARER === undefined) delete Bun.env['AUTH_BEARER']
-  else Bun.env['AUTH_BEARER'] = ORIGINAL_AUTH_BEARER
+  if (ORIGINAL_OTTO_TOKEN === undefined) delete Bun.env['OTTO_TOKEN']
+  else Bun.env['OTTO_TOKEN'] = ORIGINAL_OTTO_TOKEN
 })
 
 describe('authenticate', () => {
-  test('accepts standard Bearer authentication for the knowledge API', async () => {
-    const app = new Hono<{ Variables: { user: User } }>()
-    app.use('*', authenticateAdministratorApi)
-    app.get('/knowledge', (c) => c.json({ email: c.get('user').email }))
+  test('accepts Bearer OTTO_TOKEN exclusively on the /otto ingestion middleware', async () => {
+    const app = new Hono()
+    app.use('*', authenticateOtto)
+    app.post('/otto', (c) => c.json({ ok: true }))
 
-    const unauthorized = await app.request('/knowledge')
+    const unauthorized = await app.request('/otto', { method: 'POST' })
     expect(unauthorized.status).toBe(401)
 
-    const authorized = await app.request('/knowledge', {
-      headers: { Authorization: 'Bearer knowledge-test-token' }
+    const wrong = await app.request('/otto', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer wrong-token' }
+    })
+    expect(wrong.status).toBe(401)
+
+    const authorized = await app.request('/otto', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer otto-test-token' }
     })
     expect(authorized.status).toBe(200)
-    expect(await authorized.json()).toEqual({ email: 'cli@pierre.local' })
+    expect(await authorized.json()).toEqual({ ok: true })
   })
 
   test('returns JSON 401 for anonymous desktop and communication requests', async () => {

@@ -48,12 +48,12 @@ describe('save_reply', () => {
 
     using db = new Database(paths.database)
     const row = db
-      .query<{ conv_id: string; config_id: string; user_email: string; messages: string }, []>(
-        'SELECT conv_id, config_id, user_email, messages FROM conversations'
+      .query<{ id: string; config_id: string; user_email: string; messages: string }, []>(
+        'SELECT id, config_id, user_email, messages FROM conversations'
       )
       .get()
     expect(row).toMatchObject({
-      conv_id: 'c1',
+      id: 'c1',
       config_id: 'default',
       user_email: 'alice@example.org'
     })

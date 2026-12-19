@@ -1,7 +1,8 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it, spyOn } from 'bun:test'
 
-import { insert_activity_row, user_destinataire } from '../../../utils/activities/rows'
+import { actorToken } from '../../../../shared/activities'
+import { insert_activite_row } from '../../../utils/activities/rows'
 import { send_telemetry, TELEMETRY_URL } from '../../../utils/send-telemetry'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
@@ -9,8 +10,8 @@ const paths = withTestDatastore('send_telemetry', { scope: 'each' })
 
 const telemetry_rows = (db: Database) =>
   db
-    .query<{ recorded_at: string; host: string; event: string }, []>(
-      'SELECT recorded_at, host, event FROM telemetry ORDER BY id'
+    .query<{ created_at: string; host: string; event: string }, []>(
+      'SELECT created_at, host, event FROM telemetry_events ORDER BY id'
     )
     .all()
 
@@ -48,18 +49,19 @@ describe('send_telemetry', () => {
     expect(() => send_telemetry('ai.chat', new Database(':memory:'))).not.toThrow()
   })
 
-  it('records the activity type from insert_activity_row', () => {
+  it('records the activity type from insert_activite_row', () => {
     using db = new Database(paths.database)
-    insert_activity_row(db, {
-      date_creation: '2026-01-01T00:00:00Z',
-      rattachement: 'tickets:REQ-1',
-      auteur: user_destinataire('alice@exemple.fr'),
-      facets: { id_client: null, id_locataire: null, id_lot: null },
-      type: 'note.published',
-      mentions: [],
-      contenu: JSON.stringify({ version: 1, text: 'Bonjour' })
+    insert_activite_row(db, {
+      date_heure: '2026-01-01T00:00:00Z',
+      module: 'reclamations',
+      id_dossier: 'REQ-1',
+      auteur: actorToken('alice@exemple.fr'),
+      facets: { id_client: null, id_bail: null, id_lot: null, id_reclamation: 'REQ-1' },
+      type: 'note',
+      contenu: 'Bonjour',
+      details: null
     })
-    expect(telemetry_rows(db).map((row) => row.event)).toEqual(['note.published'])
+    expect(telemetry_rows(db).map((row) => row.event)).toEqual(['note'])
   })
 
   it('opens the datastore and inserts the event', () => {

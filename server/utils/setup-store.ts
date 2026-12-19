@@ -34,7 +34,7 @@ export class SetupError extends Error {
   }
 }
 
-type Row = { id: string; content: Uint8Array }
+type Row = { key: string; value: Uint8Array }
 
 const textDecoder = new TextDecoder()
 const textEncoder = new TextEncoder()
@@ -78,7 +78,7 @@ function rowByteLength(id: string): number {
   const cached = cache.lengths.get(id)
   if (cached !== undefined) return cached
   const row = db
-    .query<{ n: number | null }, [string]>('SELECT length(content) AS n FROM setup WHERE id = ?')
+    .query<{ n: number | null }, [string]>('SELECT length(value) AS n FROM settings WHERE key = ?')
     .get(id)
   const length = row?.n ?? -1
   cache.lengths.set(id, length)
@@ -92,8 +92,8 @@ function hasRow(id: string): boolean {
 function readRow(id: string): Uint8Array | null {
   const { db, cache } = currentCache()
   if (cache.rows.has(id)) return cache.rows.get(id) ?? null
-  const row = db.query<Row, [string]>('SELECT id, content FROM setup WHERE id = ?').get(id)
-  const bytes = row ? new Uint8Array(row.content) : null
+  const row = db.query<Row, [string]>('SELECT key, value FROM settings WHERE key = ?').get(id)
+  const bytes = row ? new Uint8Array(row.value) : null
   cache.rows.set(id, bytes)
   cache.lengths.set(id, bytes ? bytes.byteLength : -1)
   return bytes
@@ -112,7 +112,7 @@ function writeRow(id: string, content: Uint8Array): void {
   const db = openDatastore()
   try {
     db.run(
-      'INSERT INTO setup (id, content) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET content = excluded.content',
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
       [id, content]
     )
   } finally {
@@ -125,9 +125,9 @@ function listIds(prefix: string): string[] {
   const cached = cache.prefixes.get(prefix)
   if (cached) return cached
   const ids = db
-    .query<{ id: string }, [string]>('SELECT id FROM setup WHERE id LIKE ? ORDER BY id')
+    .query<{ key: string }, [string]>('SELECT key FROM settings WHERE key LIKE ? ORDER BY key')
     .all(`${prefix}%`)
-    .map((row) => row.id)
+    .map((row) => row.key)
   cache.prefixes.set(prefix, ids)
   return ids
 }
@@ -710,7 +710,7 @@ export function deleteInternalChatbot(id: string): void {
 function deleteSetupRows(ids: readonly string[]): void {
   const db = openDatastore()
   try {
-    db.run(`DELETE FROM setup WHERE id IN (${ids.map(() => '?').join(', ')})`, [...ids])
+    db.run(`DELETE FROM settings WHERE key IN (${ids.map(() => '?').join(', ')})`, [...ids])
   } finally {
     db.close()
   }

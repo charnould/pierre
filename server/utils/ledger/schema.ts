@@ -2,17 +2,17 @@ import { z } from 'zod'
 
 import { CONTACTS_TABLE } from '../contacts'
 
-export const CORE_COMPTES_COLUMNS = [
-  'id_client',
-  'id_locataire',
-  'montant_en_euros',
-  'date_exigibilite',
-  'date_extraction'
+export const CORE_ECRITURES_COLUMNS = [
+  'id_bail',
+  'variation_dette_ttc_en_euros',
+  'exigible_le'
 ] as const
 
-export const COMPTES_TABLE = 'comptes'
+export const ECRITURES_TABLE = 'ecritures_locataires'
+export const LEASE_BALANCES_TABLE = 'lease_balances'
 export const BAUX_TABLE = 'baux'
 export const PATRIMOINE_TABLE = 'patrimoine'
+export const COMMUNES_TABLE = 'communes'
 export { CONTACTS_TABLE }
 
 export const DEFAULT_LEDGER_SORT = '-solde_locataire'
@@ -54,7 +54,6 @@ export type LedgerListResult = {
     total: number
     limit: number
     offset: number
-    snapshotDate: string | null
     columns: LedgerColumnMeta[]
     defaultSort: string
     /** True when CSV `gestionnaire` is unused (missing column or 100% null/empty). */
@@ -66,7 +65,6 @@ export type LedgerMovementsResult = {
   data: Record<string, unknown>[]
   meta: {
     total: number
-    snapshotDate: string | null
   }
 }
 
@@ -90,26 +88,24 @@ export const COMPUTED_LEDGER_COLUMNS = new Set([
   'ratio_dette_loyer',
   'email_status',
   'telephone_status',
-  'debut_bail',
-  'fin_bail'
+  'debut_bail_le',
+  'fin_juridique_bail_le',
+  'liberation_physique_le',
+  'nom_commune'
 ])
 
 /**
- * API column manifest: computed fields + `comptes` (latest movement) + non-overlapping
- * columns from `baux` and `patrimoine`.
+ * API column manifest: computed fields + non-overlapping columns from `baux` and `patrimoine`.
  */
 export const build_ledger_output_column_meta = (
-  movement_column_list: LedgerColumnMeta[],
   baux_column_list: LedgerColumnMeta[] = [],
   patrimoine_column_list: LedgerColumnMeta[] = []
 ): LedgerColumnMeta[] => {
-  const id_locataire =
-    movement_column_list.find((column) => column.name === 'id_locataire') ??
-    ({ name: 'id_locataire', type: 'TEXT' } satisfies LedgerColumnMeta)
+  const id_bail: LedgerColumnMeta = { name: 'id_bail', type: 'TEXT' }
 
-  const seen = new Set<string>(['id_locataire', ...COMPUTED_LEDGER_COLUMNS])
+  const seen = new Set<string>(['id_bail', ...COMPUTED_LEDGER_COLUMNS])
   const extra: LedgerColumnMeta[] = []
-  for (const list of [movement_column_list, baux_column_list, patrimoine_column_list]) {
+  for (const list of [baux_column_list, patrimoine_column_list]) {
     for (const column of list) {
       if (seen.has(column.name)) continue
       seen.add(column.name)
@@ -118,14 +114,16 @@ export const build_ledger_output_column_meta = (
   }
 
   return [
-    id_locataire,
+    id_bail,
     { name: 'solde_locataire', type: 'REAL' },
     { name: 'statut', type: 'TEXT' },
     { name: 'ratio_dette_loyer', type: 'REAL' },
     { name: 'email_status', type: 'TEXT' },
     { name: 'telephone_status', type: 'TEXT' },
-    { name: 'debut_bail', type: 'TEXT' },
-    { name: 'fin_bail', type: 'TEXT' },
+    { name: 'debut_bail_le', type: 'TEXT' },
+    { name: 'fin_juridique_bail_le', type: 'TEXT' },
+    { name: 'liberation_physique_le', type: 'TEXT' },
+    { name: 'nom_commune', type: 'TEXT' },
     ...extra
   ]
 }

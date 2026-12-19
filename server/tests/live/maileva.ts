@@ -83,6 +83,13 @@ try {
 const recipient = postalLines(deposit['MAILEVA_TEST_ADDRESS']!, 'MAILEVA_TEST_ADDRESS')
 const bytes = await Bun.file(PDF).bytes()
 const sha256 = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+const PRODUCT_CHANNEL = {
+  courrier: 'courrier_simple',
+  lrar: 'lettre_recommandee_avec_accuse_de_reception',
+  ere: 'envoi_recommande_electronique',
+  lre: 'lettre_recommandee_electronique'
+} as const
+
 const products = ['courrier', 'lrar', 'ere', 'lre'] as const satisfies readonly MailevaProduct[]
 
 Bun.env['AUTH_SECRET'] = 'pierre-maileva-live-test-secret-32'
@@ -114,26 +121,22 @@ try {
           company: 'BECKREL'
         }
     try {
-      const activity = create_outbound({
+      const { activity } = create_outbound({
         actor: 'live@pierre-ia.org',
-        contexte: 'tickets',
-        ref: crypto.randomUUID(),
-        type: product,
-        destinataire: postal
+        module: 'reclamations',
+        targetRef: crypto.randomUUID(),
+        channel: PRODUCT_CHANNEL[product],
+        recipient: postal
           ? recipient.filter(Boolean).join(', ')
           : credentials['MAILEVA_SENDER_EMAIL']!,
-        contenu: JSON.stringify({
-          version: 1,
-          subject: `Essai ${product}`,
-          body: 'Essai sandbox Maileva',
-          provider: 'Maileva',
-          document: { name: 'lettre.pdf', sha256 }
-        }),
-        idempotency_key: crypto.randomUUID()
+        subject: `Essai ${product}`,
+        body: 'Essai sandbox Maileva',
+        document: { nom: 'lettre.pdf', sha256 },
+        idempotencyKey: crypto.randomUUID()
       })
       const sendingId = await dispatchMaileva({
         activityId: activity.id,
-        threadId: activity.threadId ?? '',
+        threadId: String(activity.threadId ?? activity.id),
         product,
         name: `Essai ${product}`,
         message: 'Essai sandbox Maileva',

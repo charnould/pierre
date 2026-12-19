@@ -32,20 +32,18 @@ withTestDatastore('bulk_report_controllers', {
     await seedInstanceSetup()
     const db = new Database(p.database)
     db.run(`
-      CREATE TABLE comptes (
-        id_locataire TEXT,
-        id_client TEXT,
-        date_exigibilite TEXT,
-        date_extraction TEXT,
-        montant_en_euros REAL
+      CREATE TABLE ecritures_locataires (
+        id_bail TEXT,
+        exigible_le TEXT,
+        variation_dette_ttc_en_euros REAL
       )
     `)
     db.run(`
       CREATE TABLE baux (
-        id_locataire TEXT,
+        id_bail TEXT,
         id_client TEXT,
-        email_locataire TEXT,
-        telephone_locataire TEXT
+        emails_titulaires TEXT,
+        telephones_titulaires TEXT
       )
     `)
     db.close()

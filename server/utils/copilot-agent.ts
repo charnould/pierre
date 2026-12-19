@@ -21,6 +21,7 @@ import {
   type AskUserQuestion,
   dropTextBeforeLastTool
 } from '../../shared/ai-stream-events'
+import { CORE_DATA_CONTRACT, type CoreMeta } from '../../shared/core-data'
 import type {
   LlmCompactionRecord,
   LlmOperation,
@@ -28,9 +29,11 @@ import type {
   LlmToolRecord
 } from '../../shared/llm-usage'
 import { isPromptId } from '../../shared/prompts'
+import { zonedDateParts } from '../../shared/zoned-date'
 import type { PiImageContent } from './ai-attachments'
 import reportExample from './automations/report-example.html' with { type: 'text' }
 import { chatbotInstructions } from './chatbot-config'
+import { readOttoCoreMeta } from './knowledge/knowledge-sources'
 import { neutralError, parseSessionCounters, recordLlmRun, type SessionCounters } from './llm-runs'
 import { datastorePaths } from './paths'
 import { readAi } from './providers'
@@ -42,7 +45,8 @@ import {
   cancelPendingUiRequest,
   hasVm,
   registerPendingUiRequest,
-  releaseVm
+  releaseVm,
+  type TimelineGrantSpec
 } from './vm-registry'
 import { injectWorkflowPayload, type WorkflowPayload } from './workflow-payload'
 
@@ -109,6 +113,61 @@ export function insertAutomationPrompt(markdown: string, prompt: string | undefi
   return markdown.replace(AUTOMATION_PROMPT_SLOT, () => prompt)
 }
 
+const pad2 = (n: number): string => (n < 10 ? `0${n}` : String(n))
+
+const localIsoNow = (now: Date, tz: string): string => {
+  const p = zonedDateParts(now, tz)
+  return `${String(p.year).padStart(4, '0')}-${pad2(p.month)}-${pad2(p.day)}T${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}`
+}
+
+const profileTableNames = (dbPath: string): Set<string> => {
+  if (!existsSync(dbPath)) return new Set()
+  try {
+    using db = new Database(dbPath, { readonly: true })
+    return new Set(
+      db
+        .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+        .all()
+        .map((row) => row.name)
+    )
+  } catch {
+    return new Set()
+  }
+}
+
+export function formatSessionBlock(
+  dbPath: string,
+  meta: CoreMeta | null = readOttoCoreMeta(),
+  now = new Date()
+): string {
+  if (meta) {
+    const present = profileTableNames(dbPath)
+    const grouped = new Map<string, string[]>()
+    for (const contract of CORE_DATA_CONTRACT) {
+      if (!present.has(contract.table)) continue
+      const stamp = meta.extractions[contract.filename]
+      if (!stamp) continue
+      const list = grouped.get(stamp)
+      if (list) list.push(contract.table)
+      else grouped.set(stamp, [contract.table])
+    }
+    if (grouped.size > 0) {
+      const tz = meta.fuseau_horaire_iana
+      const currentLine = `Date et heure courantes (${tz}) : ${localIsoNow(now, tz)}`
+      if (grouped.size === 1) {
+        const entry = [...grouped.entries()][0]!
+        const [stamp, tables] = entry
+        return `<session>\n${currentLine}\nDate et heure d’extraction des tables (${tables.join(', ')}) : ${stamp}\n</session>`
+      }
+      const lines = [...grouped.entries()].map(
+        ([stamp, tables]) => `- ${tables.join(', ')} : ${stamp}`
+      )
+      return `<session>\n${currentLine}\nDate et heure d’extraction des tables :\n${lines.join('\n')}\n</session>`
+    }
+  }
+  return `<session>Current date and time (${timezone()}): ${today_is(now)}</session>.`
+}
+
 export async function buildConversationAgentsFile(
   convId: string,
   configId: string,
@@ -119,9 +178,7 @@ export async function buildConversationAgentsFile(
   const workspacePath = getConversationWorkspacePath(configId, convId)
   const dbPath = join(knowledgePath, 'db.sqlite')
 
-  const parts: string[] = [
-    `<session>Current date and time (${timezone()}): ${today_is()}</session>.`
-  ]
+  const parts: string[] = [formatSessionBlock(dbPath)]
 
   let raw = (
     isPromptId(configId) ? (skillPrompt(configId) ?? '') : chatbotInstructions(configId)
@@ -380,6 +437,7 @@ export async function* streamCopilot(
   options?: {
     workflowPayload?: WorkflowPayload
     automationPrompt?: string
+    timelineGrant?: TimelineGrantSpec | null
     onVmAcquired?: () => void
     usage?: {
       operation: LlmOperation
@@ -453,7 +511,13 @@ export async function* streamCopilot(
       )
     }
     if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError')
-    const acquired = await acquireVm(convId, configId, undefined, options?.usage?.userEmail ?? null)
+    const acquired = await acquireVm(
+      convId,
+      configId,
+      undefined,
+      options?.usage?.userEmail ?? null,
+      options?.timelineGrant
+    )
     const client = acquired.piClient
     piClient = client
     options?.onVmAcquired?.()

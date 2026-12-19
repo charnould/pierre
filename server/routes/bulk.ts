@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 
-import { login_from_email } from '../utils/activities/rows'
+import { loginFromEmail } from '../../shared/activities'
 import { type AuthContext, authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { authorizeAdministrator, authorizeModule } from '../utils/authorize-role'
 import { BulkDocxError } from '../utils/bulk/docx'
@@ -29,7 +29,7 @@ const PreviewQueryBodySchema = z.object({
 
 const PreviewMessageBodySchema = z.object({
   definition: BulkOperationDefinitionSchema,
-  id_locataire: z.string().trim().min(1),
+  id_bail: z.string().trim().min(1),
   bulkOperationId: z.string().trim().min(1).optional(),
   nodeId: z.string().trim().min(1).optional()
 })
@@ -97,7 +97,7 @@ export const previewBulkMessage = async (c: AuthContext) => {
     return c.json({
       data: await preview_message({
         definition: parsed.data.definition,
-        id_locataire: parsed.data.id_locataire,
+        id_bail: parsed.data.id_bail,
         bulkOperationId: parsed.data.bulkOperationId,
         nodeId: parsed.data.nodeId
       })
@@ -139,7 +139,7 @@ export const createBulkOperation = async (c: AuthContext) => {
     )
   }
   try {
-    return c.json({ data: create_bulk_operation(login_from_email(user.email), parsed.data) }, 201)
+    return c.json({ data: create_bulk_operation(loginFromEmail(user.email), parsed.data) }, 201)
   } catch (error) {
     if (error instanceof BulkOperationsError) {
       return c.json({ error: { code: error.code, message: error.message } }, 400)
@@ -184,7 +184,7 @@ export const patchBulkOperation = async (c: AuthContext) => {
   }
   try {
     return c.json({
-      data: update_bulk_operation(c.req.param('id')!, login_from_email(user.email), parsed.data)
+      data: update_bulk_operation(c.req.param('id')!, loginFromEmail(user.email), parsed.data)
     })
   } catch (error) {
     if (error instanceof BulkOperationsError) {

@@ -1,4 +1,5 @@
 import { activityTimestamp } from '../../../shared/activities'
+import { get_activite_row_with_db, parse_technique, serialize_technique } from '../activities/rows'
 import { openDatastore } from '../datastore-db'
 import { mailevaLines, mailevaTarget, readProviders } from '../providers'
 import { MAILEVA_PRODUCTS, type MailevaProduct } from './endpoints'
@@ -62,13 +63,18 @@ export function mailevaAccount(clientId: string, username: string): string {
 export function unsubmittedMailevaOperations(): number {
   const db = openDatastore()
   try {
-    return (
-      db
-        .query<{ n: number }, []>(
-          `SELECT COUNT(*) AS n FROM communication_provider_operations WHERE step != 'submitted'`
-        )
-        .get()?.n ?? 0
-    )
+    const rows = db
+      .query<{ technique: string | null }, []>(
+        `SELECT technique FROM activites
+         WHERE type = 'message_sortant' AND statut IN ('soumis', 'envoye') AND technique IS NOT NULL`
+      )
+      .all()
+    let count = 0
+    for (const row of rows) {
+      const step = parse_technique(row.technique).suivi_envoi?.step
+      if (step && step !== 'submitted') count += 1
+    }
+    return count
   } finally {
     db.close()
   }
@@ -357,14 +363,20 @@ function expiration(body: unknown): number {
 function operation(activityId: number): Operation | null {
   const db = openDatastore()
   try {
-    return (
-      db
-        .query<Operation, [number]>(
-          `SELECT activity_id, target, account, product, sending_id, document_id, recipient_id, step
-           FROM communication_provider_operations WHERE activity_id = ?`
-        )
-        .get(activityId) ?? null
-    )
+    const row = get_activite_row_with_db(db, activityId)
+    if (!row?.technique) return null
+    const tracking = parse_technique(row.technique).suivi_envoi
+    if (!tracking?.step || !tracking.target || !tracking.account || !tracking.product) return null
+    return {
+      activity_id: activityId,
+      target: tracking.target,
+      account: tracking.account,
+      product: tracking.product as MailevaProduct,
+      sending_id: tracking.sending_id ?? null,
+      document_id: tracking.document_id ?? null,
+      recipient_id: tracking.recipient_id ?? null,
+      step: tracking.step
+    }
   } finally {
     db.close()
   }
@@ -373,31 +385,33 @@ function operation(activityId: number): Operation | null {
 function store(operation: Operation): void {
   const db = openDatastore()
   try {
-    db.run(
-      `INSERT INTO communication_provider_operations
-         (activity_id, target, account, product, sending_id, document_id, recipient_id, step, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(activity_id) DO UPDATE SET
-         target = excluded.target,
-         account = excluded.account,
-         product = excluded.product,
-         sending_id = excluded.sending_id,
-         document_id = excluded.document_id,
-         recipient_id = excluded.recipient_id,
-         step = excluded.step,
-         updated_at = excluded.updated_at`,
-      [
-        operation.activity_id,
-        operation.target,
-        operation.account,
-        operation.product,
-        operation.sending_id,
-        operation.document_id,
-        operation.recipient_id,
-        operation.step,
-        activityTimestamp()
-      ]
-    )
+    db.run('BEGIN IMMEDIATE')
+    const row = get_activite_row_with_db(db, operation.activity_id)
+    if (row) {
+      const technique = parse_technique(row.technique)
+      const next = {
+        ...technique,
+        suivi_envoi: {
+          ...technique.suivi_envoi,
+          target: operation.target,
+          account: operation.account,
+          product: operation.product,
+          sending_id: operation.sending_id,
+          document_id: operation.document_id,
+          recipient_id: operation.recipient_id,
+          step: operation.step,
+          updated_at: activityTimestamp()
+        }
+      }
+      db.run('UPDATE activites SET technique = ? WHERE id_activite = ?', [
+        serialize_technique(next),
+        operation.activity_id
+      ])
+    }
+    db.run('COMMIT')
+  } catch (error) {
+    db.run('ROLLBACK')
+    throw error
   } finally {
     db.close()
   }

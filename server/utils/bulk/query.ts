@@ -8,10 +8,13 @@ import {
   type BulkOperationQueryDefinition
 } from '../../../shared/bulk-operations'
 import { rich_rcs_graph_issues } from '../../../shared/bulk-rich-rcs'
+import { case_states_cte } from '../activities/rows'
 import {
   BAUX_TABLE,
-  COMPTES_TABLE,
+  COMMUNES_TABLE,
   CONTACTS_TABLE,
+  CORE_ECRITURES_COLUMNS,
+  ECRITURES_TABLE,
   type LedgerColumnMeta,
   PATRIMOINE_TABLE
 } from '../ledger/schema'
@@ -332,7 +335,8 @@ export const compile_query = (
   has_contacts = false,
   baux_columns = new Set<string>(),
   patrimoine_columns = new Set<string>(),
-  has_activities = true
+  has_cases = true,
+  has_communes = false
 ): CompiledQuery => {
   const parsed = BulkOperationQueryDefinitionSchema.parse({
     source: definition.source,
@@ -343,24 +347,19 @@ export const compile_query = (
     amountRange: definition.amountRange,
     unpaidMonthsRange: definition.unpaidMonthsRange
   })
-  for (const required of [
-    'id_locataire',
-    'montant_en_euros',
-    'date_exigibilite',
-    'date_extraction'
-  ]) {
+  for (const required of CORE_ECRITURES_COLUMNS) {
     if (!existing_columns.has(required)) {
-      throw new BulkQueryError(`La table ${COMPTES_TABLE} n’a pas de colonne ${required}`)
+      throw new BulkQueryError(`La table ${ECRITURES_TABLE} n’a pas de colonne ${required}`)
     }
   }
 
   const toMeta = (columns: Set<string>): LedgerColumnMeta[] =>
     [...columns].map((name) => ({ name, type: 'TEXT' }))
   const ledgerSql = build_ledger_view_sql(
-    toMeta(existing_columns),
     toMeta(baux_columns),
     toMeta(patrimoine_columns),
-    has_contacts
+    has_contacts,
+    has_communes
   )
   const params: Array<string | number> = []
   const where: string[] = []
@@ -387,44 +386,31 @@ export const compile_query = (
   }
 
   const usesTags = parsed.requiredTags.length > 0 || parsed.excludedTags.length > 0
-  let tagCtes = ''
+  let casesCte = ''
+  let casesJoin = ''
   if (usesTags) {
-    tagCtes = has_activities
-      ? `WITH ranked_tag_snapshots AS (
-  SELECT id_locataire, contenu,
-    ROW_NUMBER() OVER (PARTITION BY id_locataire ORDER BY date_creation DESC, id DESC) AS rn
-  FROM activites
-  WHERE type = 'case_tag_change'
-    AND rattachement = 'repayment:' || id_locataire
-),
-current_repayment_tags AS (
-  SELECT snapshots.id_locataire, CAST(tag.value AS TEXT) AS tag
-  FROM ranked_tag_snapshots snapshots
-  JOIN json_each(
-    CASE WHEN json_valid(snapshots.contenu) THEN snapshots.contenu ELSE '{"tags":[]}' END,
-    '$.tags'
-  ) tag
-  WHERE snapshots.rn = 1
-)`
-      : `WITH current_repayment_tags AS (
-  SELECT NULL AS id_locataire, NULL AS tag WHERE 0
-)`
-    for (const tag of parsed.requiredTags) {
-      where.push(
-        'EXISTS (SELECT 1 FROM current_repayment_tags tags WHERE tags.id_locataire = ledger.id_locataire AND tags.tag = ?)'
-      )
-      params.push(tag)
-    }
-    for (const tag of parsed.excludedTags) {
-      where.push(
-        'NOT EXISTS (SELECT 1 FROM current_repayment_tags tags WHERE tags.id_locataire = ledger.id_locataire AND tags.tag = ?)'
-      )
-      params.push(tag)
+    if (has_cases) {
+      casesCte = `WITH ${case_states_cte('impayes')}\n`
+      casesJoin = `\nLEFT JOIN case_states c ON c.id_dossier = ledger.id_bail`
+      for (const tag of parsed.requiredTags) {
+        where.push(
+          `EXISTS (SELECT 1 FROM json_each(COALESCE(c.etiquettes, '[]')) tag WHERE tag.value = ?)`
+        )
+        params.push(tag)
+      }
+      for (const tag of parsed.excludedTags) {
+        where.push(
+          `NOT EXISTS (SELECT 1 FROM json_each(COALESCE(c.etiquettes, '[]')) tag WHERE tag.value = ?)`
+        )
+        params.push(tag)
+      }
+    } else if (parsed.requiredTags.length > 0) {
+      where.push('0 = 1')
     }
   }
 
-  const sql = `${tagCtes}${tagCtes ? '\n' : ''}SELECT ledger.*
-FROM (${ledgerSql}) ledger${where.length ? `\nWHERE ${where.join('\n  AND ')}` : ''}`
+  const sql = `${casesCte}SELECT ledger.*
+FROM (${ledgerSql}) ledger${casesJoin}${where.length ? `\nWHERE ${where.join('\n  AND ')}` : ''}`
   return { sql, params }
 }
 
@@ -434,12 +420,12 @@ export const execute_query = (db: Database, compiled: CompiledQuery): Record<str
     .all(...compiled.params)
   const seen = new Set<string>()
   for (const row of rows) {
-    const id = row['id_locataire']
+    const id = row['id_bail']
     if (typeof id !== 'string' || id.trim() === '') {
-      throw new BulkQueryError('Chaque ligne doit porter un id_locataire')
+      throw new BulkQueryError('Chaque ligne doit porter un id_bail')
     }
     if (seen.has(id)) {
-      throw new BulkQueryError('La requête doit retourner un id_locataire unique par ligne')
+      throw new BulkQueryError('La requête doit retourner un id_bail unique par ligne')
     }
     seen.add(id)
   }
@@ -450,18 +436,19 @@ export const compile_for_db = (
   db: Database,
   definition: BulkOperationQueryDefinition | BulkOperationDefinition
 ): CompiledQuery => {
-  if (definition.source !== 'comptes') {
+  if (definition.source !== 'ecritures_locataires') {
     throw new BulkQueryError(`Source non implémentée : ${definition.source}`, 'not_implemented')
   }
-  if (!table_exists(db, COMPTES_TABLE)) {
-    throw new BulkQueryError(`Table absente du datastore : ${COMPTES_TABLE}`)
+  if (!table_exists(db, ECRITURES_TABLE)) {
+    throw new BulkQueryError(`Table absente du datastore : ${ECRITURES_TABLE}`)
   }
   return compile_query(
     definition,
-    table_columns(db, COMPTES_TABLE),
+    table_columns(db, ECRITURES_TABLE),
     table_exists(db, CONTACTS_TABLE),
     table_exists(db, BAUX_TABLE) ? table_columns(db, BAUX_TABLE) : new Set<string>(),
     table_exists(db, PATRIMOINE_TABLE) ? table_columns(db, PATRIMOINE_TABLE) : new Set<string>(),
-    table_exists(db, 'activites')
+    table_exists(db, 'activites'),
+    table_exists(db, COMMUNES_TABLE)
   )
 }

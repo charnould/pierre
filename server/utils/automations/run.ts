@@ -47,13 +47,14 @@ export function reset_automation_executor(): void {
 
 function notify_run(automation: AutomationRecord, result: ExecutorResult): void {
   const recipients = notificationRecipients(automation.owner, automation.mentions)
-  create_trusted_activity(automation.owner, {
-    contexte: 'automations',
-    ref: automation.id,
-    type: 'automation.reported',
-    recipients,
-    contenu: JSON.stringify({ version: 1, title: automation.name, note: result.contenu }),
-    auteur: `automation:${automation.id}`
+  create_trusted_activity({
+    module: 'automatisations',
+    targetRef: automation.id,
+    type: 'automatisation',
+    subject: automation.name,
+    content: result.contenu,
+    author: 'automatisation',
+    recipients
   })
 }
 

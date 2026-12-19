@@ -26,6 +26,29 @@ export const createUser = async (c: AuthContext) => {
       const { error, status } = profileError(created.code)
       return c.json({ error }, status)
     }
+    if (created.code === 'invalid_login') {
+      return c.json(
+        {
+          error: {
+            code: 'invalid_login',
+            message:
+              'L’identifiant avant @ ne peut contenir que [a-z0-9._-] et ne peut pas être "agent".'
+          }
+        },
+        400
+      )
+    }
+    if (created.code === 'login_taken') {
+      return c.json(
+        {
+          error: {
+            code: 'login_taken',
+            message: 'Un utilisateur utilise déjà cet identifiant avant @.'
+          }
+        },
+        409
+      )
+    }
     return c.json(
       { error: { code: 'user_exists', message: 'Un utilisateur avec cet e-mail existe déjà.' } },
       409

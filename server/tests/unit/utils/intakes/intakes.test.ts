@@ -3,7 +3,6 @@ import { describe, expect, it } from 'bun:test'
 
 import PizZip from 'pizzip'
 
-import { parseIntakeSubmittedContent } from '../../../../../shared/activity-content'
 import {
   type CreateIntakeBody,
   type IntakeConfig,
@@ -291,25 +290,35 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     // Immediate notification created for owner + mentions with files metadata
     using db = openDatastore()
     const activities = db
-      .query<{ type: string; auteur: string; mentions: string; contenu: string }, [string]>(
-        'SELECT type, auteur, mentions, contenu FROM activites WHERE rattachement = ?'
+      .query<
+        {
+          id_activite: number
+          type: string
+          auteur: string
+          details: string | null
+          technique: string | null
+        },
+        [string]
+      >(
+        `SELECT id_activite, type, auteur, details, technique FROM activites WHERE module = 'collectes' AND id_dossier = ?`
       )
-      .all(`intake:${intake.id}`)
+      .all(intake.id)
     expect(activities).toHaveLength(1)
-    expect(activities[0]?.type).toBe('intake.submitted')
-    expect(activities[0]?.auteur).toBe(`intake:${intake.id}`)
-    expect(JSON.parse(activities[0]!.mentions)).toEqual([
-      { destinataire: 'user:alice@example.org' },
-      { destinataire: 'user:bob@example.org' }
-    ])
-    const parsed = parseIntakeSubmittedContent(activities[0]!.contenu)
-    expect(parsed?.submissionId).toBe(subId)
-    expect(parsed?.files).toEqual([
+    expect(activities[0]?.type).toBe('collecte')
+    expect(activities[0]?.auteur).toBe('systeme')
+    const interactions = JSON.parse(activities[0]?.technique ?? '{}').interactions ?? {}
+    expect(Object.keys(interactions).sort()).toEqual(['@alice', '@bob'])
+    const parsed = JSON.parse(activities[0]!.details!) as {
+      id_soumission?: string
+      fichiers?: unknown[]
+    }
+    expect(parsed.id_soumission).toBe(subId)
+    expect(parsed.fichiers).toEqual([
       {
-        field: 'pieces_jointes',
-        filename: 'devis.pdf',
-        mimeType: 'application/pdf',
-        sizeBytes: PDF_BYTES.byteLength
+        champ: 'pieces_jointes',
+        nom_fichier: 'devis.pdf',
+        type_mime: 'application/pdf',
+        taille_octets: PDF_BYTES.byteLength
       }
     ])
 
@@ -410,17 +419,22 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(run_due_intake_digests(new Date('2026-11-22T11:15:00.000Z'))).toBe(1)
 
     const rows = db
-      .query<{ contenu: string }, [string]>(
-        'SELECT contenu FROM activites WHERE rattachement = ? ORDER BY id ASC'
+      .query<{ contenu: string | null; details: string | null }, [string]>(
+        `SELECT contenu, details FROM activites WHERE module = 'collectes' AND id_dossier = ? ORDER BY id_activite ASC`
       )
-      .all(`intake:${hourly.id}`)
+      .all(hourly.id)
     expect(rows).toHaveLength(2)
-    const first = parseIntakeSubmittedContent(rows[0]!.contenu)
-    const second = parseIntakeSubmittedContent(rows[1]!.contenu)
-    expect(first?.submissionId).toBe('0198f1a0-7b6c-7000-8000-000000000201')
-    expect(first?.values?.['Nom']).toBe('Dupont')
-    expect(second?.submissionId).toBeUndefined()
-    expect(second?.note).toContain('2')
+    const first = JSON.parse(rows[0]!.details!) as {
+      id_soumission?: string
+      valeurs?: Record<string, unknown>
+    }
+    const secondDetails = rows[1]!.details
+      ? (JSON.parse(rows[1]!.details) as Record<string, unknown>)
+      : null
+    expect(first.id_soumission).toBe('0198f1a0-7b6c-7000-8000-000000000201')
+    expect(first.valeurs?.['Nom']).toBe('Dupont')
+    expect(secondDetails?.['id_soumission']).toBeUndefined()
+    expect(rows[1]!.contenu).toContain('2')
 
     // 2. Daily digest at 18:30 Europe/Paris (17:30 UTC in November)
     const daily = publish_intake(
@@ -658,9 +672,9 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
   it('projects publishToKnowledge intakes without _files or PII and writes description into _readme', () => {
     const configWithPii = baseConfig()
     configWithPii.form.fields.push(
-      { type: 'short_text', label: 'Nom locataire', required: false },
-      { type: 'email', label: 'Email locataire', required: false },
-      { type: 'short_text', label: 'Adresse', required: false }
+      { type: 'short_text', label: 'Noms titulaires', required: false },
+      { type: 'email', label: 'Emails titulaires', required: false },
+      { type: 'short_text', label: 'Adresse voie', required: false }
     )
     const intake = publish_intake(
       create_intake(
@@ -679,9 +693,9 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
       submissionId: '0198f1a0-7b6c-7000-8000-000000000301',
       columnValues: {
         nom: 'Référence A',
-        nom_locataire: 'Jean Secret',
-        email_locataire: 'secret@example.org',
-        adresse: '12 rue des Lilas',
+        noms_titulaires: 'Jean Secret',
+        emails_titulaires: 'secret@example.org',
+        adresse_voie: '12 rue des Lilas',
         commentaire: 'Très satisfait du gardien',
         urgence: 'Normale',
         accord_acces: 1
@@ -724,7 +738,6 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
       path: profileDbPath,
       datastorePath: paths.database,
       sqlTables: [{ source: `intake_${intake.tableName}`, target: intake.tableName }],
-      rowTables: [],
       documents: [],
       fingerprint: 'fingerprint-test',
       tableDescriptions: new Map([[intake.tableName, intake.description]])
@@ -738,9 +751,9 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(cols).toContain('commentaire')
     expect(cols).toContain('urgence')
     expect(cols).not.toContain('_files')
-    expect(cols).not.toContain('nom_locataire')
-    expect(cols).not.toContain('email_locataire')
-    expect(cols).not.toContain('adresse')
+    expect(cols).not.toContain('noms_titulaires')
+    expect(cols).not.toContain('emails_titulaires')
+    expect(cols).not.toContain('adresse_voie')
 
     const readme = profileDb.query<{ content: string }, []>('SELECT content FROM _readme').get()
     expect(readme?.content).toContain('Enquête annuelle de satisfaction sur le parc immobilier')
@@ -802,15 +815,13 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
 
     using db = openDatastore()
     const activity = db
-      .query<{ mentions: string; contenu: string }, [string]>(
-        'SELECT mentions, contenu FROM activites WHERE rattachement = ?'
+      .query<{ id_activite: number; objet: string | null; technique: string | null }, [string]>(
+        `SELECT id_activite, objet, technique FROM activites WHERE module = 'collectes' AND id_dossier = ?`
       )
-      .get(`intake:${published.id}`)
-    expect(JSON.parse(activity!.mentions)).toEqual([
-      { destinataire: 'user:alice@example.org' },
-      { destinataire: 'user:carol@example.org' }
-    ])
-    expect(parseIntakeSubmittedContent(activity!.contenu)?.title).toBe('Demande renommée')
+      .get(published.id)
+    const interactions = JSON.parse(activity?.technique ?? '{}').interactions ?? {}
+    expect(Object.keys(interactions).sort()).toEqual(['@alice', '@carol'])
+    expect(activity?.objet).toBe('Demande renommée')
 
     // Remove checkbox + file + multiple_choice + short_text fields from form; CSV export formats
     // archived checkbox/file/multiple_choice without touching archived plain-text JSON strings
