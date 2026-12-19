@@ -378,7 +378,7 @@ const applyAnnexWrites = (options: {
   const hasMetadataRefresh = writes.some((write) => !write.changed && Boolean(write.fileHashUpdate))
   if (!hasMetadataRefresh && writes.every((write) => !write.changed)) {
     return {
-      sources: writes.map((write) => ({ source: write.existing!, changed: false })),
+      sources: writes.map((write) => ({ source: write.existing, changed: false })),
       shouldBuild: false,
       removedCount: 0
     }
@@ -497,7 +497,7 @@ export const importKnowledgeFiles = async (
     const bytes = new Uint8Array(await zipFile.arrayBuffer())
     let entries: IncomingFile[]
     try {
-      entries = extractZipEntries(bytes, zipFile.name.normalize('NFC'))
+      entries = await extractZipEntries(bytes, zipFile.name.normalize('NFC'))
     } catch (error) {
       if (error instanceof KnowledgeUploadError) {
         throw new KnowledgeImportError(400, error.code, error.message)

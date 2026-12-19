@@ -2,7 +2,6 @@ import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 import { mkdir, readdir } from 'node:fs/promises'
 
-import PizZip from 'pizzip'
 import * as XLSX from 'xlsx'
 
 import { FIELDS } from '../../../utils/carl'
@@ -48,12 +47,14 @@ const uploadCoreZip = async (
     fuseau_horaire_iana: 'Europe/Paris',
     extractions: Object.fromEntries(Object.keys(files).map((name) => [name, stamp]))
   })
-  const zip = new PizZip()
-  zip.file('core.meta.json', meta)
-  for (const [name, content] of Object.entries(files)) {
-    zip.file(name, content)
-  }
-  const file = new File([new Uint8Array(zip.generate({ type: 'uint8array' }))], 'core-data-hlm.zip')
+  const bytes = await new Bun.Archive(
+    {
+      'core.meta.json': meta,
+      ...files
+    },
+    { format: 'zip' }
+  ).bytes()
+  const file = new File([bytes], 'core-data-hlm.zip')
   const imported = await importKnowledgeFiles([file])
   for (const { source } of imported.sources) {
     const profileIds = assignments[source.title]

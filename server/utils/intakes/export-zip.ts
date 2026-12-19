@@ -1,5 +1,3 @@
-import PizZip from 'pizzip'
-
 import { type IntakeInputField, intakeTableName } from '../../../shared/intakes'
 import {
   canSeeCollaboratorResource,
@@ -33,6 +31,12 @@ export function escapeCsvCell(raw: string): string {
   return safe
 }
 
+function scalarText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return ''
+}
+
 function formatCellForCsv(
   submissionId: string,
   value: unknown,
@@ -42,13 +46,15 @@ function formatCellForCsv(
   if (fieldType === 'checkbox') return Number(value) === 1 ? 'oui' : 'non'
   if (fieldType === 'file') {
     const items = parseIntakeJsonArray(value)
-    return items ? items.map((name) => `fichiers/${submissionId}/${name}`).join('|') : String(value)
+    return items
+      ? items.map((name) => `fichiers/${submissionId}/${name}`).join('|')
+      : scalarText(value)
   }
   if (fieldType === 'multiple_choice') {
     const items = parseIntakeJsonArray(value)
-    return items ? items.join('|') : String(value)
+    return items ? items.join('|') : scalarText(value)
   }
-  return String(value)
+  return scalarText(value)
 }
 
 /**
@@ -56,11 +62,11 @@ function formatCellForCsv(
  * - `{table_name}.csv` (UTF-8 BOM, `;`, CRLF, anti-injection `'`, no `_files`)
  * - `fichiers/{id}/{filename}` for every attachment in `_files BLOB`
  */
-export function export_intake_zip(
+export async function export_intake_zip(
   id: string,
   actor: CollaboratorActor
-): { filename: string; bytes: Uint8Array } {
-  const zip = new PizZip()
+): Promise<{ filename: string; bytes: Uint8Array }> {
+  const entries: Record<string, string | Uint8Array> = {}
   let tableName: string
 
   {
@@ -86,11 +92,11 @@ export function export_intake_zip(
 
     const lines: string[] = [orderedCols.map(escapeCsvCell).join(';')]
     for (const submission of query.iterate()) {
-      const submissionId = String(submission['id'] ?? '')
+      const submissionId = scalarText(submission['id'])
       const filesBlob = submission['_files'] as Uint8Array | null | undefined
       if (filesBlob && filesBlob.byteLength > 0) {
         for (const { entry, bytes } of unpackAllIntakeFiles(filesBlob)) {
-          zip.file(`fichiers/${submissionId}/${entry.filename}`, bytes, { compression: 'STORE' })
+          entries[`fichiers/${submissionId}/${entry.filename}`] = bytes
         }
       }
 
@@ -100,13 +106,11 @@ export function export_intake_zip(
       lines.push(csvRow.join(';'))
     }
 
-    zip.file(`${tableName}.csv`, `\uFEFF${lines.join('\r\n')}\r\n`, {
-      compression: 'DEFLATE'
-    })
+    entries[`${tableName}.csv`] = `\uFEFF${lines.join('\r\n')}\r\n`
   }
 
   return {
     filename: `${tableName}.zip`,
-    bytes: zip.generate({ type: 'uint8array' })
+    bytes: await new Bun.Archive(entries, { format: 'zip' }).bytes()
   }
 }

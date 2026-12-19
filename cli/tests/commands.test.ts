@@ -693,6 +693,14 @@ describe('separate updates', () => {
       env: { PIERRE_SERVER_TAG: 'server-0.41.0', PIERRE_ASSET_DIR: assets },
       request: carlReleases('carl-1.2.0')
     })
+    let carlInstalledBeforeStop = false
+    const startCommand = ctx.ctx.runtime.start
+    ctx.ctx.runtime.start = (command, args, options) => {
+      if (command === 'systemctl' && args[0] === 'stop') {
+        carlInstalledBeforeStop = existsSync(join(root, 'home', 'models', 'carl', 'model.onnx'))
+      }
+      return startCommand(command, args, options)
+    }
     expect(await updateServer(ctx.ctx)).toBe(0)
     expect(readFileSync(join(root, 'home', 'models', 'carl', 'model.onnx'), 'utf8')).toBe(
       'model.onnx'
@@ -708,9 +716,7 @@ describe('separate updates', () => {
     expect(
       ctx.calls.filter((call) => call.command === 'systemctl' && call.args[0] === 'restart')
     ).toHaveLength(0)
-    const unzip = ctx.calls.findIndex((call) => call.command.endsWith('unzip'))
-    expect(unzip).toBeGreaterThanOrEqual(0)
-    expect(unzip).toBeLessThan(stop)
+    expect(carlInstalledBeforeStop).toBe(true)
   })
 
   it('keeps the running server when carl cannot be downloaded', async () => {

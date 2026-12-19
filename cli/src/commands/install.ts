@@ -42,7 +42,6 @@ const PACKAGES = [
   'libvirglrenderer1',
   'nftables',
   'iproute2',
-  'unzip',
   'jq',
   'less',
   'debian-keyring',
@@ -188,7 +187,7 @@ async function activateInstallation(ctx: Context, env: ParsedEnv) {
   await writeCaddy(ctx, env.host)
 }
 
-async function installFailed(ctx: Context, step: string) {
+function installFailed(ctx: Context, step: string) {
   const { dim, reset } = ctx.runtime.palette
   ctx.runtime.writeOut(`\n  L’étape « ${step} » n’a pas abouti.\n`)
   ctx.runtime.writeOut(`  Relancez la même commande.\n\n`)
@@ -213,7 +212,7 @@ async function runInstallation(ctx: Context): Promise<number> {
     try {
       await runInstallStep(ctx, label, action)
     } catch {
-      await installFailed(ctx, label)
+      installFailed(ctx, label)
       return 1
     }
   }
@@ -273,14 +272,18 @@ async function restoreConfiguration(
     if (snapshot.env === null) rmSync(ctx.runtime.paths.envFile, { force: true })
     else writePrivate(ctx.runtime.paths.envFile, snapshot.env)
     envRestored = true
-  } catch {}
+  } catch {
+    // Rollback continues so Caddy and services still attempt restoration.
+  }
 
   let caddyFileRestored = false
   try {
     if (snapshot.caddy === null) rmSync(ctx.runtime.paths.caddyFile, { force: true })
     else writeCaddyFile(ctx, snapshot.caddy)
     caddyFileRestored = true
-  } catch {}
+  } catch {
+    // Tracked via caddyFileRestored so caller reports partial rollback.
+  }
 
   let pierreRestored = false
   if (envRestored) {
@@ -291,7 +294,9 @@ async function restoreConfiguration(
         'pierre'
       ])
       pierreRestored = true
-    } catch {}
+    } catch {
+      // Tracked via pierreRestored so caller reports partial rollback.
+    }
   }
 
   let caddyRestored = false
@@ -303,7 +308,9 @@ async function restoreConfiguration(
         await reloadCaddy(ctx)
       }
       caddyRestored = true
-    } catch {}
+    } catch {
+      // Tracked via caddyRestored so caller reports partial rollback.
+    }
   }
 
   return envRestored && caddyFileRestored && pierreRestored && caddyRestored

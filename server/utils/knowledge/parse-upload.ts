@@ -2,7 +2,6 @@ import * as fs from 'node:fs'
 import { Readable } from 'node:stream'
 
 import mammoth from 'mammoth'
-import PizZip from 'pizzip'
 import TurndownService from 'turndown'
 import * as XLSX from 'xlsx'
 import * as cpexcel from 'xlsx/dist/cpexcel.full.mjs'
@@ -78,7 +77,8 @@ export type UnmergedWorkbookSheet = {
 
 type GridEntry = { value: StoredCellValue; own: boolean }
 
-const blank = (value: unknown): boolean => value == null || String(value).trim() === ''
+const blank = (value: unknown): boolean =>
+  value == null || (typeof value === 'string' && value.trim() === '')
 
 const sha256Text = (value: string): string =>
   new Bun.CryptoHasher('sha256').update(value).digest('hex')
@@ -346,26 +346,26 @@ export const parseStoredSheetGrid = (
   }
 }
 
-export const extractZipEntries = (
+export const extractZipEntries = async (
   bytes: Uint8Array,
   filename?: string
-): Array<{ name: string; bytes: Uint8Array }> => {
-  let zip: PizZip
+): Promise<Array<{ name: string; bytes: Uint8Array }>> => {
+  let files: Map<string, File>
   try {
-    zip = new PizZip(bytes)
+    files = await new Bun.Archive(bytes).files()
   } catch {
     const prefix = filename ? `${filename} : ` : ''
     throw new KnowledgeUploadError('invalid_file', `${prefix}L’archive ZIP ne peut pas être lue.`)
   }
 
   const rawEntries: Array<{ path: string; bytes: Uint8Array }> = []
-  for (const [rawPath, entry] of Object.entries(zip.files)) {
-    if (entry.dir) continue
+  for (const [rawPath, file] of files) {
+    if (rawPath.endsWith('/')) continue
     const normalized = rawPath.replace(/\\/g, '/').replace(/^\/+/u, '')
     if (!normalized || normalized.startsWith('__MACOSX/')) continue
     const leaf = normalized.split('/').at(-1) ?? ''
     if (!leaf || leaf.startsWith('.')) continue
-    rawEntries.push({ path: normalized, bytes: entry.asUint8Array() })
+    rawEntries.push({ path: normalized, bytes: await file.bytes() })
   }
 
   if (rawEntries.length === 0) {

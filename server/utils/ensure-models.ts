@@ -40,13 +40,11 @@ async function installRelease(name: ModelName, dir: string, release: Channel): P
       throw new Error(`Empreinte incorrecte pour ${spec.asset}.`)
     }
     if (spec.archive) {
-      const unzip = Bun.spawn(['unzip', '-oq', downloaded, '-d', stage], {
-        stdout: 'ignore',
-        stderr: 'pipe'
-      })
-      const stderr = await new Response(unzip.stderr).text()
-      if ((await unzip.exited) !== 0) {
-        throw new Error(stderr.trim() || `L'archive de ${release.tag} est illisible.`)
+      try {
+        await new Bun.Archive(Bun.file(downloaded)).extract(stage)
+      } catch (error) {
+        const message = error instanceof Error ? error.message.trim() : ''
+        throw new Error(message || `L'archive de ${release.tag} est illisible.`, { cause: error })
       }
       rmSync(downloaded, { force: true })
       rmSync(join(stage, 'model.sha256'), { force: true })

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test'
 
-import PizZip from 'pizzip'
 import * as XLSX from 'xlsx'
 
 import {
@@ -171,11 +170,15 @@ describe('parseKnowledgeUpload', () => {
     )
   })
 
-  it('extracts a single-wrapper ZIP while ignoring __MACOSX entries', () => {
-    const zip = new PizZip()
-    zip.file('export-2026/core.patrimoine.csv', 'id_lot\nL1\n')
-    zip.file('__MACOSX/export-2026/._core.patrimoine.csv', 'junk')
-    const entries = extractZipEntries(zip.generate({ type: 'uint8array' }), 'export.zip')
+  it('extracts a single-wrapper ZIP while ignoring __MACOSX entries', async () => {
+    const zipBytes = await new Bun.Archive(
+      {
+        'export-2026/core.patrimoine.csv': 'id_lot\nL1\n',
+        '__MACOSX/export-2026/._core.patrimoine.csv': 'junk'
+      },
+      { format: 'zip' }
+    ).bytes()
+    const entries = await extractZipEntries(zipBytes, 'export.zip')
     expect(entries.map((entry) => entry.name)).toEqual(['core.patrimoine.csv'])
   })
 

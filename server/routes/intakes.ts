@@ -165,8 +165,8 @@ intakes.get('/:id/logo', (c) =>
 )
 
 intakes.get('/:id/export.zip', (c) =>
-  runIntake(c, 'export', () => {
-    const exported = export_intake_zip(c.req.param('id'), c.get('user'))
+  runIntake(c, 'export', async () => {
+    const exported = await export_intake_zip(c.req.param('id'), c.get('user'))
     return sendBinary(c, exported.bytes, {
       'content-type': 'application/zip',
       'content-disposition': contentDispositionFilename(exported.filename),

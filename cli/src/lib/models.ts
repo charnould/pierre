@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import type { Channel } from '../../../shared/github-releases.ts'
 import { MODEL_NAMES, MODEL_SPECS, modelInstalled, type ModelName } from '../../../shared/models.ts'
 import { assetSha256, expectSha256, fetchProductChannel, fetchTo } from './github.ts'
-import { CommandFailed, type Context, must } from './system.ts'
+import { CommandFailed, type Context } from './system.ts'
 
 export { MODEL_NAMES as CLI_MODELS }
 
@@ -66,7 +66,12 @@ async function installModel(ctx: Context, name: ModelName, release: Channel) {
     await fetchTo(ctx, spec.asset, file, release.tag)
     await expectSha256(spec.asset, file, expected)
     if (spec.archive) {
-      await must(ctx.runtime, 'unzip', ['-oq', file, '-d', stage])
+      try {
+        await new Bun.Archive(Bun.file(file)).extract(stage)
+      } catch (error) {
+        const message = error instanceof Error ? error.message.trim() : ''
+        throw new CommandFailed(1, message || `L'archive de ${release.tag} est illisible.`)
+      }
       rmSync(file, { force: true })
       rmSync(join(stage, 'model.sha256'), { force: true })
     }

@@ -2,7 +2,6 @@ import { Database } from 'bun:sqlite'
 import { beforeEach, describe, expect, it, spyOn } from 'bun:test'
 
 import { Hono } from 'hono'
-import PizZip from 'pizzip'
 import * as XLSX from 'xlsx'
 
 import {
@@ -45,27 +44,22 @@ const BASE_CORE_FILES: Record<string, string> = {
     'code_commune_insee,nom_commune,code_departement,nom_departement,nom_region\n21231,Dijon,21,Côte-d’Or,Bourgogne-Franche-Comté\n'
 }
 
-const buildCoreZip = (
+const buildCoreZip = async (
   extra: Record<string, string>,
   options: { includeSocle?: boolean; stamp?: string } = {}
 ) => {
   const files = options.includeSocle === false ? { ...extra } : { ...BASE_CORE_FILES, ...extra }
   const stamp = options.stamp ?? '2026-12-02T06:00:00'
-  const zip = new PizZip()
-  if (options.includeSocle !== false && !('core.meta.json' in files)) {
-    zip.file(
-      'core.meta.json',
-      JSON.stringify({
-        version_standard: '1.0',
-        fuseau_horaire_iana: 'Europe/Paris',
-        extractions: Object.fromEntries(Object.keys(files).map((name) => [name, stamp]))
-      })
-    )
+  const entries: Record<string, string> = { ...files }
+  if (options.includeSocle !== false && !('core.meta.json' in entries)) {
+    entries['core.meta.json'] = JSON.stringify({
+      version_standard: '1.0',
+      fuseau_horaire_iana: 'Europe/Paris',
+      extractions: Object.fromEntries(Object.keys(files).map((name) => [name, stamp]))
+    })
   }
-  for (const [name, content] of Object.entries(files)) {
-    zip.file(name, content)
-  }
-  return new File([new Uint8Array(zip.generate({ type: 'uint8array' }))], 'core-data-hlm.zip')
+  const bytes = await new Bun.Archive(entries, { format: 'zip' }).bytes()
+  return new File([bytes], 'core-data-hlm.zip')
 }
 
 const buildWorkbookBytes = (sheets: Array<[string, unknown[][]]>) => {
@@ -90,14 +84,15 @@ app.patch('/knowledge/sources/:id', authorizeAdministrator, patchKnowledgeSource
 app.delete('/knowledge/sources/:id', authorizeAdministrator, deleteKnowledgeSourceController)
 app.put('/knowledge/profiles/:profileId', authorizeAdministrator, putKnowledgeProfileSources)
 
-const request = (path: string, init: RequestInit = {}, actor: 'admin' | 'user' | null = 'admin') =>
-  app.request(path, {
-    ...init,
-    headers: {
-      ...(actor ? { 'x-test-user': actor } : {}),
-      ...init.headers
-    }
-  })
+const request = (
+  path: string,
+  init: RequestInit = {},
+  actor: 'admin' | 'user' | null = 'admin'
+) => {
+  const headers = new Headers(init.headers)
+  if (actor && !headers.has('x-test-user')) headers.set('x-test-user', actor)
+  return app.request(path, { ...init, headers })
+}
 
 withTestDatastore('admin_knowledge', {
   afterInit: async () => {
@@ -283,7 +278,7 @@ describe('administrator knowledge API', () => {
     const zipForm = new FormData()
     zipForm.set(
       'files[]',
-      buildCoreZip({
+      await buildCoreZip({
         'core.bons_travaux.csv': 'id_bon_travaux,bon_emis_le\nTRV-1,2026-11-01\n'
       })
     )
@@ -304,7 +299,7 @@ describe('administrator knowledge API', () => {
     const zipForm = new FormData()
     zipForm.set(
       'files[]',
-      buildCoreZip({
+      await buildCoreZip({
         'core.reclamations.csv':
           'id_reclamation,date_heure_creation,message_initial\nREQ-1,2026-12-01T08:00:00,Fuite\n'
       })
@@ -349,7 +344,7 @@ describe('administrator knowledge API', () => {
     const wrongName = new FormData()
     wrongName.set(
       'files[]',
-      buildCoreZip({ 'Core.reclamations.csv': 'a,b\n1,2\n' }, { includeSocle: false })
+      await buildCoreZip({ 'Core.reclamations.csv': 'a,b\n1,2\n' }, { includeSocle: false })
     )
     expect((await request('/knowledge/sources', { method: 'POST', body: wrongName })).status).toBe(
       400
@@ -358,7 +353,7 @@ describe('administrator knowledge API', () => {
     const valid = new FormData()
     valid.set(
       'files[]',
-      buildCoreZip({
+      await buildCoreZip({
         'core.reclamations.csv': 'id_reclamation,date_heure_creation\nREQ-1,2026-12-01T08:00:00\n'
       })
     )
@@ -373,7 +368,7 @@ describe('administrator knowledge API', () => {
     const replacement = new FormData()
     replacement.set(
       'files[]',
-      buildCoreZip({
+      await buildCoreZip({
         'core.reclamations.csv': 'id_reclamation,date_heure_creation\nREQ-2,2026-12-01T09:00:00\n'
       })
     )
@@ -390,7 +385,7 @@ describe('administrator knowledge API', () => {
     const broken = new FormData()
     broken.set(
       'files[]',
-      buildCoreZip({
+      await buildCoreZip({
         'core.reclamations.csv': 'id_reclamation,date_heure_creation\n"unterminated'
       })
     )
@@ -417,7 +412,10 @@ describe('administrator knowledge API', () => {
 
   it('accepts a header-only Core snapshot inside a .zip', async () => {
     const form = new FormData()
-    form.set('files[]', buildCoreZip({ 'core.bons_travaux.csv': 'id_bon_travaux,bon_emis_le\n' }))
+    form.set(
+      'files[]',
+      await buildCoreZip({ 'core.bons_travaux.csv': 'id_bon_travaux,bon_emis_le\n' })
+    )
     expect((await request('/knowledge/sources', { method: 'POST', body: form })).status).toBe(201)
   })
 
@@ -761,7 +759,7 @@ describe('administrator knowledge API', () => {
 
   it('rejects unknown profile and forbids assigning Core Data to public chatbot default', async () => {
     const form = new FormData()
-    form.set('files[]', buildCoreZip({}))
+    form.set('files[]', await buildCoreZip({}))
     const uploaded = await request('/knowledge/sources', { method: 'POST', body: form })
     expect(uploaded.status).toBe(201)
     const uploadBody = (await uploaded.json()) as {

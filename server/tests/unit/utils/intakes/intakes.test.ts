@@ -1,8 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
-import PizZip from 'pizzip'
-
 import {
   type CreateIntakeBody,
   type IntakeConfig,
@@ -165,15 +163,15 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(normalize_french_national_phone('+39 06 1234 5678')).toBeNull()
   })
 
-  it('runs full lifecycle and enforces post-publication immutability', () => {
+  it('runs full lifecycle and enforces post-publication immutability', async () => {
     expect(() => create_intake(alice.email, baseBody({ tableName: 'sqlite_sequence' }))).toThrow(
       IntakesError
     )
     const draft = create_intake(alice.email, baseBody())
     expect(draft.status).toBe('draft')
     expect(draft.token).toBeNull()
-    expect(() => export_intake_zip(draft.id, alice)).toThrow(IntakesError)
-    expect(() => export_intake_zip(draft.id, carol)).toThrow(IntakesError)
+    await expect(export_intake_zip(draft.id, alice)).rejects.toThrow(IntakesError)
+    await expect(export_intake_zip(draft.id, carol)).rejects.toThrow(IntakesError)
 
     const renamedDraft = update_intake(draft.id, alice, {
       tableName: 'travaux_locataires'
@@ -334,12 +332,12 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(escapeCsvCell('-2')).toBe("'-2")
     expect(escapeCsvCell('@evil')).toBe("'@evil")
 
-    const exported = export_intake_zip(intake.id, bob)
+    const exported = await export_intake_zip(intake.id, bob)
     expect(exported.filename).toBe(`${intake.tableName}.zip`)
-    const zip = new PizZip(exported.bytes)
-    const csvEntry = zip.file(`${intake.tableName}.csv`)
+    const files = await new Bun.Archive(exported.bytes).files()
+    const csvEntry = files.get(`${intake.tableName}.csv`)
     expect(csvEntry).toBeTruthy()
-    const csvText = csvEntry!.asText()
+    const csvText = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await csvEntry!.bytes())
     expect(csvText.startsWith('\uFEFF')).toBe(true)
     const [header, rowLine] = csvText.slice(1).trim().split('\r\n')
     expect(header).not.toContain('_files')
@@ -347,9 +345,9 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(rowLine).toContain(';oui;')
     expect(rowLine).toContain('Chauffage|Plomberie')
 
-    const extractedZipFile = zip.file(`fichiers/${subId}/devis.pdf`)
+    const extractedZipFile = files.get(`fichiers/${subId}/devis.pdf`)
     expect(extractedZipFile).toBeTruthy()
-    expect(Array.from(extractedZipFile!.asUint8Array())).toEqual(Array.from(PDF_BYTES))
+    expect(Array.from(await extractedZipFile!.bytes())).toEqual(Array.from(PDF_BYTES))
 
     // Purge empties table
     const purged = purge_intake(intake.id, alice)
@@ -922,9 +920,9 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     const strippedConfig = structuredClone(plainTextIntake.config)
     strippedConfig.form.fields = [{ type: 'short_text', label: 'Nom', required: true }]
     const stripped = update_intake(plainTextIntake.id, alice, { config: strippedConfig })
-    const zip = new PizZip(export_intake_zip(stripped.id, alice).bytes)
-    const csvText = zip.file(`${stripped.tableName}.csv`)!.asText()
-    const [, rowLine] = csvText.slice(1).trim().split('\r\n')
+    const files = await new Bun.Archive((await export_intake_zip(stripped.id, alice)).bytes).files()
+    const csvText = await files.get(`${stripped.tableName}.csv`)!.text()
+    const [, rowLine] = csvText.trim().split('\r\n')
     expect(rowLine).toContain(';oui;')
     expect(rowLine).toContain(';Chauffage|Plomberie;')
     expect(rowLine).toContain(';"[""brut""]";')

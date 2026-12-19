@@ -3,7 +3,6 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { crc32 } from 'node:zlib'
 
 import microvmVersions from '../../server/microvm/versions.json' with { type: 'json' }
 import { MODEL_SPECS } from '../../shared/models.ts'
@@ -101,55 +100,18 @@ export async function recordChecksum(directory: string, name: string) {
   await writeFile(file, `${kept.join('\n')}\n`)
 }
 
-function storedZip(files: Array<{ name: string; data: Buffer }>): Buffer {
-  const locals: Buffer[] = []
-  const centrals: Buffer[] = []
-  let offset = 0
-  for (const file of files) {
-    const name = Buffer.from(file.name)
-    const checksum = crc32(file.data)
-    const local = Buffer.alloc(30 + name.length)
-    local.writeUInt32LE(0x04034b50, 0)
-    local.writeUInt16LE(20, 4)
-    local.writeUInt32LE(checksum, 14)
-    local.writeUInt32LE(file.data.length, 18)
-    local.writeUInt32LE(file.data.length, 22)
-    local.writeUInt16LE(name.length, 26)
-    name.copy(local, 30)
-    locals.push(local, file.data)
-    const central = Buffer.alloc(46 + name.length)
-    central.writeUInt32LE(0x02014b50, 0)
-    central.writeUInt16LE(20, 4)
-    central.writeUInt16LE(20, 6)
-    central.writeUInt32LE(checksum, 16)
-    central.writeUInt32LE(file.data.length, 20)
-    central.writeUInt32LE(file.data.length, 24)
-    central.writeUInt16LE(name.length, 28)
-    central.writeUInt32LE(offset, 42)
-    name.copy(central, 46)
-    centrals.push(central)
-    offset += local.length + file.data.length
-  }
-  const directory = Buffer.concat(centrals)
-  const end = Buffer.alloc(22)
-  end.writeUInt32LE(0x06054b50, 0)
-  end.writeUInt16LE(files.length, 8)
-  end.writeUInt16LE(files.length, 10)
-  end.writeUInt32LE(directory.length, 12)
-  end.writeUInt32LE(offset, 16)
-  return Buffer.concat([...locals, directory, end])
+async function writeModelZip(directory: string, files: readonly string[]) {
+  const entries = Object.fromEntries(files.map((name) => [name, name]))
+  await Bun.write(join(directory, 'model.zip'), new Bun.Archive(entries, { format: 'zip' }))
+  await recordChecksum(directory, 'model.zip')
 }
 
 export async function writeCarlZip(directory: string) {
-  const files = MODEL_SPECS.carl.files.map((name) => ({ name, data: Buffer.from(name) }))
-  await writeFile(join(directory, 'model.zip'), storedZip(files))
-  await recordChecksum(directory, 'model.zip')
+  await writeModelZip(directory, MODEL_SPECS.carl.files)
 }
 
 export async function writeMarioZip(directory: string) {
-  const files = MODEL_SPECS.mario.files.map((name) => ({ name, data: Buffer.from(name) }))
-  await writeFile(join(directory, 'model.zip'), storedZip(files))
-  await recordChecksum(directory, 'model.zip')
+  await writeModelZip(directory, MODEL_SPECS.mario.files)
 }
 
 export function testContext(root: string, overrides: RuntimeOverrides = {}) {
