@@ -33,8 +33,8 @@ La ligne « 100 exports » et « 12 mois » est le choix de formulation de l’a
 
 ## Sources
 
-- [`docs/src/02-core-data-hlm/index.md`](../../../docs/src/02-core-data-hlm/index.md) : meilleures données, pas une copie du SI, langage commun, cinq fichiers, minimal, auto-explicatif, extensible, français, claires, structurées et prévisibles, versions ;
-- [`docs/src/index.md`](../../../docs/src/index.md) : Core Data HLM comme socle de PIERRE, « minimal, robuste et intelligible », « donne aux données un langage commun pour les humains et les machines » ;
+- [`docs/src/content/core-data-hlm/index.mdx`](../../../docs/src/content/core-data-hlm/index.mdx) : meilleures données, pas une copie du SI, langage commun, cinq fichiers, minimal, auto-explicatif, extensible, français, claires, structurées et prévisibles, versions ;
+- [`docs/src/content/docs/index.mdx`](../../../docs/src/content/docs/index.mdx) : Core Data HLM comme socle de PIERRE, « minimal, robuste et intelligible », « donne aux données un langage commun pour les humains et les machines » ;
 - [`LICENSE.md`](../../../LICENSE.md) : CC BY-SA 4.0 pour Core Data HLM.
 
 ## Fichiers
@@ -42,5 +42,5 @@ La ligne « 100 exports » et « 12 mois » est le choix de formulation de l’a
 `poster.html`, `poster.css`, `poster.png`.
 
 ```bash
-bun run --cwd marketing render core-data-hlm
+bun run --cwd marketing render 002-core-data-hlm
 ```

@@ -1,0 +1,50 @@
+---
+import { getVisibleEntry } from "@cloudflare/nimbus-docs/runtime";
+import { render } from "astro:content";
+import { cn } from "@/lib/cn";
+import type { HTMLAttributes } from "astro/types";
+
+type Props = HTMLAttributes<"footer">;
+
+const { class: className, ...attrs } = Astro.props;
+const licenceEntry = await getVisibleEntry("partials", "licence");
+const renderedLicence = licenceEntry ? await render(licenceEntry) : null;
+const LicenceContent = renderedLicence?.Content;
+---
+
+{LicenceContent && (
+  <footer
+    data-slot="footer"
+    data-pagefind-ignore
+    class={cn(
+      "w-full border-t border-border bg-background font-serif text-xs font-normal leading-[1.125rem] text-muted-foreground",
+      className,
+    )}
+    {...attrs}
+  >
+    <div class="nb-footer-licence max-w-(--nb-content-max) space-y-1.5 px-4 py-5 lg:px-6 [text-wrap:pretty]">
+      <LicenceContent />
+    </div>
+  </footer>
+)}
+
+<style>
+  .nb-footer-licence :global(p) {
+    margin: 0;
+  }
+  .nb-footer-licence :global(strong) {
+    font-weight: 700;
+  }
+  .nb-footer-licence :global(a) {
+    color: var(--nb-info);
+    font-weight: 500;
+    text-decoration-line: underline;
+    text-decoration-color: color-mix(in oklch, var(--nb-info) 35%, transparent);
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+    transition: text-decoration-color 0.15s;
+  }
+  .nb-footer-licence :global(a:hover) {
+    text-decoration-color: var(--nb-info);
+  }
+</style>

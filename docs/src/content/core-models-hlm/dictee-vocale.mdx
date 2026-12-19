@@ -1,0 +1,46 @@
+---
+title: 'Dictée vocale locale (speech)'
+description: 'Brique de transcription vocale 100 % locale embarquée dans le serveur PIERRE (GGUF sur CPU via libtranscribe) : zéro GPU, zéro flux audio sortant et installation automatique.'
+sidebar:
+  order: 3
+  label: 'Dictée vocale (speech)'
+  badge:
+    text: 'Local CPU'
+    variant: 'info'
+---
+
+<Badge text="GGUF · CPU · 100 % local" variant="info" size="medium" />
+<Badge text="0 € · Zéro audio sortant" variant="success" size="medium" />
+
+En complément de [CARL](/core-models-hlm/carl/) et de [MARIO](/core-models-hlm/mario/), chaque serveur PIERRE embarque nativement une **brique de dictée vocale locale (`speech`)** permettant aux collaborateurs (chargés de clientèle, de recouvrement, gardiens, référents sociaux) de dicter une note de suivi, un compte-rendu d’appel ou une consigne directement dans l’application Desktop.
+
+:::note[Distinction avec CARL et MARIO]
+[CARL](/core-models-hlm/carl/) et [MARIO](/core-models-hlm/mario/) sont des modèles open-weight **entraînés spécifiquement par le projet PIERRE** sur des corpus HLM. La brique **`speech`** s’appuie sur un modèle de transcription open-weight au format GGUF exécuté localement sur le serveur via `libtranscribe` : elle partage exactement la même philosophie de sobriété (CPU sans GPU, 0 € par appel, souveraineté totale).
+:::
+
+## Pourquoi c’est essentiel pour un bailleur social
+
+Dans le logement social, un compte-rendu d’appel téléphonique ou de visite à domicile contient presque toujours des informations hautement personnelles (situation familiale, santé, difficultés financières, coordonnées).
+
+Avec la plupart des outils du marché, la dictée vocale envoie l’enregistrement audio vers une API cloud externe. **Dans PIERRE, l’audio ne quitte jamais le serveur de votre organisme** :
+
+- **Zéro flux audio sortant** : l’enregistrement est transcrit en mémoire sur votre serveur Linux, puis supprimé — aucun fichier audio n’est transmis à un sous-traitant tiers ni conservé en base.
+- **Zéro GPU et zéro coût marginal** : le moteur natif `libtranscribe` (ggml) fonctionne directement sur le processeur (CPU) du serveur PIERRE standard (64 Gio RAM).
+- **Installation et mises à jour transparentes** : `pierre install` et `pierre update` téléchargent automatiquement le fichier `model.gguf` (avec vérification d’empreinte SHA-256) dans `/var/lib/pierre/models/speech/`.
+
+## Fonctionnement et contrôle d’état
+
+<pre class="mermaid">{`
+flowchart LR
+  Mic["Microphone poste collaborateur<br/>(Application Desktop)"] -->|"HTTPS TLS 1.3 Post-Quantique"| Server["Serveur PIERRE<br/>POST /speech"]
+  Server --> Engine["libtranscribe (ggml)<br/>+ /var/lib/pierre/models/speech/model.gguf<br/>(CPU local uniquement)"]
+  Engine -->|"Texte transcrit uniquement"| Mic
+`}</pre>
+
+| Caractéristique           | Détail                                                                                                                  |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **Format du modèle**      | Fichier unique `model.gguf` stocké dans `/var/lib/pierre/models/speech/`                                                |
+| **Moteur d’inférence**    | `libtranscribe` (`libtranscribe.so` sur Linux x64 CPU, `libtranscribe.dylib` sur macOS arm64)                           |
+| **Vérification de santé** | Contrôlée automatiquement par la commande `pierre` sur la sonde interne `GET /speech`                                   |
+| **Conservation audio**    | Aucune persistance de l’audio ; seul le texte validé par le collaborateur est enregistré dans son dossier               |
+| **Impact RGPD**           | Aucun sous-traitant Art. 28 requis pour la dictée vocale ([Sécurité, DPO & RGPD](/installation/decider/securite-rgpd/)) |

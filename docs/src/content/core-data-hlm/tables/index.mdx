@@ -1,0 +1,58 @@
+---
+title: 'Tables ERP'
+description: 'Panorama des 6 fichiers CSV à extraire de votre ERP HLM (2 tables socles requises et 4 modules optionnels), cadences recommandées et ordre d’implémentation.'
+sidebar:
+  order: 5
+  label: 'Vue des 6 tables'
+  group:
+    label: 'Tables ERP'
+    icon: 'ph:table'
+---
+
+Core Data HLM repose sur **6 fichiers CSV à extraire de votre ERP** — les 2 autres fichiers normatifs (`core.communes.csv` et `core.meta.json`) étant générés automatiquement par [`otto build`](/core-data-hlm/otto/).
+
+## Les 2 tables socles (requises dès le Jour 1)
+
+<CardGrid>
+  <Card title="core.patrimoine.csv" icon="ph:buildings" href="/core-data-hlm/tables/patrimoine/">
+    1 ligne = 1 lot physique (`id_lot`). 23 colonnes dont **4 obligatoires** : topologie, géographie
+    INSEE, organigramme, RPLS, vacance et loyer cible.
+  </Card>
+  <Card title="core.baux.csv" icon="ph:file-text" href="/core-data-hlm/tables/baux/">
+    1 ligne = 1 contrat locatif (`id_bail`). 22 colonnes dont **5 obligatoires** : lot principal,
+    annexes, jalons entrée/sortie, OSDT, assurance habitation et contacts.
+  </Card>
+</CardGrid>
+
+## Les 4 modules métier (optionnels, activables un à un)
+
+<CardGrid>
+  <Card
+    title="core.ecritures_locataires.csv"
+    icon="ph:scales"
+    href="/core-data-hlm/tables/ecritures-locataires/"
+  >
+    Comptes locataires classe 4 (`id_ecriture`, 9 colonnes dont **4 obligatoires**) : reconstitution
+    exacte du solde exigible, du solde comptable et détection des coupures d’APL.
+  </Card>
+  <Card
+    title="core.reclamations.csv"
+    icon="ph:chat-centered-text"
+    href="/core-data-hlm/tables/reclamations/"
+  >
+    Affaires relation client (`id_reclamation`, 13 colonnes dont **2 obligatoires**) : message brut
+    qualifié automatiquement par [CARL](/core-models-hlm/carl/), lieu et parties communes.
+  </Card>
+  <Card title="core.candidatures.csv" icon="ph:users" href="/core-data-hlm/tables/candidatures/">
+    Parcours d’attribution (`id_candidature`, 20 colonnes dont **3 obligatoires**) : réservataires
+    en gestion en flux, visites, motifs de refus et décisions CALEOL.
+  </Card>
+  <Card title="core.bons_travaux.csv" icon="ph:wrench" href="/core-data-hlm/tables/bons-travaux/">
+    Bons de commande travaux et diagnostics (`id_bon_travaux`, 21 colonnes dont **2 obligatoires**)
+    : prestations qualifiées par [MARIO](/core-models-hlm/mario/), engagé, facturé et solde.
+  </Card>
+</CardGrid>
+
+:::tip[Besoin d’un pas-à-pas concret pour sortir vos 2 premiers fichiers ?]
+Suivez le guide [Premier export ERP en 1 heure](/core-data-hlm/premier-export/) avant de plonger dans le détail colonne par colonne.
+:::

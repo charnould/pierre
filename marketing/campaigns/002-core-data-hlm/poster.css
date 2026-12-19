@@ -178,26 +178,6 @@ body {
   white-space: nowrap;
 }
 
-.version-seal {
-  display: grid;
-  flex: none;
-  width: 112px;
-  height: 112px;
-  place-items: center;
-  border: 5px solid var(--ink);
-  border-radius: 50%;
-  background: var(--signal);
-}
-
-.version-number {
-  color: var(--ink);
-  font-family: 'Geist Mono', monospace;
-  font-size: 64px;
-  font-weight: 900;
-  letter-spacing: 0;
-  line-height: 1;
-}
-
 .functions {
   display: grid;
   grid-template-rows: 1fr 1fr;

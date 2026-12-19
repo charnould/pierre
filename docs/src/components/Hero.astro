@@ -1,0 +1,3119 @@
+---
+/**
+ * Architecture animée du projet PIERRE — Optique 80/20 en OKLCH Display-P3 (composant Astro natif).
+ * - Stepper narratif en Merriweather (`--nb-font-serif`) en tête du Hero (hauteur réservée anti-saut)
+ * - Spectre Signal (~80 %) : Cyan glacé -> Cobalt électrique -> Indigo saphir (flux aller · Core Data · Core Models unifiés · Core Intelligence · PIERRE)
+ * - Spectre Commons (~20 %) : Aqua cristallin -> Teal électrique -> Menthe glaciaire (retour OTTO pull · Communs autonomes)
+ * - Monolithe PIERRE en Noir Pur d’obsidienne avec filet photonique cobalt-cyan à l’ignition
+ * - Filaments lumineux SVG à 3 couches (bloom + cœur plasma + noyau blanc incandescent)
+ */
+---
+
+<div class="pierre-hero" data-pierre-hero data-pagefind-ignore>
+  <div class="hero-shell">
+    <!-- ═══════════════════════════════════════════════════════════
+         AVANCEMENT PLEINE LARGEUR (6 SEGMENTS) + PHRASE EN MERRIWEATHER
+         ═══════════════════════════════════════════════════════════ -->
+    <div class="narrative-shell" data-hero-dock aria-label="Lecture étape par étape">
+      <div class="step-rail" role="tablist" aria-label="Choisir une étape">
+        <button type="button" class="step-seg is-current" data-hero-dot="0" role="tab" aria-selected="true">
+          <span class="step-seg-track"><span class="step-seg-fill" data-dot-fill="0"></span></span>
+          <span class="step-seg-label">1 · OTTO push</span>
+        </button>
+        <button type="button" class="step-seg" data-hero-dot="1" role="tab" aria-selected="false">
+          <span class="step-seg-track"><span class="step-seg-fill" data-dot-fill="1"></span></span>
+          <span class="step-seg-label">2 · Core Data</span>
+        </button>
+        <button type="button" class="step-seg" data-hero-dot="2" role="tab" aria-selected="false">
+          <span class="step-seg-track"><span class="step-seg-fill" data-dot-fill="2"></span></span>
+          <span class="step-seg-label">3 · Core Models</span>
+        </button>
+        <button type="button" class="step-seg" data-hero-dot="3" role="tab" aria-selected="false">
+          <span class="step-seg-track"><span class="step-seg-fill" data-dot-fill="3"></span></span>
+          <span class="step-seg-label">4 · PIERRE &amp; IA</span>
+        </button>
+        <button type="button" class="step-seg" data-hero-dot="4" role="tab" aria-selected="false">
+          <span class="step-seg-track"><span class="step-seg-fill" data-dot-fill="4"></span></span>
+          <span class="step-seg-label">5 · OTTO pull</span>
+        </button>
+        <button type="button" class="step-seg" data-hero-dot="5" role="tab" aria-selected="false">
+          <span class="step-seg-track"><span class="step-seg-fill" data-dot-fill="5"></span></span>
+          <span class="step-seg-label">6 · Communs</span>
+        </button>
+      </div>
+
+      <div class="narrative-bar">
+        <p class="narrative-sentence" data-hero-sentence aria-live="polite">
+          <strong>OTTO</strong>, en hommage à Otto Neurath, est un binaire autonome exécuté chez vous : <code>otto push</code> nettoie, audite et normalise vos exports ERP au format <strong>CORE DATA HLM</strong> avant tout envoi.
+        </p>
+
+        <div class="nav-btns">
+          <button type="button" class="nav-btn" data-hero-prev aria-label="Étape précédente">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <button type="button" class="nav-btn nav-btn--play" data-hero-play aria-label="Mettre en pause">
+            <svg class="icon-pause" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="4" y="3.5" width="2.8" height="9" rx="1" fill="currentColor" />
+              <rect x="9.2" y="3.5" width="2.8" height="9" rx="1" fill="currentColor" />
+            </svg>
+            <svg class="icon-play" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M5 3.3L12.5 8L5 12.7V3.3Z" fill="currentColor" />
+            </svg>
+          </button>
+          <button type="button" class="nav-btn" data-hero-next aria-label="Étape suivante">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="stage" data-hero-stage role="region" aria-label="Architecture animée du projet PIERRE">
+      <div class="stage-grid" aria-hidden="true"></div>
+      <svg class="rails-svg" data-hero-rails aria-hidden="true"></svg>
+
+      <div class="machine">
+        <!-- ═══════════════════════════════════════════════════════════
+             COLONNE 1 : ERP · GED · BI <-> OTTO -> CORE DATA HLM
+             ═══════════════════════════════════════════════════════════ -->
+        <div class="data-stack">
+          <article class="node node--erp" data-hero-node="erp" data-jump-step="0" data-accent="legacy">
+            <div class="erp-head">
+              <div class="erp-id">
+                <span class="erp-title">SI historique</span>
+                <span class="erp-sub">ERP · GED · BI</span>
+              </div>
+              <div class="erp-skew-bars" aria-hidden="true">
+                <span class="erp-seg erp-seg--a"></span>
+                <span class="erp-seg erp-seg--b"></span>
+                <span class="erp-seg erp-seg--c"></span>
+                <span class="erp-seg erp-seg--d"></span>
+              </div>
+            </div>
+            <div class="erp-io">
+              <span class="erp-io-pill erp-io-pill--out" data-hero-erp-out>Exports bruts ↓</span>
+              <span class="erp-io-pill erp-io-pill--in" data-hero-erp-in>↑ Retours .sqlite</span>
+            </div>
+          </article>
+
+          <!-- OTTO : passerelle locale bidirectionnelle -->
+          <article class="node node--otto" data-hero-node="otto" data-jump-step="0" data-accent="signal">
+            <div class="node-head">
+              <p class="node-title">OTTO <span class="meta-tag meta-tag--dim">CLI · APACHE 2.0</span></p>
+              <span class="otto-status" data-hero-otto-status>Prêt · 0 erreur</span>
+            </div>
+            <div class="otto-lanes">
+              <div class="otto-lane otto-lane--push" data-hero-otto-push data-jump-step="0">
+                <div class="otto-lane-head">
+                  <span class="otto-dir otto-dir--push">↓ push</span>
+                  <span class="otto-pct" data-hero-otto-pct>100%</span>
+                </div>
+                <div class="otto-bar"><div class="otto-fill" data-hero-otto-fill></div></div>
+                <span class="otto-caption">Audite &amp; normalise</span>
+              </div>
+              <div class="otto-lane otto-lane--pull" data-hero-otto-pull data-jump-step="4">
+                <div class="otto-lane-head">
+                  <span class="otto-dir otto-dir--pull">↑ pull</span>
+                  <span class="otto-pct" data-hero-otto-pull-pct>100%</span>
+                </div>
+                <div class="otto-bar">
+                  <div class="otto-fill otto-fill--pull" data-hero-otto-pull-fill></div>
+                </div>
+                <span class="otto-caption">Exporte en .sqlite</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- CORE DATA HLM -->
+          <article class="node" data-hero-node="core-data" data-jump-step="1" data-accent="signal">
+            <div class="node-inner">
+              <div>
+                <div class="node-head">
+                  <p class="node-title">CORE DATA HLM</p>
+                  <span class="meta-tag">OPEN SOURCE · CC BY 4.0</span>
+                </div>
+                <p class="node-sub">
+                  7 fichiers CSV normalisés pour qu’une IA connaisse votre patrimoine et locataires aussi bien que les équipes.
+                </p>
+
+                <!-- 7 thèmes exacts -->
+                <div class="strata">
+                  <div class="stratum" data-stratum="0">
+                    <span class="stratum-left"><span class="stratum-idx">01</span><span>Patrimoine</span></span>
+                    <span class="stratum-tag">socle</span>
+                  </div>
+                  <div class="stratum" data-stratum="1" data-hero-row="baux">
+                    <span class="stratum-left"><span class="stratum-idx">02</span><span>Baux</span></span>
+                    <span class="stratum-tag" data-hero-tag="baux">socle</span>
+                  </div>
+                  <div class="stratum" data-stratum="2">
+                    <span class="stratum-left"><span class="stratum-idx">03</span><span>Communes</span></span>
+                    <span class="stratum-tag">auto</span>
+                  </div>
+                  <div class="stratum" data-stratum="3">
+                    <span class="stratum-left"><span class="stratum-idx">04</span><span>Écritures locataires</span></span>
+                    <span class="stratum-tag">soldes</span>
+                  </div>
+                  <div class="stratum" data-stratum="4" data-hero-row="reclamations">
+                    <span class="stratum-left"><span class="stratum-idx">05</span><span>Réclamations</span></span>
+                    <span class="stratum-tag" data-hero-tag="reclamations">trié par CARL</span>
+                  </div>
+                  <div class="stratum" data-stratum="5">
+                    <span class="stratum-left"><span class="stratum-idx">06</span><span>Candidatures</span></span>
+                    <span class="stratum-tag">demandes</span>
+                  </div>
+                  <div class="stratum" data-stratum="6" data-hero-row="travaux">
+                    <span class="stratum-left"><span class="stratum-idx">07</span><span>Bons de travaux</span></span>
+                    <span class="stratum-tag" data-hero-tag="travaux">trié par MARIO</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- OTTO-bench -->
+              <div class="bench-foot" data-hero-bench-strip>
+                <div class="bench-foot-left">
+                  <span class="bench-title">OTTO-bench · APACHE 2.0</span>
+                  <span class="bench-sub">50 questions HLM · Zéro documentation</span>
+                </div>
+                <span class="bench-score" data-hero-bench-score>49/50</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- ═══════════════════════════════════════════════════════════
+             COLONNE 2 : CORE MODELS HLM + CORE INTELLIGENCE HLM
+             ═══════════════════════════════════════════════════════════ -->
+        <div class="col-mid">
+          <article class="node node--models" data-hero-node="core-models" data-accent="signal">
+            <div class="node-inner">
+              <div class="models-body">
+                <div class="node-head">
+                  <p class="node-title">CORE MODELS HLM</p>
+                  <span class="live-indicator" data-hero-live-pill>
+                    <span class="live-dot-wrap" aria-hidden="true">
+                      <span class="live-dot"></span>
+                      <span class="live-ring"></span>
+                    </span>
+                    En temps réel
+                  </span>
+                </div>
+                <p class="node-sub">
+                  Une famille d’intelligences artificielles gratuites, open-weight, hyper-spécialisées, souveraines et frugales.
+                </p>
+
+                <div class="models-list">
+                  <!-- CARL + dimensions transverses -->
+                  <div class="model-row" data-hero-sub="carl" data-jump-step="2">
+                    <div class="sm-head">
+                      <span class="sm-name">CARL <span class="meta-tag meta-tag--dim">OPEN-WEIGHT</span></span>
+                      <span class="sm-speed">50 ms</span>
+                    </div>
+                    <p class="sm-desc">Qualifie les messages locataires · <strong>270 motifs</strong></p>
+                    <div class="sm-dims">
+                      <span class="dim-tag">Domaine</span>
+                      <span class="dim-tag">Lieu</span>
+                      <span class="dim-tag">Sécurité</span>
+                      <span class="dim-tag">Légal</span>
+                      <span class="dim-tag">Ton</span>
+                    </div>
+                    <div class="sm-pips" data-hero-carl-pips>
+                      <span class="sm-pip"></span><span class="sm-pip"></span>
+                      <span class="sm-pip"></span><span class="sm-pip"></span>
+                      <span class="sm-pip"></span><span class="sm-pip"></span>
+                      <span class="sm-pip"></span>
+                    </div>
+                  </div>
+
+                  <!-- MARIO + dimensions transverses -->
+                  <div class="model-row" data-hero-sub="mario" data-jump-step="2">
+                    <div class="sm-head">
+                      <span class="sm-name">MARIO <span class="meta-tag meta-tag--dim">OPEN-WEIGHT</span></span>
+                      <span class="sm-speed">30 ms</span>
+                    </div>
+                    <p class="sm-desc">Qualifie les bons de travaux · <strong>52 prestations</strong> · <strong>5 axes</strong></p>
+                    <div class="sm-dims">
+                      <span class="dim-tag">Corps d’état</span>
+                      <span class="dim-tag">Lieu</span>
+                      <span class="dim-tag">Nature</span>
+                      <span class="dim-tag">Équipement</span>
+                    </div>
+                    <div class="sm-pips" data-hero-mario-pips>
+                      <span class="sm-pip"></span><span class="sm-pip"></span>
+                      <span class="sm-pip"></span><span class="sm-pip"></span>
+                      <span class="sm-pip"></span>
+                    </div>
+                  </div>
+
+                  <!-- PÉPIN + 5 contrôles d'assurance habitation -->
+                  <div class="model-row" data-hero-sub="pepin" data-jump-step="2">
+                    <div class="sm-head">
+                      <span class="sm-name">PÉPIN <span class="meta-tag meta-tag--dim">OPEN-WEIGHT</span></span>
+                      <span class="sm-speed">PDF / MRH</span>
+                    </div>
+                    <p class="sm-desc">Contrôle les attestations d’assurance habitation · <strong>5 contrôles</strong></p>
+                    <div class="sm-dims">
+                      <span class="dim-tag">MRH</span>
+                      <span class="dim-tag">Risques locatifs</span>
+                      <span class="dim-tag">Titulaire</span>
+                      <span class="dim-tag">Adresse</span>
+                      <span class="dim-tag">Échéance</span>
+                    </div>
+                    <div class="sm-pips" data-hero-pepin-pips>
+                      <span class="sm-pip"></span><span class="sm-pip"></span>
+                      <span class="sm-pip"></span><span class="sm-pip"></span>
+                      <span class="sm-pip"></span>
+                    </div>
+                  </div>
+
+                  <!-- Famille ouverte aux futurs modèles HLM -->
+                  <div class="model-future" data-jump-step="2">
+                    <div class="sm-head">
+                      <span class="future-title">+ Futurs modèles HLM</span>
+                      <span class="future-badge">À co-construire</span>
+                    </div>
+                    <p class="future-desc">
+                      Modèles compacts, frugaux et souverains à inventer par tâche métier.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- CORE INTELLIGENCE HLM (sous CORE MODELS HLM) -->
+          <article class="node node--intel" data-hero-node="core-intelligence" data-jump-step="3" data-accent="signal">
+            <div class="node-head">
+              <p class="node-title">CORE INTELLIGENCE HLM</p>
+              <span class="meta-tag">CC BY 4.0</span>
+            </div>
+            <div class="intel-chips">
+              <span class="intel-chip" data-blade="0">Guides IA</span>
+              <span class="intel-chip" data-blade="1">Modèles &amp; trames</span>
+              <span class="intel-chip" data-blade="2">Réglages locaux</span>
+              <span class="intel-chip" data-blade="3">Encyclopédie HLM</span>
+            </div>
+          </article>
+        </div>
+
+        <!-- ═══════════════════════════════════════════════════════════
+             COLONNE 3 : PIERRE (AVEC IA FRONTIÈRE & SKILLS) + DES COMMUNS AUTONOMES
+             ═══════════════════════════════════════════════════════════ -->
+        <div class="col-right">
+          <div class="pierre-aura-wrap" data-hero-pierre-wrap>
+            <article class="node node--pierre" data-hero-node="pierre" data-jump-step="3" data-accent="pierre">
+              <div class="node-inner">
+                <div>
+                  <div class="pierre-head">
+                    <div>
+                      <div class="pierre-wordmark">PIERRE</div>
+                      <p class="pierre-sub">Tous les métiers HLM réunis dans une application IA-First gratuite — « Humain + IA : côte à côte »</p>
+                    </div>
+                    <span class="pierre-badge">OPEN CODE · GRATUIT</span>
+                  </div>
+
+                  <!-- (a) IA frontière tierce (BYOK / locale) + Skills -->
+                  <div class="frontier-box" data-hero-frontier>
+                    <div class="frontier-head">
+                      <span class="frontier-title">IA frontière au choix</span>
+                      <span class="frontier-tag">BYOK · IA LOCALE</span>
+                    </div>
+                    <div class="frontier-providers">
+                      <span class="frontier-chip">Claude</span>
+                      <span class="frontier-chip">GPT</span>
+                      <span class="frontier-chip">Mistral</span>
+                      <span class="frontier-chip">Locale</span>
+                    </div>
+                    <div class="frontier-skills">
+                      <span class="frontier-skills-label">Skills</span>
+                      <span class="skill-pill" data-frontier-skill="0">Core Data</span>
+                      <span class="skill-pill" data-frontier-skill="1">Core Models</span>
+                      <span class="skill-pill" data-frontier-skill="2">Core Intelligence</span>
+                    </div>
+                  </div>
+
+                  <!-- (b) 6 métiers complets épaulés par l’IA -->
+                  <div class="pierre-section">
+                    <div class="pierre-label">Métiers épaulés par l’IA</div>
+                    <div class="pierre-missions">
+                      <div class="mission-row" data-pm="0"><span class="mission-dot"></span><span>Piloter les réclamations</span></div>
+                      <div class="mission-row" data-pm="1"><span class="mission-dot"></span><span>Piloter les impayés</span></div>
+                      <div class="mission-row" data-pm="2"><span class="mission-dot"></span><span>Piloter la relocation</span></div>
+                      <div class="mission-row" data-pm="3"><span class="mission-dot"></span><span>Piloter les assurances</span></div>
+                      <div class="mission-row" data-pm="4"><span class="mission-dot"></span><span>Réaliser des synthèses</span></div>
+                      <div class="mission-row" data-pm="5"><span class="mission-dot"></span><span>Automatisations &amp; collectes</span></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- (c) Souveraineté & ouverture -->
+                <div class="pierre-section pierre-section--sov">
+                  <div class="pierre-label">Souverain par conception</div>
+                  <div class="sov-grid">
+                    <div class="sov-pill" data-sov="0">
+                      <strong>Open code</strong>
+                      <span>Gratuit bailleurs</span>
+                    </div>
+                    <div class="sov-pill" data-sov="1">
+                      <strong>Auto-hébergeable</strong>
+                      <span>Chez vous</span>
+                    </div>
+                    <div class="sov-pill" data-sov="2">
+                      <strong>Auditable</strong>
+                      <span>Vérifiable</span>
+                    </div>
+                    <div class="sov-pill" data-sov="3">
+                      <strong>Zéro verrou</strong>
+                      <span>IA au choix</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <!-- DES COMMUNS AUTONOMES (cadre ouvert pointillé, en miroir du monolithe PIERRE) -->
+          <article class="node node--ecosystem" data-hero-node="ecosystem" data-jump-step="5" data-accent="commons">
+            <div class="node-head">
+              <p class="node-title">Des communs autonomes</p>
+              <span class="eco-badge">SANS PIERRE</span>
+            </div>
+            <div class="eco-flow">
+              <div class="eco-sources" aria-label="Briques réutilisables sans PIERRE">
+                <span class="eco-src" data-eco-src="0">OTTO</span>
+                <span class="eco-src" data-eco-src="1">Core Data</span>
+                <span class="eco-src" data-eco-src="2">Core Models</span>
+                <span class="eco-src" data-eco-src="3">Core Intelligence</span>
+              </div>
+              <div class="eco-bridge" aria-hidden="true">
+                <span>↓ directement dans vos outils</span>
+              </div>
+              <div class="eco-tools">
+                <span class="eco-chip" data-eco="0">ChatGPT</span>
+                <span class="eco-chip" data-eco="1">Claude</span>
+                <span class="eco-chip" data-eco="2">Excel &amp; BI</span>
+                <span class="eco-chip" data-eco="3">Outils DSI</span>
+                <span class="eco-chip" data-eco="4">Éditeurs HLM</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  /* ═══════════════════════════════════════════════════════════════
+     PRISME PLASMA ICONIQUE (OKLCH Display-P3 · Clair & Sombre)
+     · Prisme Solaire : Violet -> Fuchsia -> Corail lumineux (CARL · direct)
+     · Prisme Laser   : Cyan électrique -> Outremer -> Indigo (OTTO · Core Data · MARIO)
+     · Prisme Boréal  : Teal électrique -> Émeraude -> Menthe néon (0 erreur · 49/50 · Open source)
+     · Monolithe PIERRE : Noir Pur d’obsidienne focalisant tout le prisme
+     ═══════════════════════════════════════════════════════════════ */
+  .pierre-hero {
+    --shell-bg: oklch(0.992 0.002 260);
+    --shell-border: oklch(0.18 0.014 260 / 0.11);
+    --stage-dot: oklch(0.18 0.014 260 / 0.075);
+
+    --card-bg: oklch(1 0 0);
+    --card-well: oklch(0.974 0.003 260);
+    --card-border: oklch(0.18 0.014 260 / 0.1);
+    --card-shadow:
+      0 1px 2px oklch(0.16 0.02 260 / 0.04),
+      0 8px 20px -14px oklch(0.16 0.02 260 / 0.1);
+
+    --ink: oklch(0.14 0.008 260);
+    --ink-2: oklch(0.39 0.01 260);
+    --ink-3: oklch(0.53 0.01 260);
+
+    --legacy: oklch(0.52 0.008 260);
+    --legacy-bg: oklch(0.968 0.002 260);
+
+    /* Prisme 1 : Solaire / Apple-Stripe Plasma (Violet -> Fuchsia -> Corail) */
+    --solar-1: oklch(0.56 0.275 292);
+    --solar-2: oklch(0.62 0.28 346);
+    --solar-3: oklch(0.68 0.235 34);
+    --solar-text: oklch(0.47 0.24 344);
+    --solar-soft: oklch(0.64 0.26 346 / 0.095);
+    --solar-mid: oklch(0.62 0.27 346 / 0.44);
+
+    /* Prisme 2 : Laser Cyan -> Outremer électrique */
+    --laser-1: oklch(0.71 0.195 198);
+    --laser-2: oklch(0.54 0.265 258);
+    --laser-3: oklch(0.48 0.27 276);
+    --laser-text: oklch(0.42 0.235 256);
+    --laser-soft: oklch(0.56 0.24 246 / 0.09);
+    --laser-mid: oklch(0.54 0.26 256 / 0.42);
+
+    /* Prisme 3 : Boréal Teal -> Émeraude -> Menthe néon */
+    --aurora-1: oklch(0.68 0.17 182);
+    --aurora-2: oklch(0.6 0.205 154);
+    --aurora-3: oklch(0.74 0.21 144);
+    --aurora-text: oklch(0.39 0.155 158);
+    --aurora-soft: oklch(0.64 0.2 156 / 0.1);
+    --aurora-mid: oklch(0.6 0.2 156 / 0.42);
+
+    /* Monolithe PIERRE — Noir Pur */
+    --pierre-bg: oklch(0.095 0.004 260);
+    --pierre-bg-2: oklch(0.15 0.006 260);
+
+    --rail-base: oklch(0.2 0.015 260 / 0.11);
+    --dock-bg: oklch(0.978 0.002 260);
+
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --font-brand: var(--nb-font-sans);
+    --font-sans: var(--nb-font-sans);
+    --font-serif: var(--nb-font-serif);
+    --font-mono: var(--nb-font-mono);
+
+    width: 100%;
+    font-family: var(--font-sans);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :global([data-mode='dark']) .pierre-hero {
+    --shell-bg: oklch(0.15 0.008 260);
+    --shell-border: oklch(0.9 0.018 260 / 0.14);
+    --stage-dot: oklch(0.9 0.015 260 / 0.07);
+
+    --card-bg: oklch(0.195 0.009 260);
+    --card-well: oklch(0.235 0.01 260);
+    --card-border: oklch(0.92 0.01 260 / 0.12);
+    --card-shadow: 0 6px 20px -10px oklch(0 0 0 / 0.48);
+
+    --ink: oklch(0.97 0.004 260);
+    --ink-2: oklch(0.79 0.009 260);
+    --ink-3: oklch(0.62 0.01 260);
+
+    --legacy: oklch(0.66 0.008 260);
+    --legacy-bg: oklch(0.175 0.007 260);
+
+    --solar-1: oklch(0.71 0.24 292);
+    --solar-2: oklch(0.75 0.25 346);
+    --solar-3: oklch(0.78 0.21 38);
+    --solar-text: oklch(0.84 0.19 346);
+    --solar-soft: oklch(0.75 0.25 346 / 0.16);
+    --solar-mid: oklch(0.75 0.25 346 / 0.5);
+
+    --laser-1: oklch(0.82 0.175 198);
+    --laser-2: oklch(0.71 0.22 254);
+    --laser-3: oklch(0.68 0.23 276);
+    --laser-text: oklch(0.84 0.16 226);
+    --laser-soft: oklch(0.74 0.2 238 / 0.16);
+    --laser-mid: oklch(0.72 0.22 250 / 0.48);
+
+    --aurora-1: oklch(0.8 0.16 182);
+    --aurora-2: oklch(0.76 0.195 154);
+    --aurora-3: oklch(0.84 0.2 144);
+    --aurora-text: oklch(0.86 0.16 154);
+    --aurora-soft: oklch(0.76 0.195 154 / 0.16);
+    --aurora-mid: oklch(0.76 0.195 154 / 0.48);
+
+    --pierre-bg: oklch(0.075 0.004 260);
+    --pierre-bg-2: oklch(0.12 0.006 260);
+
+    --rail-base: oklch(0.9 0.015 260 / 0.14);
+    --dock-bg: oklch(0.13 0.007 260);
+  }
+
+  .hero-shell {
+    border-radius: 16px;
+    border: 1px solid var(--shell-border);
+    background: var(--shell-bg);
+    overflow: hidden;
+  }
+
+  .stage {
+    position: relative;
+    width: 100%;
+    padding: 34px 18px 16px;
+    background:
+      radial-gradient(38% 50% at 54% 24%, oklch(0.66 0.26 346 / 0.065) 0%, transparent 72%),
+      radial-gradient(36% 48% at 16% 28%, oklch(0.68 0.21 215 / 0.065) 0%, transparent 72%),
+      radial-gradient(40% 44% at 72% 88%, oklch(0.7 0.2 156 / 0.06) 0%, transparent 72%),
+      transparent;
+  }
+
+  .stage-grid {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--stage-dot) 1px, transparent 1px);
+    background-size: 20px 20px;
+    mask-image: radial-gradient(94% 94% at 50% 50%, black 55%, transparent 100%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════
+     COUCHE SVG — COURBES DE BÉZIER ORGANIQUES & FILAMENTS DE LUMIÈRE
+     ═══════════════════════════════════════════════════════════════ */
+  .rails-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 2;
+    overflow: visible;
+  }
+
+  .rails-svg :global(.rail-base) {
+    fill: none;
+    stroke: var(--rail-base);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+
+  .rails-svg :global(.rail-track) {
+    fill: none;
+    stroke-width: 2.25;
+    stroke-linecap: round;
+    transition: opacity 260ms var(--ease-out);
+  }
+
+  /* Filament lumineux continu à 3 couches (bloom plasma + filament + noyau blanc incandescent) */
+  .rails-svg :global(.beam-bloom) {
+    fill: none;
+    stroke-width: 11;
+    stroke-linecap: round;
+    opacity: 0;
+  }
+
+  .rails-svg :global(.beam-core) {
+    fill: none;
+    stroke-width: 3.2;
+    stroke-linecap: round;
+    opacity: 0;
+  }
+
+  .rails-svg :global(.beam-white) {
+    fill: none;
+    stroke: oklch(1 0 0);
+    stroke-width: 1.35;
+    stroke-linecap: round;
+    opacity: 0;
+  }
+
+  .rails-svg :global(.beam-head-glow) {
+    opacity: 0;
+  }
+
+  .rails-svg :global(.beam-head-core) {
+    fill: oklch(1 0 0);
+    opacity: 0;
+  }
+
+  /* Terminaux optiques (sockets lumineux sur le bord des cartes) */
+  .rails-svg :global(.rail-socket-ring) {
+    fill: var(--card-bg);
+    stroke: var(--rail-base);
+    stroke-width: 1.5;
+    transition:
+      stroke 220ms var(--ease-out),
+      transform 220ms var(--ease-out);
+  }
+  .rails-svg :global(.rail-socket-dot) {
+    fill: var(--rail-base);
+    transition: fill 220ms var(--ease-out);
+  }
+
+  .rails-svg :global(.rail-socket-ring.is-laser) {
+    stroke: var(--laser-2);
+  }
+  .rails-svg :global(.rail-socket-dot.is-laser) {
+    fill: var(--laser-1);
+  }
+
+  .rails-svg :global(.rail-socket-ring.is-solar) {
+    stroke: var(--solar-2);
+  }
+  .rails-svg :global(.rail-socket-dot.is-solar) {
+    fill: var(--solar-3);
+  }
+
+  .rails-svg :global(.rail-socket-ring.is-aurora) {
+    stroke: var(--aurora-2);
+  }
+  .rails-svg :global(.rail-socket-dot.is-aurora) {
+    fill: var(--aurora-3);
+  }
+
+  /* ═══════════════════════════════════════════════════════════════
+     GRILLE 3 COLONNES DIRECTES & ÉQUILIBRÉES
+     ═══════════════════════════════════════════════════════════════ */
+  .machine {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.96fr) minmax(308px, 1.12fr);
+    column-gap: 48px;
+    row-gap: 14px;
+    align-items: stretch;
+  }
+
+  .data-stack {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 18px;
+    min-width: 0;
+  }
+
+  .col-mid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .node--models {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .models-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+  }
+
+  .col-right {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════
+     CARTES & HALOS PRISME
+     ═══════════════════════════════════════════════════════════════ */
+  .node {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    background: var(--card-bg);
+    padding: 11px 13px;
+    color: var(--ink);
+    text-align: left;
+    box-shadow: var(--card-shadow);
+    cursor: pointer;
+    transition:
+      border-color 240ms var(--ease-out),
+      box-shadow 280ms var(--ease-out),
+      opacity 260ms var(--ease-out);
+  }
+
+  .node.is-soft {
+    opacity: 0.85;
+  }
+
+  .node:hover {
+    opacity: 1;
+  }
+
+  .node-inner {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    justify-content: space-between;
+  }
+
+  .node.is-active {
+    opacity: 1;
+  }
+
+  .node.is-active[data-accent='legacy'] {
+    border-color: var(--legacy);
+    box-shadow: 0 0 0 1.5px var(--legacy);
+  }
+  .node.is-active[data-accent='laser'] {
+    border-color: var(--laser-2);
+    box-shadow:
+      0 0 0 1.5px var(--laser-2),
+      0 14px 36px -12px oklch(0.56 0.25 248 / 0.44),
+      0 4px 16px -6px oklch(0.7 0.2 200 / 0.28);
+  }
+  .node.is-active[data-accent='solar'] {
+    border-color: var(--solar-2);
+    box-shadow:
+      0 0 0 1.5px var(--solar-2),
+      0 14px 36px -12px oklch(0.62 0.28 346 / 0.46),
+      0 4px 16px -6px oklch(0.68 0.23 34 / 0.28);
+  }
+  .node.is-active[data-accent='aurora'] {
+    border-color: var(--aurora-2);
+    box-shadow:
+      0 0 0 1.5px var(--aurora-2),
+      0 14px 34px -12px oklch(0.62 0.21 154 / 0.42),
+      0 4px 14px -6px oklch(0.7 0.18 180 / 0.25);
+  }
+
+  /* ─── SI HISTORIQUE (ERP · GED · BI) ─── */
+  .node--erp {
+    padding: 9px 11px;
+    border-radius: 10px;
+    border-style: dashed;
+    border-color: oklch(0.4 0.012 260 / 0.28);
+    background: var(--legacy-bg);
+    box-shadow: none;
+    gap: 7px;
+  }
+
+  .erp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .erp-id {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+  }
+
+  .erp-title {
+    font-family: var(--font-brand);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .erp-sub {
+    font-family: var(--font-mono);
+    font-size: 8.8px;
+    font-weight: 600;
+    color: var(--ink-3);
+    white-space: nowrap;
+  }
+
+  .erp-io {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .erp-io-pill {
+    padding: 3.5px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--card-border);
+    background: var(--card-bg);
+    font-family: var(--font-mono);
+    font-size: 8.3px;
+    font-weight: 600;
+    color: var(--ink-2);
+    text-align: center;
+    white-space: nowrap;
+    transition:
+      border-color 200ms var(--ease-out),
+      background-color 200ms var(--ease-out),
+      color 200ms var(--ease-out);
+  }
+
+  .erp-io-pill--out.is-on {
+    border-color: var(--laser-mid);
+    background: var(--laser-soft);
+    color: var(--laser-text);
+  }
+
+  .erp-io-pill--in.is-on {
+    border-color: var(--aurora-mid);
+    background: var(--aurora-soft);
+    color: var(--aurora-text);
+  }
+
+  .erp-skew-bars {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+
+  .erp-seg {
+    display: block;
+    height: 4.5px;
+    border-radius: 1.5px;
+    background: var(--legacy);
+    opacity: 0.6;
+    will-change: transform;
+  }
+  .erp-seg--a {
+    width: 18px;
+    transform: rotate(-4deg) translateY(-1px);
+  }
+  .erp-seg--b {
+    width: 11px;
+    opacity: 0.35;
+    transform: rotate(6deg) translateY(1.5px);
+  }
+  .erp-seg--c {
+    width: 22px;
+    transform: rotate(-2.5deg) translateY(-0.5px);
+  }
+  .erp-seg--d {
+    width: 10px;
+    opacity: 0.4;
+    transform: rotate(5deg) translateY(1px);
+  }
+
+  /* Typographie */
+  .node-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 3px;
+  }
+
+  .node-title {
+    margin: 0;
+    font-family: var(--font-brand);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+    line-height: 1.15;
+  }
+
+  .node-sub {
+    margin: 0;
+    font-size: 10.6px;
+    line-height: 1.34;
+    color: var(--ink-2);
+  }
+
+  .meta-tag {
+    font-family: var(--font-mono);
+    font-size: 8.6px;
+    font-weight: 600;
+    color: var(--ink-3);
+    white-space: nowrap;
+  }
+
+  .meta-tag--dim {
+    margin-left: 4px;
+    font-weight: 500;
+  }
+
+  /* ─── OTTO (PASSERELLE BIDIRECTIONNELLE SYMÉTRIQUE) + 7 THÈMES + OTTO-BENCH ─── */
+  .node--otto {
+    padding: 8.5px 10.5px;
+  }
+
+  .otto-status {
+    font-family: var(--font-mono);
+    font-size: 8.6px;
+    font-weight: 700;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transition: color 200ms var(--ease-out);
+  }
+
+  .node--otto.is-push-hot .otto-status {
+    color: var(--laser-text);
+  }
+  .node--otto.is-pull-hot .otto-status,
+  .node--otto.is-push-done .otto-status {
+    color: var(--aurora-text);
+  }
+
+  .otto-lanes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 5px;
+  }
+
+  .otto-lane {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 4.5px;
+    padding: 5.5px 6.5px;
+    border-radius: 7px;
+    border: 1px solid var(--card-border);
+    background: var(--card-well);
+    min-width: 0;
+    transition:
+      border-color 200ms var(--ease-out),
+      background-color 200ms var(--ease-out),
+      box-shadow 200ms var(--ease-out);
+  }
+
+  .otto-lane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .otto-lane--push.is-hot {
+    border-color: var(--laser-mid);
+    background: var(--laser-soft);
+  }
+
+  .otto-lane--pull.is-pull-hot {
+    border-color: var(--aurora-2);
+    background: var(--aurora-soft);
+    box-shadow: 0 6px 18px -10px oklch(0.62 0.21 154 / 0.45);
+  }
+
+  .otto-dir {
+    font-family: var(--font-mono);
+    font-size: 8.6px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .otto-dir--push {
+    color: var(--laser-text);
+  }
+
+  .otto-dir--pull {
+    color: var(--aurora-text);
+  }
+
+  .otto-caption {
+    font-family: var(--font-mono);
+    font-size: 8px;
+    color: var(--ink-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .otto-pct {
+    font-family: var(--font-mono);
+    font-size: 8.2px;
+    font-weight: 600;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .otto-bar {
+    width: 100%;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--card-border);
+    overflow: hidden;
+  }
+
+  .otto-fill {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, var(--laser-1), var(--laser-2), var(--laser-3));
+    transform-origin: left center;
+    transform: scaleX(1);
+    transition: background 220ms var(--ease-out);
+  }
+
+  .otto-lane--push.is-done .otto-fill,
+  .otto-fill--pull {
+    background: linear-gradient(90deg, var(--aurora-1), var(--aurora-2), var(--aurora-3));
+  }
+
+  .strata {
+    display: flex;
+    flex-direction: column;
+    margin-top: 5px;
+    padding-top: 4px;
+    border-top: 1px solid var(--card-border);
+  }
+
+  .stratum {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    height: 19.5px;
+    padding: 0 5px;
+    border-bottom: 1px solid var(--card-border);
+    font-family: var(--font-mono);
+    font-size: 9.4px;
+    color: var(--ink-2);
+    will-change: transform;
+    transition:
+      background-color 200ms var(--ease-out),
+      color 200ms var(--ease-out);
+  }
+
+  .stratum:last-child {
+    border-bottom: 0;
+  }
+
+  .stratum.is-carl {
+    background: var(--solar-soft);
+    border-radius: 4px;
+    color: var(--ink);
+  }
+
+  .stratum.is-mario {
+    background: var(--laser-soft);
+    border-radius: 4px;
+    color: var(--ink);
+  }
+
+  .stratum.is-pepin {
+    background: var(--aurora-soft);
+    border-radius: 4px;
+    color: var(--ink);
+  }
+
+  .stratum-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .stratum-idx {
+    font-size: 8.4px;
+    color: var(--ink-3);
+  }
+
+  .stratum-tag {
+    font-size: 8.6px;
+    color: var(--ink-3);
+    white-space: nowrap;
+  }
+
+  .stratum.is-carl .stratum-tag {
+    color: var(--solar-text);
+    font-weight: 700;
+  }
+  .stratum.is-mario .stratum-tag {
+    color: var(--laser-text);
+    font-weight: 700;
+  }
+  .stratum.is-pepin .stratum-tag {
+    color: var(--aurora-text);
+    font-weight: 700;
+  }
+
+  .bench-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 5px;
+    padding: 5px 7.5px;
+    border-radius: 7.5px;
+    border: 1px solid var(--aurora-mid);
+    background: var(--aurora-soft);
+    font-family: var(--font-mono);
+    transition:
+      border-color 220ms var(--ease-out),
+      box-shadow 220ms var(--ease-out);
+  }
+
+  .bench-foot.is-pop {
+    border-color: var(--aurora-2);
+    box-shadow: 0 6px 18px -8px oklch(0.62 0.21 154 / 0.5);
+  }
+
+  .bench-foot-left {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .bench-title {
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--aurora-text);
+  }
+
+  .bench-sub {
+    font-size: 8.3px;
+    color: var(--ink-2);
+  }
+
+  .bench-score {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--aurora-text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* ─── CORE MODELS HLM ─── */
+  .live-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--ink-3);
+    white-space: nowrap;
+    transition: color 200ms var(--ease-out);
+  }
+
+  .live-indicator.is-live {
+    color: var(--aurora-text);
+  }
+
+  .live-dot-wrap {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 7px;
+    height: 7px;
+  }
+
+  .live-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--aurora-2);
+    opacity: 0.7;
+  }
+
+  .live-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 1.4px solid var(--aurora-2);
+    opacity: 0;
+    transform: scale(0.8);
+  }
+
+  .live-indicator.is-live .live-dot {
+    opacity: 1;
+  }
+
+  .live-indicator.is-live .live-ring {
+    animation: live-radar 1.15s var(--ease-out) infinite;
+  }
+
+  @keyframes live-radar {
+    0% {
+      transform: scale(0.75);
+      opacity: 0.9;
+    }
+    100% {
+      transform: scale(2.6);
+      opacity: 0;
+    }
+  }
+
+  .models-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4.5px;
+    margin-top: 6px;
+    padding-top: 5.5px;
+    border-top: 1px solid var(--card-border);
+    flex: 1 1 auto;
+    justify-content: space-between;
+  }
+
+  .model-row {
+    display: flex;
+    flex-direction: column;
+    gap: 3.5px;
+    padding: 5.5px 7.5px;
+    border-radius: 8px;
+    border: 1px solid var(--card-border);
+    background: var(--card-well);
+    transition:
+      border-color 220ms var(--ease-out),
+      background-color 220ms var(--ease-out),
+      box-shadow 220ms var(--ease-out);
+  }
+
+  .model-row.is-hot-solar {
+    border-color: var(--solar-2);
+    background: var(--solar-soft);
+    box-shadow: 0 8px 22px -12px oklch(0.62 0.28 346 / 0.45);
+  }
+
+  .model-row.is-hot-laser {
+    border-color: var(--laser-2);
+    background: var(--laser-soft);
+    box-shadow: 0 8px 22px -12px oklch(0.56 0.26 254 / 0.42);
+  }
+
+  .model-row.is-hot-aurora {
+    border-color: var(--aurora-2);
+    background: var(--aurora-soft);
+    box-shadow: 0 8px 22px -12px oklch(0.62 0.21 154 / 0.42);
+  }
+
+  .sm-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .sm-name {
+    font-family: var(--font-brand);
+    font-size: 12.6px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .sm-speed {
+    font-family: var(--font-mono);
+    font-size: 10.2px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .sm-speed--solar {
+    color: var(--solar-text);
+  }
+  .sm-speed--laser {
+    color: var(--laser-text);
+  }
+  .sm-speed--aurora {
+    color: var(--aurora-text);
+  }
+
+  .sm-desc {
+    margin: 0;
+    font-size: 10.2px;
+    line-height: 1.28;
+    color: var(--ink-2);
+  }
+
+  .sm-dims {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+
+  .dim-tag {
+    padding: 1.5px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--card-border);
+    background: var(--card-bg);
+    font-family: var(--font-mono);
+    font-size: 8.1px;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+
+  .model-row.is-hot-solar .dim-tag--solar {
+    border-color: var(--solar-mid);
+    color: var(--solar-text);
+  }
+
+  .model-row.is-hot-laser .dim-tag--laser {
+    border-color: var(--laser-mid);
+    color: var(--laser-text);
+  }
+
+  .model-row.is-hot-aurora .dim-tag--aurora {
+    border-color: var(--aurora-mid);
+    color: var(--aurora-text);
+  }
+
+  .sm-pips {
+    display: flex;
+    gap: 3px;
+    margin-top: 1px;
+  }
+
+  .sm-pip {
+    flex: 1;
+    height: 3.5px;
+    border-radius: 2px;
+    background: var(--card-border);
+    transition: background 140ms var(--ease-out);
+  }
+
+  .sm-pip--solar.is-on {
+    background: linear-gradient(90deg, var(--solar-1), var(--solar-2), var(--solar-3));
+  }
+  .sm-pip--laser.is-on {
+    background: linear-gradient(90deg, var(--laser-1), var(--laser-2), var(--laser-3));
+  }
+  .sm-pip--aurora.is-on {
+    background: linear-gradient(90deg, var(--aurora-1), var(--aurora-2), var(--aurora-3));
+  }
+
+  .model-future {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 5.5px 8px;
+    border-radius: 8px;
+    border: 1px dashed oklch(0.45 0.02 260 / 0.3);
+    background: transparent;
+  }
+
+  .future-title {
+    font-family: var(--font-brand);
+    font-size: 10.6px;
+    font-weight: 700;
+    color: var(--ink-2);
+  }
+
+  .future-badge {
+    font-family: var(--font-mono);
+    font-size: 8.1px;
+    font-weight: 600;
+    color: var(--ink-3);
+  }
+
+  .future-desc {
+    margin: 0;
+    font-size: 9.4px;
+    line-height: 1.28;
+    color: var(--ink-3);
+  }
+
+  /* ─── CORE INTELLIGENCE HLM (CARTE COMPACTE EN COLONNE 3) ─── */
+  .node--intel {
+    padding: 8.5px 11px;
+  }
+
+  .intel-chips {
+    display: flex;
+    align-items: center;
+    gap: 4.5px;
+    flex-wrap: wrap;
+    margin-top: 5px;
+  }
+
+  .intel-chip {
+    padding: 2.5px 6.5px;
+    border-radius: 5px;
+    border: 1px solid var(--card-border);
+    background: var(--card-well);
+    font-family: var(--font-mono);
+    font-size: 8.6px;
+    font-weight: 600;
+    color: var(--ink-2);
+    transition:
+      border-color 200ms var(--ease-out),
+      background-color 200ms var(--ease-out),
+      color 200ms var(--ease-out);
+  }
+
+  .intel-chip.is-on {
+    border-color: var(--aurora-mid);
+    background: var(--aurora-soft);
+    color: var(--aurora-text);
+  }
+
+  /* ─── MONOLITHE PIERRE — NOIR PUR + PRISME APPLE/STRIPE À L’IGNITION ─── */
+  .pierre-aura-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    padding: 1.5px;
+    border-radius: 13.5px;
+    background: oklch(0.24 0.01 260 / 0.45);
+    transition:
+      background 320ms var(--ease-out),
+      box-shadow 380ms var(--ease-out);
+  }
+
+  .pierre-aura-wrap.is-ignited {
+    background: linear-gradient(
+      132deg,
+      var(--laser-1) 0%,
+      var(--laser-2) 22%,
+      var(--solar-1) 46%,
+      var(--solar-2) 66%,
+      var(--solar-3) 82%,
+      var(--aurora-3) 100%
+    );
+    box-shadow:
+      0 18px 48px -14px oklch(0.62 0.28 346 / 0.46),
+      0 10px 30px -12px oklch(0.58 0.24 235 / 0.36),
+      0 4px 18px -8px oklch(0.68 0.22 36 / 0.32);
+  }
+
+  .node--pierre {
+    flex: 1 1 auto;
+    border: 0;
+    border-radius: 12px;
+    background: linear-gradient(166deg, var(--pierre-bg-2) 0%, var(--pierre-bg) 100%);
+    padding: 12px 13px 11px;
+    color: oklch(0.99 0 0);
+    box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.14);
+  }
+
+  .pierre-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .pierre-wordmark {
+    font-family: var(--font-brand);
+    font-size: clamp(21px, 1.9vw, 25px);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 0.94;
+    color: oklch(1 0 0);
+  }
+
+  .pierre-sub {
+    margin: 3.5px 0 0;
+    font-size: 10.2px;
+    line-height: 1.3;
+    color: oklch(0.78 0.006 260);
+  }
+
+  .pierre-badge {
+    padding: 2.5px 7.5px;
+    border-radius: 999px;
+    background: oklch(1 0 0);
+    color: oklch(0.09 0 0);
+    font-family: var(--font-mono);
+    font-size: 8.2px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  /* ─── IA FRONTIÈRE TIERCE (BYOK / LOCALE) + SKILLS ─── */
+  .frontier-box {
+    margin-top: 9px;
+    padding: 7.5px 8.5px;
+    border-radius: 8px;
+    border: 1px solid oklch(1 0 0 / 0.14);
+    background: oklch(1 0 0 / 0.055);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    transition:
+      border-color 220ms var(--ease-out),
+      background-color 220ms var(--ease-out),
+      box-shadow 240ms var(--ease-out);
+  }
+
+  .frontier-box.is-on {
+    border-color: oklch(0.76 0.22 250 / 0.72);
+    background: linear-gradient(
+      135deg,
+      oklch(0.62 0.24 256 / 0.18) 0%,
+      oklch(0.64 0.26 346 / 0.15) 100%
+    );
+    box-shadow: 0 8px 20px -12px oklch(0.62 0.26 280 / 0.55);
+  }
+
+  .frontier-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .frontier-title {
+    font-family: var(--font-brand);
+    font-size: 10.6px;
+    font-weight: 700;
+    color: oklch(1 0 0);
+  }
+
+  .frontier-tag {
+    font-family: var(--font-mono);
+    font-size: 7.8px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: oklch(0.76 0.008 260);
+    white-space: nowrap;
+  }
+
+  .frontier-providers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3.5px;
+  }
+
+  .frontier-chip {
+    padding: 1.5px 5.5px;
+    border-radius: 4px;
+    border: 1px solid oklch(1 0 0 / 0.14);
+    background: oklch(1 0 0 / 0.05);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-weight: 600;
+    color: oklch(0.88 0.006 260);
+  }
+
+  .frontier-box.is-on .frontier-chip {
+    border-color: oklch(0.8 0.16 226 / 0.48);
+    color: oklch(0.98 0 0);
+  }
+
+  .frontier-skills {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 3.5px;
+    padding-top: 4.5px;
+    border-top: 1px solid oklch(1 0 0 / 0.1);
+  }
+
+  .frontier-skills-label {
+    font-family: var(--font-mono);
+    font-size: 7.8px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: oklch(0.68 0.008 260);
+    margin-right: 1px;
+  }
+
+  .skill-pill {
+    padding: 1.5px 5.5px;
+    border-radius: 4px;
+    border: 1px solid oklch(1 0 0 / 0.13);
+    background: oklch(1 0 0 / 0.04);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-weight: 600;
+    color: oklch(0.84 0.006 260);
+    transition:
+      border-color 180ms var(--ease-out),
+      background-color 180ms var(--ease-out),
+      color 180ms var(--ease-out);
+  }
+
+  .skill-pill.is-on {
+    border-color: oklch(0.82 0.18 156 / 0.72);
+    background: oklch(0.72 0.19 156 / 0.18);
+    color: oklch(0.97 0.04 156);
+  }
+
+  .pierre-section {
+    margin-top: 9px;
+  }
+
+  .pierre-section--sov {
+    margin-top: 9px;
+    padding-top: 8.5px;
+    border-top: 1px solid oklch(1 0 0 / 0.13);
+  }
+
+  .pierre-label {
+    margin-bottom: 4.5px;
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: oklch(0.66 0.006 260);
+  }
+
+  .pierre-missions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .mission-row {
+    display: flex;
+    align-items: center;
+    gap: 5.5px;
+    padding: 4.5px 6.5px;
+    border-radius: 6px;
+    border: 1px solid oklch(1 0 0 / 0.11);
+    background: oklch(1 0 0 / 0.045);
+    font-size: 10px;
+    font-weight: 550;
+    line-height: 1.2;
+    color: oklch(0.96 0 0);
+    transition:
+      border-color 200ms var(--ease-out),
+      background-color 200ms var(--ease-out);
+  }
+
+  .mission-row.is-on {
+    border-color: oklch(0.76 0.25 348 / 0.8);
+    background: oklch(0.66 0.25 346 / 0.17);
+  }
+
+  .mission-dot {
+    width: 4.5px;
+    height: 4.5px;
+    border-radius: 50%;
+    background: oklch(1 0 0 / 0.35);
+    flex: none;
+    transition:
+      background-color 200ms var(--ease-out),
+      box-shadow 200ms var(--ease-out);
+  }
+
+  .mission-row.is-on .mission-dot {
+    background: linear-gradient(135deg, var(--solar-2), var(--solar-3));
+    box-shadow: 0 0 9px oklch(0.74 0.25 348);
+  }
+
+  .sov-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .sov-pill {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 4.5px 6.5px;
+    border-radius: 6px;
+    border: 1px solid oklch(1 0 0 / 0.1);
+    background: oklch(1 0 0 / 0.04);
+    font-family: var(--font-mono);
+    transition:
+      border-color 200ms var(--ease-out),
+      background-color 200ms var(--ease-out);
+  }
+
+  .sov-pill.is-on {
+    border-color: oklch(0.78 0.2 156 / 0.72);
+    background: oklch(0.72 0.19 156 / 0.14);
+  }
+
+  .sov-pill strong {
+    font-size: 9px;
+    font-weight: 700;
+    color: oklch(1 0 0);
+  }
+
+  .sov-pill span {
+    font-size: 7.8px;
+    color: oklch(0.72 0.006 260);
+  }
+
+  /* ─── DES COMMUNS AUTONOMES — CADRE OUVERT POINTILLÉ (SANS PIERRE) ─── */
+  .node--ecosystem {
+    padding: 9px 11px;
+    border: 1.5px dashed var(--aurora-mid);
+    background: transparent;
+    box-shadow: none;
+    transition:
+      border-color 240ms var(--ease-out),
+      background-color 240ms var(--ease-out),
+      box-shadow 280ms var(--ease-out),
+      opacity 260ms var(--ease-out);
+  }
+
+  .node--ecosystem.is-active {
+    border-style: dashed;
+    background: var(--aurora-soft);
+  }
+
+  .eco-badge {
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px dashed var(--aurora-mid);
+    background: var(--aurora-soft);
+    font-family: var(--font-mono);
+    font-size: 8.2px;
+    font-weight: 700;
+    color: var(--aurora-text);
+    white-space: nowrap;
+  }
+
+  .eco-flow {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 6px;
+  }
+
+  .eco-sources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3.5px;
+  }
+
+  .eco-src {
+    padding: 1.5px 5.5px;
+    border-radius: 4px;
+    border: 1px dashed var(--card-border);
+    background: var(--card-well);
+    font-family: var(--font-mono);
+    font-size: 8.1px;
+    font-weight: 600;
+    color: var(--ink-2);
+    transition:
+      border-color 180ms var(--ease-out),
+      background-color 180ms var(--ease-out),
+      color 180ms var(--ease-out);
+  }
+
+  .eco-src.is-on {
+    border-color: var(--aurora-mid);
+    background: var(--card-bg);
+    color: var(--aurora-text);
+  }
+
+  .eco-bridge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 8px;
+    color: var(--ink-3);
+  }
+
+  .eco-bridge::before,
+  .eco-bridge::after {
+    content: '';
+    flex: 1;
+    border-top: 1px dashed var(--card-border);
+  }
+
+  .node--ecosystem.is-active .eco-bridge {
+    color: var(--aurora-text);
+  }
+
+  .node--ecosystem.is-active .eco-bridge::before,
+  .node--ecosystem.is-active .eco-bridge::after {
+    border-top-color: var(--aurora-mid);
+  }
+
+  .eco-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .eco-chip {
+    padding: 2.5px 6.5px;
+    border-radius: 5px;
+    border: 1px solid var(--card-border);
+    background: var(--card-bg);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+    transition:
+      border-color 180ms var(--ease-out),
+      background-color 180ms var(--ease-out),
+      color 180ms var(--ease-out);
+  }
+
+  .eco-chip.is-on {
+    border-color: var(--aurora-2);
+    background: var(--card-bg);
+    color: var(--aurora-text);
+  }
+
+  /* ═══════════════════════════════════════════════════════════════
+     AVANCEMENT PLEINE LARGEUR + GRANDE PHRASE EN MERRIWEATHER
+     ═══════════════════════════════════════════════════════════════ */
+  .narrative-shell {
+    border-top: 1px solid var(--shell-border);
+    background: var(--dock-bg);
+  }
+
+  .step-rail {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px 18px 0;
+  }
+
+  .step-seg {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    color: var(--ink-3);
+    transition: color 180ms var(--ease-out);
+  }
+
+  .step-seg:hover,
+  .step-seg.is-current {
+    color: var(--ink);
+  }
+
+  .step-seg-track {
+    display: block;
+    width: 100%;
+    height: 3.5px;
+    border-radius: 99px;
+    background: var(--card-border);
+    overflow: hidden;
+  }
+
+  .step-seg-fill {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--laser-1), var(--laser-2), var(--laser-3));
+    transform-origin: left center;
+    transform: scaleX(0);
+  }
+
+  .step-seg[data-hero-dot='1'] .step-seg-fill,
+  .step-seg[data-hero-dot='4'] .step-seg-fill,
+  .step-seg[data-hero-dot='5'] .step-seg-fill {
+    background: linear-gradient(90deg, var(--aurora-1), var(--aurora-2), var(--aurora-3));
+  }
+
+  .step-seg[data-hero-dot='2'] .step-seg-fill,
+  .step-seg[data-hero-dot='3'] .step-seg-fill {
+    background: linear-gradient(90deg, var(--solar-1), var(--solar-2), var(--solar-3));
+  }
+
+  .step-seg-label {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .step-seg.is-current .step-seg-label {
+    font-weight: 700;
+  }
+
+  .narrative-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 12px 18px 15px;
+  }
+
+  /* Phrase narrative en Merriweather (déjà chargé par Nimbus via --nb-font-serif) */
+  .narrative-sentence {
+    margin: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-family: var(--font-serif);
+    font-size: clamp(14.5px, 1.3vw, 16.5px);
+    line-height: 1.56;
+    font-weight: 400;
+    color: var(--ink);
+    letter-spacing: -0.005em;
+  }
+
+  .narrative-sentence.is-entering {
+    animation: narrative-in 240ms var(--ease-out);
+  }
+
+  @keyframes narrative-in {
+    from {
+      opacity: 0.25;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .narrative-sentence :global(strong) {
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .narrative-sentence :global(code) {
+    font-family: var(--font-mono);
+    font-size: 0.84em;
+    font-weight: 600;
+    padding: 0.08em 0.34em;
+    border-radius: 4px;
+    border: 1px solid var(--card-border);
+    background: var(--card-bg);
+    color: var(--ink);
+  }
+
+  .nav-btns {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+  }
+
+  .nav-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 8px;
+    border: 1px solid var(--card-border);
+    background: var(--card-bg);
+    color: var(--ink);
+    cursor: pointer;
+    transition:
+      border-color 160ms var(--ease-out),
+      background-color 160ms var(--ease-out),
+      transform 120ms var(--ease-out);
+  }
+
+  .nav-btn:hover {
+    border-color: var(--ink-3);
+    background: var(--card-well);
+  }
+
+  .nav-btn:active {
+    transform: translateY(1px);
+  }
+
+  .nav-btn--play .icon-play {
+    display: none;
+  }
+  .nav-btn--play.is-paused .icon-pause {
+    display: none;
+  }
+  .nav-btn--play.is-paused .icon-play {
+    display: block;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════
+     TABLET & MOBILE
+     ═══════════════════════════════════════════════════════════════ */
+  @media (max-width: 1039px) {
+    .stage {
+      padding: 16px 18px 18px 26px;
+    }
+
+    .machine {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 40px;
+      row-gap: 18px;
+    }
+
+    .col-right {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: 1.3fr 0.9fr;
+      gap: 14px;
+      align-items: start;
+    }
+
+    .step-rail {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      row-gap: 6px;
+    }
+  }
+
+  @media (max-width: 719px) {
+    .stage {
+      padding: 12px 12px 14px;
+    }
+
+    .machine {
+      grid-template-columns: 1fr;
+      row-gap: 14px;
+    }
+
+    .col-right {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .pierre-missions {
+      grid-template-columns: 1fr;
+    }
+
+    .step-rail {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: 10px 14px 0;
+    }
+
+    .narrative-bar {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 14px 13px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pierre-hero,
+    .pierre-hero *,
+    .pierre-hero *::before,
+    .pierre-hero *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      animation: none !important;
+    }
+  }
+</style>
+
+<script>
+  import { mount } from '@cloudflare/nimbus-docs/client'
+
+  const STEP_MS = 5400
+  const PULSE_MS = 2100
+  const SVG_NS = 'http://www.w3.org/2000/svg'
+
+  type PrismColor = 'laser' | 'solar' | 'aurora'
+  type NodeKey =
+    | 'erp'
+    | 'otto'
+    | 'core-data'
+    | 'core-models'
+    | 'core-intelligence'
+    | 'pierre'
+    | 'ecosystem'
+
+  const STEPS: readonly string[] = [
+    '<strong>OTTO</strong>, en hommage à Otto Neurath, est un binaire autonome exécuté chez vous : <code>otto push</code> nettoie, audite et normalise vos exports ERP au format <strong>CORE DATA HLM</strong> avant tout envoi.',
+    '<strong>CORE DATA HLM</strong> traduit votre parc et vos locataires en 7 fichiers CSV français. Testé par <strong>OTTO-bench</strong>, une IA « grand public » atteint <strong>49/50</strong> de bonnes réponses sans lire la moindre documentation.',
+    '<strong>CORE MODELS HLM</strong> réunit des modèles ouverts, frugaux et souverains : <strong>CARL</strong> (<strong>50 ms</strong>, réclamations), <strong>MARIO</strong> (<strong>30 ms</strong>, bons de travaux) et <strong>PÉPIN</strong> (<strong>PDF / MRH</strong>, attestations d’assurance habitation) — une famille ouverte à de futurs modèles métier.',
+    'Dans <strong>PIERRE</strong>, vous branchez l’<strong>IA frontière tierce de votre choix</strong> (Claude, GPT, Mistral ou IA locale) : son harnais mobilise <strong>Core Data</strong>, <strong>Core Models</strong> et <strong>Core Intelligence</strong> comme des <strong>skills</strong> pour travailler côte à côte avec vos équipes sur tous les métiers HLM.',
+    '<strong>Le chemin retour avec OTTO</strong> : <code>otto pull</code> récupère une unique base <strong>.sqlite</strong> (données enrichies, qualifications, activités BI, documents validés et messages ERP) pour réalimenter votre <strong>ERP</strong>, votre <strong>GED</strong> ou votre <strong>BI</strong> via un simple script DSI, sans logique propriétaire.',
+    'Toutes ces briques open source (<strong>OTTO</strong>, <strong>Core Data</strong>, <strong>Core Models</strong> et <strong>Core Intelligence</strong>) restent des <strong>communs autonomes</strong> : vous pouvez les exploiter <strong>sans PIERRE</strong> dans vos outils IA, votre BI ou vos logiciels métiers existants.'
+  ] as const
+
+  interface Point {
+    x: number
+    y: number
+  }
+
+  interface RectRel {
+    l: number
+    r: number
+    t: number
+    b: number
+    w: number
+    h: number
+    cx: number
+    cy: number
+  }
+
+  interface RailSpec {
+    id: string
+    color: PrismColor
+    d: string
+    start: Point
+    end: Point
+  }
+
+  interface RailState {
+    spec: RailSpec
+    trackPath: SVGPathElement
+    beamBloom: SVGPathElement
+    beamCore: SVGPathElement
+    beamWhite: SVGPathElement
+    beamHeadGlow: SVGCircleElement
+    beamHeadCore: SVGCircleElement
+    socketARing: SVGCircleElement
+    socketADot: SVGCircleElement
+    socketBRing: SVGCircleElement
+    socketBDot: SVGCircleElement
+    totalLen: number
+  }
+
+  const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v)
+  const easeOut = (x: number): number => 1 - Math.pow(1 - clamp01(x), 3.4)
+  const easeInOut = (x: number): number => {
+    const t = clamp01(x)
+    return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2
+  }
+
+  function elSvg<K extends keyof SVGElementTagNameMap>(
+    tag: K,
+    attrs: Record<string, string | number> = {}
+  ): SVGElementTagNameMap[K] {
+    const el = document.createElementNS(SVG_NS, tag)
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v))
+    return el
+  }
+
+  /** Chemin orthogonal arrondi horizontal (H -> Q -> V -> Q -> H), rayon uniforme partout. */
+  function orthoH(a: Point, b: Point, midX = (a.x + b.x) / 2, r = 10): string {
+    const dy = b.y - a.y
+    if (Math.abs(dy) < 2) {
+      return `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} L ${b.x.toFixed(1)} ${b.y.toFixed(1)}`
+    }
+    const sx = b.x >= a.x ? 1 : -1
+    const sy = dy >= 0 ? 1 : -1
+    const rad = Math.min(
+      r,
+      Math.abs(midX - a.x) * 0.48,
+      Math.abs(b.x - midX) * 0.48,
+      Math.abs(dy) * 0.48
+    )
+    return [
+      `M ${a.x.toFixed(1)} ${a.y.toFixed(1)}`,
+      `L ${(midX - sx * rad).toFixed(1)} ${a.y.toFixed(1)}`,
+      `Q ${midX.toFixed(1)} ${a.y.toFixed(1)} ${midX.toFixed(1)} ${(a.y + sy * rad).toFixed(1)}`,
+      `L ${midX.toFixed(1)} ${(b.y - sy * rad).toFixed(1)}`,
+      `Q ${midX.toFixed(1)} ${b.y.toFixed(1)} ${(midX + sx * rad).toFixed(1)} ${b.y.toFixed(1)}`,
+      `L ${b.x.toFixed(1)} ${b.y.toFixed(1)}`
+    ].join(' ')
+  }
+
+  /** Chemin orthogonal arrondi vertical (V -> Q -> H -> Q -> V), rayon uniforme partout. */
+  function orthoV(a: Point, b: Point, midY = (a.y + b.y) / 2, r = 10): string {
+    const dx = b.x - a.x
+    if (Math.abs(dx) < 2) {
+      return `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} L ${b.x.toFixed(1)} ${b.y.toFixed(1)}`
+    }
+    const sx = dx >= 0 ? 1 : -1
+    const sy = b.y >= a.y ? 1 : -1
+    const rad = Math.min(
+      r,
+      Math.abs(midY - a.y) * 0.48,
+      Math.abs(b.y - midY) * 0.48,
+      Math.abs(dx) * 0.48
+    )
+    return [
+      `M ${a.x.toFixed(1)} ${a.y.toFixed(1)}`,
+      `L ${a.x.toFixed(1)} ${(midY - sy * rad).toFixed(1)}`,
+      `Q ${a.x.toFixed(1)} ${midY.toFixed(1)} ${(a.x + sx * rad).toFixed(1)} ${midY.toFixed(1)}`,
+      `L ${(b.x - sx * rad).toFixed(1)} ${midY.toFixed(1)}`,
+      `Q ${b.x.toFixed(1)} ${midY.toFixed(1)} ${b.x.toFixed(1)} ${(midY + sy * rad).toFixed(1)}`,
+      `L ${b.x.toFixed(1)} ${b.y.toFixed(1)}`
+    ].join(' ')
+  }
+
+  /** Boucle retour orthogonale par le couloir supérieur : PIERRE (haut) -> gouttière -> OTTO (bord droit). */
+  function orthoReturnTop(start: Point, end: Point, topY: number, dropX: number, r = 10): string {
+    const r1 = Math.min(r, Math.max(5, (start.y - topY) * 0.48))
+    const r2 = Math.min(r, Math.max(5, Math.abs(start.x - dropX) * 0.2, Math.abs(end.y - topY) * 0.25))
+    const r3 = Math.min(r, Math.max(5, Math.abs(dropX - end.x) * 0.48))
+    return [
+      `M ${start.x.toFixed(1)} ${start.y.toFixed(1)}`,
+      `L ${start.x.toFixed(1)} ${(topY + r1).toFixed(1)}`,
+      `Q ${start.x.toFixed(1)} ${topY.toFixed(1)} ${(start.x - r1).toFixed(1)} ${topY.toFixed(1)}`,
+      `L ${(dropX + r2).toFixed(1)} ${topY.toFixed(1)}`,
+      `Q ${dropX.toFixed(1)} ${topY.toFixed(1)} ${dropX.toFixed(1)} ${(topY + r2).toFixed(1)}`,
+      `L ${dropX.toFixed(1)} ${(end.y - r3).toFixed(1)}`,
+      `Q ${dropX.toFixed(1)} ${end.y.toFixed(1)} ${(dropX - r3).toFixed(1)} ${end.y.toFixed(1)}`,
+      `L ${end.x.toFixed(1)} ${end.y.toFixed(1)}`
+    ].join(' ')
+  }
+
+  /** Boucle retour orthogonale tablette par la gouttière gauche : PIERRE -> OTTO. */
+  function orthoReturnLeft(start: Point, end: Point, leftX: number, r = 10): string {
+    const r1 = Math.min(r, Math.max(4, Math.abs(start.x - leftX) * 0.48))
+    const r2 = Math.min(r, Math.max(4, Math.abs(end.x - leftX) * 0.48))
+    return [
+      `M ${start.x.toFixed(1)} ${start.y.toFixed(1)}`,
+      `L ${(leftX + r1).toFixed(1)} ${start.y.toFixed(1)}`,
+      `Q ${leftX.toFixed(1)} ${start.y.toFixed(1)} ${leftX.toFixed(1)} ${(start.y - r1).toFixed(1)}`,
+      `L ${leftX.toFixed(1)} ${(end.y + r2).toFixed(1)}`,
+      `Q ${leftX.toFixed(1)} ${end.y.toFixed(1)} ${(leftX + r2).toFixed(1)} ${end.y.toFixed(1)}`,
+      `L ${end.x.toFixed(1)} ${end.y.toFixed(1)}`
+    ].join(' ')
+  }
+
+  function rectRel(el: Element, base: DOMRect): RectRel {
+    const r = el.getBoundingClientRect()
+    return {
+      l: r.left - base.left,
+      r: r.right - base.left,
+      t: r.top - base.top,
+      b: r.bottom - base.top,
+      w: r.width,
+      h: r.height,
+      cx: r.left - base.left + r.width / 2,
+      cy: r.top - base.top + r.height / 2
+    }
+  }
+
+  function initHero(root: HTMLElement): () => void {
+    const stageEl = root.querySelector<HTMLElement>('[data-hero-stage]')
+    const svgEl = root.querySelector<SVGSVGElement>('[data-hero-rails]')
+    const nodeErp = root.querySelector<HTMLElement>('[data-hero-node="erp"]')
+    const erpOut = root.querySelector<HTMLElement>('[data-hero-erp-out]')
+    const erpIn = root.querySelector<HTMLElement>('[data-hero-erp-in]')
+    const nodeOtto = root.querySelector<HTMLElement>('[data-hero-node="otto"]')
+    const nodeCoreData = root.querySelector<HTMLElement>('[data-hero-node="core-data"]')
+    const nodeCoreModels = root.querySelector<HTMLElement>('[data-hero-node="core-models"]')
+    const nodeCoreIntel = root.querySelector<HTMLElement>('[data-hero-node="core-intelligence"]')
+    const nodePierre = root.querySelector<HTMLElement>('[data-hero-node="pierre"]')
+    const pierreWrap = root.querySelector<HTMLElement>('[data-hero-pierre-wrap]')
+    const frontierBox = root.querySelector<HTMLElement>('[data-hero-frontier]')
+    const nodeEcosystem = root.querySelector<HTMLElement>('[data-hero-node="ecosystem"]')
+    const ottoPush = root.querySelector<HTMLElement>('[data-hero-otto-push]')
+    const ottoPull = root.querySelector<HTMLElement>('[data-hero-otto-pull]')
+    const benchStrip = root.querySelector<HTMLElement>('[data-hero-bench-strip]')
+    const subCarl = root.querySelector<HTMLElement>('[data-hero-sub="carl"]')
+    const subMario = root.querySelector<HTMLElement>('[data-hero-sub="mario"]')
+    const subPepin = root.querySelector<HTMLElement>('[data-hero-sub="pepin"]')
+    const livePill = root.querySelector<HTMLElement>('[data-hero-live-pill]')
+    const rowBaux = root.querySelector<HTMLElement>('[data-hero-row="baux"]')
+    const rowReclamations = root.querySelector<HTMLElement>('[data-hero-row="reclamations"]')
+    const rowTravaux = root.querySelector<HTMLElement>('[data-hero-row="travaux"]')
+    const tagBaux = root.querySelector<HTMLElement>('[data-hero-tag="baux"]')
+    const tagReclamations = root.querySelector<HTMLElement>('[data-hero-tag="reclamations"]')
+    const tagTravaux = root.querySelector<HTMLElement>('[data-hero-tag="travaux"]')
+    const ottoFill = root.querySelector<HTMLElement>('[data-hero-otto-fill]')
+    const ottoPullFill = root.querySelector<HTMLElement>('[data-hero-otto-pull-fill]')
+    const ottoStatus = root.querySelector<HTMLElement>('[data-hero-otto-status]')
+    const ottoPct = root.querySelector<HTMLElement>('[data-hero-otto-pct]')
+    const ottoPullPct = root.querySelector<HTMLElement>('[data-hero-otto-pull-pct]')
+    const sentenceEl = root.querySelector<HTMLElement>('[data-hero-sentence]')
+    const prevBtn = root.querySelector<HTMLButtonElement>('[data-hero-prev]')
+    const nextBtn = root.querySelector<HTMLButtonElement>('[data-hero-next]')
+    const playBtn = root.querySelector<HTMLButtonElement>('[data-hero-play]')
+    const dockEl = root.querySelector<HTMLElement>('[data-hero-dock]')
+
+    if (
+      !stageEl ||
+      !svgEl ||
+      !nodeErp ||
+      !erpOut ||
+      !erpIn ||
+      !nodeOtto ||
+      !nodeCoreData ||
+      !nodeCoreModels ||
+      !nodeCoreIntel ||
+      !nodePierre ||
+      !pierreWrap ||
+      !frontierBox ||
+      !nodeEcosystem ||
+      !ottoPush ||
+      !ottoPull ||
+      !benchStrip ||
+      !subCarl ||
+      !subMario ||
+      !subPepin ||
+      !livePill ||
+      !rowBaux ||
+      !rowReclamations ||
+      !rowTravaux ||
+      !tagBaux ||
+      !tagReclamations ||
+      !tagTravaux ||
+      !ottoFill ||
+      !ottoPullFill ||
+      !ottoStatus ||
+      !ottoPct ||
+      !ottoPullPct ||
+      !sentenceEl ||
+      !prevBtn ||
+      !nextBtn ||
+      !playBtn ||
+      !dockEl
+    ) {
+      return () => {}
+    }
+
+    const stage = stageEl
+    const svg = svgEl
+    const nodes: Record<NodeKey, HTMLElement> = {
+      erp: nodeErp,
+      otto: nodeOtto,
+      'core-data': nodeCoreData,
+      'core-models': nodeCoreModels,
+      'core-intelligence': nodeCoreIntel,
+      pierre: nodePierre,
+      ecosystem: nodeEcosystem
+    }
+
+    const erpSegs = Array.from(root.querySelectorAll<HTMLElement>('.erp-seg'))
+    const strataEls = Array.from(root.querySelectorAll<HTMLElement>('[data-stratum]'))
+    const carlPips = Array.from(root.querySelectorAll<HTMLElement>('[data-hero-carl-pips] .sm-pip'))
+    const marioPips = Array.from(
+      root.querySelectorAll<HTMLElement>('[data-hero-mario-pips] .sm-pip')
+    )
+    const pepinPips = Array.from(
+      root.querySelectorAll<HTMLElement>('[data-hero-pepin-pips] .sm-pip')
+    )
+    const intelBlades = Array.from(root.querySelectorAll<HTMLElement>('[data-blade]'))
+    const frontierSkills = Array.from(root.querySelectorAll<HTMLElement>('[data-frontier-skill]'))
+    const pmChips = Array.from(root.querySelectorAll<HTMLElement>('[data-pm]'))
+    const sovCells = Array.from(root.querySelectorAll<HTMLElement>('[data-sov]'))
+    const ecoSrcs = Array.from(root.querySelectorAll<HTMLElement>('[data-eco-src]'))
+    const ecoChips = Array.from(root.querySelectorAll<HTMLElement>('[data-eco]'))
+    const dotBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-hero-dot]'))
+    const dotFills = Array.from(root.querySelectorAll<HTMLElement>('[data-dot-fill]'))
+    const jumpEls = Array.from(root.querySelectorAll<HTMLElement>('[data-jump-step]'))
+
+    const rails = new Map<string, RailState>()
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const mqDesktop = window.matchMedia('(min-width: 1040px)')
+    const mqTablet = window.matchMedia('(min-width: 720px)')
+    const uid = Math.random().toString(36).slice(2, 8)
+    const bloomId = `pierre-bloom-${uid}`
+    const gradIds: Record<PrismColor, string> = {
+      laser: `prism-laser-${uid}`,
+      solar: `prism-solar-${uid}`,
+      aurora: `prism-aurora-${uid}`
+    }
+
+    let stepIndex = 0
+    let stepElapsed = 0
+    let pulseClock = 0
+    let isPlaying = !reducedMotion
+    let lastRenderedStep = -1
+    let inView = true
+    let lastTs: number | null = null
+    let tickRaf = 0
+    let resizeRaf = 0
+    let disposed = false
+
+    function syncPlayButton() {
+      playBtn!.classList.toggle('is-paused', !isPlaying)
+      playBtn!.setAttribute('aria-label', isPlaying ? 'Mettre en pause' : 'Reprendre la lecture')
+    }
+
+    function goToStep(nextIdx: number, pauseAfter = false) {
+      stepIndex = ((nextIdx % STEPS.length) + STEPS.length) % STEPS.length
+      stepElapsed = 0
+      if (pauseAfter) {
+        isPlaying = false
+        syncPlayButton()
+      }
+      render()
+    }
+
+    function buildRails() {
+      const base = stage.getBoundingClientRect()
+      if (base.width < 10) return
+
+      const isDesktop = mqDesktop.matches
+      const isTablet = !isDesktop && mqTablet.matches
+
+      const R = {
+        erp: rectRel(nodes.erp, base),
+        otto: rectRel(nodes.otto, base),
+        data: rectRel(nodes['core-data'], base),
+        rec: rectRel(rowReclamations!, base),
+        trav: rectRel(rowTravaux!, base),
+        models: rectRel(nodes['core-models'], base),
+        carl: rectRel(subCarl!, base),
+        mario: rectRel(subMario!, base),
+        pepin: rectRel(subPepin!, base),
+        intel: rectRel(nodes['core-intelligence'], base),
+        pierre: rectRel(pierreWrap!, base),
+        eco: rectRel(nodes.ecosystem, base)
+      }
+
+      const specs: RailSpec[] = []
+
+      if (isDesktop) {
+        const pushX = R.otto.l + R.otto.w * 0.25
+        const pullX = R.otto.l + R.otto.w * 0.75
+
+        // 1a. Aller ERP -> OTTO (centré exactement sur la colonne ↓ push)
+        const erpPushStart = { x: pushX, y: R.erp.b }
+        const erpPushEnd = { x: pushX, y: R.otto.t }
+        specs.push({
+          id: 'erp-otto',
+          color: 'laser',
+          d: orthoV(erpPushStart, erpPushEnd),
+          start: erpPushStart,
+          end: erpPushEnd
+        })
+
+        // 1b. Retour OTTO -> ERP · GED · BI (centré exactement sur la colonne ↑ pull)
+        const erpPullStart = { x: pullX, y: R.otto.t }
+        const erpPullEnd = { x: pullX, y: R.erp.b }
+        specs.push({
+          id: 'otto-erp',
+          color: 'aurora',
+          d: orthoV(erpPullStart, erpPullEnd),
+          start: erpPullStart,
+          end: erpPullEnd
+        })
+
+        // 2. OTTO -> CORE DATA HLM
+        const ottoDataStart = { x: pushX, y: R.otto.b }
+        const ottoDataEnd = { x: pushX, y: R.data.t }
+        specs.push({
+          id: 'otto-data',
+          color: 'laser',
+          d: orthoV(ottoDataStart, ottoDataEnd),
+          start: ottoDataStart,
+          end: ottoDataEnd
+        })
+
+        // 3. 05 Réclamations <-> CARL (voie médiane gouttière 1 : +24)
+        const carlA = { x: R.data.r, y: R.rec.cy }
+        const carlB = { x: R.models.l, y: R.carl.cy }
+        specs.push({
+          id: 'data-carl',
+          color: 'solar',
+          d: orthoH(carlA, carlB, R.data.r + 24),
+          start: carlA,
+          end: carlB
+        })
+
+        // 4. 07 Bons de travaux <-> MARIO (voie droite gouttière 1 : +36)
+        const marioA = { x: R.data.r, y: R.trav.cy }
+        const marioB = { x: R.models.l, y: R.mario.cy }
+        specs.push({
+          id: 'data-mario',
+          color: 'laser',
+          d: orthoH(marioA, marioB, R.data.r + 36),
+          start: marioA,
+          end: marioB
+        })
+
+        // 5. CARL <-> PIERRE (voie 1 gouttière 2)
+        const liveA = { x: R.models.r, y: R.carl.cy }
+        const liveB = { x: R.pierre.l, y: R.pierre.t + R.pierre.h * 0.24 }
+        specs.push({
+          id: 'live-pierre',
+          color: 'solar',
+          d: orthoH(liveA, liveB, R.models.r + 14),
+          start: liveA,
+          end: liveB
+        })
+
+        // 6. MARIO -> PIERRE (voie 2 gouttière 2)
+        const modPierreA = { x: R.models.r, y: R.mario.cy }
+        const modPierreB = { x: R.pierre.l, y: R.pierre.t + R.pierre.h * 0.48 }
+        specs.push({
+          id: 'models-pierre',
+          color: 'laser',
+          d: orthoH(modPierreA, modPierreB, R.models.r + 24),
+          start: modPierreA,
+          end: modPierreB
+        })
+
+        // 7. PÉPIN <-> PIERRE (voie 3 gouttière 2)
+        const pepinPierreA = { x: R.models.r, y: R.pepin.cy }
+        const pepinPierreB = { x: R.pierre.l, y: R.pierre.t + R.pierre.h * 0.7 }
+        specs.push({
+          id: 'pepin-pierre',
+          color: 'aurora',
+          d: orthoH(pepinPierreA, pepinPierreB, R.models.r + 34),
+          start: pepinPierreA,
+          end: pepinPierreB
+        })
+
+        // 8. CORE INTELLIGENCE -> PIERRE (recentré sur le bord droit de Core Intelligence)
+        const intelPierreA = { x: R.intel.r, y: R.intel.cy }
+        const intelPierreB = { x: R.pierre.l, y: R.pierre.b - 18 }
+        specs.push({
+          id: 'intel-pierre',
+          color: 'aurora',
+          d: orthoH(intelPierreA, intelPierreB, R.intel.r + 22),
+          start: intelPierreA,
+          end: intelPierreB
+        })
+
+        // 9. Boucle retour OTTO pull : voie gauche gouttière 1 (+14, strictement disjointe de data-carl +24)
+        const retStart = { x: R.pierre.cx, y: R.pierre.t }
+        const retEnd = { x: R.otto.r, y: R.otto.cy }
+        const topY = Math.max(13, R.pierre.t - 20)
+        const dropX = R.otto.r + 14
+        specs.push({
+          id: 'pierre-otto',
+          color: 'aurora',
+          d: orthoReturnTop(retStart, retEnd, topY, dropX, 9),
+          start: retStart,
+          end: retEnd
+        })
+      } else if (isTablet) {
+        const pushX = R.otto.l + R.otto.w * 0.25
+        const pullX = R.otto.l + R.otto.w * 0.75
+        const erpPushStart = { x: pushX, y: R.erp.b }
+        const erpPushEnd = { x: pushX, y: R.otto.t }
+        const erpPullStart = { x: pullX, y: R.otto.t }
+        const erpPullEnd = { x: pullX, y: R.erp.b }
+        const ottoDataStart = { x: pushX, y: R.otto.b }
+        const ottoDataEnd = { x: pushX, y: R.data.t }
+        const carlA = { x: R.data.r, y: R.rec.cy }
+        const carlB = { x: R.models.l, y: R.carl.cy }
+        const marioA = { x: R.data.r, y: R.trav.cy }
+        const marioB = { x: R.models.l, y: R.mario.cy }
+        const ipA = { x: R.intel.l + R.intel.w * 0.3, y: R.intel.b }
+        const ipB = { x: R.pierre.r - 36, y: R.pierre.t }
+        const retStart = { x: R.pierre.l, y: R.pierre.t + R.pierre.h * 0.25 }
+        const retEnd = { x: R.otto.l, y: R.otto.cy }
+        const leftX = Math.max(8, Math.min(R.pierre.l, R.otto.l) - 14)
+
+        specs.push(
+          { id: 'erp-otto', color: 'laser', d: orthoV(erpPushStart, erpPushEnd), start: erpPushStart, end: erpPushEnd },
+          { id: 'otto-erp', color: 'aurora', d: orthoV(erpPullStart, erpPullEnd), start: erpPullStart, end: erpPullEnd },
+          { id: 'otto-data', color: 'laser', d: orthoV(ottoDataStart, ottoDataEnd), start: ottoDataStart, end: ottoDataEnd },
+          { id: 'data-carl', color: 'solar', d: orthoH(carlA, carlB, R.data.r + 14), start: carlA, end: carlB },
+          { id: 'data-mario', color: 'laser', d: orthoH(marioA, marioB, R.data.r + 26), start: marioA, end: marioB },
+          { id: 'intel-pierre', color: 'aurora', d: orthoV(ipA, ipB), start: ipA, end: ipB },
+          { id: 'pierre-otto', color: 'aurora', d: orthoReturnLeft(retStart, retEnd, leftX), start: retStart, end: retEnd }
+        )
+      } else {
+        const pushX = R.otto.l + R.otto.w * 0.25
+        const pullX = R.otto.l + R.otto.w * 0.75
+        const erpPushStart = { x: pushX, y: R.erp.b }
+        const erpPushEnd = { x: pushX, y: R.otto.t }
+        const erpPullStart = { x: pullX, y: R.otto.t }
+        const erpPullEnd = { x: pullX, y: R.erp.b }
+        const ottoDataStart = { x: pushX, y: R.otto.b }
+        const ottoDataEnd = { x: pushX, y: R.data.t }
+        const cA = { x: R.data.l + R.data.w * 0.34, y: R.data.b }
+        const cB = { x: R.data.l + R.data.w * 0.34, y: R.models.t }
+        const mA = { x: R.data.l + R.data.w * 0.66, y: R.data.b }
+        const mB = { x: R.data.l + R.data.w * 0.66, y: R.models.t }
+        const ipA = { x: R.intel.cx, y: R.intel.b }
+        const ipB = { x: R.pierre.cx, y: R.pierre.t }
+
+        specs.push(
+          { id: 'erp-otto', color: 'laser', d: orthoV(erpPushStart, erpPushEnd), start: erpPushStart, end: erpPushEnd },
+          { id: 'otto-erp', color: 'aurora', d: orthoV(erpPullStart, erpPullEnd), start: erpPullStart, end: erpPullEnd },
+          { id: 'otto-data', color: 'laser', d: orthoV(ottoDataStart, ottoDataEnd), start: ottoDataStart, end: ottoDataEnd },
+          { id: 'data-carl', color: 'solar', d: orthoV(cA, cB), start: cA, end: cB },
+          { id: 'data-mario', color: 'laser', d: orthoV(mA, mB), start: mA, end: mB },
+          { id: 'intel-pierre', color: 'aurora', d: orthoV(ipA, ipB), start: ipA, end: ipB }
+        )
+      }
+
+      svg.replaceChildren()
+      rails.clear()
+
+      const defs = elSvg('defs')
+
+      // Filtre bloom gaussien doux pour l’enveloppe plasma des filaments
+      const filter = elSvg('filter', {
+        id: bloomId,
+        x: '-40%',
+        y: '-40%',
+        width: '180%',
+        height: '180%'
+      })
+      filter.appendChild(elSvg('feGaussianBlur', { stdDeviation: '4.5' }))
+      defs.appendChild(filter)
+
+      const makeGrad = (id: string, stops: Array<[string, string]>) => {
+        const lg = elSvg('linearGradient', {
+          id,
+          gradientUnits: 'userSpaceOnUse',
+          x1: '0',
+          y1: '0',
+          x2: base.width.toFixed(1),
+          y2: (base.height * 0.65).toFixed(1)
+        })
+        for (const [offset, color] of stops) {
+          lg.appendChild(elSvg('stop', { offset, 'stop-color': color }))
+        }
+        return lg
+      }
+
+      defs.appendChild(
+        makeGrad(gradIds.laser, [
+          ['0%', 'var(--laser-1)'],
+          ['55%', 'var(--laser-2)'],
+          ['100%', 'var(--laser-3)']
+        ])
+      )
+      defs.appendChild(
+        makeGrad(gradIds.solar, [
+          ['0%', 'var(--solar-1)'],
+          ['52%', 'var(--solar-2)'],
+          ['100%', 'var(--solar-3)']
+        ])
+      )
+      defs.appendChild(
+        makeGrad(gradIds.aurora, [
+          ['0%', 'var(--aurora-1)'],
+          ['50%', 'var(--aurora-2)'],
+          ['100%', 'var(--aurora-3)']
+        ])
+      )
+      svg.appendChild(defs)
+
+      for (const spec of specs) {
+        const strokeUrl = `url(#${gradIds[spec.color]})`
+        const g = elSvg('g', { 'data-rail': spec.id })
+
+        const basePath = elSvg('path', {
+          d: spec.d,
+          class: 'rail-base'
+        })
+        const trackPath = elSvg('path', {
+          d: spec.d,
+          stroke: strokeUrl,
+          class: 'rail-track'
+        })
+        const beamBloom = elSvg('path', {
+          d: spec.d,
+          stroke: strokeUrl,
+          filter: `url(#${bloomId})`,
+          class: 'beam-bloom'
+        })
+        const beamCore = elSvg('path', {
+          d: spec.d,
+          stroke: strokeUrl,
+          class: 'beam-core'
+        })
+        const beamWhite = elSvg('path', {
+          d: spec.d,
+          class: 'beam-white'
+        })
+        const beamHeadGlow = elSvg('circle', {
+          cx: spec.start.x.toFixed(1),
+          cy: spec.start.y.toFixed(1),
+          r: '6.5',
+          fill: `var(--${spec.color}-2)`,
+          filter: `url(#${bloomId})`,
+          class: 'beam-head-glow'
+        })
+        const beamHeadCore = elSvg('circle', {
+          cx: spec.start.x.toFixed(1),
+          cy: spec.start.y.toFixed(1),
+          r: '2.6',
+          class: 'beam-head-core'
+        })
+
+        const socketARing = elSvg('circle', {
+          cx: spec.start.x.toFixed(1),
+          cy: spec.start.y.toFixed(1),
+          r: '3.8',
+          class: 'rail-socket-ring'
+        })
+        const socketADot = elSvg('circle', {
+          cx: spec.start.x.toFixed(1),
+          cy: spec.start.y.toFixed(1),
+          r: '1.8',
+          class: 'rail-socket-dot'
+        })
+        const socketBRing = elSvg('circle', {
+          cx: spec.end.x.toFixed(1),
+          cy: spec.end.y.toFixed(1),
+          r: '3.8',
+          class: 'rail-socket-ring'
+        })
+        const socketBDot = elSvg('circle', {
+          cx: spec.end.x.toFixed(1),
+          cy: spec.end.y.toFixed(1),
+          r: '1.8',
+          class: 'rail-socket-dot'
+        })
+
+        g.appendChild(basePath)
+        g.appendChild(trackPath)
+        g.appendChild(beamBloom)
+        g.appendChild(beamCore)
+        g.appendChild(beamWhite)
+        g.appendChild(socketARing)
+        g.appendChild(socketADot)
+        g.appendChild(socketBRing)
+        g.appendChild(socketBDot)
+        g.appendChild(beamHeadGlow)
+        g.appendChild(beamHeadCore)
+
+        svg.appendChild(g)
+
+        const totalLen = Math.max(1, trackPath.getTotalLength())
+        rails.set(spec.id, {
+          spec,
+          trackPath,
+          beamBloom,
+          beamCore,
+          beamWhite,
+          beamHeadGlow,
+          beamHeadCore,
+          socketARing,
+          socketADot,
+          socketBRing,
+          socketBDot,
+          totalLen
+        })
+      }
+    }
+
+    /** Anime un filament lumineux directionnel (traîne plasma + tête comète incandescente). */
+    function setRail(id: string, trackOp: number, beamP = -1, reverse = false) {
+      const r = rails.get(id)
+      if (!r) return
+      const op = clamp01(trackOp)
+      const cls = `is-${r.spec.color}`
+
+      r.trackPath.style.opacity = op.toFixed(3)
+      r.socketARing.classList.toggle(cls, op > 0.35)
+      r.socketADot.classList.toggle(cls, op > 0.35)
+      r.socketBRing.classList.toggle(cls, op > 0.35)
+      r.socketBDot.classList.toggle(cls, op > 0.35)
+
+      if (beamP >= 0 && beamP <= 1 && !reducedMotion) {
+        const L = r.totalLen
+        const segLen = Math.min(L * 0.38, 92)
+        const whiteLen = segLen * 0.36
+        const gap = L + segLen * 2
+        const tPos = reverse ? 1 - beamP : beamP
+        const headDist = clamp01(tPos) * L
+        const leadDist = tPos * (L + segLen)
+        const offset = reverse ? -(headDist) : segLen - leadDist
+        const whiteOffset = reverse ? -(headDist) : whiteLen - leadDist
+        const env = Math.sin(beamP * Math.PI)
+
+        r.beamBloom.style.strokeDasharray = `${segLen.toFixed(1)} ${gap.toFixed(1)}`
+        r.beamBloom.style.strokeDashoffset = offset.toFixed(1)
+        r.beamBloom.style.opacity = (0.55 * env).toFixed(3)
+
+        r.beamCore.style.strokeDasharray = `${segLen.toFixed(1)} ${gap.toFixed(1)}`
+        r.beamCore.style.strokeDashoffset = offset.toFixed(1)
+        r.beamCore.style.opacity = (0.98 * Math.min(1, env * 1.6)).toFixed(3)
+
+        r.beamWhite.style.strokeDasharray = `${whiteLen.toFixed(1)} ${gap.toFixed(1)}`
+        r.beamWhite.style.strokeDashoffset = whiteOffset.toFixed(1)
+        r.beamWhite.style.opacity = (0.78 * Math.min(1, env * 1.8)).toFixed(3)
+
+        const pt = r.trackPath.getPointAtLength(headDist)
+        const headOp = Math.min(1, env * 2.2)
+        r.beamHeadGlow.setAttribute('cx', pt.x.toFixed(1))
+        r.beamHeadGlow.setAttribute('cy', pt.y.toFixed(1))
+        r.beamHeadGlow.style.opacity = (0.85 * headOp).toFixed(3)
+        r.beamHeadCore.setAttribute('cx', pt.x.toFixed(1))
+        r.beamHeadCore.setAttribute('cy', pt.y.toFixed(1))
+        r.beamHeadCore.style.opacity = (0.98 * headOp).toFixed(3)
+      } else {
+        r.beamBloom.style.opacity = '0'
+        r.beamCore.style.opacity = '0'
+        r.beamWhite.style.opacity = '0'
+        r.beamHeadGlow.style.opacity = '0'
+        r.beamHeadCore.style.opacity = '0'
+      }
+    }
+
+    function render() {
+      const s = stepIndex
+      const stepP = clamp01(stepElapsed / STEP_MS)
+      const pulse = (pulseClock % PULSE_MS) / PULSE_MS
+      const bounce = pulse < 0.5 ? easeInOut(pulse * 2) : easeInOut((pulse - 0.5) * 2)
+      const bounceRev = pulse >= 0.5
+
+      if (s !== lastRenderedStep) {
+        lastRenderedStep = s
+        sentenceEl!.innerHTML = STEPS[s]
+        if (!reducedMotion) {
+          sentenceEl!.classList.remove('is-entering')
+          void sentenceEl!.offsetWidth
+          sentenceEl!.classList.add('is-entering')
+        }
+      }
+
+      dotBtns.forEach((btn, i) => {
+        const cur = i === s
+        btn.classList.toggle('is-current', cur)
+        btn.setAttribute('aria-selected', String(cur))
+      })
+      dotFills.forEach((fill, i) => {
+        const p = i < s ? 1 : i === s ? (isPlaying ? stepP : 1) : 0
+        fill.style.transform = `scaleX(${p.toFixed(4)})`
+      })
+
+      const activeSet = new Set<NodeKey>()
+      if (s === 0) {
+        activeSet.add('erp')
+        activeSet.add('otto')
+        activeSet.add('core-data')
+      } else if (s === 1) {
+        activeSet.add('core-data')
+      } else if (s === 2) {
+        activeSet.add('core-data')
+        activeSet.add('core-models')
+      } else if (s === 3) {
+        activeSet.add('core-intelligence')
+        activeSet.add('pierre')
+      } else if (s === 4) {
+        activeSet.add('pierre')
+        activeSet.add('otto')
+        activeSet.add('erp')
+      } else if (s === 5) {
+        activeSet.add('otto')
+        activeSet.add('core-data')
+        activeSet.add('core-models')
+        activeSet.add('core-intelligence')
+        activeSet.add('ecosystem')
+      }
+
+      // Accent dynamique sur les communs (aurora en mode retour pull et à l’étape Communs)
+      nodes.otto.dataset.accent = s === 4 || s === 5 ? 'aurora' : 'laser'
+      nodes['core-data'].dataset.accent = s === 5 ? 'aurora' : 'laser'
+      nodes['core-models'].dataset.accent = s === 5 ? 'aurora' : 'solar'
+
+      for (const [k, el] of Object.entries(nodes) as Array<[NodeKey, HTMLElement]>) {
+        const isOn = activeSet.has(k)
+        el.classList.toggle('is-active', isOn && k !== 'pierre')
+        el.classList.toggle('is-soft', !reducedMotion && !isOn)
+      }
+      pierreWrap!.classList.toggle('is-ignited', s === 3 || s === 4 || reducedMotion)
+
+      const baseAngles = [-4, 6, -2.5, 5]
+      erpSegs.forEach((el, i) => {
+        if (reducedMotion) return
+        const jitter = s === 0 || s === 4 ? Math.sin(pulseClock * 0.011 + i * 1.8) * 2.5 : 0
+        el.style.transform = `rotate(${baseAngles[i]}deg) translate3d(${jitter.toFixed(2)}px, 0, 0)`
+      })
+
+      erpOut!.classList.toggle('is-on', s === 0 || reducedMotion)
+      erpIn!.classList.toggle('is-on', s === 4 || reducedMotion)
+
+      const ottoPushWorking = !reducedMotion && isPlaying && s === 0 && stepP < 0.72
+      const ottoPullActive = s === 4
+      const ottoPullWorking = !reducedMotion && isPlaying && ottoPullActive && stepP < 0.72
+      const ottoPushDone = !ottoPushWorking
+      nodes.otto.classList.toggle('is-push-hot', ottoPushWorking)
+      nodes.otto.classList.toggle('is-push-done', !ottoPushWorking && !ottoPullActive)
+      nodes.otto.classList.toggle('is-pull-hot', ottoPullActive)
+      ottoPush!.classList.toggle('is-hot', ottoPushWorking || s === 0)
+      ottoPush!.classList.toggle('is-done', ottoPushDone && s !== 0)
+      ottoPull!.classList.toggle('is-pull-hot', ottoPullActive || reducedMotion)
+
+      const ottoVal = ottoPushWorking ? easeOut(stepP / 0.72) : 1
+      ottoFill!.style.transform = `scaleX(${ottoVal.toFixed(4)})`
+      ottoPct!.textContent = `${Math.round(ottoVal * 100)}%`
+
+      const ottoPullVal = ottoPullWorking ? easeOut(stepP / 0.72) : 1
+      ottoPullFill!.style.transform = `scaleX(${ottoPullVal.toFixed(4)})`
+      ottoPullPct!.textContent = `${Math.round(ottoPullVal * 100)}%`
+
+      if (ottoPullActive) {
+        if (!ottoPullWorking) ottoStatus!.textContent = '.sqlite · prêt'
+        else if (stepP < 0.25) ottoStatus!.textContent = 'Lecture /sync…'
+        else if (stepP < 0.5) ottoStatus!.textContent = 'Export .sqlite…'
+        else ottoStatus!.textContent = 'Livraison SI…'
+      } else if (ottoPushDone) {
+        ottoStatus!.textContent = 'Prêt · 0 erreur'
+      } else if (stepP < 0.25) {
+        ottoStatus!.textContent = 'Nettoyage…'
+      } else if (stepP < 0.5) {
+        ottoStatus!.textContent = 'Audit local…'
+      } else {
+        ottoStatus!.textContent = 'Validation…'
+      }
+
+      benchStrip!.classList.toggle('is-pop', s === 1)
+
+      strataEls.forEach((el, i) => {
+        if (!reducedMotion && s === 1 && stepP < 0.45) {
+          const p = easeOut(clamp01((stepP - i * 0.03) / 0.22))
+          const ox = (1 - p) * (i % 2 === 0 ? -5 : 5)
+          el.style.transform = `translate3d(${ox.toFixed(2)}px, 0, 0)`
+        } else {
+          el.style.transform = ''
+        }
+      })
+
+      // CARL, MARIO et PÉPIN réunis ensemble à l’étape 3 (s === 2)
+      const ecoModelPhase = Math.floor(pulse * 3) % 3
+      subCarl!.classList.toggle('is-hot-solar', s === 2 || (s === 5 && ecoModelPhase === 0))
+      subMario!.classList.toggle('is-hot-laser', s === 2 || (s === 5 && ecoModelPhase === 1))
+      subPepin!.classList.toggle('is-hot-aurora', s === 2 || (s === 5 && ecoModelPhase === 2))
+
+      carlPips.forEach((pip, i) =>
+        pip.classList.toggle('is-on', reducedMotion || s !== 2 || stepP >= i * 0.05 || !isPlaying)
+      )
+      marioPips.forEach((pip, i) =>
+        pip.classList.toggle('is-on', reducedMotion || s !== 2 || stepP >= i * 0.06 || !isPlaying)
+      )
+      pepinPips.forEach((pip, i) =>
+        pip.classList.toggle('is-on', reducedMotion || s !== 2 || stepP >= i * 0.07 || !isPlaying)
+      )
+
+      rowBaux!.classList.toggle('is-pepin', s === 2 || reducedMotion)
+      tagBaux!.textContent = s === 2 ? 'vérifié par PÉPIN' : 'socle'
+
+      rowReclamations!.classList.toggle('is-carl', s >= 2 || reducedMotion)
+      tagReclamations!.textContent = s === 2 && bounceRev ? 'CARL · 50 ms' : 'trié par CARL'
+
+      rowTravaux!.classList.toggle('is-mario', s >= 2 || reducedMotion)
+      tagTravaux!.textContent = s === 2 && bounceRev ? 'MARIO · 30 ms' : 'trié par MARIO'
+
+      intelBlades.forEach((b) => {
+        b.classList.toggle('is-on', reducedMotion || s === 3 || s === 5)
+      })
+
+      frontierBox!.classList.toggle('is-on', reducedMotion || s === 3 || s === 4)
+      frontierSkills.forEach((sk, i) => {
+        sk.classList.toggle(
+          'is-on',
+          reducedMotion || (s === 3 && (stepP >= i * 0.1 || !isPlaying)) || s === 4
+        )
+      })
+
+      pmChips.forEach((c) => {
+        c.classList.toggle('is-on', reducedMotion || s === 3 || s === 4)
+      })
+      sovCells.forEach((c) => {
+        c.classList.toggle('is-on', reducedMotion || s === 3 || s === 4)
+      })
+
+      ecoSrcs.forEach((src, i) => {
+        src.classList.toggle(
+          'is-on',
+          reducedMotion || (s === 5 && (stepP >= i * 0.08 || !isPlaying))
+        )
+      })
+      ecoChips.forEach((c) => {
+        c.classList.toggle('is-on', reducedMotion || s === 5)
+      })
+
+      livePill!.classList.toggle('is-live', s === 2 || s === 3 || s === 5 || reducedMotion)
+
+      // Chorégraphie directionnelle des flux (contraste fort actif 0.98 vs repos 0.14)
+      const idle = 0.14
+      const flow = easeInOut(pulse)
+      const pushSeg1 = pulse < 0.52 ? easeInOut(pulse / 0.52) : -1
+      const pushSeg2 = pulse >= 0.36 ? easeInOut((pulse - 0.36) / 0.64) : -1
+      const pullSeg1 = pulse < 0.68 ? easeInOut(pulse / 0.68) : -1
+      const pullSeg2 = pulse >= 0.54 ? easeInOut((pulse - 0.54) / 0.46) : -1
+      const pierreWave1 = pulse < 0.58 ? easeInOut(pulse / 0.58) : -1
+      const pierreWave2 = pulse >= 0.24 ? easeInOut((pulse - 0.24) / 0.76) : -1
+
+      setRail('erp-otto', s === 0 ? 0.98 : idle, s === 0 ? pushSeg1 : -1)
+      setRail('otto-data', s === 0 ? 0.98 : s === 5 ? 0.78 : idle, s === 0 ? pushSeg2 : s === 5 ? flow : -1)
+      setRail(
+        'data-carl',
+        s === 2 ? 0.98 : s === 3 ? 0.68 : s === 5 ? 0.78 : idle,
+        s === 2 ? bounce : s === 3 ? pierreWave1 : s === 5 ? flow : -1,
+        s === 2 && bounceRev
+      )
+      setRail(
+        'data-mario',
+        s === 2 ? 0.98 : s === 3 ? 0.68 : s === 5 ? 0.78 : idle,
+        s === 2 ? bounce : s === 3 ? pierreWave1 : s === 5 ? flow : -1,
+        s === 2 && bounceRev
+      )
+      setRail('live-pierre', s === 3 ? 0.98 : idle, s === 3 ? pierreWave2 : -1)
+      setRail('models-pierre', s === 3 ? 0.98 : idle, s === 3 ? pierreWave2 : -1)
+      setRail(
+        'pepin-pierre',
+        s === 2 || s === 3 ? 0.98 : idle,
+        s === 2 ? bounce : s === 3 ? pierreWave2 : -1,
+        s === 2 && !bounceRev
+      )
+      setRail('intel-pierre', s === 3 ? 0.98 : idle, s === 3 ? pierreWave2 : -1)
+      setRail('pierre-otto', s === 4 ? 0.98 : idle, s === 4 ? pullSeg1 : -1)
+      setRail('otto-erp', s === 4 ? 0.98 : idle, s === 4 ? pullSeg2 : -1)
+    }
+
+    function tick(ts: number) {
+      if (disposed) return
+      if (!reducedMotion && inView && !document.hidden) {
+        if (lastTs !== null) {
+          const dt = Math.min(48, ts - lastTs)
+          pulseClock += dt
+          if (isPlaying) {
+            stepElapsed += dt
+            if (stepElapsed >= STEP_MS) {
+              stepElapsed = 0
+              stepIndex = (stepIndex + 1) % STEPS.length
+            }
+          }
+        }
+        lastTs = ts
+        render()
+      } else {
+        lastTs = null
+      }
+      tickRaf = requestAnimationFrame(tick)
+    }
+
+    function scheduleRebuild() {
+      if (disposed) return
+      cancelAnimationFrame(resizeRaf)
+      resizeRaf = requestAnimationFrame(() => {
+        if (disposed) return
+        buildRails()
+        render()
+      })
+    }
+
+    const onPrev = () => goToStep(stepIndex - 1, true)
+    const onNext = () => goToStep(stepIndex + 1, true)
+    const onPlay = () => {
+      isPlaying = !isPlaying
+      if (isPlaying && stepElapsed >= STEP_MS) stepElapsed = 0
+      syncPlayButton()
+      render()
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        onPrev()
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        onNext()
+      }
+    }
+
+    prevBtn.addEventListener('click', onPrev)
+    nextBtn.addEventListener('click', onNext)
+    playBtn.addEventListener('click', onPlay)
+    dockEl.addEventListener('keydown', onKeyDown)
+
+    const cleanupHandlers: Array<() => void> = []
+    dotBtns.forEach((btn, i) => {
+      const fn = () => goToStep(i, true)
+      btn.addEventListener('click', fn)
+      cleanupHandlers.push(() => btn.removeEventListener('click', fn))
+    })
+
+    jumpEls.forEach((el) => {
+      const target = Number(el.dataset.jumpStep)
+      if (!Number.isFinite(target)) return
+      const fn = (ev: MouseEvent) => {
+        ev.stopPropagation()
+        goToStep(target, true)
+      }
+      el.addEventListener('click', fn)
+      cleanupHandlers.push(() => el.removeEventListener('click', fn))
+    })
+
+    const resizeObserver = new ResizeObserver(scheduleRebuild)
+    resizeObserver.observe(stage)
+
+    const intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0]
+        if (!entry) return
+        inView = entry.isIntersecting
+        if (!inView) lastTs = null
+      },
+      { threshold: 0.01 }
+    )
+    intersectionObserver.observe(stage)
+
+    const onVisibilityChange = () => {
+      if (document.hidden) lastTs = null
+    }
+
+    window.addEventListener('resize', scheduleRebuild)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+
+    syncPlayButton()
+    buildRails()
+    render()
+    if (document.fonts?.ready) {
+      void document.fonts.ready.then(scheduleRebuild)
+    }
+    if (!reducedMotion) {
+      tickRaf = requestAnimationFrame(tick)
+    }
+
+    return () => {
+      disposed = true
+      cancelAnimationFrame(tickRaf)
+      cancelAnimationFrame(resizeRaf)
+      prevBtn.removeEventListener('click', onPrev)
+      nextBtn.removeEventListener('click', onNext)
+      playBtn.removeEventListener('click', onPlay)
+      dockEl.removeEventListener('keydown', onKeyDown)
+      cleanupHandlers.forEach((off) => off())
+      resizeObserver.disconnect()
+      intersectionObserver.disconnect()
+      window.removeEventListener('resize', scheduleRebuild)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }
+
+  mount('[data-pierre-hero]', initHero)
+</script>

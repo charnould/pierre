@@ -1,0 +1,72 @@
+---
+/**
+ * Embed — responsive iframe wrapper (YouTube, Loom, Figma, etc.).
+ *
+ *   <Embed src="https://youtube.com/embed/…" title="Demo" />
+ *   <Embed src="…" title="Wide" ratio="21/9" />
+ *
+ * Defaults to 16:9; override via `ratio`.
+ */
+import { cn } from "@/lib/cn";
+import { withBase } from "@cloudflare/nimbus-docs/runtime";
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends Omit<HTMLAttributes<"iframe">, "title"> {
+  src: string;
+  title: string;
+  /** CSS aspect-ratio value. Default "16/9". */
+  ratio?: string;
+  /** Allow attribute for the iframe. */
+  allow?: string;
+  /** allowfullscreen attribute. Default true. */
+  allowfullscreen?: boolean;
+}
+
+const {
+  src,
+  title,
+  ratio = "16/9",
+  allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
+  allowfullscreen = true,
+  loading = "lazy",
+  class: className,
+  ...attrs
+} = Astro.props;
+
+const resolvedSrc = withBase(src, import.meta.env.BASE_URL);
+
+// `title` is typed as required, but MDX doesn't enforce prop types — a missing
+// title would ship a nameless iframe (WCAG 4.1.2). Fall back to an honest
+// host-derived name and warn the author in dev.
+let resolvedTitle = title;
+if (!resolvedTitle) {
+  let host = "";
+  try {
+    host = new URL(src).hostname.replace(/^www\./, "");
+  } catch {}
+  resolvedTitle = host ? `Embedded content from ${host}` : "Embedded content";
+  if (import.meta.env.DEV) {
+    console.warn(
+      `[nimbus] <Embed src="${src}"> has no title; using a fallback accessible ` +
+        "name. Set `title` to describe the embed.",
+    );
+  }
+}
+---
+
+<div
+  data-slot="embed"
+  class={cn("embed my-4 overflow-hidden rounded-lg border border-border bg-muted", className)}
+  style={`aspect-ratio: ${ratio};`}
+>
+  <iframe
+    src={resolvedSrc}
+    title={resolvedTitle}
+    loading={loading}
+    allow={allow}
+    allowfullscreen={allowfullscreen}
+    referrerpolicy="strict-origin-when-cross-origin"
+    class="block h-full w-full border-0"
+    {...attrs}
+  />
+</div>

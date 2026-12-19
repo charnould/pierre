@@ -33,9 +33,9 @@ CARL est un classifieur ModernBERT. On écrit « modèle d’IA ». Le cercle af
 
 ## Sources
 
-- [`docs/src/03-core-models-hlm/CARL.md`](../../../docs/src/03-core-models-hlm/CARL.md) : fonction, taxonomie, architecture, 50 millisecondes, 270 motifs, version `carl-1.0.1` et données d’entraînement ;
-- [`docs/src/03-core-models-hlm/index.md`](../../../docs/src/03-core-models-hlm/index.md) : poids ouverts, auto-hébergement, spécialisation, frugalité, souveraineté et fonctionnement sans GPU ;
-- [`docs/src/index.md`](../../../docs/src/index.md) : relation entre CARL, Core Models HLM et PIERRE ;
+- [`docs/src/content/core-models-hlm/carl.mdx`](../../../docs/src/content/core-models-hlm/carl.mdx) : fonction, taxonomie, architecture, 50 millisecondes, 270 motifs, version `carl-1.0.1` et données d’entraînement ;
+- [`docs/src/content/core-models-hlm/index.mdx`](../../../docs/src/content/core-models-hlm/index.mdx) : poids ouverts, auto-hébergement, spécialisation, frugalité, souveraineté et fonctionnement sans GPU ;
+- [`docs/src/content/docs/index.mdx`](../../../docs/src/content/docs/index.mdx) : relation entre CARL, Core Models HLM et PIERRE ;
 - [`LICENSE.md`](../../../LICENSE.md) : droits d’usage.
 
 ## Fichiers
@@ -43,5 +43,5 @@ CARL est un classifieur ModernBERT. On écrit « modèle d’IA ». Le cercle af
 `poster.html`, `poster.css`, `poster.png`.
 
 ```bash
-bun run --cwd marketing render carl-launch
+bun run --cwd marketing render 001-carl-launch
 ```

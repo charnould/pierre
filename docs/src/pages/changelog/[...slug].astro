@@ -1,0 +1,72 @@
+---
+import type { GetStaticPaths } from "astro";
+import DocsLayout from "@/layouts/DocsLayout.astro";
+import { getCollectionStaticPaths, getCollectionPage } from "@cloudflare/nimbus-docs/runtime";
+import { components } from "@/components";
+import { CHANGELOG_TITLE, dateLabel, getReleaseIndex, releaseHref, releaseLabel, releaseNeighbours, type Release } from "@/components/changelog/changelog";
+import { Pagination } from "@/components/ui/pagination";
+
+export const getStaticPaths: GetStaticPaths = async (options) =>
+  (await getCollectionStaticPaths("changelog")(options)).filter(
+    (path) => path.params.slug,
+  );
+
+const page = await getCollectionPage(Astro, "changelog");
+if (page instanceof Response) return page;
+const { entry, Content, headings, markdownUrl, ogImageUrl } = page;
+const { title, description, date, version, tags } = entry.data;
+const socialImage = entry.data.socialImage ?? ogImageUrl;
+const { newer, older } = releaseNeighbours(await getReleaseIndex(), entry.id);
+const link = (release: Release | undefined) =>
+  release && {
+    label: release.data.version ? `${release.data.version}: ${release.data.title}` : release.data.title,
+    href: releaseHref(release),
+  };
+const prevNext = { prev: link(newer), next: link(older) };
+---
+
+<DocsLayout
+  title={title}
+  description={description}
+  sidebar={false}
+  headings={headings.filter((heading) => heading.depth === 2)}
+  prevNext={prevNext}
+  breadcrumbs={[{ label: CHANGELOG_TITLE, href: "/changelog/" }, { label: releaseLabel(entry) }]}
+  markdownUrl={markdownUrl}
+  socialImage={socialImage}
+  noindex={entry.data.noindex}
+  head={entry.data.head}
+  collection={entry.collection}
+  entryId={entry.id}
+>
+  <p class="meta">
+    {version && <span class="version">{version}</span>}
+    <time datetime={date.toISOString().slice(0, 10)}>{dateLabel(date, "long")}</time>
+    {tags.length > 0 && <span>{tags.join(", ")}</span>}
+  </p>
+  <Content components={components} />
+  <Pagination slot="pagination" prevNext={prevNext} prevLabel="Plus récent" nextLabel="Plus ancien" />
+</DocsLayout>
+
+<style>
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.625rem;
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--nb-muted-foreground);
+  }
+
+  .meta > * + *::before {
+    content: "·";
+    margin-inline-end: 0.625rem;
+    color: var(--nb-border-strong);
+  }
+
+  .version {
+    font-family: var(--nb-font-mono);
+    font-weight: 500;
+    color: var(--nb-foreground);
+  }
+</style>

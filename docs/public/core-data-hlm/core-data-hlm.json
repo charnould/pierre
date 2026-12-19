@@ -1,0 +1,1122 @@
+{
+  "spec_version": "1.0",
+  "release": "1.0.0-beta.7",
+  "license": "Apache-2.0",
+  "wire_format": {
+    "delimiter": ",",
+    "encoding": "utf-8",
+    "bom": false,
+    "line_ending": "LF",
+    "null_value": "",
+    "extra_column_pattern": "^extra_[a-z][a-z0-9_]*$",
+    "forbidden_extra_aliases": {
+      "extra_est_pmr": "accessibilite"
+    },
+    "sentinels": ["null", "n/a", "#n/a", "na", "-", "aucun"]
+  },
+  "enums": {
+    "nature_du_lot": {
+      "extensible": true,
+      "values": [
+        "logement",
+        "logement_fonction",
+        "logement_foyer",
+        "garage",
+        "parking",
+        "box",
+        "cave",
+        "commerce",
+        "autre"
+      ]
+    },
+    "statut_patrimonial": {
+      "extensible": false,
+      "values": [
+        "en_exploitation",
+        "a_vendre",
+        "a_demolir",
+        "a_livrer",
+        "en_rehabilitation",
+        "hors_exploitation",
+        "sorti_du_patrimoine"
+      ]
+    },
+    "classe_dpe": {
+      "extensible": false,
+      "values": ["a", "b", "c", "d", "e", "f", "g"]
+    },
+    "decision_caleol": {
+      "extensible": false,
+      "values": [
+        "attribue",
+        "attribue_sous_reserve",
+        "ajourne",
+        "non_attribue",
+        "rejete_irrecevable"
+      ]
+    },
+    "contexte_intervention": {
+      "extensible": true,
+      "values": [
+        "relocation",
+        "entretien_courant",
+        "gros_entretien",
+        "rehabilitation",
+        "sinistre",
+        "diagnostic",
+        "autre"
+      ]
+    }
+  },
+  "recommended_ecriture_signs": {
+    "loyer_principal": 1,
+    "loyer_annexe": 1,
+    "indemnite_occupation": 1,
+    "provisions_charges": 1,
+    "sls": 1,
+    "appel_depot_garantie": 1,
+    "assurance_pour_compte": 1,
+    "frais": 1,
+    "reparations_locatives": 1,
+    "materiel_recuperable": 1,
+    "remboursement_locataire": 1,
+    "rejet_paiement": 1,
+    "rls": -1,
+    "caf_apl": -1,
+    "restitution_depot_garantie": -1,
+    "encaissement_locataire": -1,
+    "effacement_dette": -1
+  },
+  "manifest": {
+    "filename": "core.meta.json",
+    "required": true,
+    "format": "json",
+    "encoding": "utf-8",
+    "bom": false,
+    "fields": {
+      "version_standard": {
+        "type": "TEXT",
+        "format": "version_standard",
+        "description": "Version du standard au format strict MAJOR.MINOR."
+      },
+      "fuseau_horaire_iana": {
+        "type": "TEXT",
+        "format": "iana_tz",
+        "description": "Identifiant IANA du fuseau local de tous les DATETIME de l’export."
+      },
+      "extractions": {
+        "type": "OBJECT",
+        "value_type": "DATETIME",
+        "description": "Horodatage ISO local d’extraction (YYYY-MM-DDTHH:MM:SS ; repli YYYY-MM-DD) pour chaque fichier core.*.csv livré."
+      }
+    }
+  },
+  "tables": [
+    {
+      "name": "patrimoine",
+      "filename": "core.patrimoine.csv",
+      "required": true,
+      "primary_key": "id_lot",
+      "entity": "1 lot physique du patrimoine",
+      "columns": [
+        {
+          "name": "id_lot",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "description": "Identifiant unique et stable du lot physique."
+        },
+        {
+          "name": "id_bail_occupant",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "foreign_key": { "table": "baux", "column": "id_bail", "severity": "ERROR" },
+          "description": "Bail physiquement en place (null = vacant ; null obligatoire si statut_patrimonial = sorti_du_patrimoine)."
+        },
+        {
+          "name": "statut_patrimonial",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "enum": "statut_patrimonial",
+          "description": "Statut d’exploitation patrimoniale du lot (énumération close en v1.x)."
+        },
+        {
+          "name": "nature_du_lot",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "enum": "nature_du_lot",
+          "description": "Type physique du lot (énumération extensible en v1.x)."
+        },
+        {
+          "name": "numero_etage",
+          "type": "INTEGER",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Niveau signé (0 = RDC, -1 = 1er sous-sol, 1 = 1er étage… ; null si non applicable)."
+        },
+        {
+          "name": "entree",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "description": "Libellé de la cage d’escalier ou du hall, local au bâtiment (ex. A, B, Hall Nord ; requiert batiment)."
+        },
+        {
+          "name": "batiment",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "description": "Nom lisible unique du bâtiment ou de l’immeuble sur le parc (1 batiment → 1 residence ; null si hors bâtiment)."
+        },
+        {
+          "name": "residence",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "description": "Nom lisible unique de la résidence ou de l’ensemble immobilier (null si immeuble isolé ou pavillon diffus)."
+        },
+        {
+          "name": "adresse_voie",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "pii": true,
+          "description": "Voie et numéro postal, hors commune et code postal."
+        },
+        {
+          "name": "code_commune_insee",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "format": "code_commune_insee",
+          "foreign_key": {
+            "table": "communes",
+            "column": "code_commune_insee",
+            "severity": "ERROR"
+          },
+          "description": "Code officiel géographique INSEE actif sur 5 caractères (PLM : arrondissement ou commune mère, référencé dans core.communes.csv)."
+        },
+        {
+          "name": "gestion_hierarchie",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "format": "hierarchy",
+          "description": "Chemin hiérarchique d’organisation gestionnaire du lot séparé par > (du plus large au plus fin, niveaux réellement structurants uniquement ; null si aucun découpage)."
+        },
+        {
+          "name": "nombre_de_pieces",
+          "type": "INTEGER",
+          "required": false,
+          "cleanliness": "structured",
+          "min": 1,
+          "description": "Nombre de pièces principales (>= 1, RPLS NBPIECE)."
+        },
+        {
+          "name": "surface_en_m2",
+          "type": "REAL",
+          "required": false,
+          "cleanliness": "structured",
+          "exclusive_min": 0,
+          "description": "Surface habitable (SHAB, > 0) sur les logements ; surface utile sinon."
+        },
+        {
+          "name": "annee_construction",
+          "type": "INTEGER",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Année de construction ou d’achèvement (RPLS CONSTRUCT)."
+        },
+        {
+          "name": "classe_dpe",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "enum": "classe_dpe",
+          "description": "Classe énergétique DPE en vigueur (a à g)."
+        },
+        {
+          "name": "dpe_realise_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date du DPE en vigueur (RPLS DPE_DATE)."
+        },
+        {
+          "name": "est_en_qpv",
+          "type": "BOOL",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Lot situé en Quartier Prioritaire de la Politique de la Ville."
+        },
+        {
+          "name": "est_avec_ascenseur",
+          "type": "BOOL",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Présence d’un ascenseur dans le bâtiment, recopiée sur chaque lot."
+        },
+        {
+          "name": "accessibilite",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "open_reference": true,
+          "description": "Libellé canonique du niveau d’accessibilité du lot (référentiel ouvert bailleur : non_accessible, accessible, adaptable, adapte)."
+        },
+        {
+          "name": "mode_financement",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "open_reference": true,
+          "description": "Libellé canonique du mode de financement (référentiel ouvert bailleur)."
+        },
+        {
+          "name": "id_rpls",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Identifiant RPLS du logement (null hors RPLS : annexes, commerces, parc libre…)."
+        },
+        {
+          "name": "loyer_mensuel_hors_charges_en_euros",
+          "type": "REAL",
+          "required": false,
+          "cleanliness": "structured",
+          "format": "euros",
+          "min": 0,
+          "description": "Loyer mensuel hors charges propre à ce lot (>= 0, hors annexes et SLS/RLS) : en vigueur si occupé, cible si vacant."
+        },
+        {
+          "name": "charges_mensuelles_en_euros",
+          "type": "REAL",
+          "required": false,
+          "cleanliness": "structured",
+          "format": "euros",
+          "min": 0,
+          "description": "Provisions mensuelles de charges récupérables du lot (>= 0), y compris si vacant."
+        }
+      ]
+    },
+    {
+      "name": "baux",
+      "filename": "core.baux.csv",
+      "required": true,
+      "primary_key": "id_bail",
+      "entity": "1 bail / contrat locatif",
+      "columns": [
+        {
+          "name": "id_bail",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "description": "Identifiant unique et stable du contrat locatif."
+        },
+        {
+          "name": "id_client",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "description": "Clé de corrélation du titulaire principal (1 id_client → N id_bail)."
+        },
+        {
+          "name": "id_lot_principal",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "foreign_key": { "table": "patrimoine", "column": "id_lot", "severity": "WARNING" },
+          "description": "Lot principal du bail (logement en priorité)."
+        },
+        {
+          "name": "ids_lots_annexes",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "list_kind": "structured",
+          "foreign_key": { "table": "patrimoine", "column": "id_lot", "severity": "WARNING" },
+          "description": "Liste multi-lignes (\\n) des id_lot secondaires rattachés au bail (id_lot_principal interdit)."
+        },
+        {
+          "name": "id_candidature",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "unique": true,
+          "foreign_key": {
+            "table": "candidatures",
+            "column": "id_candidature",
+            "severity": "WARNING"
+          },
+          "description": "Clé unique (hors null) vers core.candidatures.csv sur le même lot principal."
+        },
+        {
+          "name": "type_titulaire",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "short_label",
+          "open_reference": true,
+          "description": "Nature juridique du titulaire principal (référentiel ouvert bailleur ; ex. personne_physique, personne_morale)."
+        },
+        {
+          "name": "noms_titulaires",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "list_kind": "structured",
+          "pii": true,
+          "description": "Liste multi-lignes (\\n) des titulaires du bail (ligne 1 = titulaire principal, suivantes = cotitulaires)."
+        },
+        {
+          "name": "emails_titulaires",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "list_kind": "structured",
+          "format": "email",
+          "pii": true,
+          "description": "Liste multi-lignes (\\n) des courriels des titulaires en minuscules."
+        },
+        {
+          "name": "telephones_titulaires",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "list_kind": "structured",
+          "format": "e164",
+          "pii": true,
+          "description": "Liste multi-lignes (\\n) des téléphones des titulaires au format E.164 strict."
+        },
+        {
+          "name": "signature_bail_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date de signature du contrat."
+        },
+        {
+          "name": "etat_des_lieux_entree_prevu_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "scheduled",
+          "description": "Date prévue de l’état des lieux d’entrée."
+        },
+        {
+          "name": "etat_des_lieux_entree_realise_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date réalisée de l’état des lieux d’entrée."
+        },
+        {
+          "name": "debut_bail_le",
+          "type": "DATE",
+          "required": true,
+          "cleanliness": "structured",
+          "date_class": "scheduled",
+          "description": "Prise d’effet du bail / début de quittancement (peut être future)."
+        },
+        {
+          "name": "echeance_assurance_habitation_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "scheduled",
+          "description": "Fin de validité de l’attestation d’assurance habitation (MRH) en vigueur."
+        },
+        {
+          "name": "conge_recu_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date de réception du congé ou notification de résiliation."
+        },
+        {
+          "name": "pre_etat_des_lieux_sortie_prevu_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "scheduled",
+          "description": "Date prévue de la visite-conseil / pré-état des lieux de sortie."
+        },
+        {
+          "name": "pre_etat_des_lieux_sortie_realise_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date réalisée de la visite-conseil / pré-état des lieux de sortie."
+        },
+        {
+          "name": "etat_des_lieux_sortie_prevu_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "scheduled",
+          "description": "Date prévue de l’état des lieux de sortie."
+        },
+        {
+          "name": "etat_des_lieux_sortie_realise_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date réalisée de l’état des lieux de sortie."
+        },
+        {
+          "name": "fin_juridique_bail_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "scheduled",
+          "description": "Date juridique / contractuelle ferme de fin de bail ou résiliation (jamais une reconduction tacite)."
+        },
+        {
+          "name": "liberation_physique_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Libération physique / remise des clés effective (null tant que dans les lieux ou bail futur)."
+        },
+        {
+          "name": "motif_fin_bail",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "open_reference": true,
+          "description": "Libellé canonique du motif de fin de bail (référentiel ouvert bailleur)."
+        }
+      ]
+    },
+    {
+      "name": "communes",
+      "filename": "core.communes.csv",
+      "required": true,
+      "primary_key": "code_commune_insee",
+      "entity": "1 commune INSEE présente dans le parc",
+      "columns": [
+        {
+          "name": "code_commune_insee",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "format": "code_commune_insee",
+          "description": "Code officiel géographique INSEE actif (5 caractères ; 45 arrondissements et 3 communes mères PLM inclus)."
+        },
+        {
+          "name": "nom_commune",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "short_label",
+          "description": "Libellé officiel COG INSEE de la commune."
+        },
+        {
+          "name": "nom_epci",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "description": "Raison sociale de l’EPCI à fiscalité propre (null pour les îles mono-communales et les COM)."
+        },
+        {
+          "name": "code_departement",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "description": "Code du département ou de la collectivité d’outre-mer (01..95, 2A, 2B, 971..976, COM)."
+        },
+        {
+          "name": "nom_departement",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "short_label",
+          "description": "Libellé officiel du département ou de la collectivité."
+        },
+        {
+          "name": "nom_region",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "short_label",
+          "description": "Libellé officiel de la région."
+        },
+        {
+          "name": "zonage_abc",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Zonage ABC du logement (A bis, A, B1, B2, C ; null hors périmètre métropole/DROM)."
+        },
+        {
+          "name": "zonage_123",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Zonage 1/2/3 HLM des plafonds de loyers et ressources (1 bis, 1, 2, 3 ; null si absent)."
+        },
+        {
+          "name": "est_zone_tendue",
+          "type": "BOOL",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Commune classée en zone tendue (zonage TLV ; null hors périmètre métropole/DROM)."
+        },
+        {
+          "name": "est_frr_zrr",
+          "type": "BOOL",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Commune classée France Ruralités Revitalisation / ex-ZRR (null hors périmètre métropole/DROM)."
+        }
+      ]
+    },
+    {
+      "name": "ecritures_locataires",
+      "filename": "core.ecritures_locataires.csv",
+      "required": false,
+      "primary_key": "id_ecriture",
+      "entity": "1 écriture du compte courant locataire",
+      "columns": [
+        {
+          "name": "id_ecriture",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "description": "Identifiant unique et stable de l’écriture dans le SI."
+        },
+        {
+          "name": "id_bail",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "foreign_key": { "table": "baux", "column": "id_bail", "severity": "ERROR" },
+          "description": "Bail facturé (actif, futur ou parti)."
+        },
+        {
+          "name": "compte_comptable",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Numéro ou racine de compte comptable de l’écriture selon le plan de l’organisme (PCG / M31 : ex. 411, 4111, 4116, 416, 4191… ; valeurs ouvertes)."
+        },
+        {
+          "name": "exigible_le",
+          "type": "DATE",
+          "required": true,
+          "cleanliness": "structured",
+          "date_class": "scheduled",
+          "description": "Date d’exigibilité (débits) ou de valeur / comptabilisation (crédits)."
+        },
+        {
+          "name": "mois_concerne",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "format": "mois_concerne",
+          "description": "Mois locatif YYYY-MM (null si mouvement non imputé à un mois précis)."
+        },
+        {
+          "name": "categorie_ecriture",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "open_reference": true,
+          "description": "Catégorie du mouvement comptable locataire (référentiel ouvert bailleur ; solde_initial seul jeton normatif réservé ; null autorisé)."
+        },
+        {
+          "name": "libelle_ecriture",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "description": "Libellé brut de l’écriture dans l’ERP."
+        },
+        {
+          "name": "variation_dette_ttc_en_euros",
+          "type": "REAL",
+          "required": true,
+          "cleanliness": "structured",
+          "format": "euros",
+          "description": "Variation signée TTC de la dette locataire en euros (> 0 augmente la dette, < 0 la diminue ; 2 décimales max)."
+        },
+        {
+          "name": "id_bon_travaux",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "foreign_key": {
+            "table": "bons_travaux",
+            "column": "id_bon_travaux",
+            "severity": "WARNING"
+          },
+          "description": "Bon de travaux lié (réparation locative récupérable, décret 87-712)."
+        }
+      ]
+    },
+    {
+      "name": "reclamations",
+      "filename": "core.reclamations.csv",
+      "required": false,
+      "primary_key": "id_reclamation",
+      "entity": "1 affaire relation-client",
+      "columns": [
+        {
+          "name": "id_reclamation",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "description": "Identifiant unique et stable de l’affaire dans le SI."
+        },
+        {
+          "name": "date_heure_creation",
+          "type": "DATETIME",
+          "required": true,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Instant ISO local de création (YYYY-MM-DDTHH:MM:SS ; repli YYYY-MM-DD)."
+        },
+        {
+          "name": "date_heure_cloture",
+          "type": "DATETIME",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Instant ISO local de clôture (null = affaire ouverte)."
+        },
+        {
+          "name": "canal_entree",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "open_reference": true,
+          "description": "Canal d’entrée de l’affaire (référentiel ouvert bailleur)."
+        },
+        {
+          "name": "service_en_charge_hierarchie",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "format": "hierarchy",
+          "description": "Chemin hiérarchique du service en charge séparé par >."
+        },
+        {
+          "name": "message_initial",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "free_text",
+          "description": "Message initial intégral de l’affaire."
+        },
+        {
+          "name": "id_client_declarant",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Clé de corrélation de la personne déclarante en priorité."
+        },
+        {
+          "name": "id_bail",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "foreign_key": { "table": "baux", "column": "id_bail", "severity": "WARNING" },
+          "description": "Bail du déclarant en priorité (ou bail concerné)."
+        },
+        {
+          "name": "id_lot",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "foreign_key": { "table": "patrimoine", "column": "id_lot", "severity": "WARNING" },
+          "description": "Lieu de l’incident (null si parties communes ou hors lot)."
+        },
+        {
+          "name": "numero_etage",
+          "type": "INTEGER",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Niveau concerné (0 = RDC, -1 = sous-sol, 1 = 1er étage…)."
+        },
+        {
+          "name": "entree",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "description": "Cage d’escalier ou hall local au bâtiment (requiert batiment)."
+        },
+        {
+          "name": "batiment",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "foreign_key": { "table": "patrimoine", "column": "batiment", "severity": "WARNING" },
+          "description": "Bâtiment ou immeuble (parties communes si id_lot est null)."
+        },
+        {
+          "name": "residence",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "foreign_key": { "table": "patrimoine", "column": "residence", "severity": "WARNING" },
+          "description": "Résidence ou ensemble immobilier (parties communes si id_lot est null)."
+        }
+      ]
+    },
+    {
+      "name": "candidatures",
+      "filename": "core.candidatures.csv",
+      "required": false,
+      "primary_key": "id_candidature",
+      "entity": "1 candidat nominatif proposé sur un lot",
+      "columns": [
+        {
+          "name": "id_candidature",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "description": "Identifiant unique et stable de la proposition sur ce lot."
+        },
+        {
+          "name": "id_lot",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "foreign_key": { "table": "patrimoine", "column": "id_lot", "severity": "WARNING" },
+          "description": "Lot proposé au candidat."
+        },
+        {
+          "name": "id_client_existant",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Clé de corrélation d’un tiers déjà connu dans le SI (mutation interne ou ancien locataire ; null si externe)."
+        },
+        {
+          "name": "numero_demande_sne",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "pii": true,
+          "description": "Numéro unique SNE (NUD/NUR, zéros en tête préservés)."
+        },
+        {
+          "name": "noms_candidats",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "list_kind": "structured",
+          "pii": true,
+          "description": "Liste multi-lignes (\\n) des candidats du dossier (ligne 1 = demandeur principal, suivantes = co-demandeurs)."
+        },
+        {
+          "name": "emails_candidats",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "list_kind": "structured",
+          "format": "email",
+          "pii": true,
+          "description": "Liste multi-lignes (\\n) des courriels des candidats en minuscules."
+        },
+        {
+          "name": "telephones_candidats",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "list_kind": "structured",
+          "format": "e164",
+          "pii": true,
+          "description": "Liste multi-lignes (\\n) des téléphones des candidats au format E.164 strict."
+        },
+        {
+          "name": "contingent_reservataire",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "open_reference": true,
+          "description": "Libellé canonique du réservataire ou de l’enveloppe en gestion en flux (référentiel ouvert bailleur)."
+        },
+        {
+          "name": "proposition_emise_le",
+          "type": "DATE",
+          "required": true,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date de création ou d’envoi de la proposition au candidat."
+        },
+        {
+          "name": "proposition_expire_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "scheduled",
+          "description": "Date limite de validité de la proposition (>= proposition_emise_le)."
+        },
+        {
+          "name": "visite_logement_prevue_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "scheduled",
+          "description": "Date prévue de visite du logement."
+        },
+        {
+          "name": "visite_logement_realisee_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date réalisée de visite du logement."
+        },
+        {
+          "name": "acceptation_candidat_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date d’acceptation du logement par le candidat."
+        },
+        {
+          "name": "refus_candidat_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date de refus ou de désistement du candidat."
+        },
+        {
+          "name": "motifs_refus_candidat",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "free_text",
+          "list_kind": "text",
+          "description": "Texte brut multi-lignes (\\n) des motifs de refus ou désistement du candidat."
+        },
+        {
+          "name": "inscription_caleol_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date d’inscription du dossier à l’ordre du jour CALEOL."
+        },
+        {
+          "name": "seance_caleol_prevue_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "scheduled",
+          "description": "Date prévue de la séance CALEOL."
+        },
+        {
+          "name": "seance_caleol_tenue_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date tenue de la séance CALEOL."
+        },
+        {
+          "name": "decision_caleol",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "enum": "decision_caleol",
+          "description": "Décision prononcée en séance CALEOL (CCH R441-9)."
+        },
+        {
+          "name": "rang_caleol",
+          "type": "INTEGER",
+          "required": false,
+          "cleanliness": "structured",
+          "min": 1,
+          "description": "Rang prononcé par la CALEOL (>= 1, attribué ou attribué sous réserve)."
+        }
+      ]
+    },
+    {
+      "name": "bons_travaux",
+      "filename": "core.bons_travaux.csv",
+      "required": false,
+      "primary_key": "id_bon_travaux",
+      "entity": "1 bon de commande travaux/diagnostic",
+      "columns": [
+        {
+          "name": "id_bon_travaux",
+          "type": "TEXT",
+          "required": true,
+          "cleanliness": "structured",
+          "description": "Identifiant unique et stable du bon de commande."
+        },
+        {
+          "name": "id_lot",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "foreign_key": { "table": "patrimoine", "column": "id_lot", "severity": "WARNING" },
+          "description": "Lot concerné (null si parties communes)."
+        },
+        {
+          "name": "numero_etage",
+          "type": "INTEGER",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Niveau concerné (0 = RDC, -1 = sous-sol, 1 = 1er étage…)."
+        },
+        {
+          "name": "entree",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "description": "Cage d’escalier ou hall local au bâtiment (requiert batiment)."
+        },
+        {
+          "name": "batiment",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "foreign_key": { "table": "patrimoine", "column": "batiment", "severity": "WARNING" },
+          "description": "Bâtiment ou immeuble (parties communes si id_lot est null)."
+        },
+        {
+          "name": "residence",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "foreign_key": { "table": "patrimoine", "column": "residence", "severity": "WARNING" },
+          "description": "Résidence ou ensemble immobilier (parties communes si id_lot est null)."
+        },
+        {
+          "name": "id_bail",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "foreign_key": { "table": "baux", "column": "id_bail", "severity": "WARNING" },
+          "description": "Bail concerné si connu (null en parties communes ou relocation rattachée au lot)."
+        },
+        {
+          "name": "id_reclamation",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "foreign_key": {
+            "table": "reclamations",
+            "column": "id_reclamation",
+            "severity": "WARNING"
+          },
+          "description": "Affaire relation-client d’origine."
+        },
+        {
+          "name": "contexte_intervention",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "enum": "contexte_intervention",
+          "description": "Contexte métier de l’intervention (énumération fermée extensible en v1.x : relocation, entretien_courant, gros_entretien, rehabilitation, sinistre, diagnostic, autre)."
+        },
+        {
+          "name": "prestations",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "free_text",
+          "list_kind": "text",
+          "description": "Texte brut multi-lignes (\\n) des intitulés / lignes BPU."
+        },
+        {
+          "name": "id_prestataire",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "structured",
+          "description": "Clé fournisseur locale stable de l’ERP (à défaut SIREN/SIRET)."
+        },
+        {
+          "name": "nom_prestataire",
+          "type": "TEXT",
+          "required": false,
+          "cleanliness": "short_label",
+          "description": "Raison sociale du prestataire ou nom du service de régie interne."
+        },
+        {
+          "name": "montant_engage_ht_en_euros",
+          "type": "REAL",
+          "required": false,
+          "cleanliness": "structured",
+          "format": "euros",
+          "min": 0,
+          "description": "Montant HT engagé à l’émission (T0, >= 0)."
+        },
+        {
+          "name": "montant_facture_ht_en_euros",
+          "type": "REAL",
+          "required": false,
+          "cleanliness": "structured",
+          "format": "euros",
+          "min": 0,
+          "description": "Montant HT facturé cumulé (T+N, >= 0 ; null si non facturé)."
+        },
+        {
+          "name": "montant_facture_ttc_en_euros",
+          "type": "REAL",
+          "required": false,
+          "cleanliness": "structured",
+          "format": "euros",
+          "min": 0,
+          "description": "Montant TTC facturé cumulé (T+N, >= montant_facture_ht_en_euros)."
+        },
+        {
+          "name": "bon_emis_le",
+          "type": "DATE",
+          "required": true,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date d’émission ou d’envoi du bon au prestataire (T0)."
+        },
+        {
+          "name": "debut_travaux_prevu_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "scheduled",
+          "description": "Date prévisionnelle de démarrage inscrite sur le bon."
+        },
+        {
+          "name": "fin_travaux_prevue_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "scheduled",
+          "description": "Date prévisionnelle de fin inscrite sur le bon."
+        },
+        {
+          "name": "debut_travaux_reel_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date réelle de démarrage sur site."
+        },
+        {
+          "name": "fin_travaux_reelle_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date réelle d’achèvement / réception sur site (jamais la date de facture)."
+        },
+        {
+          "name": "facturation_soldee_le",
+          "type": "DATE",
+          "required": false,
+          "cleanliness": "structured",
+          "date_class": "observed",
+          "description": "Date de solde comptable final (T+N ; null si non soldé)."
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,11 @@
 {
   "name": "@pierre/marketing",
   "private": true,
+  "license": "SEE LICENSE IN ../LICENSE.md",
   "scripts": {
     "render": "bun scripts/render-poster.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:"
   }
 }

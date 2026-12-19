@@ -1,0 +1,63 @@
+---
+title: 'Administration · Prestataires'
+description: "Configurer l'organisme, le fuseau horaire, le modèle de langage (BYOK) et les canaux CM.com (RCS/SMS et email) dans PIERRE."
+sidebar:
+  order: 22
+  label: 'Admin · Prestataires'
+---
+
+L’écran `Prestataires` règle le nom de l’organisme, son fuseau horaire, le modèle de langage qui répond et les canaux RCS et email. Une valeur enregistrée affiche une coche ; un secret enregistré affiche un masque, jamais la clé en clair.
+
+:::note[Clé maître et dimensionnement serveur]
+Le domaine public et les capacités des micro-VMs résident dans `/etc/pierre.env` (zéro secret). La clé maître 512 bits `/etc/pierre.key` chiffre les prestataires en `AES-256-GCM` ([Serveur Linux](/installation/deployer/serveur/)). Les jetons d’ingestion `otto push` se créent et se révoquent depuis `Administration → Encyclopédie → Jetons OTTO`.
+:::
+
+## Qui peut y accéder
+
+Uniquement les **administrateurs**, depuis `Administration → Prestataires`. L’écran se compose de quatre cartes (`Organisme`, `Langage`, `RCS`, `Email`) et d’un bouton unique `Enregistrer` en bas à gauche. Laisser un champ secret vide conserve la valeur déjà enregistrée.
+
+## Organisme
+
+- **Nom** : affiché sur la porte `Discuter avec {nom}`, dans les e-mails et sous l’icône PWA installée sur mobile.
+- **Fuseau horaire** : identifiant IANA (ex. `Europe/Paris` en métropole), appliqué à toute l’instance.
+
+## Langage (BYOK — cloud ou local)
+
+- **Type** : `Anthropic` (`https://api.anthropic.com`), `OpenAI` (`https://api.openai.com/v1`) ou `OpenAI-compatible` (Mistral, Ollama, `llama.cpp`, vLLM, serveur GPU interne…).
+- **Adresse de l’API** : `https://` pour tout fournisseur externe ; `http://` autorisé uniquement en local (`127.0.0.1`, `localhost`, `[::1]`) ou sur réseau privé interne RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`).
+- **Modèle et effort** : texte libre (par défaut `claude-sonnet-5-5` et `medium` ; autres exemples : `gpt-5.5`, `mistral-small-latest`, `qwen3:32b`).
+- **Clé API** : obligatoire pour `Anthropic` et `OpenAI`, **facultative** pour un serveur `OpenAI-compatible` local sans authentification. PIERRE sonde `/models` avant d’enregistrer ; une adresse injoignable ou une clé refusée ne remplace jamais la configuration précédente.
+
+Un tour déjà en cours se termine avec l’ancienne configuration ; les sessions ouvertes sont ensuite recyclées et le tour suivant utilise immédiatement le nouveau modèle tout en conservant l’historique visible.
+
+### Brancher un LLM local (Ollama, `llama.cpp` ou serveur GPU interne)
+
+Sélectionnez le type **`OpenAI-compatible`**, laissez la clé API vide si votre serveur local n’exige pas d’authentification, puis renseignez l’adresse et le nom exact du modèle :
+
+| Moteur local                                     | Adresse de l’API à saisir                 | Remarque                                                                                                               |
+| ------------------------------------------------ | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **Ollama** (même machine)                        | `http://127.0.0.1:11434/v1`               | Ollama reste lié sur `127.0.0.1` ; PIERRE route automatiquement la micro-VM via `host.docker.internal` (`100.96.0.1`). |
+| **`llama.cpp`** (`llama serve` / `llama-server`) | `http://127.0.0.1:8080/v1`                | Démarrer `llama serve --host 127.0.0.1 --port 8080 --jinja -c 32768 -m <modele.gguf>`.                                 |
+| **Serveur GPU interne (LAN)**                    | `http://10.x.x.x:8080/v1` (ou `https://`) | Compatible vLLM, SGLang, Ollama ou `llama-server` sur un serveur GPU dédié du SI.                                      |
+
+:::note[Prérequis modèle pour les agents PIERRE]
+Les agents PIERRE exécutent des outils locaux (`sqlite3`, `bash`, `document-extract`, `carl`, `mario`, `timeline`, `activite`). Retenez un modèle local doté d’un **tool calling fiable** et d’une **fenêtre de contexte d’au moins 32 768 tokens** (ex. Qwen 3 / Qwen 2.5 ≥ 32 B, Mistral Small 24 B, GPT-OSS 20 B/120 B). Les implications RGPD sont détaillées dans le [guide Sécurité, DPO & RGPD](/installation/decider/securite-rgpd/).
+:::
+
+## Canaux (`CM.com`)
+
+Copiez les adresses `Webhook RCS` et `Webhook email` dans la console CM.com (procédure détaillée dans [Canaux de communication](/installation/deployer/canaux/)).
+
+- **RCS** : nom d’expéditeur, Product Token CM.com, URL de webhook et secret partagé (`Nouveau secret` permet de le régénérer).
+- **Email** : domaine d’envoi, identifiant de compte CM.com (UUID), URL de webhook, Product Token, secret du webhook, logo PNG transparent et gabarit HTML (conserver impérativement `{{ logo_inline_cid }}` et `{{ message }}`). Le bouton `Email de test` s’active dès que le gabarit et le logo sont enregistrés.
+
+## Si quelque chose ne va pas
+
+| Message                                                           | Suite                                                             |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `La clé a été refusée.`                                           | Vérifiez la clé auprès du fournisseur. Rien n’a été modifié.      |
+| `Le prestataire est injoignable.`                                 | Vérifiez l’adresse API. Rien n’a été modifié.                     |
+| `Le modèle est obligatoire.` / `L’effort est obligatoire.`        | Complétez les deux champs puis enregistrez.                       |
+| `Le RCS exige le jeton et le nom d’expéditeur.`                   | Renseignez les deux champs puis enregistrez.                      |
+| `L’email exige le domaine, le jeton, l’identifiant et le secret.` | Renseignez les quatre champs puis enregistrez.                    |
+| `fuseau IANA requis.`                                             | Saisissez un identifiant IANA valide, par exemple `Europe/Paris`. |

@@ -1,0 +1,348 @@
+---
+title: 'Sécurité, DPO & RGPD'
+description: 'Guide clair pour DPO, Direction Générale et DSI : où vivent les données, choix Cloud BYOK ou IA 100 % locale, frontière PII centralisée, sécurité post-quantique et tableau AIPD.'
+sidebar:
+  order: 3
+  label: 'Sécurité, DPO & RGPD'
+  badge:
+    text: 'DPO'
+    variant: 'success'
+---
+
+<Badge text="Privacy by design" variant="success" size="medium" />
+<Badge text="BYOK · Cloud ou 100 % local" variant="info" size="medium" />
+<Badge text="TLS 1.3 Post-Quantique" variant="outline" size="medium" />
+
+Un organisme de logement social (OLS) confie à son système d’information des données sensibles : coordonnées des locataires, situations financières, réclamations, attributions, dossiers sociaux. Avant de déployer une intelligence artificielle, un DPO, une Direction Générale et une DSI posent quatre questions simples : **où sont nos données ? qui y accède ? les noms des locataires partent-ils chez un fournisseur d’IA ? et le dispositif résiste-t-il à un audit de sécurité ?**
+
+Ce guide répond à ces quatre questions en deux niveaux de lecture : **l’essentiel en français clair** d’abord, puis **les preuves techniques détaillées** (en encadrés dépliables) directement réutilisables pour votre registre des traitements et votre analyse d’impact (AIPD CNIL). Pour la dimension stratégique et le curseur en 4 paliers, consultez également [Souveraineté numérique](/installation/decider/souverainete/).
+
+## L’essentiel en 2 minutes
+
+<CardGrid>
+  <Card title="1. Vos données restent chez vous" icon="ph:hard-drives">
+    PIERRE est un logiciel installé sur votre propre serveur Linux (ou sur un serveur dédié managé
+    en France ou en Allemagne). Il n’existe aucun cloud central PIERRE : vos bases, vos documents et
+    l’historique des échanges restent exclusivement sur votre instance.
+  </Card>
+  <Card title="2. Vous choisissez votre IA — jusqu’au 100 % local" icon="ph:cpu">
+    Vous branchez librement le modèle de langage de votre choix (BYOK : fournisseur européen,
+    international, ou serveur IA interne sur site sans aucun flux sortant). Trois briques IA
+    tournent déjà 100 % localement sur votre serveur : CARL, MARIO et la dictée vocale.
+  </Card>
+  <Card title="3. Les noms et coordonnées n’atteignent pas l’IA" icon="ph:shield-check">
+    La frontière des données personnelles est centralisée dans un seul fichier du code open source
+    (`shared/pii.ts`). Les noms, adresses, téléphones, courriels et numéros SNE restent dans
+    l’application métier pour vos équipes, mais sont physiquement retirés avant d’arriver à l’IA.
+  </Card>
+  <Card title="4. Sécurité post-quantique & sessions jetables" icon="ph:lock">
+    Les échanges réseau sont protégés par chiffrement hybride post-quantique (TLS 1.3), les clés
+    secrètes sont chiffrées hors fichier `.env`, et chaque conversation s’exécute dans une micro-VM
+    matérielle isolée, détruite automatiquement après 10 minutes d’inactivité.
+  </Card>
+</CardGrid>
+
+## Où vivent vos données et que traverse chaque flux ?
+
+Dans PIERRE, toutes les données d’exploitation (exports Core Data HLM, documents bureautiques, activités, comptes utilisateurs, historique des échanges) résident dans une unique base locale SQLite (`/var/lib/pierre/datastore.sqlite`) sur votre serveur. **Les fichiers d’origine importés (Word, Excel, ZIP) ne sont pas conservés** : seul leur contenu utile normalisé est stocké dans cette base.
+
+<pre class="mermaid">{`
+flowchart LR
+  ERP["Votre ERP HLM"] -->|"HTTPS chiffré (otto push)"| Store["Votre serveur PIERRE<br/>datastore.sqlite (complet, local)"]
+  Store -->|"Interface métier (collaborateurs)"| UI["Application Desktop<br/>(noms & contacts visibles)"]
+  Store -->|"Exclusion physique PII (shared/pii.ts)"| KB["Base IA isolée<br/>knowledge/*/db.sqlite (sans PII)"]
+  KB -->|"Lecture seule"| VM["Micro-VM jetable smolVM<br/>(détruite après 10 min)"]
+  VM -->|"Contexte utile uniquement"| LLM["Votre IA choisie (BYOK)<br/>Cloud UE/US OU Serveur local"]
+`}</pre>
+
+| Catégorie de données                                                                       | Où elle est stockée                                    | Envoyée au fournisseur de LLM ?                                                              | Durée de vie / maîtrise                                                              |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| **Données métier Core Data HLM** (logements, baux, loyers, réclamations, travaux)          | Sur votre serveur (`datastore.sqlite`)                 | Uniquement le sous-ensemble nécessaire à la question, **sans les 8 colonnes PII**            | Remplacée à chaque import ERP (`otto push`)                                          |
+| **Identités & contacts locataires / candidats** (noms, adresses, e-mails, téléphones, SNE) | Sur votre serveur uniquement (`datastore.sqlite`)      | **Jamais** (colonnes physiquement absentes des bases IA et de `/timeline`)                   | Visible uniquement des collaborateurs habilités dans l’application Desktop           |
+| **Textes libres** (`message_initial`, `prestations`, `motifs_refus_candidat`)              | Sur votre serveur (`datastore.sqlite` + base IA)       | **Oui**, si la question porte sur ces dossiers (sauf en IA 100 % locale : zéro flux sortant) | Risque de mention nominative incidente saisie par un tiers (voir encadré ci-dessous) |
+| **Pièces jointes temporaires d’un dossier** (PDF, Office, images)                          | Espace temporaire de la conversation sur votre serveur | **Oui** pour analyse (sauf en IA 100 % locale), jamais ré-indexées dans l’encyclopédie       | Supprimées avec l’espace temporaire de la conversation                               |
+| **Audio de la dictée vocale**                                                              | Traité en mémoire sur votre serveur (`speech` CPU)     | **Jamais** (transcription 100 % locale)                                                      | Non conservé                                                                         |
+| **Qualifications CARL & MARIO**                                                            | Calculées sur votre serveur (CPU)                      | **Jamais** (inférence 100 % locale)                                                          | Stockées dans votre base locale                                                      |
+| **Historique des conversations & raisonnements**                                           | Sur votre serveur (`datastore.sqlite`)                 | Non (hors tours actifs de la session)                                                        | Accessible uniquement aux administrateurs de votre instance                          |
+
+## Choisir votre niveau de souveraineté IA (BYOK : Cloud ou 100 % local)
+
+**BYOK** (_Bring Your Own Key_ — « apportez votre propre clé ») signifie que **le projet PIERRE ne sert jamais d’intermédiaire entre vous et l’intelligence artificielle**. Votre organisme choisit librement son mode d’inférence, contractualise en direct si un fournisseur cloud est retenu, et peut changer de modèle à tout moment depuis `Administration → Prestataires` (voir le guide complet [Choisir & brancher son IA](/installation/decider/choisir-ia/)).
+
+<Tabs>
+  <TabItem label="Option A · IA 100 % locale (zéro flux sortant)">
+    PIERRE se raccorde nativement à tout serveur d’inférence compatible OpenAI
+    (`/v1/chat/completions`) installé sur votre propre infrastructure : **Ollama**, **`llama.cpp`**
+    (`llama-server`), **vLLM** ou un serveur GPU interne hébergé dans votre datacenter.
+
+    - **Zéro transfert hors de votre réseau** : les questions, les requêtes SQL, les textes libres
+      (`message_initial`, `prestations`, `motifs_refus_candidat`) et les pièces jointes temporaires
+      ne quittent jamais votre périmètre.
+    - **Zéro sous-traitant IA (Art. 28 RGPD)** : aucun contrat de sous-traitance IA tiers ni analyse
+      de transfert hors UE n’est requis.
+    - **Aucune exposition Internet** : lorsque le moteur IA tourne sur la même machine que PIERRE, il
+      reste confiné sur l’adresse interne `127.0.0.1` (aucun port ouvert vers l’extérieur). S’il
+      tourne sur un serveur GPU séparé, le flux reste sur votre réseau privé interne.
+    - **Même défense en profondeur** : même en 100 % local, PIERRE maintient intégralement
+      l’exclusion physique des 8 colonnes PII et l’isolation matérielle `smolVM` (principe de
+      minimisation — art. 5.1.c RGPD).
+
+    **À prévoir côté matériel** : l’IA locale supprime tout flux sortant vers un fournisseur de LLM,
+    mais nécessite un **serveur équipé de GPU** dimensionné pour le modèle retenu (voir
+    [Coûts & budget](/installation/decider/couts/)). Les poids du modèle sont téléchargés une seule
+    fois à la mise en service. Les éventuels canaux externes activés par votre organisme (CM.com,
+    Maileva) restent des sous-traitants distincts.
+
+  </TabItem>
+  <TabItem label="Option B · Cloud européen / souverain (ex. Mistral)">
+    Vous contractualisez directement avec un fournisseur cloud européen tel que **Mistral AI** (ou
+    un hébergeur souverain exposant une API compatible OpenAI) et renseignez votre clé API dans
+    `Administration → Prestataires`.
+
+    - **Hébergement européen**, zéro GPU à exploiter par votre DSI, coût mensuel très faible
+      (quelques dizaines d’euros par mois pour 10 000 logements).
+    - **Contrat direct** entre votre organisme et le fournisseur (API professionnelle sans
+      réentraînement sur vos données, DPA Art. 28 signé directement avec lui).
+    - **Double protection** : les 8 colonnes PII ne quittent jamais votre serveur avant l’appel API.
+
+  </TabItem>
+  <TabItem label="Option C · Cloud international (Anthropic, OpenAI)">
+    Vous branchez directement votre compte API **Anthropic (Claude)** ou **OpenAI** en mode BYOK.
+
+    - **Meilleur niveau de raisonnement** sur les dossiers complexes et multi-tables (voir
+      [OTTO-bench](/core-data-hlm/benchmark/)).
+    - **Contrat API professionnel direct** (engagements de non-entraînement et rétention zéro ou
+      courte selon le contrat de votre organisme, clauses contractuelles types / DPA).
+    - **Minimisation par construction** : grâce à l’exclusion physique des colonnes PII dans
+      `shared/pii.ts`, les requêtes transmises au modèle portent sur des identifiants techniques de
+      dossier (`id_bail`, `id_lot`), jamais sur les noms, adresses, téléphones ou courriels des
+      locataires.
+
+  </TabItem>
+</Tabs>
+
+<Accordion>
+  <AccordionTrigger>Détail réseau pour le RSSI : comment la micro-VM atteint Ollama ou un serveur GPU interne</AccordionTrigger>
+  <AccordionContent>
+
+- **Même serveur (`127.0.0.1` / `localhost`)** : Ollama ou `llama.cpp` reste lié strictement à `127.0.0.1` (jamais `0.0.0.0`). PIERRE réécrit automatiquement l’URL côté micro-VM vers l’alias virtio-net privé `host.docker.internal` (qui pointe vers la passerelle locale `100.96.0.1`), sans affaiblir la vérification d’en-tête `Host` d’Ollama.
+- **Serveur GPU interne séparé** : PIERRE autorise `http://` **uniquement** vers la boucle locale (`127.0.0.1`, `localhost`, `::1`) et les adresses privées RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) ; tout autre hôte impose strictement `https://` (`allowedLlmUrl` dans `server/routes/admin/providers.ts`).
+
+  </AccordionContent>
+
+</Accordion>
+
+<Aside type="tip" title="Trois briques d’IA déjà 100 % locales sur CPU dans tous les cas">
+
+Quel que soit le LLM retenu ci-dessus, trois modèles embarqués dans PIERRE fonctionnent **exclusivement sur le processeur (CPU) de votre serveur**, sans GPU et sans aucun appel externe :
+
+- **[CARL](/core-models-hlm/carl/)** — qualification automatique des réclamations locataires ;
+- **[MARIO](/core-models-hlm/mario/)** — qualification automatique des bons de commande travaux ;
+- **[Dictée vocale (`speech`)](/core-models-hlm/dictee-vocale/)** — transcription des notes vocales des collaborateurs directement sur votre serveur (aucun fichier audio ne sort jamais de l’organisme).
+
+</Aside>
+
+## Gouvernance centralisée des données personnelles (`shared/pii.ts`)
+
+Dans beaucoup d’outils, le filtrage des données personnelles est recopié à plusieurs endroits du code, avec le risque qu’un nouvel écran ou un nouvel export laisse passer un champ par oubli.
+
+Dans PIERRE, la liste complète des données sensibles est **centralisée en un point unique du code open source** : le fichier [`shared/pii.ts`](https://github.com/charnould/pierre/blob/master/shared/pii.ts), alimenté directement par le schéma ouvert [`core-data-hlm.json`](/core-data-hlm/core-data-hlm.json) et contrôlé à chaque modification par des tests automatisés.
+
+Cette source unique s’impose simultanément à **deux frontières techniques distinctes** :
+
+<pre class="mermaid">{`
+flowchart LR
+  ERP["ERP du bailleur"] -->|"Frontière 1 (optionnelle)<br/>otto build / push --no-pii"| Store["datastore.sqlite<br/>(Usage interne collaborateurs)"]
+  Store -->|"Frontière 2 (systématique)<br/>shared/pii.ts : retrait 8 col. PII<br/>+ 3 col. internes activites + filtrage profil"| KB["knowledge/*/db.sqlite<br/>+ GET /timeline"]
+  KB -->|"Montage lecture seule +<br/>jeton .pierre-token borné au dossier"| VM["Micro-VM smolVM → LLM"]
+`}</pre>
+
+### Frontière 1 — Avant d’entrer dans PIERRE (`otto --no-pii`, optionnelle)
+
+Pour mener un pilote, un test de faisabilité ou un audit externe **sans importer la moindre donnée nominative**, l’outil ETL [`otto`](/core-data-hlm/otto/) propose un mode sans PII qui agit directement sur le poste ou le serveur de votre DSI :
+
+- `otto build <source> <sortie> --no-pii` vide intégralement les 8 colonnes PII avant la création de l’archive ;
+- `otto audit <source> --no-pii` contrôle en lecture seule qu’aucune cellule PII ne subsiste (échoue avec le code `1` sinon, sans jamais afficher les valeurs) ;
+- `otto push <source> <url> --no-pii` bloque tout transfert réseau dès la première cellule PII détectée.
+
+### Frontière 2 — Avant d’atteindre l’IA (systématique, non désactivable)
+
+En production quotidienne, vos collaborateurs ont besoin de voir le nom et le téléphone du locataire dans l’application Desktop pour l’appeler ou lui écrire. Ces informations restent donc stockées dans votre `datastore.sqlite` local. En revanche, **à chaque construction d’une base de connaissances IA (`knowledge/*/db.sqlite`) et à chaque appel de synthèse chronologique (`GET /timeline`)**, PIERRE applique quatre verrous automatiques :
+
+1. **Exclusion physique des 8 colonnes Core Data HLM (`CORE_PII_COLUMNS`)** : ces colonnes ne sont pas simplement masquées — elles n’existent pas dans la base SQLite montée dans la micro-VM. Même une requête SQL malveillante ne peut pas lire une colonne qui n’existe pas.
+2. **Nettoyage de la table `activites` (`ACTIVITES_INTERNAL_COLUMNS`)** : les 3 colonnes techniques internes (`cle_idempotence`, `reference_fournisseur`, `technique`), les brouillons IA (`type = 'brouillon_ia'`) et les éléments signalés (`statut = 'signale'`) sont exclus de la base IA.
+3. **Cloisonnement strict par profil** : un agent conversationnel public ou un profil métier donné ne reçoit dans sa base SQLite que les tables, les documents et les modules (`allowedModules`) explicitement autorisés par vos administrateurs.
+4. **Habilitation éphémère par dossier (`.pierre-token`)** : lorsque l’assistant travaille sur un dossier précis (réclamation, bail, lot), la micro-VM reçoit un jeton unique à périmètre fermé, plafonné à **30 appels** `/timeline`, limité aux seuls identifiants du dossier ouvert et accepté uniquement depuis la boucle interne du serveur (toute requête portant des en-têtes proxy est refusée).
+
+:::note[Qualification juridique RGPD : minimisation et pseudonymisation]
+Retirer les 8 colonnes directement identifiantes tout en conservant les identifiants internes (`id_lot`, `id_bail`, `id_client`), qui restent corrélables avec votre ERP, correspond juridiquement à de la **minimisation** (art. 5.1.c) et à de la **pseudonymisation** (art. 4.5) au sens de la CNIL — et non à une anonymisation irréversible. En mode **IA 100 % locale**, les données ne quittent de toute façon jamais l’organisme.
+:::
+
+### Matrice des colonnes filtrées (générée depuis `core-data-hlm.json`)
+
+{/* pii-matrix */}
+
+| Table          | Colonne (`pii: true`)   | Datastore local       | Base IA (`knowledge` / `timeline`) | `otto build --no-pii` |
+| -------------- | ----------------------- | --------------------- | ---------------------------------- | --------------------- |
+| `patrimoine`   | `adresse_voie`          | Conservée (UI métier) | **Exclue**                         | **Vidée**             |
+| `baux`         | `noms_titulaires`       | Conservée (UI métier) | **Exclue**                         | **Vidée**             |
+| `baux`         | `emails_titulaires`     | Conservée (UI métier) | **Exclue**                         | **Vidée**             |
+| `baux`         | `telephones_titulaires` | Conservée (UI métier) | **Exclue**                         | **Vidée**             |
+| `candidatures` | `numero_demande_sne`    | Conservée (UI métier) | **Exclue**                         | **Vidée**             |
+| `candidatures` | `noms_candidats`        | Conservée (UI métier) | **Exclue**                         | **Vidée**             |
+| `candidatures` | `emails_candidats`      | Conservée (UI métier) | **Exclue**                         | **Vidée**             |
+| `candidatures` | `telephones_candidats`  | Conservée (UI métier) | **Exclue**                         | **Vidée**             |
+
+:::note[Textes libres (3 colonnes)]
+`reclamations.message_initial`, `candidatures.motifs_refus_candidat` et `bons_travaux.prestations` (`cleanliness: "free_text"`) sont conservés par défaut mais peuvent contenir des mentions nominatives incidentes saisies par un locataire ou un prestataire.
+:::
+
+{/* pii-matrixstop */}
+
+### Extensions `extra_*` et documents bureautiques
+
+- **Colonnes libres `extra_*` (Core Data HLM)** : elles enrichissent les analyses sans modifier le code, mais **ne doivent jamais contenir de données personnelles** (responsabilité du bailleur). Pour faciliter votre contrôle, `otto audit` liste nominalement chaque colonne `extra_*` détectée dans son bilan RGPD.
+- **Documents bureautiques (Word, Excel, Markdown)** : les fichiers importés dans `Administration → Encyclopédie` (procédures, coordonnées d’agences, règlements) sont indexés tels quels pour les profils auxquels vous les affectez. N’y déposez que des contenus conformes à votre politique interne (éviter par exemple un trombinoscope nominatif sur un profil accessible au chatbot public).
+
+## Sécurité cryptographique et protection post-quantique
+
+La sécurité de PIERRE repose sur un principe simple : **réduire drastiquement la surface d’attaque** (un seul serveur, zéro service inutile) et **appliquer dès aujourd’hui les standards cryptographiques post-quantiques** recommandés pour les infrastructures sensibles (profil **CNSA 2.0**).
+
+### En clair : quelle menace est bloquée et comment ?
+
+| Menace concrète                                                                                                  | Ce que fait PIERRE pour protéger votre organisme                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Écoute réseau aujourd’hui pour déchiffrer demain avec un ordinateur quantique** (_Harvest Now, Decrypt Later_) | Toutes les connexions HTTPS (application Desktop, navigateur, `otto push`) imposent **TLS 1.3** avec échange de clés hybride post-quantique (`X25519MLKEM768`) et HSTS d’un an. Le trafic capté aujourd’hui restera indéchiffrable demain.                                                                           |
+| **Vol d’un fichier de configuration ou d’une sauvegarde SQLite**                                                 | Aucun secret ni mot de passe ne figure dans `/etc/pierre.env` ni en clair dans la base. Les clés prestataires (IA, CM.com, Maileva) sont chiffrées en `AES-256-GCM` avec une unique clé maître externe (`/etc/pierre.key`, droits `0400`). Une copie de `datastore.sqlite` seule ne permet pas de lire vos clés API. |
+| **Fuite d’un mot de passe, d’un cookie ou d’un jeton d’import ERP**                                              | Les mots de passe sont hachés avec `Argon2id`. Les sessions collaborateurs et les jetons OTTO sont générés sur 256 bits aléatoires et stockés uniquement sous forme d’empreinte `SHA-512` (irréversible). Tout accès se révoque instantanément en un clic.                                                           |
+| **Prompt injection ou débordement d’une conversation IA**                                                        | Chaque conversation tourne dans sa propre **micro-VM matérielle KVM (`smolVM`)**, sans accès à `datastore.sqlite`, sans accès à `/etc/pierre.key`, avec la base IA montée en lecture seule et destruction automatique après **10 minutes** d’inactivité.                                                             |
+| **Incident de sécurité ou renouvellement périodique des secrets**                                                | Une seule commande (`pierre rotate-key`) remplace la clé maître en 4 étapes atomiques sans perte de données, rechiffre les clés prestataires et déconnecte toutes les sessions actives (et les jetons OTTO avec `--revoke-otto`).                                                                                    |
+
+### Fiches techniques détaillées pour votre AIPD / RSSI
+
+<AccordionGroup>
+  <Accordion>
+    <AccordionTrigger>
+      1. Chiffrement en transit & résistance post-quantique (TLS 1.3 + X25519MLKEM768)
+    </AccordionTrigger>
+    <AccordionContent>
+      - **Reverse proxy Caddy** configuré automatiquement par `pierre install` en **TLS 1.3
+        exclusif** (`protocols tls1.3`, clé certificat `p256`) avec négociation hybride
+        post-quantique **`X25519MLKEM768`** (standard NIST FIPS 203, natif dès Go 1.24 — `pierre`
+        contrôle automatiquement la version de Go embarquée dans Caddy et avertit si une mise à jour
+        est requise).
+      - **En-tête HSTS** servi sur toutes les réponses applicatives (`Strict-Transport-Security:
+        max-age=31536000; includeSubDomains`).
+      - **Formulaires publics `/repondre`** protégés par une Content-Security-Policy stricte
+        (`default-src 'self'`, `script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`)
+        empêchant le détournement par iframe (_clickjacking_) et l’injection de scripts externes.
+      - **Livraisons ERP `otto push`** : HTTPS obligatoire hors boucle locale
+        (`localhost`/`127.0.0.1`), respect natif des proxies d’entreprise (`HTTPS_PROXY`,
+        `NO_PROXY`) et autorités internes (`NODE_EXTRA_CA_CERTS`).
+    </AccordionContent>
+  </Accordion>
+  <Accordion>
+    <AccordionTrigger>
+      2. Clé maître 512 bits (`/etc/pierre.key`), chiffrement des secrets et rotation
+    </AccordionTrigger>
+    <AccordionContent>
+      - **Séparation stricte configuration / secrets** : `/etc/pierre.env` ne contient que le
+        domaine et le dimensionnement mémoire des micro-VMs (zéro secret).
+      - **Clé maître unique de 512 bits** (`/etc/pierre.key`, droits `0400`), injectée en mémoire
+        par `systemd LoadCredential=master_key:/etc/pierre.key` puis immédiatement mise à zéro
+        (`fill(0)`) dès la dérivation des sous-clés (`server/utils/master-key.ts`).
+      - **Dérivation par domaine (`HKDF-SHA-512`)** :
+        - domaine `providers` → clé `AES-256-GCM` chiffrant le bloc prestataires
+          (`settings['providers']`) avec données authentifiées AAD (`settings:providers:v2:<kid>`)
+          et vecteur d’initialisation aléatoire de 96 bits ;
+        - domaine `intake-session` → clé `HMAC-SHA-512` authentifiant les sessions de formulaires
+          locataires.
+      - **Rotation sans perte (`pierre rotate-key [--revoke-otto]`)** : arrêt propre du service →
+        écriture atomique de la nouvelle clé `k{n+1}` aux côtés de l’ancienne → rechiffrement
+        transactionnel (`BEGIN IMMEDIATE`) de `settings['providers']` + suppression des `sessions`
+        (et `otto_tokens` si demandé) avec rollback en cas d’erreur → redémarrage et vérification
+        `/up` → retrait atomique de l’ancienne clé et rechargement.
+    </AccordionContent>
+  </Accordion>
+  <Accordion>
+    <AccordionTrigger>
+      3. Authentification, sessions, anti-force brute et anti-CSRF
+    </AccordionTrigger>
+    <AccordionContent>
+      - **Mots de passe** hachés via **`Argon2id`** (`Bun.password`) ; vérification contre un hash
+        factice précalculé en cas d’e-mail inconnu afin de garantir une réponse en temps constant
+        (protection anti-énumération des comptes).
+      - **Limitation de débit glissante** sur `/auth/sign-in/email` en production : 20 tentatives /
+        5 min par IP et 10 tentatives / 5 min par couple IP + e-mail.
+      - **Sessions collaborateurs** : jeton aléatoire de 256 bits, cookie `__Host-pierre.session`
+        (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`), durée glissante de 30 jours, stocké en
+        base uniquement en empreinte **`SHA-512`**.
+      - **Protection CSRF** : vérification systématique de `Origin` et `Sec-Fetch-Site` sur les
+        requêtes sensibles (`assertSameOrigin`).
+      - **Jetons d’ingestion OTTO** : préfixe `otto_` + 256 bits aléatoires, affichés une seule fois
+        à la création, stockés uniquement en empreinte `SHA-512`, révocables individuellement sans
+        accès aux routes d’administration.
+    </AccordionContent>
+  </Accordion>
+  <Accordion>
+    <AccordionTrigger>
+      4. Partage des responsabilités entre PIERRE et votre hébergeur / DSI
+    </AccordionTrigger>
+    <AccordionContent>
+
+| Couche                                                  | Pris en charge par PIERRE                           | Relève de votre DSI / hébergeur                                               |
+| ------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **Chiffrement réseau (HTTPS / TLS 1.3 PQ)**             | Oui (Caddy + HSTS configurés automatiquement)       | Enregistrement DNS pointant vers le serveur (ports `80` et `443` ouverts)     |
+| **Secrets applicatifs (API IA, CM.com, Maileva)**       | Oui (`AES-256-GCM` via `/etc/pierre.key`)           | Sauvegarde hors-bande et séparée de `/etc/pierre.key`                         |
+| **Chiffrement du disque (`datastore.sqlite` au repos)** | Non (couche système d’exploitation)                 | Chiffrement disque serveur (ex. **LUKS2**) ou stockage chiffré de l’hébergeur |
+| **Sauvegardes & reprise d’activité**                    | Outils intégrés `pierre backup` et `pierre restore` | Planification et externalisation chiffrée des sauvegardes                     |
+| **Gouvernance des accès & habilitations**               | Profils métier, rôles, révocation instantanée       | Gestion des arrivées / départs collaborateurs et revue périodique des droits  |
+
+    </AccordionContent>
+
+  </Accordion>
+</AccordionGroup>
+
+## Tableau des sous-traitants (prêt pour votre registre Art. 28 RGPD)
+
+Ce tableau récapitule l’ensemble des acteurs susceptibles d’intervenir dans votre déploiement. Vous n’avez à retenir dans votre registre que les lignes effectivement activées par votre organisme :
+
+| Brique                             | Acteur                                                 |   Sous-traitant RGPD ?   | Données personnelles concernées                                                                                 | Localisation                      | Caractère                                        |
+| ---------------------------------- | ------------------------------------------------------ | :----------------------: | --------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------ |
+| **Serveur d’application**          | Votre hébergeur (ou managé Hetzner DE / Scaleway FR)   |     Oui (si externe)     | Ensemble de la base locale `datastore.sqlite`                                                                   | France / UE (ou votre datacenter) | Requis                                           |
+| **Modèle de langage — IA locale**  | Votre infrastructure (Ollama, `llama.cpp`, vLLM)       |         **Non**          | Zéro flux sortant                                                                                               | Votre serveur / datacenter        | Optionnel (recommandé si exigence 100 % interne) |
+| **Modèle de langage — Cloud BYOK** | Votre fournisseur choisi (Mistral, Anthropic, OpenAI…) | **Oui** (contrat direct) | Contexte métier **sans les 8 colonnes PII** (textes libres et PJ temporaires si soumis)                         | Selon le fournisseur choisi       | Optionnel                                        |
+| **CARL, MARIO & Dictée vocale**    | Exécutés localement sur votre serveur                  |         **Non**          | Zéro flux sortant                                                                                               | Votre serveur                     | Inclus                                           |
+| **RCS / SMS & Email**              | CM.com (société néerlandaise cotée)                    |   **Oui** (si activé)    | Numéro de téléphone / e-mail et contenu du message envoyé                                                       | Union européenne                  | Optionnel                                        |
+| **Courrier, LRAR, LRE, Signature** | Groupe La Poste / Docaposte / Maileva                  |   **Oui** (si activé)    | Identité, adresse postale / e-mail et contenu du courrier                                                       | France (eIDAS, ISO 9001)          | Optionnel                                        |
+| **Télémétrie produit**             | Collecteur PIERRE (`agent.pierre-ia.org`)              |   **Non** (aucune PII)   | Uniquement nom d’hôte + compteur technique d’événement (voir [Télémétrie](/installation/exploiter/telemetrie/)) | Union européenne                  | Automatique (sans PII)                           |
+
+## Fonctionnement quotidien et garantie de contrôle humain
+
+PIERRE est conçu comme un outil d’aide à la décision et à la rédaction : **le collaborateur reste toujours maître de ce qui sort de l’organisme**.
+
+<Steps>
+  <Step title="Sollicitation sur un dossier ou via un chatbot">
+    Un collaborateur sollicite l’assistant depuis un dossier (réclamation, impayé, synthèse) ou un
+    utilisateur pose une question dans un agent conversationnel. Il peut joindre un document
+    temporaire (PDF, courrier scanné, image).
+  </Step>
+  <Step title="Traitement en micro-VM isolée, sans colonnes PII">
+    PIERRE alloue une micro-VM dédiée `smolVM` qui monte uniquement la base SQLite autorisée pour ce
+    profil (expurgée des 8 colonnes PII et des colonnes internes d’`activites`) en lecture seule,
+    interroge `/timeline` dans le périmètre strict du dossier et sollicite votre IA configurée. Les
+    pièces jointes temporaires sont converties pour la session et non ré-indexées.
+  </Step>
+  <Step title="Relecture et validation humaine obligatoires">
+    La réponse proposée ou le document Word généré (plan d’apurement, courrier, protocole) est
+    toujours présenté au collaborateur pour relecture et modification. **PIERRE n’envoie jamais un
+    message à un locataire à l’insu du gestionnaire.**
+  </Step>
+  <Step title="Destruction de la micro-VM et traçabilité locale">
+    Après **10 minutes d’inactivité**, la micro-VM et son état mémoire sont détruits
+    automatiquement. L’historique de l’échange et du raisonnement reste enregistré localement dans
+    votre `datastore.sqlite` pour permettre l’audit qualité par vos seuls administrateurs habilités
+    ([Conversations](/manuel/24-admin-conversations/) et
+    [Statistiques](/manuel/25-admin-statistiques/)).
+  </Step>
+</Steps>

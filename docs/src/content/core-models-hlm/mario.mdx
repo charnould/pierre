@@ -1,0 +1,190 @@
+---
+title: 'MARIO'
+description: 'Modèle open-weight ModernBERT LAAT-Gated (ONNX CPU, ~31 ms) qui qualifie les bons de commande de travaux HLM sur 52 étiquettes multi-label et projette CARL.'
+sidebar:
+  order: 2
+  label: 'MARIO'
+  badge:
+    text: '31 ms'
+    variant: 'success'
+---
+
+<Badge text="mario-1.0.0" variant="info" size="medium" />
+<Badge text="ONNX · CPU · ~31 ms" variant="success" size="medium" />
+<Badge text="52 étiquettes · 5 têtes" variant="outline" size="medium" />
+
+**MARIO** qualifie en **31 millisecondes**, directement sur votre serveur et sans GPU, un bon de commande de travaux HLM sur **52 étiquettes** réparties en 5 dimensions indépendantes, et projette automatiquement les sous-domaines techniques de [CARL](/core-models-hlm/carl/).
+
+Volontairement aveugle au prix, au prestataire et au compte comptable, MARIO ne lit que le texte brut des prestations (`prestations`). Il fournit ainsi une lecture purement factuelle et neutre — idéale pour piloter les corps d’état, croiser réclamations et travaux, ou auditer les imputations comptables (privatif vs parties communes, travaux vs diagnostic, sinistre, amiante, adaptation PMR).
+
+MARIO est le second modèle de **Core Models HLM** : une [famille](/core-models-hlm/) de modèles open-weight, auto-hébergeables, frugaux et souverains, conçus pour le mouvement HLM.
+
+Les données d’entraînement combinent un corpus synthétique ciblé et ~15 000 bons de commande réels issus de cinq bailleurs sociaux. MARIO est un hommage au [plus célèbre plombier du monde](<https://fr.wikipedia.org/wiki/Mario_(personnage)>).
+
+Vous souhaitez proposer une amélioration à la taxonomie ou mettre à disposition des bons de commande de travaux (notamment en entretien courant, parties communes ou parkings) pour améliorer MARIO ? Écrivez à [charnould@pierre-ia.org](mailto:charnould@pierre-ia.org).
+
+<ModelBench model="mario" />
+
+## Du texte BPU brut à la lecture structurée : exemple concret
+
+Pour un bon de travaux multi-lignes issu d’un ERP :
+
+> _« Bâchage provisoire toiture pavillon suite tempête | Reprise plafond placo et laine de verre chambre suite infiltration »_
+
+MARIO produit en ~31 ms une qualification multi-étiquettes complète, directement raccordable à CARL :
+
+```json title="Sortie JSON de MARIO"
+{
+  "corps_etat": ["enveloppe", "platrerie"],
+  "acte": ["mise_en_securite", "intervention"],
+  "lieu": ["toit_facade", "logement"],
+  "espaces": ["chambre"],
+  "signaux": ["sinistre"],
+  "sous_domaines_carl": ["enveloppe", "revetements", "sinistre"]
+}
+```
+
+### Pourquoi MARIO fonctionne sur votre ERP sans réentraînement
+
+Chaque bailleur possède ses propres habitudes de saisie BPU et ses abréviations ERP. Pour garantir que MARIO généralise vraiment à un organisme inconnu, nous avons écarté la validation aléatoire classique au profit d’une évaluation **_Leave-One-Landlord-Out_ (LOLO)** : le modèle est entraîné sur quatre bailleurs sociaux, puis évalué intégralement sur un **cinquième bailleur qu’il n’a jamais vu**.
+
+- **Micro-F1 hors-échantillon (LOLO, calibré + `legalize`)** : **92,6 %**
+- **Macro-F1 LOLO sur les classes réelles** : **85,7 %**
+- **Parité exacte ONNX CPU** : **15/15** sur la sonde canonique (écart `< 10⁻⁴` sur les logits par rapport à PyTorch)
+
+## Fiche technique
+
+| Caractéristique       | Valeur                                                                                   |
+| --------------------- | ---------------------------------------------------------------------------------------- |
+| **Version**           | `mario-1.0.0` (`2026-12-18`)                                                             |
+| **Architecture**      | ModernBERT / LAAT-Gated (52 sigmoïdes, 5 têtes multi-label + attention par segment)      |
+| **Modèle de base**    | [mmBERT-base-fra-32768](https://huggingface.co/alphaedge-ai/mmBERT-base-fra-32768) (MIT) |
+| **Longueur maximale** | Jusqu’à 2 048 tokens (couvre les bons TCE multi-lignes sans troncature)                  |
+| **Poids**             | ONNX · FP32 · opset 18 · ~549 Mo (~136M paramètres)                                      |
+| **Latence CPU**       | ~31 ms médiane sur bons courts (p95 : 54 ms), sans GPU, 100 % local                      |
+| **Entraînement**      | Corpus synthétique + ~15 000 bons réels uniques de cinq bailleurs sociaux                |
+
+## Comment utiliser MARIO ?
+
+1. **Automatiquement dans PIERRE** : `pierre install` déploie et met à jour MARIO localement ; chaque bon de commande importé via [`core.bons_travaux.csv`](/core-data-hlm/tables/bons-travaux/) est qualifié automatiquement et relié aux mêmes `lieu` et `sous_domaines_carl` que [CARL](/core-models-hlm/carl/).
+2. **En test autonome** : téléchargez `model.zip` de la dernière release `mario-*` depuis les [releases GitHub](https://github.com/charnould/pierre/releases), décompressez le dossier et exécutez :
+
+```bash title="Classification CPU locale"
+uv run --no-project classify.py "Salle bain - Remplacement mitigeur douche"
+```
+
+L’archive inclut aussi `mario.ts` (module TypeScript zéro dépendance, bit-à-bit identique à Python sur la normalisation et le post-traitement `legalize`).
+
+3. **Dans votre propre applicatif** : selon les conditions de la [licence](https://github.com/charnould/pierre/blob/master/LICENSE.md).
+
+## Taxonomie et garde-fous métier
+
+MARIO décrit factuellement un bon de commande sur l’ensemble du patrimoine social — **collectif et pavillons individuels, annexes, parkings, parties communes, enveloppe et abords** — selon deux axes complémentaires :
+
+- **QUOI** : les lots techniques (`corps_etat`, 20 classes), la nature de l’acte (`acte`, 5 classes) et les signaux réglementaires ou assurantiels à fort enjeu (`signaux`, 5 classes : amiante invasif, adaptation PMR, sinistre, sûreté, inexploitable).
+- **OÙ** : le lieu patrimonial (`lieu`, 5 classes en **correspondance exacte 1:1 avec `CARL.lieu`**) et la localisation fine (`espaces`, 17 classes).
+
+Contrairement à CARL qui retient le motif le plus aigu d’un message, **MARIO est nativement multi-label** : un bon tous corps d’état (TCE) peut légitimement activer simultanément `peinture`, `sol` et `plomberie`. Si le texte ne dit pas un fait et ne l’implique pas sans ambiguïté, MARIO s’abstient.
+
+<Accordion>
+  <AccordionTrigger>Normalisation préalable (`S1→S10`) et règles déterministes (`legalize`)</AccordionTrigger>
+  <AccordionContent>
+
+Avant l’inférence, le texte brut passe par un nettoyage déterministe en 10 étapes (`S1→S10`, parité bit-à-bit Python ≡ TypeScript) qui supprime les scories d’export ERP (`###`, codes articles, lignes annulées `Qté:0`, unités collées, caractères corrompus `U+FFFD`, PII résiduelle) tout en préservant les acronymes techniques utiles (`NFC 15-100`, `DAAF`, `VMC`, `RAAT`, `PMR`, `IRVE`).
+
+En sortie, `legalize` applique quatre règles déterministes sur les probabilités calibrées :
+
+1. **Cohérence spatiale ascendante** : chaque espace doté d’un `lieu_parent` remonte sa probabilité sur `lieu` (`salle_de_bain` → `logement`, `garage_box` → `annexe`, `circulations_communes` → `parties_communes`, `jardin_privatif` → `abords`, `enveloppe` → `toit_facade`).
+2. **Arbitrage `inexploitable`** : un texte vide ou opaque active `signaux: ["inexploitable"]` et vide les autres têtes, sans jamais écraser un métier ou un acte identifié avec certitude (`>= 0,80`).
+3. **Cohérence amiante** : `risque_amiante_invasif` (geste physique invasif ordinaire sur support potentiellement amianté) est purgé si l’acte relève uniquement d’un `diagnostic`, d’une `fourniture` ou d’un `desamiantage` SS3 dédié ; une mention « niveau 0 » ou « non amianté » ne l’active jamais.
+4. **Projection CARL** : `sous_domaines_carl` est dérivé de façon déterministe depuis `corps_etat` et `signaux`.
+
+  </AccordionContent>
+</Accordion>
+
+:::note[Étiquettes `synthese_beta`]
+Les étiquettes marquées `# synthese_beta` couvrent des zones encore peu présentes dans le premier corpus réel (parties communes, parkings collectifs, enveloppe, sinistres, sûreté) : entraînées sur données synthétiques calibrées multi-dialectes, elles basculeront au statut `reel` dès l’intégration de corpus d’entretien courant et parties communes.
+:::
+
+<Accordion>
+  <AccordionTrigger>Consulter la taxonomie YAML complète de MARIO (52 étiquettes)</AccordionTrigger>
+  <AccordionContent>
+
+```yaml title="mario-taxonomy.yaml"
+corps_etat:
+  # Finitions et second œuvre intérieur (pont CARL : revetements)
+  - peinture # → revetements
+  - sol # → revetements
+  - faience # → revetements
+  - platrerie # → revetements
+  # Fluides et énergie
+  - plomberie # → eau, sanitaires
+  - assainissement # → assainissement
+  - electricite # → electricite
+  - chauffage # → chauffage
+  - gaz # → gaz
+  - ventilation # → air
+  # Fermetures et métallerie
+  - menuiserie # → menuiserie
+  - serrurerie # → serrurerie
+  # Propreté et hygiène
+  - proprete # → proprete
+  - nuisibles # → nuisibles
+  # Sécurité, collectif, enveloppe, structure et extérieurs
+  - securite_incendie # → securite_incendie
+  - exterieurs # → exterieurs
+  - ascenseur # → ascenseur (synthese_beta)
+  - enveloppe # → enveloppe (synthese_beta)
+  - structure # → structure (synthese_beta)
+  - acces # → acces (synthese_beta)
+
+acte:
+  - intervention
+  - diagnostic
+  - fourniture
+  - mise_en_securite
+  - desamiantage # synthese_beta
+
+lieu: # bijection 1:1 exacte avec CARL.lieu
+  - logement
+  - annexe
+  - parties_communes # synthese_beta
+  - toit_facade # synthese_beta
+  - abords
+
+espaces:
+  # Logement intérieur (lieu_parent : logement, sauf cellier_buanderie : null)
+  - cuisine
+  - salle_de_bain
+  - wc
+  - sejour
+  - chambre
+  - entree_couloir
+  - cellier_buanderie
+  - balcon_terrasse
+  - logement_entier
+  # Dépendances et jardin privatifs
+  - cave_cellier_ext # lieu_parent : annexe
+  - garage_box # lieu_parent : annexe
+  - jardin_privatif # lieu_parent : abords
+  # Parties communes, stationnement et abords collectifs (synthese_beta)
+  - circulations_communes # lieu_parent : parties_communes
+  - locaux_communs # lieu_parent : parties_communes
+  - locaux_techniques # lieu_parent : parties_communes
+  - parking # lieu_parent : null (souterrain → parties_communes, aérien → abords)
+  - voirie_espaces_verts # lieu_parent : abords
+
+signaux:
+  - inexploitable # → inexploitable
+  - risque_amiante_invasif
+  - adaptation_pmr
+  - sinistre # → sinistre (synthese_beta)
+  - surete # → surete (synthese_beta)
+```
+
+  </AccordionContent>
+</Accordion>
+
+## Attribution du modèle de base
+
+MARIO est un modèle fine-tuné à partir de [alphaedge-ai/mmBERT-base-fra-32768](https://huggingface.co/alphaedge-ai/mmBERT-base-fra-32768) (MIT).

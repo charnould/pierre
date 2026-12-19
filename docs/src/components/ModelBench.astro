@@ -1,0 +1,199 @@
+---
+type ModelId = 'carl' | 'mario'
+
+type BenchExample = readonly [label: string, text: string]
+
+type BenchConfig = {
+  api: string
+  title: string
+  inputLabel: string
+  placeholder: string
+  emptyError: string
+  examples: readonly BenchExample[]
+}
+
+const BENCHES: Record<ModelId, BenchConfig> = {
+  carl: {
+    api: 'https://agent.pierre-ia.org/carl',
+    title: 'Tester CARL en direct',
+    inputLabel: 'Message locataire ou candidat',
+    placeholder: 'Écrire un message…',
+    emptyError: 'Écrivez un message, ou choisissez un exemple.',
+    examples: [
+      ['Fuite', "Fuite d'eau dans la salle de bain, au lavabo, en filet depuis hier."],
+      ['Chauffage', 'Plus de chauffage depuis hier soir, les radiateurs sont froids.'],
+      ['Courant', "Plus de courant dans tout l'appartement depuis ce matin."],
+      ['Ascenseur', "L'ascenseur est en panne depuis ce matin."],
+      ['Moisissure', 'Il y a des taches noires de moisissure dans la chambre.'],
+      ['Hall', 'Les parties communes sont sales, le hall est plein de sacs.'],
+      ['Volet', 'Le volet de la chambre ne remonte plus.'],
+      ['Porte', 'Vous êtes des incapables, ma porte ne ferme plus.'],
+      ['Quittance', "Pouvez-vous m'envoyer ma quittance de loyer ?"],
+      ['Préavis', 'Je souhaite donner mon préavis pour quitter le logement.'],
+      ['Candidature', 'Où en est ma demande de logement ?'],
+      ['Assurance', "Je vous transmets mon attestation d'assurance habitation."],
+      ['Musique', "Les voisins ont mis la musique jusqu'à minuit."],
+      ['Harcèlement', "Mon voisin me harcèle et m'insulte dans le hall."],
+      ['Squat', "Le logement d'à côté est squatté depuis une semaine."],
+      ['Détresse', "Je suis tombé dans la salle de bain, je n'arrive pas à me relever."],
+      ['Isolement', 'Ma voisine âgée ne répond plus depuis plusieurs jours.'],
+      ['Animal', "Mon chat est enfermé sur le balcon, je n'arrive pas à le récupérer."]
+    ]
+  },
+  mario: {
+    api: 'https://agent.pierre-ia.org/mario',
+    title: 'Tester MARIO en direct',
+    inputLabel: 'Prestations du bon de commande (BPU court ou long)',
+    placeholder: 'Coller un libellé ou un BPU multi-lignes…',
+    emptyError: 'Saisissez des prestations, ou choisissez un exemple.',
+    examples: [
+      [
+        'Plomberie',
+        "F+P d'un robinet MAL sur applique | Appartement : Réparation de fuite sur tout diamètre"
+      ],
+      ['Volet', 'Volet roulant tablier en lame PVC blanc cps ttes sujetions'],
+      ['Judas', "Microviseur d'un judas optique sur porte palière"],
+      [
+        'Électricité',
+        'Réparer convecteur | Réparation ou refixation petit appareillage | 3 PRISES DEFIXEES'
+      ],
+      [
+        'Sol LVT',
+        'Appartement : FORFAIT SOLS par piece : cuisine Fourn + pose revêtement de sol clipsé, LVT en lames, y compris barre de seuils inox'
+      ],
+      [
+        'Nettoyage T3',
+        'Nettoy.Logt T3 | NETTOYAGE COMPLET DU LGT VITRE SOLS FAIENCE SDB ENTIEREMENT WC VMC | Décapage sols plastiques'
+      ],
+      ['Inexploitable', 'Forfait de prise en charge'],
+      [
+        'Adaptation PMR',
+        'PMR Mitigeur adapté | CUISINE - PMR Evier et Meuble sous évier | Salle bain - PMR Paroi fixe latérale de douche | Salle bain - PMR Barre de relevage 30 cm | Salle bain - PMR Remplacement baignoire par bac extra plat 80*120 (sans pompe) | PMR Main oeuvre (inversion porte,enlévt support,dép&rep appareil)'
+      ],
+      [
+        'Diagnostics',
+        "Repérage amiante loi ALUR à la relocation dans les logements individuels et collectifs | GAZ LOC - Diagnostics de l'installation intérieure gaz à la relocation, le logement | RAAT LOC - Repérage amiante avant travaux de remise en location des logements | ELC LOC - Etat de l'installation intérieure d'électricité à la relocation, le repérage"
+      ],
+      [
+        'Infiltration',
+        'Plafonds Peinture 2 couches | peinture plafond séjour - traces infiltrations au niveau des coffres volets roulants, voir pour peinture antifongique | LOGEMENT VACANT SOUS BARILLET DE CHANTIER'
+      ],
+      [
+        'Jardin',
+        "Elagage ou éclaircissement | Jardin - Taille haies | Jardin - Tonte de pelouse (de 0 à 100m2) | Jardin - Prix horaire | Forfait d'intervention"
+      ],
+      [
+        'Peinture & amiante',
+        'Boiseries ponçage et 1 impression et 2 couches peinture | Murs Arrachage PP et fournit pose PP 175g / m 2 | Plafonds Peinture 2 couches | Fp revêt PVC en recouvrement en lés Sol amianté U2SP3 17 dB | FP Barre de seuil inox à visser ou coller'
+      ],
+      [
+        'TCE F4 (long)',
+        "Plinthe bois à l'identique | Dépose carrelage cps reprise du support | dalles FORBO U2S P3 colomousse plus 40x40cm | Peinture Logement F4 | NON CONFORME - ELEC F4 | création point lumineux suppl | création ligne avec prise 20A | Détecteur de fumée | BLoc WC complet | Meuble 120X60 à 2 portes | Barre de douche 65 cm+ flexible Metaflex 1,60 m et douchette | Système complet lavabo | Vidage complet évier | Alimentation évacuation machine à laver non conforme | Alimentation-évacuation machine à laver | Faïence 150 x 150 y compris reprise du support et joints | Démolition cloison | moulures champlats habillage en sapin du Nord 10 x 40 | Mise en jeu de portes intérieures | Rive bloc simple en alu identique | Mise en jeu des ouvrants | Arrêts de volet la paire modèle à l'identique | Butoir sur plinthe | Grille de ventilation Epvc | Porte isoplane âme pleine retaillable avec huisserie | Entoilage mur amianté (toile de verre collée 135 g mini/m2) | Entoilage plafond (toile de verre collée de 135 g mini/m2) | Coût horaire de la Main d'œuvre - Plomberie"
+      ],
+      [
+        'TCE F3 (long)',
+        "dalles FORBO U2S P3 colomousse plus 40x40cm | Peinture Logement F3 | Bandeau lumineux Classe 2 IP 24 en volume 2 | prise de courant 20A + T | Interrupteur simple,double,poussoir | prise RJ45 | prise télévision | création ligne avec prise 32A | Point centre DCL,équipée fiche, douille provisoire et lampe | ID 63 A 30 MA de type AC ou A | Détecteur de fumée | NON CONFORME - ELEC F3 | Lavabo complet (sans faïence) | Colonne lavabo | BLoc WC complet | Abattant double | Baignoire acier 1m20 A 1m70 complète | Evier ACRYL ligne B couleur sable.120x60 | Meuble 120X60 à 2 portes | Bouche VMC tous diamètre | Faïence 150 x 150 y compris reprise du support et joints | Mise en jeu de portes palières | Serrure bec de canne | Verrous à coulisse en applique | Rive bloc simple en alu identique | Rive à condamnation en alu identique | Mise en jeu des ouvrants | Cylindre à l'identique VIP ou similaire 5 clés | Loqueteaux magnétiques plastique/métal pour porte de placard | Paumelles doubles en acier (modèle courant) toutes dimension | Système fermeture volets | Arrêts de volet la paire modèle à l'identique | Butoir de porte au sol | Butoir sur plinthe | Boutons de placard | Mise en jeu portes de placards | Grille de ventilation Epvc | Porte isoplane âme pleine retaillable sans huisserie | Serrure de portillon | Débarras Jusqu'à 1m3 | Coût horaire de la Main d'œuvre - Menuiserie"
+      ],
+      [
+        'TCE F3 amiante (long)',
+        "Plinthe bois à l'identique | dalles FORBO U2S P3 colomousse plus 40x40cm | Peinture Logement F3 | Toile de verre cps prépa support 2 couches acrylique | Détecteur de fumée | NON CONFORME - ELEC F3 | BLoc WC complet | Evier ACRYL ligne B couleur sable.120x60 | Meuble sous évier avec niche lave vaisselle 120x60 | Barre de douche 65 cm+ flexible Metaflex 1,60 m et douchette | Système complet lavabo | Baignoire vidage automatique | Joints silicone | Bouche VMC tous diamètre | Dépose faïence existante | Faïence 150 x 150 y compris reprise du support et joints | Mise en jeu de portes palières | Serrure bec de canne | Verrous à coulisse en applique | Rive bloc simple en alu identique | Rive à condamnation en alu identique | Mise en jeu des ouvrants | Cylindre à l'identique VIP ou similaire 5 clés | Butoir sur plinthe | Porte isoplane âme pleine retaillable sans huisserie | Serrure de portillon | Recouvrement de sol amiantés par revêtement PVC 50x50 | Coût horaire de la Main d'œuvre - Plomberie | Coût horaire de la Main d'œuvre - Électricité | Coût horaire de la Main d'œuvre - Menuiserie"
+      ]
+    ]
+  }
+}
+
+type Props = {
+  model: ModelId
+}
+
+const { model } = Astro.props
+const bench = BENCHES[model]
+const inputId = `model-bench-input-${model}`
+---
+
+<aside
+  data-nb-model-bench
+  data-api={bench.api}
+  data-placeholder={bench.placeholder}
+  data-empty-error={bench.emptyError}
+  data-pagefind-ignore
+  class="not-prose my-6 rounded-lg border border-border bg-card p-5 shadow-default"
+>
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <p class="m-0 text-sm font-semibold text-foreground">{bench.title}</p>
+    <span class="font-mono text-xs text-muted-foreground">POST /{model}</span>
+  </div>
+
+  <div data-bench-examples class="mb-4 flex flex-wrap gap-1.5">
+    {
+      bench.examples.map(([label, text]) => (
+        <button
+          type="button"
+          data-texte={text}
+          aria-pressed="false"
+          class="cursor-pointer rounded-sm border border-border bg-muted px-2.5 py-1 font-mono text-xs text-foreground transition-colors hover:border-border-strong hover:bg-accent aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+        >
+          {label}
+        </button>
+      ))
+    }
+  </div>
+
+  <div class="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+    <form data-bench-form class="flex flex-col gap-2.5">
+      <label for={inputId} class="text-xs font-semibold text-foreground">
+        {bench.inputLabel}
+      </label>
+      <textarea
+        id={inputId}
+        name="texte"
+        rows={model === 'mario' ? 8 : 6}
+        placeholder={bench.placeholder}
+        autocomplete="off"
+        class="min-h-36 w-full resize-y rounded-lg border border-border-strong bg-background px-3 py-2.5 font-mono text-[13px] leading-5 text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+      ></textarea>
+      <div>
+        <button
+          type="submit"
+          data-bench-submit
+          class="cursor-pointer rounded-lg bg-primary px-3.5 py-1.5 font-mono text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-progress disabled:opacity-50"
+        >
+          Qualifier
+        </button>
+      </div>
+    </form>
+
+    <div class="flex flex-col gap-2.5">
+      <div class="flex items-baseline justify-between gap-2 text-xs font-semibold text-foreground">
+        <span>Résultat</span>
+        <span
+          data-bench-duration
+          aria-live="polite"
+          class="font-mono font-normal text-muted-foreground tabular-nums"
+        ></span>
+      </div>
+      <p
+        data-bench-idle
+        class="m-0 min-h-36 rounded-lg border border-border bg-muted px-3 py-2.5 font-mono text-[13px] leading-5 text-muted-foreground"
+      >
+        Le JSON apparaît ici.
+      </p>
+      <p
+        data-bench-error
+        hidden
+        aria-live="polite"
+        class="m-0 min-h-36 rounded-lg border border-danger/40 bg-danger-muted px-3 py-2.5 font-mono text-[13px] leading-5 text-danger-foreground"
+      ></p>
+      <pre
+        data-bench-result
+        hidden
+        aria-live="polite"
+        class="m-0 max-h-80 min-h-36 overflow-auto rounded-lg border border-border bg-muted px-3 py-2.5 font-mono text-[13px] leading-5 whitespace-pre-wrap text-foreground"
+      ></pre>
+    </div>
+  </div>
+</aside>
+
+<script>
+  import './model-bench.client'
+</script>

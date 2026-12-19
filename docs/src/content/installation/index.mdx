@@ -1,0 +1,49 @@
+---
+title: 'Déployer PIERRE'
+description: 'Parcours complet pour décider, installer et exploiter PIERRE chez un bailleur social : souveraineté, coûts, RGPD/DPO, choix IA (BYOK ou local), serveur Linux, Desktop, ERP et canaux.'
+sidebar:
+  order: 0
+  label: "Vue d'ensemble"
+---
+
+PIERRE a été conçu pour être adopté et exploité par un bailleur social sans équipe plateforme, sans GPU obligatoire et sans infrastructure distribuée. **Un seul serveur Linux** suffit pour l’ensemble de vos collaborateurs : vous choisissez librement votre hébergement, votre modèle d’intelligence artificielle (cloud BYOK ou 100 % local) et vos canaux locataires.
+
+<Render file="alpha-notice" />
+
+## Comment fonctionne une instance PIERRE en 30 secondes
+
+<pre class="mermaid">{`
+flowchart LR
+  ERP["Votre ERP HLM<br/>(export CSV quotidien)"] -->|"otto push (HTTPS)"| Server["Votre serveur PIERRE<br/>Linux KVM sans GPU<br/>(SQLite + CARL + MARIO + Dictée)"]
+  Server <-->|"HTTPS (port 443 uniquement)"| Desktop["Postes collaborateurs<br/>Application Desktop<br/>(0 donnée en local)"]
+  Server <-->|"Contexte sans PII"| LLM["Votre IA choisie (BYOK)<br/>Cloud UE/US ou IA 100 % locale"]
+  Server -->|"Optionnel"| Channels["Canaux locataires<br/>RCS/SMS · Email · Courrier"]
+`}</pre>
+
+## Le parcours en trois étapes
+
+Cette documentation suit l’ordre réel dans lequel un organisme HLM conduit un projet PIERRE : **d’abord valider en comité, ensuite installer, enfin exploiter sereinement**.
+
+<CardGrid>
+  <Card title="1. Décider & valider" icon="ph:scales" href="/installation/decider/">
+    Dossier comité de direction (DG, CA, DAF, DPO) : souveraineté numérique, budget complet par
+    logement, sécurité post-quantique, RGPD/AIPD et choix du modèle d’IA (cloud ou 100 % local).
+  </Card>
+  <Card title="2. Installer & brancher" icon="ph:rocket-launch" href="/installation/deployer/">
+    Checklist pré-vol DSI, déploiement serveur en 15 minutes, diffusion de l’application Desktop,
+    automatisation ERP via `otto push` et ouverture des canaux CM.com / La Poste.
+  </Card>
+  <Card title="3. Exploiter & comprendre" icon="ph:wrench" href="/installation/exploiter/">
+    Exploitation courante (`pierre`), sauvegardes, clé maître `/etc/pierre.key`, PRA, rotation de
+    clé, architecture technique (`smolVM`, `/repondre`, automatisations) et télémétrie.
+  </Card>
+</CardGrid>
+
+## Qui fait quoi chez le bailleur ?
+
+| Interlocuteur               | Décisions et actions clés                                                                   | Temps estimé                     | Point d’entrée                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------ |
+| **Direction Générale / CA** | Arbitrer souveraineté, mode d’hébergement et budget                                         | 1 réunion                        | [Dossier comité de direction](/installation/decider/)        |
+| **DPO / RSSI**              | Valider le curseur IA (cloud BYOK ou 100 % local), les sous-traitants et l’AIPD             | 1 h                              | [Sécurité, DPO & RGPD](/installation/decider/securite-rgpd/) |
+| **DSI**                     | Provisionner le serveur Linux, diffuser Desktop, planifier `otto push` et ouvrir les canaux | ~15 min serveur + 1 à 2 h canaux | [Feuille de route d’installation](/installation/deployer/)   |
+| **Métiers / Admin PIERRE**  | Déposer les procédures dans `Encyclopédie`, créer les comptes et ajuster les prompts        | 1/2 journée                      | [Manuel utilisateur](/manuel/)                               |

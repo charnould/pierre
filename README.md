@@ -20,8 +20,8 @@ PIERRE réunit les équipes HLM dans une même expérience utilisateur et met l�
 
 ## Articles
 
-- [2026-05-27 — One SQLite File and One Harness Is Enough for French Social Housing (EN)](./docs/src/content/docs/articles/2026-05-27-rag-sqlite.md)
-- [2026-08-19 — (NOTE) Estimation du coût annuel des applications-métiers du mouvement HLM](./docs/src/content/docs/articles/2026-08-19-300m-for-it.md)
+- [2026-05-27 — One SQLite File and One Harness Is Enough for French Social Housing (EN)](./docs/src/content/articles/2026-05-27-rag-sqlite.mdx)
+- [2026-08-19 — (NOTE) Estimation du coût annuel des applications-métiers du mouvement HLM](./docs/src/content/articles/2026-08-19-300m-for-it.mdx)
 
 ## Licence
 

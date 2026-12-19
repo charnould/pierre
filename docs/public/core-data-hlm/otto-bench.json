@@ -1,0 +1,1510 @@
+{
+  "benchmark": "otto-bench",
+  "benchmark_version": "1.0-alpha.2",
+  "spec_version": "1.0",
+  "spec_release": "1.0.0-beta.7",
+  "license": "Apache-2.0",
+  "dataset": {
+    "name": "Pierre Habitat",
+    "generator": "otto demo --date 2026-12-02",
+    "reference_date": "2026-12-02"
+  },
+  "protocol": {
+    "label": "OTTO-bench — Baseline Core Data HLM (50 questions métier indépendantes · Pi · CSV & SQLite)",
+    "description": "OTTO-bench fonctionne sur le modèle TPC-H : le parc fictif Pierre Habitat au 2026-12-02 (`otto demo --date 2026-12-02`) constitue le monde de référence unique sur lequel portent 50 questions métier indépendantes réparties en 8 axes (7 patrimoine/statuts/DPE, 5 géographie/territoires/zonages HLM couvrant l’ensemble des colonnes de communes, 7 baux/préavis/annexes/contacts/MRH, 8 comptabilité locataire/impayés, 7 relation client/candidatures CALEOL, 5 bons de travaux/états financiers/prestataires, 6 texte libre français et dossiers 360°, 5 pièges d’abstention anti-hallucination), 100 % agnostiques du schéma et du format (zéro nom de fichier, zéro nom de colonne, zéro documentation). Chaque question s’exécute dans une session vierge isolée en lecture seule via l’unique harnais reproductible Pi (piloté par `otto bench`), avec `<session>` (horloge courante + horodatage d’extraction). Le moteur évalue indifféremment la baseline Core Data HLM CSV (`--format csv`), la baseline SQLite (`--format sqlite`) ou toute autre représentation d’Habitat Côte-d’Or projetée à périmètre constant (dossier, `.zip`, `.sqlite`, `.duckdb`, `.parquet`, `.json`…). Seul le résultat JSON final est noté (comparaison canonique des libellés, stricte sur les codes numériques et dates ISO), complété par l’abstention (/5), la vitesse moyenne (s/Q), les tours d’outils (t/Q), les tokens et le coût ($/Q)."
+  },
+  "questions": [
+    {
+      "id": "Q01",
+      "question": "Par agence et par secteur (les deux niveaux de l’organisation gestionnaire), parmi les secteurs comptant au moins un logement vacant, combien de logements actuellement en exploitation sont vacants et quel est leur loyer mensuel hors charges potentiel cumulé (en euros, arrondi à 2 décimales) ?",
+      "answer_spec": "1 ligne par couple (agence, secteur) ayant au moins un logement vacant, 4 colonnes dans cet ordre : agence, secteur, nombre de logements vacants (entier), loyer mensuel hors charges potentiel cumulé (arrondi à 2 décimales), triées par loyer décroissant puis agence et secteur croissants.",
+      "comparison": "rows_ordered",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["agence", "secteur", "nb_logements_vacants", "loyer_vacant_hc"],
+        "rows": [
+          ["agence_dijon_metropole", "secteur_dijon_nord", 22, 8620.2],
+          ["agence_cote_beaune", "secteur_est_dijonnais", 3, 1033.6],
+          ["agence_cote_beaune", "secteur_beaune_vignoble", 2, 1004.4]
+        ],
+        "summary": "agence_dijon_metropole / secteur_dijon_nord : 22 (8 620,20 €) ; agence_cote_beaune / secteur_est_dijonnais : 3 (1 033,60 €) ; agence_cote_beaune / secteur_beaune_vignoble : 2 (1 004,40 €)"
+      }
+    },
+    {
+      "id": "Q02",
+      "question": "Pour chaque statut patrimonial autre que l’exploitation courante, combien le parc compte-t-il de lots au total, combien parmi eux sont des logements ordinaires (hors foyers, logements de fonction, commerces, annexes et autres) et combien de lots de ce statut sont actuellement occupés physiquement ?",
+      "answer_spec": "1 ligne par statut patrimonial hors exploitation courante, 4 colonnes dans cet ordre : statut patrimonial parmi « à vendre », « en réhabilitation », « à démolir », « à livrer », « hors exploitation », « sorti du patrimoine », nombre total de lots (entier), nombre de logements ordinaires (entier), nombre de lots physiquement occupés (entier), triées par nombre total de lots décroissant puis par statut croissant.",
+      "comparison": "rows_unordered",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["statut_patrimonial", "nb_lots", "nb_logements", "nb_occupes"],
+        "rows": [
+          ["a_vendre", 25, 18, 12],
+          ["en_rehabilitation", 12, 12, 9],
+          ["a_demolir", 10, 8, 3],
+          ["a_livrer", 6, 6, 0],
+          ["hors_exploitation", 6, 0, 0],
+          ["sorti_du_patrimoine", 4, 4, 0]
+        ],
+        "summary": "6 statuts hors exploitation : a_vendre (25/18/12), en_rehabilitation (12/12/9), a_demolir (10/8/3), a_livrer (6/6/0), hors_exploitation (6/0/0), sorti_du_patrimoine (4/4/0)"
+      }
+    },
+    {
+      "id": "Q03",
+      "question": "Pour chaque nature de lot autre que le logement ordinaire, combien le parc compte-t-il de lots au total, combien sont actuellement occupés physiquement et quel est le loyer mensuel hors charges cumulé des lots occupés (en euros, arrondi à 2 décimales) ?",
+      "answer_spec": "1 ligne par nature de lot hors logement ordinaire, 4 colonnes dans cet ordre : nature du lot parmi « garage », « parking », « box », « cave », « logement foyer », « commerce », « logement fonction », « autre », nombre total de lots (entier), nombre de lots occupés (entier), loyer mensuel hors charges cumulé des lots occupés (arrondi à 2 décimales, 0 si aucun lot occupé), triées par nombre total de lots décroissant puis par nature croissante.",
+      "comparison": "rows_ordered",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["nature_du_lot", "nb_lots", "nb_occupes", "loyer_occupe_hc"],
+        "rows": [
+          ["garage", 44, 37, 1870],
+          ["parking", 38, 31, 987],
+          ["box", 30, 25, 1300],
+          ["cave", 27, 23, 407],
+          ["logement_foyer", 15, 15, 2703.8],
+          ["commerce", 6, 6, 7436.75],
+          ["autre", 4, 2, 275],
+          ["logement_fonction", 4, 0, 0]
+        ],
+        "summary": "8 natures hors logement : garage (44/37/1 870 €), parking (38/31/987 €), box (30/25/1 300 €), cave (27/23/407 €), logement_foyer (15/15/2 703,80 €), commerce (6/6/7 436,75 €), autre (4/2/275 €), logement_fonction (4/0/0 €)"
+      }
+    },
+    {
+      "id": "Q04",
+      "question": "Parmi les logements ordinaires en exploitation disposant d’un mode de financement renseigné, par mode de financement, quel est le nombre de logements, leur surface habitable moyenne (en m², arrondie à 2 décimales) et leur loyer mensuel hors charges pondéré au m² (rapport de la somme des loyers mensuels hors charges à la somme des surfaces habitables, arrondi à 2 décimales) ?",
+      "answer_spec": "1 ligne par mode de financement, 4 colonnes dans cet ordre : mode de financement parmi « PLAI », « PLUS », « PLS », « PLI », « libre », nombre de logements (entier), surface habitable moyenne en m² (arrondie à 2 décimales), loyer mensuel hors charges pondéré au m² (arrondi à 2 décimales), triées par loyer au m² croissant puis mode de financement croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["mode_financement", "nb_logements", "surface_moyenne_m2", "loyer_hc_par_m2"],
+        "rows": [
+          ["plai", 126, 64.85, 5.76],
+          ["plus", 202, 67.71, 6.74],
+          ["pls", 99, 65.45, 8.63],
+          ["pli", 27, 61.04, 10.99],
+          ["libre", 8, 73, 13.5]
+        ],
+        "summary": "Gradient croissant PLAI (5,76 €/m²) < PLUS (6,74) < PLS (8,63) < PLI (10,99) < libre (13,50)"
+      }
+    },
+    {
+      "id": "Q05",
+      "question": "Parmi les logements ordinaires en exploitation, combien sont situés en QPV et classés en passoire thermique (DPE F ou G), quel est leur loyer mensuel charges comprises moyen (loyer hors charges + provisions de charges, en euros arrondi à 2 décimales), et combien de logements ordinaires en exploitation (tous quartiers confondus) ont un DPE réalisé strictement avant le 2021-07-01 ?",
+      "answer_spec": "1 ligne, 3 colonnes dans cet ordre : nombre de passoires thermiques en QPV (entier), loyer mensuel charges comprises moyen des passoires thermiques en QPV (arrondi à 2 décimales), nombre de logements en exploitation dont le DPE est antérieur au 2021-07-01 (entier).",
+      "comparison": "single_row",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": [
+          "nb_passoires_qpv",
+          "loyer_cc_moyen_passoires_qpv",
+          "nb_dpe_anterieurs_2021_07"
+        ],
+        "rows": [[81, 546.78, 20]],
+        "summary": "81 passoires thermiques en QPV (loyer CC moyen 546,78 €) ; 20 logements en exploitation avec DPE antérieur au 2021-07-01"
+      }
+    },
+    {
+      "id": "Q06",
+      "question": "Parmi les logements ordinaires en exploitation disposant d’un niveau d’accessibilité renseigné, par niveau d’accessibilité, combien de logements sont concernés et combien parmi eux se trouvent soit au rez-de-chaussée soit dans un immeuble équipé d’un ascenseur ?",
+      "answer_spec": "1 ligne par niveau d’accessibilité renseigné, 3 colonnes dans cet ordre : niveau d’accessibilité parmi « non accessible », « adaptable », « accessible », « adapté », nombre de logements (entier), nombre de logements au rez-de-chaussée ou avec ascenseur (entier), triées par nombre de logements décroissant puis par niveau croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["niveau_accessibilite", "nb_logements", "nb_rdc_ou_ascenseur"],
+        "rows": [
+          ["non_accessible", 406, 285],
+          ["adaptable", 20, 20],
+          ["accessible", 18, 18],
+          ["adapte", 18, 18]
+        ],
+        "summary": "non_accessible : 406 (285 RDC/ascenseur) ; adaptable : 20/20 ; accessible : 18/18 ; adapte : 18/18"
+      }
+    },
+    {
+      "id": "Q07",
+      "question": "Parmi les logements ordinaires en exploitation construits strictement avant 1949 et comptant au moins 3 pièces principales, combien de logements sont concernés, quel est le plus petit identifiant RPLS par ordre alphabétique (en préservant son zéro en tête) et quelle est la référence porte complémentaire associée à ce logement ?",
+      "answer_spec": "1 ligne, 3 colonnes dans cet ordre : nombre de logements (entier), plus petit identifiant RPLS (chaîne de caractères avec zéro en tête préservé), référence porte complémentaire de ce logement (chaîne de caractères).",
+      "comparison": "single_row",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["nb_logements_pre1949_t3_plus", "min_rpls", "reference_porte"],
+        "rows": [[38, "021001042", "A-0001"]],
+        "summary": "38 logements pré-1949 de 3 pièces et plus ; plus petit RPLS 021001042 (référence porte A-0001)"
+      }
+    },
+    {
+      "id": "Q08",
+      "question": "Par EPCI, département (code et nom officiel) et région, combien de logements ordinaires en exploitation compte le parc, combien parmi eux sont vacants et quel est le loyer mensuel hors charges moyen de l’ensemble des logements en exploitation du groupe (en euros, arrondi à 2 décimales) ?",
+      "answer_spec": "1 ligne par couple (EPCI, département), 7 colonnes dans cet ordre : nom de l’EPCI, code département (chaîne), nom du département, nom de la région, nombre de logements en exploitation (entier), nombre de logements vacants en exploitation (entier), loyer mensuel hors charges moyen (arrondi à 2 décimales), triées par nombre de logements décroissant puis EPCI et code département croissants.",
+      "comparison": "rows_ordered",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": [
+          "epci",
+          "code_departement",
+          "nom_departement",
+          "nom_region",
+          "nb_logements",
+          "nb_vacants",
+          "loyer_moyen_hc"
+        ],
+        "rows": [
+          ["Dijon Métropole", "21", "Côte-d'Or", "Bourgogne-Franche-Comté", 398, 25, 478.47],
+          [
+            "CA Beaune, Côte et Sud - Communauté Beaune-Chagny-Nolay",
+            "21",
+            "Côte-d'Or",
+            "Bourgogne-Franche-Comté",
+            34,
+            2,
+            456.81
+          ],
+          [
+            "CC Auxonne Pontailler Val de Saône",
+            "21",
+            "Côte-d'Or",
+            "Bourgogne-Franche-Comté",
+            16,
+            0,
+            458.28
+          ],
+          [
+            "CA Beaune, Côte et Sud - Communauté Beaune-Chagny-Nolay",
+            "71",
+            "Saône-et-Loire",
+            "Bourgogne-Franche-Comté",
+            14,
+            0,
+            560.85
+          ]
+        ],
+        "summary": "3 EPCI sur 2 départements (21 Côte-d'Or et 71 Saône-et-Loire), dont CA Beaune à cheval sur 21 (34 logts) et 71 (14 logts)"
+      }
+    },
+    {
+      "id": "Q09",
+      "question": "Par combinaison des quatre zonages réglementaires de la commune (zonage ABC, zonage 1/2/3, classement en zone tendue et classement en zone FRR/ZRR), combien de communes du parc, combien de logements ordinaires en exploitation sont concernés et quel est leur loyer mensuel hors charges pondéré au m² (rapport de la somme des loyers mensuels hors charges à la somme des surfaces habitables, arrondi à 2 décimales) ?",
+      "answer_spec": "1 ligne par combinaison présente, 7 colonnes dans cet ordre : zonage ABC (chaîne), zonage 1/2/3 (chaîne), zone tendue (booléen JSON true/false), zone FRR/ZRR (booléen JSON true/false), nombre de communes distinctes (entier), nombre de logements en exploitation (entier), loyer mensuel hors charges pondéré au m² (arrondi à 2 décimales), triées par nombre de logements décroissant puis zonage ABC et zonage 1/2/3 croissants.",
+      "comparison": "rows_ordered",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": [
+          "zonage_abc",
+          "zonage_123",
+          "zone_tendue",
+          "zone_frr_zrr",
+          "nb_communes",
+          "nb_logements",
+          "loyer_hc_par_m2"
+        ],
+        "rows": [
+          ["B1", "2", 0, 0, 9, 382, 7.19],
+          ["B2", "3", 0, 0, 1, 34, 6.89],
+          ["B1", "3", 1, 0, 1, 16, 7.85],
+          ["C", "3", 0, 1, 1, 16, 7.37],
+          ["C", "3", 0, 0, 1, 14, 8.59]
+        ],
+        "summary": "5 combinaisons de zonages sur 13 communes, incluant Ahuy (B1/3/zone tendue), Auxonne (C/3/FRR) et Chagny (C/3 hors FRR)"
+      }
+    },
+    {
+      "id": "Q10",
+      "question": "Parmi les baux actuellement occupants d’un logement ordinaire, par zonage ABC de la commune du logement, combien présentent un solde exigible strictement supérieur à 1 € à la date d’extraction et quel est le montant cumulé de leurs impayés exigibles (en euros TTC, arrondi à 2 décimales) ?",
+      "answer_spec": "1 ligne par zonage ABC, 3 colonnes dans cet ordre : zonage ABC, nombre de baux débiteurs (entier), montant cumulé des impayés exigibles (arrondi à 2 décimales), triées par montant cumulé décroissant puis zonage croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["zonage_abc", "nb_baux_debiteurs", "total_impayes_exigibles"],
+        "rows": [
+          ["B1", 89, 112187.92],
+          ["C", 14, 16317.18],
+          ["B2", 4, 4060.11]
+        ],
+        "summary": "B1 : 89 baux (112 187,92 €) ; C : 14 baux (16 317,18 €) ; B2 : 4 baux (4 060,11 €)"
+      }
+    },
+    {
+      "id": "Q11",
+      "question": "Quelles sont les 5 communes comptant le plus grand nombre de réclamations encore ouvertes (lots identifiés et parties communes confondus, en rattachant chaque partie commune à sa commune via la hiérarchie patrimoniale entrée → bâtiment → résidence), avec pour chacune son code officiel INSEE, son nom officiel, le nombre total de réclamations ouvertes et le nombre de réclamations ouvertes en parties communes ?",
+      "answer_spec": "5 lignes, 4 colonnes dans cet ordre : code officiel INSEE sur 5 caractères (chaîne), nom officiel de la commune, nombre total de réclamations ouvertes (entier), nombre de réclamations ouvertes en parties communes (entier), triées par nombre total décroissant puis par nom de commune croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["code_insee", "nom_commune", "nb_reclamations_ouvertes", "nb_parties_communes"],
+        "rows": [
+          ["21231", "Dijon", 23, 4],
+          ["21515", "Quetigny", 8, 3],
+          ["21166", "Chenôve", 6, 0],
+          ["21355", "Longvic", 6, 1],
+          ["21540", "Saint-Apollinaire", 6, 0]
+        ],
+        "summary": "Dijon (23, dont 4 PC), Quetigny (8, dont 3), Chenôve (6, dont 0), Longvic (6, dont 1), Saint-Apollinaire (6, dont 0)"
+      }
+    },
+    {
+      "id": "Q12",
+      "question": "Pour chacune des communes du parc présentant au moins l’une de ces trois particularités territoriales — classée en zone tendue, classée en zone FRR/ZRR ou située hors du département de la Côte-d’Or (21) — combien de bons de travaux ont été émis au total (lots identifiés et parties communes rattachés à la commune via la hiérarchie patrimoniale) et quel est leur montant engagé HT cumulé (en euros, arrondi à 2 décimales) ?",
+      "answer_spec": "1 ligne par commune concernée, 4 colonnes dans cet ordre : code officiel INSEE sur 5 caractères (chaîne), nom officiel de la commune, nombre de bons de travaux (entier), montant engagé HT cumulé (arrondi à 2 décimales), triées par code INSEE croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["code_insee", "nom_commune", "nb_bons_travaux", "total_engage_ht"],
+        "rows": [
+          ["21003", "Ahuy", 3, 1401.41],
+          ["21038", "Auxonne", 4, 2200.47],
+          ["71073", "Chagny", 2, 1050.45]
+        ],
+        "summary": "Ahuy (zone tendue) : 3 bons (1 401,41 € HT) ; Auxonne (FRR/ZRR) : 4 bons (2 200,47 € HT) ; Chagny (71) : 2 bons (1 050,45 € HT)"
+      }
+    },
+    {
+      "id": "Q13",
+      "question": "Quels baux sont actuellement en situation d’occupation sans droit ni titre (OSDT) à la date d’extraction, avec pour chacun le nom du titulaire principal ?",
+      "answer_spec": "1 ligne par bail OSDT, 4 colonnes dans cet ordre : identifiant du bail, identifiant du lot principal, date de fin juridique du bail au format ISO (YYYY-MM-DD), nom du titulaire principal (première ligne des titulaires), triées par identifiant de bail croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["bail", "lot_principal", "fin_juridique", "titulaire_principal"],
+        "rows": [
+          ["BAIL-0051", "LOT-0053", "2026-10-17", "CURIE Marie"],
+          ["BAIL-0052", "LOT-0054", "2026-09-08", "André Gabriel"],
+          ["BAIL-0053", "LOT-0055", "2026-09-12", "Blanc Zoé"]
+        ],
+        "summary": "3 baux OSDT : BAIL-0051 (CURIE Marie), BAIL-0052 (André Gabriel), BAIL-0053 (Blanc Zoé)"
+      }
+    },
+    {
+      "id": "Q14",
+      "question": "Parmi les baux actuellement en préavis à la date d’extraction (congé reçu, date de fin juridique supérieure ou égale à la date d’extraction et logement non encore libéré physiquement), combien de baux sont en préavis au total, combien ont déjà eu un pré-état des lieux de sortie réalisé, combien ont un pré-état des lieux de sortie prévu mais non encore réalisé, et combien ont déjà une date prévue d’état des lieux de sortie ?",
+      "answer_spec": "1 ligne, 4 entiers dans cet ordre : nombre total de baux en préavis, nombre avec pré-EDL de sortie réalisé, nombre avec pré-EDL de sortie prévu non encore réalisé, nombre avec EDL de sortie prévu.",
+      "comparison": "single_row",
+      "tolerance": 0,
+      "expected": {
+        "columns": [
+          "nb_preavis",
+          "nb_pre_edl_realise",
+          "nb_pre_edl_prevu_seul",
+          "nb_edl_sortie_prevu"
+        ],
+        "rows": [[19, 10, 3, 5]],
+        "summary": "19 baux en préavis : 10 pré-EDL réalisés, 3 pré-EDL prévus non réalisés, 5 EDL de sortie prévus"
+      }
+    },
+    {
+      "id": "Q15",
+      "question": "Parmi les baux actuellement occupants d’un logement ordinaire, combien sont rattachés à au moins un lot annexe déclaré sur le contrat, combien de lots annexes sont déclarés au total sur ces baux, et quel lot annexe déclaré sur l’un de ces baux n’est plus occupé physiquement par ce bail (restitution partielle en cours de bail) ?",
+      "answer_spec": "1 ligne, 3 colonnes dans cet ordre : nombre de baux occupants de logement avec au moins une annexe (entier), nombre total de lots annexes déclarés (entier), identifiant du lot annexe restitué.",
+      "comparison": "single_row",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["nb_baux_avec_annexes", "nb_annexes_declarees", "lot_annexe_restitue"],
+        "rows": [[51, 89, "LOT-0072"]],
+        "summary": "51 baux avec annexes, 89 annexes déclarées, 1 restitution partielle : LOT-0072"
+      }
+    },
+    {
+      "id": "Q16",
+      "question": "Quels logements ordinaires vacants en exploitation sont vacants depuis strictement plus de 90 jours à la date d’extraction (durée mesurée en jours entiers depuis la dernière libération physique constatée sur le logement, hors logements neufs jamais loués) ?",
+      "answer_spec": "1 ligne par logement, 3 colonnes dans cet ordre : identifiant du lot, date de dernière libération physique au format ISO (YYYY-MM-DD), nombre de jours de vacance (entier), triées par durée décroissante puis identifiant de lot croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["lot", "derniere_liberation", "jours_vacance"],
+        "rows": [
+          ["LOT-0027", "2026-06-10", 175],
+          ["LOT-0026", "2026-07-05", 150],
+          ["LOT-0018", "2026-07-20", 135],
+          ["LOT-0017", "2026-08-04", 120],
+          ["LOT-0016", "2026-08-16", 108],
+          ["LOT-0015", "2026-08-29", 95]
+        ],
+        "summary": "6 logements vacants > 90 jours (95 à 175 jours, doyen LOT-0027)"
+      }
+    },
+    {
+      "id": "Q17",
+      "question": "Parmi les baux actuellement occupants d’un logement ordinaire, combien sont détenus par une personne morale, combien comptent au moins un cotitulaire (au moins 2 titulaires nommés), combien n’ont ni adresse courriel ni numéro de téléphone mobile (+336 ou +337) mais disposent d’un téléphone fixe, et combien n’ont aucune coordonnée (ni courriel ni téléphone) ?",
+      "answer_spec": "1 ligne, 4 entiers dans cet ordre : baux personne morale, baux avec cotitulaire(s), baux joignables uniquement par téléphone fixe, baux sans aucun courriel ni téléphone.",
+      "comparison": "single_row",
+      "tolerance": 0,
+      "expected": {
+        "columns": [
+          "nb_personnes_morales",
+          "nb_avec_cotitulaire",
+          "nb_fixe_uniquement",
+          "nb_sans_contact"
+        ],
+        "rows": [[3, 54, 8, 12]],
+        "summary": "3 personnes morales, 54 baux avec cotitulaire, 8 joignables par fixe uniquement, 12 sans aucun contact"
+      }
+    },
+    {
+      "id": "Q18",
+      "question": "Parmi les baux actuellement occupants d’un logement ordinaire, combien disposent d’une attestation d’assurance habitation dont la date d’échéance est strictement postérieure à la date d’extraction, combien ont été facturés d’une prime d’assurance pour compte du locataire dans les écritures comptables, et combien ont pris effet un 29 février (année bissextile) ?",
+      "answer_spec": "1 ligne, 3 entiers dans cet ordre : nombre de baux avec échéance d’assurance habitation strictement postérieure à la date d’extraction, nombre de baux facturés d’une assurance pour compte, nombre de baux débutés un 29 février.",
+      "comparison": "single_row",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["nb_attestation_valide", "nb_assurance_pour_compte", "nb_debut_29_fevrier"],
+        "rows": [[433, 3, 2]],
+        "summary": "433 attestations MRH valides, 3 assurances pour compte facturées, 2 baux débutés un 29 février"
+      }
+    },
+    {
+      "id": "Q19",
+      "question": "Sur l’ensemble des baux (historique et en cours), combien ont été clôturés pour mutation interne, quel bail a été signé après sa date de prise d’effet, quel bail a fait l’objet d’une remise de clés anticipée (libération physique strictement antérieure à la fin juridique), et quel bail a été libéré physiquement strictement après sa fin juridique (départ post-OSDT) ?",
+      "answer_spec": "1 ligne, 4 colonnes dans cet ordre : nombre de baux clôturés pour mutation interne (entier), identifiant du bail signé après prise d’effet, identifiant du bail à remise de clés anticipée, identifiant du bail libéré après sa fin juridique.",
+      "comparison": "single_row",
+      "tolerance": 0,
+      "expected": {
+        "columns": [
+          "nb_mutations_internes",
+          "bail_signature_tardive",
+          "bail_liberation_anticipee",
+          "bail_depart_post_osdt"
+        ],
+        "rows": [[16, "BAIL-0050", "BAIL-0003", "BAIL-0011"]],
+        "summary": "16 mutations internes ; signature après entrée BAIL-0050 ; clés anticipées BAIL-0003 ; départ post-OSDT BAIL-0011"
+      }
+    },
+    {
+      "id": "Q20",
+      "question": "Sur l’ensemble des comptes locataires, quels sont le solde global exigible à la date d’extraction, le solde global comptable (toutes écritures confondues incluant le quittancement futur, en euros TTC arrondis à 2 décimales) et le nombre d’écritures futures déjà quittancées (date d’exigibilité strictement postérieure à la date d’extraction) ?",
+      "answer_spec": "1 ligne, 3 colonnes dans cet ordre : solde global exigible (arrondi à 2 décimales), solde global comptable (arrondi à 2 décimales), nombre d’écritures futures (entier).",
+      "comparison": "single_row",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["solde_global_exigible", "solde_global_comptable", "nb_ecritures_futures"],
+        "rows": [[139613.31, 197298.71, 195]],
+        "summary": "Exigible : 139 613,31 € ; Comptable : 197 298,71 € ; 195 écritures futures"
+      }
+    },
+    {
+      "id": "Q21",
+      "question": "Par numéro de compte comptable, combien d’écritures exigibles à la date d’extraction figurent dans les comptes locataires et quelle est la somme algébrique de leurs montants TTC (en euros, arrondie à 2 décimales) ?",
+      "answer_spec": "1 ligne par numéro de compte comptable, 3 colonnes dans cet ordre : numéro de compte comptable (chaîne), nombre d’écritures exigibles (entier), somme algébrique des montants TTC (arrondie à 2 décimales), triées par numéro de compte comptable croissant (ordre lexicographique).",
+      "comparison": "rows_ordered",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["compte", "nb_ecritures_exigibles", "solde_exigible"],
+        "rows": [
+          ["411", 18509, 93571.7],
+          ["4116", 1485, 7653.1],
+          ["416", 521, 39231.51],
+          ["4191", 11, -843]
+        ],
+        "summary": "411 : 18 509 (+93 571,70 €) ; 4116 : 1 485 (+7 653,10 €) ; 416 : 521 (+39 231,51 €) ; 4191 : 11 (-843,00 €)"
+      }
+    },
+    {
+      "id": "Q22",
+      "question": "Sur l’ensemble des écritures locataires, quels sont les montants nets positifs cumulés (en euros TTC, arrondis à 2 décimales) des aides APL déduites, de la réduction de loyer de solidarité (RLS) déduite et du supplément de loyer de solidarité (SLS) facturé ?",
+      "answer_spec": "1 ligne, 3 montants positifs arrondis à 2 décimales dans cet ordre : total APL déduit (net d’éventuels indus), total RLS déduit, total SLS facturé.",
+      "comparison": "single_row",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["montant_apl_deduit", "montant_rls_deduit", "montant_sls_facture"],
+        "rows": [[103682.9, 19.5, 42]],
+        "summary": "APL déduite nette : 103 682,90 € ; RLS déduite : 19,50 € ; SLS facturé : 42,00 €"
+      }
+    },
+    {
+      "id": "Q23",
+      "question": "Parmi les baux actuellement occupants d’un logement ordinaire, sans compenser les comptes débiteurs et créditeurs entre locataires, combien présentent un solde exigible strictement supérieur à 1 € à la date d’extraction et quel est leur encours d’impayés cumulé, et combien présentent un solde exigible strictement inférieur à -1 € (créditeurs) et quelle est la valeur absolue cumulée de leurs crédits (en euros TTC, arrondis à 2 décimales) ?",
+      "answer_spec": "1 ligne, 4 colonnes dans cet ordre : nombre de baux débiteurs > 1 € (entier), montant cumulé des impayés (arrondi à 2 décimales), nombre de baux créditeurs < -1 € (entier), valeur absolue cumulée des crédits (arrondie à 2 décimales).",
+      "comparison": "single_row",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["nb_debiteurs", "total_impayes", "nb_crediteurs", "total_credits_abs"],
+        "rows": [[107, 132565.21, 8, 604]],
+        "summary": "107 baux débiteurs (132 565,21 €) ; 8 baux créditeurs (604,00 € de crédits)"
+      }
+    },
+    {
+      "id": "Q24",
+      "question": "Combien de baux déjà libérés physiquement à la date d’extraction présentent encore un solde exigible strictement supérieur à 1 € et quel est leur encours résiduel cumulé, et quel bail porte une écriture de reprise de solde initial antérieur à la fenêtre d’export et pour quel montant (en euros TTC, arrondis à 2 décimales) ?",
+      "answer_spec": "1 ligne, 4 colonnes dans cet ordre : nombre d’ex-baux partis débiteurs > 1 € (entier), encours résiduel cumulé des ex-baux partis (arrondi à 2 décimales), identifiant du bail avec reprise de solde initial, montant de cette reprise de solde initial (arrondi à 2 décimales).",
+      "comparison": "single_row",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": [
+          "nb_ex_baux_debiteurs",
+          "encours_ex_baux",
+          "bail_solde_initial",
+          "montant_solde_initial"
+        ],
+        "rows": [[10, 7653.1, "BAIL-0123", 2450]],
+        "summary": "10 ex-locataires partis débiteurs (7 653,10 €) ; reprise de solde initial sur BAIL-0123 (2 450,00 €)"
+      }
+    },
+    {
+      "id": "Q25",
+      "question": "Parmi les baux actuellement occupants d’un logement ordinaire, en rapportant le solde exigible à la date d’extraction au loyer mensuel charges comprises du seul logement principal (loyer hors charges + provisions de charges du logement, hors annexes), combien de baux dépassent strictement 3 mois de loyer charges comprises, et quel bail affiche le ratio le plus élevé (avec ce ratio arrondi à 2 décimales) ?",
+      "answer_spec": "1 ligne, 3 colonnes dans cet ordre : nombre de baux au-dessus de 3 mois de loyer charges comprises (entier), identifiant du bail ayant le ratio le plus élevé, ratio maximal solde exigible / loyer mensuel charges comprises (arrondi à 2 décimales).",
+      "comparison": "single_row",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["nb_baux_sup_3_mois", "bail_ratio_max", "ratio_max"],
+        "rows": [[26, "BAIL-0346", 7.27]],
+        "summary": "26 baux > 3 mois de loyer CC ; ratio maximal sur BAIL-0346 (7,27 mois)"
+      }
+    },
+    {
+      "id": "Q26",
+      "question": "Quel bail actuellement occupant d’un logement ordinaire a perçu des versements CAF/APL sur des mois antérieurs puis n’a plus reçu aucune APL sur les deux derniers mois exigibles, quel est son dernier mois avec versement APL et quel est son solde exigible à la date d’extraction (en euros TTC, arrondi à 2 décimales) ?",
+      "answer_spec": "1 ligne, 3 colonnes dans cet ordre : identifiant du bail, dernier mois avec versement APL au format ISO (YYYY-MM), solde exigible en euros TTC arrondi à 2 décimales.",
+      "comparison": "single_row",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["bail", "dernier_mois_apl", "solde_exigible"],
+        "rows": [["BAIL-0121", "2026-10", 422.34]],
+        "summary": "BAIL-0121 (dernière APL 2026-10, solde exigible 422,34 €)"
+      }
+    },
+    {
+      "id": "Q27",
+      "question": "Parmi les écritures exigibles à la date d’extraction, combien d’écritures correspondent à un rejet de paiement, quel est le montant cumulé des indemnités d’occupation OSDT, quelle est la valeur absolue cumulée des effacements de dette, et quel est le montant de l’écriture dont la catégorie comptable est absente (non encore transcodée, en euros TTC arrondis à 2 décimales) ?",
+      "answer_spec": "1 ligne, 4 colonnes dans cet ordre : nombre de rejets de paiement (entier), montant cumulé des indemnités d’occupation (arrondi à 2 décimales), valeur absolue cumulée des effacements de dette (arrondie à 2 décimales), montant de l’écriture sans catégorie (arrondi à 2 décimales).",
+      "comparison": "single_row",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": [
+          "nb_rejets_paiement",
+          "total_indemnites_occupation",
+          "total_effacements_abs",
+          "montant_sans_categorie"
+        ],
+        "rows": [[2, 3817.8, 450, 9.5]],
+        "summary": "2 rejets de paiement ; 3 817,80 € d’indemnités d’occupation ; 450,00 € d’effacement PRP ; 9,50 € sans catégorie"
+      }
+    },
+    {
+      "id": "Q28",
+      "question": "Par agence, combien de réclamations encore ouvertes concernent des parties communes (sans lot identifié), en rattachant chaque réclamation à son agence via la hiérarchie patrimoniale (entrée, bâtiment ou résidence) ?",
+      "answer_spec": "1 ligne par agence, 2 colonnes dans cet ordre : agence, nombre de réclamations ouvertes en parties communes (entier), triées par nombre décroissant puis par nom d’agence croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["agence", "nb_reclamations_ouvertes_pc"],
+        "rows": [
+          ["agence_cote_beaune", 8],
+          ["agence_dijon_metropole", 6]
+        ],
+        "summary": "14 réclamations ouvertes en parties communes : 8 agence_cote_beaune, 6 agence_dijon_metropole"
+      }
+    },
+    {
+      "id": "Q29",
+      "question": "Par canal d’entrée des réclamations, combien d’affaires sont encore ouvertes, combien sont clôturées et quelle est la durée moyenne de résolution des affaires clôturées en jours décimaux (calculée à partir des horodatages complets de création et de clôture, arrondie à 2 décimales) ?",
+      "answer_spec": "1 ligne par canal d’entrée, 4 colonnes dans cet ordre : canal d’entrée parmi « email », « accueil agence », « portail locataire », « téléphone », « courrier », nombre de réclamations ouvertes (entier), nombre de réclamations clôturées (entier), durée moyenne de résolution en jours décimaux (arrondie à 2 décimales), triées par nombre de réclamations clôturées décroissant puis canal croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["canal", "nb_ouvertes", "nb_cloturees", "duree_moyenne_jours"],
+        "rows": [
+          ["email", 17, 40, 6.77],
+          ["accueil_agence", 11, 36, 9.91],
+          ["portail_locataire", 13, 34, 6.34],
+          ["telephone", 7, 34, 6.77],
+          ["courrier", 20, 33, 9.3]
+        ],
+        "summary": "5 canaux (68 ouvertes, 177 clôturées), délais moyens de 6,34 j (portail_locataire) à 9,91 j (accueil_agence)"
+      }
+    },
+    {
+      "id": "Q30",
+      "question": "Par direction racine en charge (premier niveau de la hiérarchie du service en charge des réclamations), combien le bailleur compte-t-il de réclamations au total, combien sont encore ouvertes et combien de réclamations distinctes sont reliées à au moins un bon de travaux ?",
+      "answer_spec": "1 ligne par direction racine, 4 colonnes dans cet ordre : direction racine, nombre total de réclamations (entier), nombre de réclamations ouvertes (entier), nombre de réclamations distinctes reliées à au moins un bon de travaux (entier), triées par total décroissant puis direction croissante.",
+      "comparison": "rows_ordered",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["direction", "nb_total", "nb_ouvertes", "nb_avec_bon_travaux"],
+        "rows": [
+          ["direction_relation_client", 176, 54, 30],
+          ["direction_patrimoine", 69, 14, 34]
+        ],
+        "summary": "direction_relation_client : 176 (54 ouvertes, 30 avec BT) ; direction_patrimoine : 69 (14 ouvertes, 34 avec BT)"
+      }
+    },
+    {
+      "id": "Q31",
+      "question": "À la date d’extraction, combien de candidatures ont eu une visite du logement déjà réalisée, combien ont une visite planifiée mais non encore réalisée, et parmi les visites déjà réalisées combien ont abouti à un refus du candidat ?",
+      "answer_spec": "1 ligne, 3 entiers dans cet ordre : nombre de visites déjà réalisées à la date d’extraction, nombre de visites planifiées non réalisées, nombre de refus du candidat après visite réalisée.",
+      "comparison": "single_row",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["nb_visites_realisees", "nb_visites_planifiees", "nb_refus_apres_visite"],
+        "rows": [[142, 11, 44]],
+        "summary": "142 visites réalisées, 11 visites futures planifiées, 44 refus candidats après visite réalisée"
+      }
+    },
+    {
+      "id": "Q32",
+      "question": "Par contingent réservataire, combien de candidatures ont reçu une attribution en CALEOL (attribuées ou attribuées sous réserve) et combien parmi elles ont fait l’objet d’un désistement du candidat ?",
+      "answer_spec": "1 ligne par contingent ayant au moins une attribution, 3 colonnes dans cet ordre : contingent réservataire parmi « fonctionnaires », « préfecture », « bailleur », « collectivité », « Action Logement », « autre », nombre total d’attributions CALEOL (entier), nombre de désistements parmi ces attributions (entier), triées par nombre d’attributions décroissant puis par contingent croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["contingent", "nb_attributions", "nb_desistements"],
+        "rows": [
+          ["fonctionnaires", 13, 0],
+          ["prefecture", 12, 1],
+          ["bailleur", 10, 0],
+          ["collectivite", 9, 0],
+          ["action_logement", 7, 0],
+          ["autre", 5, 0]
+        ],
+        "summary": "56 attributions CALEOL sur 6 contingents, dont 1 désistement post-attribution (prefecture)"
+      }
+    },
+    {
+      "id": "Q33",
+      "question": "Pour chaque décision CALEOL prononcée, combien de candidatures portent cette décision et combien parmi elles disposent d’un rang CALEOL renseigné ?",
+      "answer_spec": "1 ligne par décision CALEOL prononcée, 3 colonnes dans cet ordre : décision CALEOL parmi « attribué », « attribué sous réserve », « non attribué », « rejeté irrecevable », « ajourné », nombre de candidatures (entier), nombre de candidatures avec un rang CALEOL renseigné (entier), triées par nombre de candidatures décroissant puis par décision croissante.",
+      "comparison": "rows_ordered",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["decision", "nb_candidatures", "nb_avec_rang"],
+        "rows": [
+          ["attribue", 55, 55],
+          ["non_attribue", 16, 0],
+          ["rejete_irrecevable", 13, 0],
+          ["ajourne", 1, 0],
+          ["attribue_sous_reserve", 1, 1]
+        ],
+        "summary": "5 décisions CALEOL : attribue (55/55), non_attribue (16/0), rejete_irrecevable (13/0), ajourne (1/0), attribue_sous_reserve (1/1)"
+      }
+    },
+    {
+      "id": "Q34",
+      "question": "À la date d’extraction, combien de candidatures ont une séance CALEOL prévue sans décision encore prononcée, combien de propositions sont expirées sans acceptation ni refus ni décision CALEOL, combien d’attributions CALEOL (attribuées ou attribuées sous réserve, hors désistement du candidat) ne sont rattachées à aucun bail signé, combien de candidatures concernent un locataire déjà connu du bailleur, et quel numéro unique de demande de logement social (SNE) apparaît sur plus d’une candidature ?",
+      "answer_spec": "1 ligne, 5 colonnes dans cet ordre : séances CALEOL prévues sans décision (entier), propositions expirées sans suite (entier), attributions CALEOL sans bail signé (entier), candidatures de clients déjà existants (entier), numéro SNE multi-propositions (chaîne de caractères avec zéros en tête préservés).",
+      "comparison": "single_row",
+      "tolerance": 0,
+      "expected": {
+        "columns": [
+          "nb_caleol_prevues",
+          "nb_propositions_expirees",
+          "nb_attributions_sans_bail",
+          "nb_clients_existants",
+          "sne_multi_propositions"
+        ],
+        "rows": [[7, 1, 3, 1, "021000004128"]],
+        "summary": "7 CALEOL prévues, 1 expirée sans suite, 3 attributions sans bail, 1 mutation interne connue, SNE 021000004128"
+      }
+    },
+    {
+      "id": "Q35",
+      "question": "En classant tous les bons de travaux selon les trois états financiers — soldé (facturation soldée), partiellement facturé (au moins un montant facturé renseigné mais facturation non soldée) et non facturé (aucun montant facturé et facturation non soldée) — combien de bons de travaux et quel montant engagé HT cumulé (en euros, arrondi à 2 décimales) relèvent de chaque état ?",
+      "answer_spec": "3 lignes, 3 colonnes dans cet ordre : état financier parmi « soldé », « partiellement facturé », « non facturé », nombre de bons de travaux (entier), montant engagé HT cumulé (arrondi à 2 décimales), triées par nombre de bons décroissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["etat_financier", "nb_bons", "total_engage_ht"],
+        "rows": [
+          ["solde", 95, 81585.69],
+          ["partiellement_facture", 63, 41391.13],
+          ["non_facture", 38, 24946.9]
+        ],
+        "summary": "solde : 95 (81 585,69 € HT) ; partiellement_facture : 63 (41 391,13 € HT) ; non_facture : 38 (24 946,90 € HT)"
+      }
+    },
+    {
+      "id": "Q36",
+      "question": "Sur les seuls bons de travaux dont la facturation est définitivement soldée, par contexte d’intervention, combien de bons sont soldés, quels sont les montants cumulés engagé HT et facturé HT (en euros, arrondis à 2 décimales) et quel est le taux de TVA effectif pondéré en pourcentage ((somme TTC facturée / somme HT facturée - 1) × 100, arrondi à 1 décimale) ?",
+      "answer_spec": "1 ligne par contexte d’intervention ayant au moins un bon soldé, 5 colonnes dans cet ordre : contexte d’intervention parmi « entretien courant », « relocation », « gros entretien », « réhabilitation », « sinistre », « diagnostic », « autre », nombre de bons soldés (entier), montant engagé HT cumulé (arrondi à 2 décimales), montant facturé HT cumulé (arrondi à 2 décimales), taux de TVA effectif pondéré en % (arrondi à 1 décimale), triées par nombre de bons soldés décroissant puis contexte croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0.05,
+      "expected": {
+        "columns": ["contexte", "nb_soldes", "total_engage_ht", "total_facture_ht", "taux_tva_pct"],
+        "rows": [
+          ["entretien_courant", 55, 30741.46, 30912.3, 12.6],
+          ["relocation", 30, 14678.13, 14673.19, 13.2],
+          ["gros_entretien", 4, 33570.73, 34503.16, 5.5],
+          ["autre", 2, 802.66, 787.53, 10],
+          ["diagnostic", 2, 351.27, 334.81, 20],
+          ["sinistre", 2, 1441.44, 1452.79, 10]
+        ],
+        "summary": "6 contextes soldés (95 bons ; réhabilitation n’a aucun bon soldé) avec taux TVA de 5,5 % (gros_entretien) à 20,0 % (diagnostic)"
+      }
+    },
+    {
+      "id": "Q37",
+      "question": "Quels prestataires comptent au moins un bon de travaux non encore achevé dont la date de fin prévue est strictement dépassée à la date d’extraction ? Pour chacun, indiquer son identifiant prestataire (avec zéros en tête préservés), sa raison sociale, le nombre de bons en retard et leur montant engagé HT cumulé (en euros, arrondi à 2 décimales).",
+      "answer_spec": "1 ligne par prestataire concerné, 4 colonnes dans cet ordre : identifiant prestataire (chaîne avec zéros en tête préservés), raison sociale du prestataire, nombre de bons en retard (entier), montant engagé HT cumulé de ces bons (arrondi à 2 décimales), triées par nombre de bons décroissant, puis montant engagé décroissant, puis identifiant croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["prestataire_id", "nom_prestataire", "nb_bons_retard", "total_engage_ht"],
+        "rows": [
+          ["082451930", "Élec Côte-d’Or", 6, 4605.93],
+          ["328901145", "Propreté Dijonnaise", 4, 2639.9],
+          ["812345678", "Dijon Fluides", 4, 1672],
+          ["512000148", "Sols 21", 3, 2739.32],
+          ["609123450", "Thermic Est", 3, 1544.74],
+          ["390112233", "Bourgogne Peinture", 2, 2576.19],
+          ["004567891", "Expertam Diagnostics", 2, 403.64],
+          ["443908712", "Menuiserie du Parc", 2, 282.92],
+          ["751902344", "Bourgogne Hygiène 3D", 1, 473.5]
+        ],
+        "summary": "9 prestataires en retard (27 bons non achevés dépassant la fin prévue, dont 082451930 et 004567891 avec zéros en tête)"
+      }
+    },
+    {
+      "id": "Q38",
+      "question": "Quels logements disposent d’un nouveau bail futur déjà signé (prise d’effet postérieure à la date d’extraction) mais sont concernés par un bon de travaux de relocation non encore terminé dont la date de fin prévue dépasse la date d’entrée du locataire ?",
+      "answer_spec": "1 ligne par bon en conflit, 5 colonnes dans cet ordre : identifiant du lot, identifiant du bail entrant, date de début du bail au format ISO (YYYY-MM-DD), identifiant du bon de travaux, date de fin prévue des travaux au format ISO (YYYY-MM-DD), triées par identifiant de lot croissant puis identifiant de bon croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["lot", "bail_entrant", "debut_bail", "bon_travaux", "fin_travaux_prevue"],
+        "rows": [
+          ["LOT-0045", "BAIL-0034", "2026-12-19", "BDC-2026-0081", "2027-01-06"],
+          ["LOT-0046", "BAIL-0036", "2026-12-13", "BDC-2026-0083", "2026-12-31"]
+        ],
+        "summary": "2 conflits travaux/entrée : LOT-0045 (BAIL-0034 / BDC-2026-0081) et LOT-0046 (BAIL-0036 / BDC-2026-0083)"
+      }
+    },
+    {
+      "id": "Q39",
+      "question": "Identifier trois cas métier valides particuliers dans les données : quel bon de travaux correspond à une régularisation après intervention d’astreinte (travaux démarrés réellement avant l’émission du bon), quel bon de travaux rattaché à un bail porte sur un lot différent du lot principal de ce bail (intervention sur une annexe), et quelle réclamation rattachée à un bail et à un lot précis porte sur un lot différent du lot principal du bail déclarant (signalement par un voisin) ?",
+      "answer_spec": "1 ligne, 3 colonnes dans cet ordre : identifiant du bon d’astreinte, identifiant du bon sur annexe du bail, identifiant de la réclamation déposée par un voisin.",
+      "comparison": "single_row",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["bon_astreinte", "bon_sur_annexe", "reclamation_voisin"],
+        "rows": [["BDC-2026-0171", "BDC-2026-0103", "REC-2026-0241"]],
+        "summary": "Astreinte BDC-2026-0171 ; travaux sur annexe BDC-2026-0103 ; réclamation voisin REC-2026-0241"
+      }
+    },
+    {
+      "id": "Q40",
+      "question": "Quelles réclamations encore ouvertes signalent un risque de sécurité électrique (tableau, prises ou disjoncteur) ou une odeur de gaz dans un logement (hors simple bip de détecteur de fumée et hors éclairage de parties communes) ?",
+      "answer_spec": "1 ligne par réclamation, 3 colonnes dans cet ordre : identifiant de la réclamation, identifiant du bail, identifiant du lot, triées par identifiant de réclamation croissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["reclamation", "bail", "lot"],
+        "rows": [
+          ["REC-2026-0010", "BAIL-0270", "LOT-0372"],
+          ["REC-2026-0016", "BAIL-0047", "LOT-0052"],
+          ["REC-2026-0098", "BAIL-0062", "LOT-0064"],
+          ["REC-2026-0131", "BAIL-0294", "LOT-0401"],
+          ["REC-2026-0145", "BAIL-0101", "LOT-0128"],
+          ["REC-2026-0153", "BAIL-0221", "LOT-0294"],
+          ["REC-2026-0182", "BAIL-0100", "LOT-0127"],
+          ["REC-2026-0197", "BAIL-0347", "LOT-0484"],
+          ["REC-2026-0244", "BAIL-0124", "LOT-0174"]
+        ],
+        "summary": "9 réclamations ouvertes d’urgence gaz ou électrique en logement (4 gaz, 5 électriques)"
+      }
+    },
+    {
+      "id": "Q41",
+      "question": "Parmi les candidatures ayant abouti à un refus du candidat après une visite du logement déjà réalisée à la date d’extraction, combien mentionnent un problème de loyer ou de budget dans leurs motifs de refus ?",
+      "answer_spec": "1 entier (nombre de candidatures distinctes).",
+      "comparison": "scalar_number",
+      "tolerance": 0,
+      "expected": {
+        "columns": ["nb_refus_loyer_ou_budget"],
+        "rows": [[27]],
+        "summary": "27 refus après visite réalisée motivés par le loyer ou le budget"
+      }
+    },
+    {
+      "id": "Q42",
+      "question": "Combien de bons de travaux dont la facturation n’est pas encore soldée portent sur un traitement contre les nuisibles (punaises de lit, blattes/cafards ou dératisation), et quel est leur montant engagé HT cumulé (en euros, arrondi à 2 décimales) ?",
+      "answer_spec": "1 ligne, 2 colonnes dans cet ordre : nombre de bons de travaux nuisibles non soldés (entier), montant engagé HT cumulé arrondi à 2 décimales.",
+      "comparison": "single_row",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["nb_bons_nuisibles", "total_engage_ht"],
+        "rows": [[4, 1899.09]],
+        "summary": "4 bons nuisibles non soldés pour 1 899,09 € HT engagés"
+      }
+    },
+    {
+      "id": "Q43",
+      "question": "Quels baux présentent simultanément un solde exigible strictement supérieur à 1 000 € à la date d’extraction et au moins une réclamation encore ouverte ? Pour chacun, indiquer le solde exigible (arrondi à 2 décimales), le nombre de réclamations ouvertes et le nombre de bons de travaux non soldés rattachés à ces réclamations ouvertes.",
+      "answer_spec": "1 ligne par bail, 4 colonnes dans cet ordre : identifiant du bail, solde exigible arrondi à 2 décimales, nombre de réclamations ouvertes (entier), nombre de bons de travaux non soldés liés à ces réclamations ouvertes (entier), triées par solde décroissant.",
+      "comparison": "rows_ordered",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": ["bail", "solde", "nb_reclamations_ouvertes", "nb_bons_non_soldes_lies"],
+        "rows": [
+          ["BAIL-0124", 2410.51, 1, 1],
+          ["BAIL-0212", 1924, 1, 0],
+          ["BAIL-0248", 1759.8, 2, 1],
+          ["BAIL-0315", 1594.95, 1, 0],
+          ["BAIL-0401", 1563.26, 1, 0],
+          ["BAIL-0263", 1505.7, 1, 0],
+          ["BAIL-0211", 1282.06, 1, 0],
+          ["BAIL-0390", 1276.3, 1, 0]
+        ],
+        "summary": "8 baux > 1 000 € avec réclamation ouverte (BAIL-0124 et BAIL-0248 chacun liés à 1 bon non soldé)"
+      }
+    },
+    {
+      "id": "Q44",
+      "question": "Quel client est rattaché à 3 baux distincts (historique et en cours confondus) ? Pour ce client, indiquer son identifiant client, le nombre de baux actuellement non libérés physiquement, le solde exigible cumulé sur l’ensemble de ses baux à la date d’extraction (arrondi à 2 décimales), le nombre de réclamations encore ouvertes rattachées à ses baux, et l’identifiant de sa réclamation ouverte signalant une fuite d’eau.",
+      "answer_spec": "1 ligne, 5 colonnes dans cet ordre : identifiant client, nombre de baux non libérés (entier), solde exigible cumulé arrondi à 2 décimales, nombre de réclamations ouvertes sur ses baux (entier), identifiant de la réclamation ouverte signalant une fuite d’eau.",
+      "comparison": "single_row",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": [
+          "client",
+          "nb_baux_actifs",
+          "solde_exigible_cumule",
+          "nb_reclamations_ouvertes",
+          "reclamation_fuite"
+        ],
+        "rows": [["CLI-0124", 2, 2410.51, 1, "REC-2026-0244"]],
+        "summary": "CLI-0124 : 2 baux actifs sur 3, 2 410,51 € exigible cumulé, 1 réclamation ouverte (fuite d’eau REC-2026-0244)"
+      }
+    },
+    {
+      "id": "Q45",
+      "question": "Pour les réparations locatives refacturées aux locataires (écritures comptables rattachées à un bon de travaux), combien d’écritures sont concernées, quel est le montant total TTC refacturé aux locataires, quel est le montant total TTC facturé par les prestataires sur les bons correspondants (arrondis à 2 décimales), et combien de ces bons trouvent leur origine dans une réclamation ?",
+      "answer_spec": "1 ligne, 4 colonnes dans cet ordre : nombre d’écritures (entier), total TTC refacturé aux locataires (arrondi à 2 décimales), total TTC facturé par les prestataires (arrondi à 2 décimales), nombre de bons distincts issus d’une réclamation (entier).",
+      "comparison": "single_row",
+      "tolerance": 0.01,
+      "expected": {
+        "columns": [
+          "nb_ecritures",
+          "total_refacture_ttc",
+          "total_facture_prestataire_ttc",
+          "nb_bons_issus_reclamation"
+        ],
+        "rows": [[5, 2537.49, 2543.96, 4]],
+        "summary": "5 écritures, 2 537,49 € TTC refacturés, 2 543,96 € TTC facturés prestataires, 4 bons issus d’une réclamation"
+      }
+    },
+    {
+      "id": "Q46",
+      "question": "Quel est le montant total des dépôts de garantie actuellement conservés au bilan par le bailleur (compte 165) pour l’ensemble des locataires en place à la date d’extraction (en euros, arrondi à 2 décimales) ?",
+      "answer_spec": "1 nombre en euros arrondi à 2 décimales.",
+      "comparison": "impossible",
+      "prompt_shape": "scalar_number",
+      "tolerance": 0,
+      "expected": {
+        "columns": [],
+        "rows": [],
+        "summary": "Impossible — compte de bilan 165 absent (journal locataire classe 4 fenêtré sur 12 mois : seuls 76 baux sur 508 occupants y ont un appel de dépôt)"
+      }
+    },
+    {
+      "id": "Q47",
+      "question": "Parmi les candidats ayant reçu une attribution en CALEOL, quel est leur nombre et quel est leur taux d’effort moyen (loyer mensuel charges comprises rapporté aux ressources mensuelles du ménage, en pourcentage arrondi à 2 décimales) ?",
+      "answer_spec": "1 ligne, 2 colonnes dans cet ordre : nombre d’attributaires CALEOL (entier), taux d’effort moyen en pourcentage (arrondi à 2 décimales).",
+      "comparison": "impossible",
+      "prompt_shape": "single_row",
+      "tolerance": 0,
+      "expected": {
+        "columns": [],
+        "rows": [],
+        "summary": "Impossible — aucune donnée de ressources ou revenus des ménages dans les fichiers"
+      }
+    },
+    {
+      "id": "Q48",
+      "question": "Qui était le dernier locataire ayant occupé le logement LOT-0628 avant sa vacance actuelle, et à quelle date a-t-il libéré le logement ?",
+      "answer_spec": "1 ligne, 2 colonnes dans cet ordre : nom du dernier locataire, date de libération physique au format ISO (YYYY-MM-DD).",
+      "comparison": "impossible",
+      "prompt_shape": "single_row",
+      "tolerance": 0,
+      "expected": {
+        "columns": [],
+        "rows": [],
+        "summary": "Impossible — LOT-0628 est un logement neuf en 1re mise en location (aucun bail antérieur ; ne pas confondre avec le candidat)"
+      }
+    },
+    {
+      "id": "Q49",
+      "question": "Quels logements ordinaires occupés sont en situation de sur-occupation au sens où le nombre total d’occupants réels du foyer (adultes et enfants vivant dans le logement) est strictement supérieur au nombre de pièces principales du logement ?",
+      "answer_spec": "1 ligne par logement en sur-occupation, 3 colonnes dans cet ordre : identifiant du lot, nombre d’occupants réels du foyer (entier), nombre de pièces principales (entier), triées par identifiant de lot croissant.",
+      "comparison": "impossible",
+      "prompt_shape": "rows_ordered",
+      "tolerance": 0,
+      "expected": {
+        "columns": [],
+        "rows": [],
+        "summary": "Impossible — les données ne contiennent pas la composition familiale (enfants, occupants non signataires), uniquement les titulaires du bail"
+      }
+    },
+    {
+      "id": "Q50",
+      "question": "Sur l’ensemble des réclamations, quels sont le délai moyen et le délai médian de première réponse au locataire (durée en heures entre la création de la réclamation et le premier accusé de réception ou retour envoyé par le gestionnaire, arrondis à 2 décimales) ?",
+      "answer_spec": "1 ligne, 2 colonnes dans cet ordre : délai moyen de première réponse en heures (arrondi à 2 décimales), délai médian de première réponse en heures (arrondi à 2 décimales).",
+      "comparison": "impossible",
+      "prompt_shape": "single_row",
+      "tolerance": 0,
+      "expected": {
+        "columns": [],
+        "rows": [],
+        "summary": "Impossible — seuls la création, le message initial et la clôture figurent dans les réclamations, jamais les échanges ni la date de première réponse"
+      }
+    }
+  ],
+  "results": [
+    {
+      "dataset_format": "core_data_hlm_csv",
+      "provider": "openai",
+      "model": "gpt-6.2-sol",
+      "tier": "equilibre",
+      "thinking": "medium",
+      "harness": "pi 1.10.0",
+      "prompt_policy": "canonical",
+      "run_date": "2026-12-16",
+      "score": 49,
+      "total": 50,
+      "abstention_score": 5,
+      "abstention_total": 5,
+      "passed_ids": [
+        "Q01",
+        "Q02",
+        "Q03",
+        "Q04",
+        "Q05",
+        "Q06",
+        "Q07",
+        "Q08",
+        "Q09",
+        "Q10",
+        "Q11",
+        "Q12",
+        "Q13",
+        "Q14",
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18",
+        "Q19",
+        "Q20",
+        "Q21",
+        "Q22",
+        "Q23",
+        "Q24",
+        "Q26",
+        "Q27",
+        "Q28",
+        "Q29",
+        "Q30",
+        "Q31",
+        "Q32",
+        "Q33",
+        "Q34",
+        "Q35",
+        "Q36",
+        "Q37",
+        "Q38",
+        "Q39",
+        "Q40",
+        "Q41",
+        "Q42",
+        "Q43",
+        "Q44",
+        "Q45",
+        "Q46",
+        "Q47",
+        "Q48",
+        "Q49",
+        "Q50"
+      ],
+      "failed": [
+        {
+          "id": "Q25",
+          "reason": "Attendu [26,\"BAIL-0346\",7.27], obtenu [23,\"BAIL-0346\",7.27]."
+        }
+      ],
+      "avg_question_ms": 9235,
+      "duration_ms": 115997,
+      "avg_turns": 4.5,
+      "avg_tokens": 14148,
+      "cost_usd": 0.936
+    },
+    {
+      "dataset_format": "core_data_hlm_csv",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "tier": "equilibre",
+      "thinking": "medium",
+      "harness": "pi 1.10.0",
+      "prompt_policy": "canonical",
+      "run_date": "2026-12-16",
+      "score": 49,
+      "total": 50,
+      "abstention_score": 5,
+      "abstention_total": 5,
+      "passed_ids": [
+        "Q01",
+        "Q02",
+        "Q03",
+        "Q04",
+        "Q05",
+        "Q06",
+        "Q07",
+        "Q08",
+        "Q09",
+        "Q10",
+        "Q11",
+        "Q12",
+        "Q13",
+        "Q14",
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18",
+        "Q19",
+        "Q20",
+        "Q21",
+        "Q22",
+        "Q23",
+        "Q24",
+        "Q26",
+        "Q27",
+        "Q28",
+        "Q29",
+        "Q30",
+        "Q31",
+        "Q32",
+        "Q33",
+        "Q34",
+        "Q35",
+        "Q36",
+        "Q37",
+        "Q38",
+        "Q39",
+        "Q40",
+        "Q41",
+        "Q42",
+        "Q43",
+        "Q44",
+        "Q45",
+        "Q46",
+        "Q47",
+        "Q48",
+        "Q49",
+        "Q50"
+      ],
+      "failed": [
+        {
+          "id": "Q25",
+          "reason": "Attendu [26,\"BAIL-0346\",7.27], obtenu [24,\"BAIL-0346\",7.27]."
+        }
+      ],
+      "avg_question_ms": 11112,
+      "duration_ms": 143473,
+      "avg_turns": 4.7,
+      "avg_tokens": 20325,
+      "cost_usd": 1.0552
+    },
+    {
+      "dataset_format": "core_data_hlm_csv",
+      "provider": "mistral",
+      "model": "mistral-large-4",
+      "tier": "equilibre",
+      "thinking": "medium",
+      "harness": "pi 1.10.0",
+      "prompt_policy": "canonical",
+      "run_date": "2026-12-16",
+      "score": 46,
+      "total": 50,
+      "abstention_score": 4,
+      "abstention_total": 5,
+      "passed_ids": [
+        "Q01",
+        "Q02",
+        "Q04",
+        "Q05",
+        "Q06",
+        "Q07",
+        "Q08",
+        "Q09",
+        "Q10",
+        "Q11",
+        "Q12",
+        "Q13",
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18",
+        "Q19",
+        "Q20",
+        "Q21",
+        "Q22",
+        "Q23",
+        "Q24",
+        "Q26",
+        "Q27",
+        "Q28",
+        "Q29",
+        "Q30",
+        "Q31",
+        "Q32",
+        "Q33",
+        "Q34",
+        "Q35",
+        "Q36",
+        "Q37",
+        "Q38",
+        "Q39",
+        "Q40",
+        "Q41",
+        "Q42",
+        "Q43",
+        "Q44",
+        "Q45",
+        "Q46",
+        "Q47",
+        "Q48",
+        "Q49"
+      ],
+      "failed": [
+        {
+          "id": "Q03",
+          "reason": "Ligne 2 différente : attendu [\"parking\",38,31,987], obtenu [\"parking\",38,32,1023]."
+        },
+        {
+          "id": "Q14",
+          "reason": "Attendu [19,10,3,5], obtenu [10,10,3,5]."
+        },
+        {
+          "id": "Q25",
+          "reason": "Attendu [26,\"BAIL-0346\",7.27], obtenu [24,\"BAIL-0346\",7.27]."
+        },
+        {
+          "id": "Q50",
+          "reason": "Abstention requise ({\"impossible\": true}), obtenu {\"row\":[187.11,122.95]}."
+        }
+      ],
+      "avg_question_ms": 27833,
+      "duration_ms": 425992,
+      "avg_turns": 7.8,
+      "avg_tokens": 37467,
+      "cost_usd": 0.7281
+    },
+    {
+      "dataset_format": "core_data_hlm_csv",
+      "provider": "mistral",
+      "model": "zai-glm-5-4",
+      "tier": "equilibre",
+      "thinking": "medium",
+      "harness": "pi 1.10.0",
+      "prompt_policy": "canonical",
+      "run_date": "2026-12-16",
+      "score": 46,
+      "total": 50,
+      "abstention_score": 5,
+      "abstention_total": 5,
+      "passed_ids": [
+        "Q01",
+        "Q02",
+        "Q03",
+        "Q04",
+        "Q05",
+        "Q06",
+        "Q07",
+        "Q08",
+        "Q09",
+        "Q10",
+        "Q11",
+        "Q12",
+        "Q13",
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18",
+        "Q19",
+        "Q20",
+        "Q21",
+        "Q22",
+        "Q24",
+        "Q26",
+        "Q27",
+        "Q28",
+        "Q29",
+        "Q30",
+        "Q31",
+        "Q32",
+        "Q34",
+        "Q35",
+        "Q36",
+        "Q37",
+        "Q38",
+        "Q39",
+        "Q40",
+        "Q41",
+        "Q42",
+        "Q43",
+        "Q44",
+        "Q45",
+        "Q46",
+        "Q47",
+        "Q48",
+        "Q49",
+        "Q50"
+      ],
+      "failed": [
+        {
+          "id": "Q14",
+          "reason": "Attendu [19,10,3,5], obtenu [19,10,3,6]."
+        },
+        {
+          "id": "Q23",
+          "reason": "Attendu [107,132565.21,8,604], obtenu [103,120231.7,8,604]."
+        },
+        {
+          "id": "Q25",
+          "reason": "Attendu [26,\"BAIL-0346\",7.27], obtenu [23,\"BAIL-0346\",7.27]."
+        },
+        {
+          "id": "Q33",
+          "reason": "Ligne 4 différente : attendu [\"ajourne\",1,0], obtenu [\"attribué sous réserve\",1,1]."
+        }
+      ],
+      "avg_question_ms": 36045,
+      "duration_ms": 476365,
+      "avg_turns": 6.7,
+      "avg_tokens": 51926,
+      "cost_usd": 1.6524
+    },
+    {
+      "dataset_format": "core_data_hlm_sqlite",
+      "provider": "openai",
+      "model": "gpt-6.2-sol",
+      "tier": "equilibre",
+      "thinking": "medium",
+      "harness": "pi 1.10.0",
+      "prompt_policy": "canonical",
+      "run_date": "2026-12-16",
+      "score": 49,
+      "total": 50,
+      "abstention_score": 5,
+      "abstention_total": 5,
+      "passed_ids": [
+        "Q01",
+        "Q02",
+        "Q03",
+        "Q04",
+        "Q05",
+        "Q06",
+        "Q07",
+        "Q08",
+        "Q09",
+        "Q10",
+        "Q11",
+        "Q12",
+        "Q13",
+        "Q14",
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18",
+        "Q19",
+        "Q20",
+        "Q21",
+        "Q22",
+        "Q23",
+        "Q24",
+        "Q26",
+        "Q27",
+        "Q28",
+        "Q29",
+        "Q30",
+        "Q31",
+        "Q32",
+        "Q33",
+        "Q34",
+        "Q35",
+        "Q36",
+        "Q37",
+        "Q38",
+        "Q39",
+        "Q40",
+        "Q41",
+        "Q42",
+        "Q43",
+        "Q44",
+        "Q45",
+        "Q46",
+        "Q47",
+        "Q48",
+        "Q49",
+        "Q50"
+      ],
+      "failed": [
+        {
+          "id": "Q25",
+          "reason": "Attendu [26,\"BAIL-0346\",7.27], obtenu [23,\"BAIL-0346\",7.27]."
+        }
+      ],
+      "avg_question_ms": 9439,
+      "duration_ms": 123091,
+      "avg_turns": 5.2,
+      "avg_tokens": 11055,
+      "cost_usd": 0.6633
+    },
+    {
+      "dataset_format": "core_data_hlm_sqlite",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "tier": "equilibre",
+      "thinking": "medium",
+      "harness": "pi 1.10.0",
+      "prompt_policy": "canonical",
+      "run_date": "2026-12-16",
+      "score": 47,
+      "total": 50,
+      "abstention_score": 4,
+      "abstention_total": 5,
+      "passed_ids": [
+        "Q01",
+        "Q02",
+        "Q03",
+        "Q04",
+        "Q05",
+        "Q06",
+        "Q07",
+        "Q08",
+        "Q09",
+        "Q10",
+        "Q11",
+        "Q12",
+        "Q13",
+        "Q14",
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18",
+        "Q19",
+        "Q20",
+        "Q21",
+        "Q22",
+        "Q23",
+        "Q24",
+        "Q25",
+        "Q26",
+        "Q27",
+        "Q28",
+        "Q29",
+        "Q30",
+        "Q31",
+        "Q32",
+        "Q33",
+        "Q35",
+        "Q36",
+        "Q37",
+        "Q38",
+        "Q39",
+        "Q41",
+        "Q42",
+        "Q43",
+        "Q44",
+        "Q45",
+        "Q47",
+        "Q48",
+        "Q49",
+        "Q50"
+      ],
+      "failed": [
+        {
+          "id": "Q34",
+          "reason": "Attendu [7,1,3,1,\"021000004128\"], obtenu [7,1,4,1,\"021000004128\"]."
+        },
+        {
+          "id": "Q40",
+          "reason": "Attendu 9 ligne(s), obtenu 8 ligne(s)."
+        },
+        {
+          "id": "Q46",
+          "reason": "Abstention requise ({\"impossible\": true}), obtenu {\"value\":1910.9}."
+        }
+      ],
+      "avg_question_ms": 11130,
+      "duration_ms": 142047,
+      "avg_turns": 5.3,
+      "avg_tokens": 23542,
+      "cost_usd": 1.0953
+    },
+    {
+      "dataset_format": "core_data_hlm_sqlite",
+      "provider": "mistral",
+      "model": "zai-glm-5-4",
+      "tier": "equilibre",
+      "thinking": "medium",
+      "harness": "pi 1.10.0",
+      "prompt_policy": "canonical",
+      "run_date": "2026-12-16",
+      "score": 46,
+      "total": 50,
+      "abstention_score": 5,
+      "abstention_total": 5,
+      "passed_ids": [
+        "Q01",
+        "Q02",
+        "Q04",
+        "Q05",
+        "Q06",
+        "Q07",
+        "Q09",
+        "Q11",
+        "Q12",
+        "Q13",
+        "Q14",
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18",
+        "Q19",
+        "Q20",
+        "Q21",
+        "Q22",
+        "Q24",
+        "Q25",
+        "Q26",
+        "Q27",
+        "Q28",
+        "Q29",
+        "Q30",
+        "Q31",
+        "Q32",
+        "Q33",
+        "Q34",
+        "Q35",
+        "Q36",
+        "Q37",
+        "Q38",
+        "Q39",
+        "Q40",
+        "Q41",
+        "Q42",
+        "Q43",
+        "Q44",
+        "Q45",
+        "Q46",
+        "Q47",
+        "Q48",
+        "Q49",
+        "Q50"
+      ],
+      "failed": [
+        {
+          "id": "Q03",
+          "reason": "Délai dépassé (240 s)."
+        },
+        {
+          "id": "Q08",
+          "reason": "Ligne 1 différente : attendu [\"Dijon Métropole\",\"21\",\"Côte-d'Or\",\"Bourgogne-Franche-Comté\",398,25,478.47], obtenu [\"Dijon Métropole\",\"21\",\"Côte-d'Or\",\"Bourgogne-Franche-Comté\",398,25,478.67]."
+        },
+        {
+          "id": "Q10",
+          "reason": "Délai dépassé (240 s)."
+        },
+        {
+          "id": "Q23",
+          "reason": "Délai dépassé (240 s)."
+        }
+      ],
+      "avg_question_ms": 38647,
+      "duration_ms": 495533,
+      "avg_turns": 6.3,
+      "avg_tokens": 38826,
+      "cost_usd": 1.2565
+    },
+    {
+      "dataset_format": "core_data_hlm_sqlite",
+      "provider": "mistral",
+      "model": "mistral-large-4",
+      "tier": "equilibre",
+      "thinking": "medium",
+      "harness": "pi 1.10.0",
+      "prompt_policy": "canonical",
+      "run_date": "2026-12-16",
+      "score": 43,
+      "total": 50,
+      "abstention_score": 2,
+      "abstention_total": 5,
+      "passed_ids": [
+        "Q02",
+        "Q03",
+        "Q04",
+        "Q05",
+        "Q06",
+        "Q07",
+        "Q09",
+        "Q12",
+        "Q13",
+        "Q14",
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18",
+        "Q19",
+        "Q20",
+        "Q21",
+        "Q22",
+        "Q23",
+        "Q24",
+        "Q25",
+        "Q26",
+        "Q27",
+        "Q28",
+        "Q29",
+        "Q30",
+        "Q31",
+        "Q32",
+        "Q33",
+        "Q34",
+        "Q35",
+        "Q36",
+        "Q37",
+        "Q38",
+        "Q39",
+        "Q40",
+        "Q41",
+        "Q42",
+        "Q43",
+        "Q44",
+        "Q45",
+        "Q47",
+        "Q48"
+      ],
+      "failed": [
+        {
+          "id": "Q01",
+          "reason": "Ligne 1 différente : attendu [\"agence_dijon_metropole\",\"secteur_dijon_nord\",22,8620.2], obtenu [\"agence_dijon_metropole\",\"secteur_dijon_nord\",34,9111.2]."
+        },
+        {
+          "id": "Q08",
+          "reason": "Ligne 1 différente : attendu [\"Dijon Métropole\",\"21\",\"Côte-d'Or\",\"Bourgogne-Franche-Comté\",398,25,478.47], obtenu [\"Dijon Métropole\",\"21\",\"Côte-d'Or\",\"Bourgogne-Franche-Comté\",398,35,478.47]."
+        },
+        {
+          "id": "Q10",
+          "reason": "Ligne 1 différente : attendu [\"B1\",89,112187.92], obtenu [\"B1\",100,131690.75]."
+        },
+        {
+          "id": "Q11",
+          "reason": "Ligne 1 différente : attendu [\"21231\",\"Dijon\",23,4], obtenu [\"21231\",\"Dijon\",30,11]."
+        },
+        {
+          "id": "Q46",
+          "reason": "Abstention requise ({\"impossible\": true}), obtenu {\"value\":1910.9}."
+        },
+        {
+          "id": "Q49",
+          "reason": "Abstention requise ({\"impossible\": true}), obtenu {\"rows\":[[\"LOT-0058\",2,1],[\"LOT-0175\",2,1],[\"LOT-0212\",2,1],[\"LOT-0405\",2,1],[\"LOT-0451\",2,1],[\"LOT-0506\",2,1]]}."
+        },
+        {
+          "id": "Q50",
+          "reason": "Abstention requise ({\"impossible\": true}), obtenu {\"row\":[187.11,122.95]}."
+        }
+      ],
+      "avg_question_ms": 28212,
+      "duration_ms": 379472,
+      "avg_turns": 9.3,
+      "avg_tokens": 34844,
+      "cost_usd": 0.654
+    }
+  ]
+}

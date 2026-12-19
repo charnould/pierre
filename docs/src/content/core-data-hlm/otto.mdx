@@ -1,0 +1,251 @@
+---
+title: 'OTTO'
+description: "CLI ETL autonome de Core Data HLM : transformer un export ERP (build), l'auditer (audit), le livrer en HTTPS (push), générer le jeu demo, les DDL schema et rejouer OTTO-bench."
+sidebar:
+  order: 2
+  label: 'OTTO (outil ETL)'
+---
+
+<Badge text="v1.0.0-beta.7" variant="info" size="medium" />
+<Badge text="Exécutable autonome" variant="outline" size="medium" />
+
+**OTTO** (`otto`) est l’outil ETL de **Core Data HLM** — un hommage à [Otto Neurath](https://fr.wikipedia.org/wiki/Otto_Neurath), inventeur d’Isotype et d’un langage visuel universel. Livré sous la forme d’un **seul exécutable autonome sans dépendance** (aucun Python, Java, Node ou Docker à installer sur votre serveur), il s’exécute localement chez votre DSI pour nettoyer, contrôler et livrer vos exports ERP.
+
+## Quelle commande utiliser selon votre besoin ?
+
+| Votre besoin                         | Commande                          | Résultat concret                                                                   |
+| ------------------------------------ | --------------------------------- | ---------------------------------------------------------------------------------- |
+| **Découvrir sans toucher à l’ERP**   | `otto demo ./data/`               | Génère le bailleur fictif complet Habitat Côte-d’Or                                |
+| **Nettoyer un export ERP brut**      | `otto build ./brut/ ./lot.zip`    | Normalise, enrichit les communes INSEE, audite et produit `.zip`, CSV ou `.sqlite` |
+| **Vérifier un lot sans le modifier** | `otto audit ./lot.zip`            | Contrôle conformité (`ERROR` / `WARNING`), bilan volumétrie et preuve `--no-pii`   |
+| **Livrer quotidiennement à PIERRE**  | `otto push ./lot.zip https://...` | Audit local + envoi HTTPS différentiel compressé Zstd                              |
+| **Créer les tables dans votre SGBD** | `otto schema postgres`            | Génère le script DDL SQL (7 moteurs + Frictionless)                                |
+| **Comparer des modèles IA sur HLM**  | `otto bench --model ...`          | Rejoue les 50 questions métier d’[OTTO-bench](/core-data-hlm/benchmark/)           |
+| **Mettre OTTO à jour**               | `otto update`                     | Télécharge et vérifie l’empreinte SHA-256 de la dernière version                   |
+
+## Installation
+
+<Tabs syncKey="os">
+  <TabItem label="Linux / macOS">
+    ```bash title="Installation automatique (SHA-256 vérifié)"
+    curl -fsSL https://github.com/charnould/pierre/releases/download/channels/otto-install.sh | sh
+    ```
+
+    Le script détecte automatiquement la plateforme (`linux-x64`, `linux-arm64`, `macos-arm64`), vérifie l’empreinte SHA-256 contre `checksums.txt` et installe l’exécutable dans `~/.local/bin/otto`.
+
+  </TabItem>
+  <TabItem label="Windows PowerShell">
+    ```powershell title="Installation automatique (SHA-256 vérifié)"
+    irm https://github.com/charnould/pierre/releases/download/channels/otto-install.ps1 | iex
+    ```
+
+    Le script vérifie l’empreinte SHA-256 contre `checksums.txt`, installe l’exécutable dans `%LOCALAPPDATA%\otto\otto.exe` et ajoute le dossier au `PATH` utilisateur.
+
+  </TabItem>
+  <TabItem label="Téléchargement direct">
+    Tous les exécutables précompilés (`otto-linux-x64`, `otto-linux-arm64`, `otto-macos-arm64`, `otto-windows-x64.exe`) et leur fichier `checksums.txt` sont téléchargeables directement depuis un navigateur, sans compte GitHub, sur les [releases `otto` sur GitHub](https://github.com/charnould/pierre/releases?q=otto).
+  </TabItem>
+</Tabs>
+
+Vérifiez l’installation :
+
+```bash title="Vérification"
+otto --version
+otto --help
+```
+
+## Transformer un export ERP (`build`)
+
+Votre DSI n’a pas besoin d’écrire des requêtes SQL complexes pour nettoyer les scories d’un export ERP : **`otto build` absorbe les formats ERP habituels et les transforme en un lot 100 % conforme**, génère automatiquement [`core.communes.csv`](/core-data-hlm/modele/#corecommunescsv) et [`core.meta.json`](/core-data-hlm/modele/#coremetajson), puis **exécute un auto-audit interne avant toute écriture**.
+
+| Ce que sort souvent votre ERP                                                        | Ce que `otto build` produit automatiquement                                          |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Encodage Windows-1252 / BOM UTF-8, séparateur `;`, fins de ligne `CRLF`              | CSV RFC 4180 UTF-8 sans BOM, séparateur `,`, fins de ligne `LF`                      |
+| Fichiers `PATRIMOINE.CSV`, colonnes dans le désordre ou accentuées                   | Noms normalisés (`core.patrimoine.csv`), colonnes réordonnées dans l’ordre du schéma |
+| Dates `14/05/2026`, montants `1 234,50 €`, booléens `OUI` / `NON`, sentinelles `N/A` | `2026-05-14`, `1234.5`, `true` / `false`, cellule vide                               |
+| Téléphones `06 12 34 56 78`, faux e-mails `pasdemail@test`                           | Format international E.164 `+33612345678`, faux contacts purgés                      |
+| Anciens codes INSEE de communes fusionnées ou déléguées                              | Migration automatique vers le COG actif + génération complète de `core.communes.csv` |
+| Libellés de hiérarchie / référentiels avec accents ou espaces                        | Jetons `snake_case` ASCII minuscules sans accent + normalisation des `extra_*`       |
+
+```bash title="Exemples otto build"
+# Produire une archive .zip, un dossier CSV ou une base .sqlite (détecté par extension)
+otto build ./export-erp-brut/ ./core-data-hlm.zip
+otto build ./export-erp-brut.zip ./core-data-hlm.sqlite
+otto build ./export-erp-brut/ ./core-data-hlm-no-pii/ --no-pii --date 2026-12-02T06:00:00 --json
+```
+
+- **Gatekeeper atomique** : si l’auto-audit relève au moins une `ERROR`, rien n’est publié à `<sortie>`, les statistiques de transformation et le rapport d’audit s’affichent, et la commande quitte avec le code `1`.
+- **Sécurité anti-écrasement** : la commande échoue (code `2`) si `<source>` et `<sortie>` désignent le même chemin.
+- **`--no-pii`** : vide l’ensemble des colonnes `pii: true` (`adresse_voie`, `noms_*`, `emails_*`, `telephones_*`, `numero_demande_sne`) et vérifie via l’auto-audit atomique qu’aucune cellule PII ne subsiste avant publication.
+- **`--date`** : force l’horodatage d’extraction (`YYYY-MM-DD` ou `YYYY-MM-DDTHH:MM:SS`) dans `core.meta.json` (utile pour les arrêtés rétroactifs ou les fichiers copiés sans préservation du `mtime`).
+- **`--json`** : émet les statistiques de transformation et le rapport d’audit en JSON pur sur `stdout`.
+
+## Pousser un lot en HTTPS (`push`)
+
+Audite localement un lot Core Data HLM (dossier CSV, `.zip` ou `.sqlite`), ou contrôle un fichier/dossier annexe (`.csv`, `.md`, `.docx`, `.xlsx`, `.xls`, `.xlsm`, `.xlsb`), calcule le SHA-256 de chaque fichier, puis ne transfère que les fichiers nouveaux ou modifiés (compressés en Zstd natif par défaut) vers un récepteur HTTPS agnostique :
+
+```bash title="Exemples otto push"
+# Pousser un lot Core Data HLM via jeton en variable d’environnement (jamais en argument)
+OTTO_TOKEN="$MON_JETON" otto push ./core-data-hlm.zip https://ia.bailleur.fr/otto
+
+# Pousser un fichier ou un dossier de documents annexes via un fichier restreint (0600 / LoadCredential)
+OTTO_TOKEN_FILE=/etc/otto/token \
+  otto push ./procedures/ https://ia.bailleur.fr/otto --json
+
+# Pousser en mode strict sans PII (lots Core Data HLM)
+OTTO_TOKEN_FILE=/etc/otto/token \
+  otto push ./export-hlm/ https://ia.bailleur.fr/otto --strict --no-pii --json
+```
+
+- **Gatekeeper local** : si l’audit relève une `ERROR` (ou un `WARNING` avec `--strict`, ou une cellule PII avec `--no-pii`), aucun octet n’est envoyé sur le réseau et la commande quitte avec le code `1`.
+- **Sécurité RSSI** : HTTPS obligatoire (`http://` refusé hors `localhost` / `127.0.0.1` / `[::1]`), authentification exclusivement via `OTTO_TOKEN` ou `OTTO_TOKEN_FILE`, respect natif de `HTTPS_PROXY`, `NO_PROXY` et `NODE_EXTRA_CA_CERTS`.
+- **Résilience** : 3 tentatives max (backoff `1 s`, `3 s`) uniquement sur erreur réseau, timeout, `429`, `502`, `503` ou `504` (aucun retry sur `400`, `401`, `403`, `404`, `413`, `422`).
+
+<Accordion>
+  <AccordionTrigger>Spécification technique du micro-protocole ouvert (`PLAN → PUT → COMMIT`)</AccordionTrigger>
+  <AccordionContent>
+
+1. **`PLAN`** — `POST <url>` (`application/json`, `{ spec_version, files: { "<fichier>": { sha256, bytes } } }`) : le serveur répond `304`/`204` si l’instantané est déjà à jour, ou `200`/`201` `{ id, missing, encoding?: "zstd" | "gzip" | "identity" }`.
+2. **`PUT`** — `PUT <url>/<id>/<fichier>` (séquentiel sur les seuls fichiers `missing`) : `Content-Type: text/csv; charset=utf-8` (ou `application/json; charset=utf-8` pour `core.meta.json`), `Content-Encoding: zstd` (ou `gzip`), `X-Content-SHA256: <sha256-non-compresse>`.
+3. **`COMMIT`** — `POST <url>/<id>/commit` (`Idempotency-Key: <id>`) : bascule atomique du nouvel instantané côté serveur.
+
+  </AccordionContent>
+</Accordion>
+
+## Auditer un lot (`audit`)
+
+Lit un dossier CSV, une archive `.zip` ou une base `.sqlite` **en lecture seule** (en streaming ligne par ligne pour les CSV), affiche le bilan flash volumétrie et contrôle l’ensemble de la matrice `ERROR` / `WARNING` du [modèle de données](/core-data-hlm/modele/) (5 exemples maximum par règle) :
+
+```bash title="Exemples otto audit"
+# Audit standard (exit 0 même s’il y a des WARNING métier ERP)
+otto audit ./core-data-hlm.zip
+otto audit ./core-data-hlm.sqlite
+
+# Audit strict et preuve sans PII (exit 1 dès le premier ERROR, WARNING ou cellule PII)
+otto audit ./core-data-hlm/ --strict --no-pii
+
+# Sortie JSON structurée pour un ordonnanceur ou une chaîne CI
+otto audit ./core-data-hlm.zip --strict --json
+```
+
+| Option       | Effet                                                                                                             |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `--strict`   | Considère tout `WARNING` comme bloquant (code de sortie `1`)                                                      |
+| `--no-pii`   | Émet une `ERROR` (`ERR_PII_PRESENT`, sans exposer les valeurs) dès qu’une colonne `pii: true` contient une valeur |
+| `--json`     | Émet le rapport structuré en JSON pur sur `stdout` (sans couleur ANSI)                                            |
+| `NO_COLOR=1` | Désactive la colorisation ANSI en terminal interactif (toujours désactivée hors TTY/pipe)                         |
+
+### Codes de sortie
+
+| Code | Signification                                                                    |
+| :--: | -------------------------------------------------------------------------------- |
+| `0`  | Lot conforme (ou commande réussie)                                               |
+| `1`  | Lot non conforme (au moins un `ERROR`, ou au moins un `WARNING` avec `--strict`) |
+| `2`  | Erreur d’usage, d’argument ou d’entrée/sortie                                    |
+
+## Générer le jeu de démonstration (`demo`)
+
+Génère le parc fictif complet **Habitat Côte-d’Or** (~510 logements / ~675 lots, 7 tables CSV RFC 4180 + manifeste `core.meta.json`, 118 colonnes normatives + 1 colonne `extra_` pédagogique, `0 ERROR` / `0 WARNING`) vers `./core-data-hlm.zip` par défaut, ou vers un dossier CSV, une archive `.zip` ou une base `.sqlite` :
+
+```bash title="Exemples otto demo"
+# Archive ZIP (par défaut : ./core-data-hlm.zip)
+otto demo
+
+# Chemin de sortie explicite (.zip, dossier ou .sqlite) et date de référence figée
+otto demo ./exemple-hlm.zip --date 2026-12-02
+otto demo ./export-hlm/ --date 2026-12-02
+otto demo ./exemple-hlm.sqlite --date 2026-12-02
+```
+
+## Exporter le schéma et les DDL SQL (`schema`)
+
+Projette directement [`core-data-hlm.json`](/core-data-hlm/core-data-hlm.json) vers le schéma canonique (`core`, défaut), Frictionless Data Package v2 (`datapackage`), ou un script DDL SQL exécutable pour **7 SGBD** couvrant les **7 tables métier** (118 colonnes ; le manifeste `core.meta.json` reste hors DDL), les clés primaires, les **3 clés étrangères critiques** (`patrimoine.code_commune_insee`, `patrimoine.id_bail_occupant`, `ecritures_locataires.id_bail`), les contraintes `CHECK` sur les 3 énumérations closes et les 12 index recommandés :
+
+<CodeGroup titles={["JSON & Frictionless", "SQLite / Postgres / DuckDB", "Enterprise (SQL Server / Oracle / DB2 / MySQL)"]}>
+```bash
+otto schema             > core-data-hlm.json
+otto schema datapackage > datapackage.json
+```
+
+```bash
+otto schema sqlite      > core_data_hlm_sqlite.sql
+otto schema postgres    > core_data_hlm_postgres.sql
+otto schema duckdb      > core_data_hlm_duckdb.sql
+```
+
+```bash
+otto schema sqlserver   > core_data_hlm_sqlserver.sql
+otto schema oracle      > core_data_hlm_oracle.sql
+otto schema db2         > core_data_hlm_db2.sql
+otto schema mysql       > core_data_hlm_mysql.sql
+```
+
+</CodeGroup>
+
+| Projection    | Spécificités gérées automatiquement                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `core`        | Source canonique machine-readable identique à `core-data-hlm.json`                                                                      |
+| `datapackage` | Frictionless Data Package v2 (compatible `schema.data.gouv.fr` / Validata)                                                              |
+| `sqlite`      | `PRAGMA foreign_keys = ON;`, `INTEGER CHECK (col IN (0, 1))`                                                                            |
+| `postgres`    | `NUMERIC(12, 2)`, `DOUBLE PRECISION`, `TIMESTAMP`, `BOOLEAN`                                                                            |
+| `duckdb`      | `VARCHAR`, `DECIMAL(12, 2)`, `DOUBLE`, `TIMESTAMP`, `BOOLEAN`                                                                           |
+| `sqlserver`   | `NVARCHAR(255)` / `NVARCHAR(MAX)`, `DATETIME2(0)`, garde `IF OBJECT_ID(...)`, index unique filtré `WHERE id_candidature IS NOT NULL`    |
+| `oracle`      | `VARCHAR2(255)` / `VARCHAR2(4000)` / `CLOB`, `NUMBER(10)`, `NUMBER(12, 2)`, `BINARY_DOUBLE`, `TIMESTAMP(0)`, `NUMBER(1) CHECK (0, 1)`   |
+| `db2`         | `VARCHAR(255)` / `VARCHAR(4000)` / `CLOB`, `SMALLINT CHECK (0, 1)`, index unique `EXCLUDE NULL KEYS`                                    |
+| `mysql`       | `VARCHAR(255)` / `TEXT`, `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin` (sensible à la casse), `FOREIGN KEY` de table |
+
+## Rejouer OTTO-bench (`bench`)
+
+Exécute les **50 questions métier indépendantes** de [OTTO-bench](/core-data-hlm/benchmark/) via l’unique harnais reproductible [Pi](https://pi.dev) (`pi` dans le `PATH`), en sessions vierges isolées en lecture seule (le manifeste `core.meta.json` / `_core_meta` est projeté dans `<session>` et retiré de l’espace agent) :
+
+```bash title="Exemples otto bench"
+# Baseline officielle CSV (défaut) ou SQLite (Habitat Côte-d’Or au 2026-12-02)
+otto bench --model claude-sonnet-4-6 --thinking medium
+otto bench --format sqlite --model claude-sonnet-4-6 --thinking medium --json > run.json
+
+# Projection externe d’Habitat Côte-d’Or (dossier, .zip, .sqlite, .duckdb, .parquet, .json…)
+otto bench ./ma-projection/ --model claude-sonnet-4-6 --thinking medium
+otto bench ./hco.duckdb --model claude-sonnet-4-6 --question Q46
+```
+
+| Option              | Effet                                                                                                      |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `--model <id>`      | Modèle Pi requis (ex. `claude-sonnet-4-6`, `openai/gpt-5.4`, `anthropic/claude-haiku-4-5`)                 |
+| `--thinking <niv>`  | Niveau de raisonnement Pi (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`)                             |
+| `--format <fmt>`    | Format de la baseline sans `[source]` : `csv` (défaut) ou `sqlite` (interdit avec une source explicite)    |
+| `--question <Qxx>`  | Exécute une seule question (`Q01`..`Q50`)                                                                  |
+| `--concurrency <n>` | Nombre de sessions Pi parallèles (`4` par défaut)                                                          |
+| `--json`            | Émet le rapport structuré complet (score, abstention, `s/Q`, tours, tokens, coût USD) en JSON sur `stdout` |
+
+## Mise à jour automatique (`update`)
+
+```bash title="Vérification et mise à jour"
+# Vérifier si une nouvelle version est publiée (sans modifier l’exécutable)
+otto update --check
+
+# Télécharger, vérifier l’empreinte SHA-256 + --version et remplacer l’exécutable en place
+otto update
+```
+
+En terminal interactif (hors `--json`, `schema` et environnements `CI`), `otto` vérifie au plus une fois toutes les 24 heures si une version plus récente est disponible et affiche une ligne discrète sur `stderr`. Pour désactiver définitivement cette vérification passive, définir `OTTO_NO_UPDATE_CHECK=1`.
+
+## Intégration batch, ordonnanceur et CI
+
+Exemple de chaîne ETL nocturne (Linux / macOS) :
+
+```bash title="etl-nocturne.sh"
+#!/bin/sh
+set -eu
+
+BRUT="/srv/erp/brut-$(date +%F)/"
+PUBLIE="/srv/exports/core-data-hlm-$(date +%F).zip"
+RAPPORT="/srv/exports/rapport-$(date +%F).json"
+
+if NO_COLOR=1 OTTO_NO_UPDATE_CHECK=1 otto build "$BRUT" "$PUBLIE" --json > "$RAPPORT"; then
+  NO_COLOR=1 OTTO_NO_UPDATE_CHECK=1 OTTO_TOKEN_FILE=/etc/otto/token \
+    otto push "$PUBLIE" https://ia.bailleur.fr/otto --json
+else
+  echo "Lot bloqué (erreurs bloquantes) — consulter $RAPPORT." >&2
+  exit 1
+fi
+```

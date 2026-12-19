@@ -60,7 +60,7 @@ Cette palette est celle du marketing. L’application desktop conserve ses token
 - **Geist Mono** pour les littéraux techniques, dont le numéro de version.
 - Pas de Geist Serif.
 
-Les tailles sont fixes : les plus grandes qui tiennent sur leur ligne. Pas de script qui mesure les glyphes. Les fontes sont dans [`desktop/src/assets/fonts`](../desktop/src/assets/fonts). Le wordmark reprend `.article h1` de [`docs/scripts/build.ts`](../docs/scripts/build.ts).
+Les tailles sont fixes : les plus grandes qui tiennent sur leur ligne. Pas de script qui mesure les glyphes. Les fontes sont dans [`desktop/src/assets/fonts`](../desktop/src/assets/fonts).
 
 ### Blocs
 
@@ -95,7 +95,7 @@ Depuis la racine du dépôt :
 
 ```bash
 bun run --cwd marketing render
-bun run --cwd marketing render carl-launch
+bun run --cwd marketing render 001-carl-launch
 ```
 
 La première commande rend toutes les campagnes, l’une après l’autre. La seconde n’en rend qu’une.
@@ -106,11 +106,8 @@ si Bun ne détecte pas automatiquement le navigateur.
 
 ## Sources de vérité
 
-- positionnement : [`docs/src/index.md`](../docs/src/index.md) ;
-- Core Models HLM : [`docs/src/03-core-models-hlm/index.md`](../docs/src/03-core-models-hlm/index.md) ;
-- CARL : [`docs/src/03-core-models-hlm/CARL.md`](../docs/src/03-core-models-hlm/CARL.md) ;
+- positionnement : [`docs/src/content/docs/index.mdx`](../docs/src/content/docs/index.mdx) ;
+- Core Models HLM : [`docs/src/content/core-models-hlm/index.mdx`](../docs/src/content/core-models-hlm/index.mdx) ;
+- CARL : [`docs/src/content/core-models-hlm/carl.mdx`](../docs/src/content/core-models-hlm/carl.mdx) ;
 - droits d’usage : [`LICENSE.md`](../LICENSE.md) ;
-- design du produit : [`desktop/DESIGN.md`](../desktop/DESIGN.md) ;
-- wordmark : [`docs/scripts/build.ts`](../docs/scripts/build.ts).
-
-Les images situées dans `docs/src/04-core-intelligence-hlm/Paramétrages de PIERRE/` sont des exemples de personnalisation d’un bailleur, pas l’identité de PIERRE.
+- design du produit : [`desktop/DESIGN.md`](../desktop/DESIGN.md).

@@ -1,11 +1,37 @@
 {
   "name": "@pierre/docs",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "bun run scripts/build.ts && cd .. && bun fmt"
+    "dev": "bun --bun astro dev",
+    "build": "bun --bun astro build",
+    "preview": "bun --bun astro preview",
+    "typecheck": "bun --bun astro check",
+    "lint:docs": "bun --bun nimbus-docs lint",
+    "lint:docs:fix": "bun --bun nimbus-docs lint --fix"
   },
   "dependencies": {
-    "prismjs": "^1.30.0"
+    "@astrojs/rss": "^4.0.20",
+    "@cloudflare/nimbus-docs": "^0.21.0",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/merriweather": "^5.3.1",
+    "@iconify-json/ph": "^1.2.2",
+    "@resvg/resvg-js": "^2.6.2",
+    "astro": "7.5.1",
+    "clsx": "^2.1.1",
+    "mermaid": "^13.0.0",
+    "satori": "^0.63.2",
+    "sharp": "^0.35.5",
+    "tailwind-merge": "^3.7.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@astrojs/language-server": "2.17.3",
+    "@tailwindcss/vite": "^4.3.5",
+    "pagefind": "^1.6.0",
+    "tailwindcss": "catalog:",
+    "typescript": "^5.9.3"
   }
 }

@@ -1,0 +1,48 @@
+---
+title: 'Core Models HLM'
+description: 'Famille de modèles de langage open-weight, auto-hébergeables, frugaux et sans GPU conçus pour le logement social français : CARL et MARIO.'
+sidebar:
+  order: 0
+  label: "Vue d'ensemble"
+---
+
+**Core Models HLM** est une famille de modèles de langage open-weight, auto-hébergeables et hyper-spécialisés, conçus pour les besoins concrets des bailleurs sociaux. Frugaux et souverains, ils fonctionnent directement sur le processeur (CPU) de votre serveur PIERRE, **sans GPU** et **sans aucun appel externe**.
+
+## Pourquoi des petits modèles spécialisés plutôt qu’un gros LLM partout ?
+
+Un grand modèle de langage (Claude, GPT, Mistral…) excelle pour raisonner sur un dossier complexe et rédiger une réponse nuancée. En revanche, l’appeler pour classer 50 000 réclamations ou 80 000 bons de travaux serait lent, coûteux et instable d’un jour à l’autre.
+
+**L’approche de PIERRE combine le meilleur des deux mondes :**
+
+| Tâche                                                                     | Modèle utilisé                                      | Coût par appel                          | Temps             | Où il tourne                      |
+| ------------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------- | ----------------- | --------------------------------- |
+| **Qualifier automatiquement chaque réclamation et chaque bon de travaux** | **CARL & MARIO** (Core Models HLM)                  | **0 €**                                 | **30 à 50 ms**    | **100 % sur votre serveur (CPU)** |
+| **Transcrire une note vocale de collaborateur**                           | **Dictée vocale** (`speech`, embarquée dans PIERRE) | **0 €**                                 | Quasi temps réel  | **100 % sur votre serveur (CPU)** |
+| **Raisonner sur un dossier 360°, rédiger un courrier ou dialoguer**       | **Votre LLM choisi (BYOK)**                         | Selon fournisseur (ou 0 € en IA locale) | Quelques secondes | Cloud choisi ou serveur GPU local |
+
+En structurant instantanément vos textes bruts dans une nomenclature stable et reproductible, CARL et MARIO rendent possibles des tableaux de bord fiables, des alertes de sécurité immédiates et des analyses croisées (réclamations ↔ travaux) sans dépendre d’une ressaisie manuelle dans l’ERP.
+
+## Modèles embarqués et publiés
+
+<CardGrid>
+  <Card title="CARL" icon="ph:chat-teardrop-text" href="/core-models-hlm/carl/">
+    Qualifie en **50 ms** (CPU) le message d’un locataire ou d’un candidat HLM parmi 270 motifs et 4
+    dimensions transversales (intégrité physique, lieu, obligation, ton).
+  </Card>
+  <Card title="MARIO" icon="ph:wrench" href="/core-models-hlm/mario/">
+    Qualifie en **31 ms** (CPU) un bon de commande de travaux HLM sur 52 étiquettes multi-label et
+    projette automatiquement les sous-domaines techniques de CARL.
+  </Card>
+  <Card title="Dictée vocale (speech)" icon="ph:microphone" href="/core-models-hlm/dictee-vocale/">
+    Transcrit 100 % localement sur CPU (GGUF / `libtranscribe`) les notes vocales des collaborateurs
+    sans aucun flux audio sortant.
+  </Card>
+</CardGrid>
+
+## Comparatif technique
+
+| Modèle                                               | Entrée analysée                              | Sortie produite                                         |      Latence CPU |           Format local |
+| ---------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------- | ---------------: | ---------------------: |
+| **[CARL](/core-models-hlm/carl/)**                   | Message brut d’un locataire ou candidat      | 270 motifs + intégrité physique, lieu, obligation, ton  |           ~50 ms |    ONNX FP32 (~550 Mo) |
+| **[MARIO](/core-models-hlm/mario/)**                 | Texte brut `prestations` d’un bon de travaux | 52 étiquettes sur 5 têtes multi-label + projection CARL |           ~31 ms |    ONNX FP32 (~549 Mo) |
+| **[Dictée vocale](/core-models-hlm/dictee-vocale/)** | Enregistrement vocal collaborateur           | Texte français transcrit en mémoire                     | Quasi temps réel | GGUF (`libtranscribe`) |

@@ -1,0 +1,80 @@
+---
+title: 'core.bons_travaux.csv'
+description: 'Spécification du module optionnel core.bons_travaux.csv (21 colonnes) : bons de commande travaux et diagnostics, états financiers et prestations.'
+sidebar:
+  order: 6
+  label: 'bons_travaux'
+  badge:
+    text: 'Optionnel'
+    variant: 'default'
+---
+
+<Badge text="v1.0.0-beta.7" variant="info" size="medium" />
+<Badge text="Module optionnel" variant="outline" size="medium" />
+
+Bons de commande de travaux et diagnostics émis sur le patrimoine (lot privatif ou parties communes), incluant les réparations locatives reliables à [`core.ecritures_locataires.csv`](/core-data-hlm/tables/ecritures-locataires/).
+
+- **Clé primaire** : `id_bon_travaux` (`1 ligne = 1 bon de commande`).
+- **Périmètre** : idéalement l’historique complet, **hors bons annulés** (exclus dès l’extraction) ; a minima tous les bons ouverts ou non soldés, ceux référencés par `core.ecritures_locataires.csv` et une fenêtre historique (24 à 36 mois recommandée).
+- **Fraîcheur** : quotidienne recommandée.
+
+:::tip[Repère DSI : gardez vos lignes BPU brutes, MARIO qualifie les corps d’état]
+Seules **`id_bon_travaux`** et **`bon_emis_le`** sont strictement requises. Nul besoin de maintenir une table de transcodage des corps d’état dans votre ERP : exportez simplement le libellé brut des lignes de commande dans `prestations` (une ligne par prestation séparée par `\n`), et le modèle local **[MARIO](/core-models-hlm/mario/)** qualifie automatiquement en 30 ms les lots techniques, lieux et signaux (amiante, PMR, sinistre).
+:::
+
+## Exemple CSV
+
+```csv title="core.bons_travaux.csv (extrait illustratif)"
+id_bon_travaux,id_lot,numero_etage,entree,batiment,residence,id_bail,id_reclamation,contexte_intervention,prestations,id_prestataire,nom_prestataire,montant_engage_ht_en_euros,montant_facture_ht_en_euros,montant_facture_ttc_en_euros,bon_emis_le,debut_travaux_prevu_le,fin_travaux_prevue_le,debut_travaux_reel_le,fin_travaux_reelle_le,facturation_soldee_le
+BDC-2026-0081,LOT-0045,,,,,,relocation,"Remise en peinture séjour et dégagement (42 m2)
+Remplacement mitigeur douche salle de bain",390112233,Bourgogne Peinture,1240.00,,,2026-11-18,2026-12-01,2027-01-06,2026-12-01,,
+BDC-2026-0094,,2,A,Les Lilas - Bâtiment A,Résidence Les Lilas,,REC-2026-0143,entretien_courant,Remplacement minuterie et 2 hublots LED palier 2e étage,082451930,Élec Côte-d'Or,185.00,185.00,203.50,2026-11-30,2026-12-01,2026-12-01,2026-12-01,2026-12-01,2026-12-02
+```
+
+## Cycle de vie des dates et états financiers
+
+<pre class="mermaid">{`
+flowchart LR
+  Emis["1. bon_emis_le<br/>(engagé HT T0)"] --> Plan["2. Planning prévu<br/>debut_prevu → fin_prevue"]
+  Plan --> Reel["3. Chantier réel<br/>debut_reel → fin_reelle"]
+  Reel --> Solde["4. facturation_soldee_le<br/>(solde définitif T+N)"]
+`}</pre>
+
+En astreinte, `debut_travaux_reel_le` peut précéder `bon_emis_le`. Les trois états financiers (non facturé, acomptes, soldé) sont définis dans les règles métier.
+
+## Colonnes (21)
+
+| Champ                          | Type      |  Exigence  | Définition                                                                                                                                            |
+| ------------------------------ | --------- | :--------: | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id_bon_travaux`               | `TEXT`    | **Requis** | **PK** : identifiant unique et stable du bon de commande.                                                                                             |
+| `id_lot`                       | `TEXT`    | Optionnel  | Clé vers [`core.patrimoine.csv`](/core-data-hlm/tables/patrimoine/) (`null` si parties communes).                                                     |
+| `numero_etage`                 | `INTEGER` | Optionnel  | Niveau concerné (`0` = RDC, `-1` = sous-sol, `1` = 1er étage…), utile sur palier commun.                                                              |
+| `entree`                       | `TEXT`    | Optionnel  | Cage d’escalier ou hall local au bâtiment (requiert `batiment`).                                                                                      |
+| `batiment`                     | `TEXT`    | Optionnel  | Bâtiment ou immeuble (parties communes si `id_lot` est `null`).                                                                                       |
+| `residence`                    | `TEXT`    | Optionnel  | Résidence ou ensemble immobilier (parties communes si `id_lot` est `null`).                                                                           |
+| `id_bail`                      | `TEXT`    | Optionnel  | Clé vers [`core.baux.csv`](/core-data-hlm/tables/baux/) si connu (`null` en parties communes ou relocation rattachée au lot).                         |
+| `id_reclamation`               | `TEXT`    | Optionnel  | Clé vers [`core.reclamations.csv`](/core-data-hlm/tables/reclamations/).                                                                              |
+| `contexte_intervention`        | `TEXT`    | Optionnel  | Énumération fermée (extensible en `v1.x`) : `relocation`, `entretien_courant`, `gros_entretien`, `rehabilitation`, `sinistre`, `diagnostic`, `autre`. |
+| `prestations`                  | `TEXT`    | Optionnel  | Texte brut multi-lignes (`\n`, 1 ligne = 1 intitulé / ligne BPU avec quantités/unités, hors CGV ; `WARNING` si vide).                                 |
+| `id_prestataire`               | `TEXT`    | Optionnel  | Clé fournisseur locale stable de l’ERP (à défaut SIREN/SIRET) — jamais de sentinelle métier (`extra_type_marche`).                                    |
+| `nom_prestataire`              | `TEXT`    | Optionnel  | Raison sociale du prestataire (ou nom du service de régie interne).                                                                                   |
+| `montant_engage_ht_en_euros`   | `REAL`    | Optionnel  | Montant **HT** engagé à l’émission (`T0`, `>= 0` ; `0` valide sur forfait, garantie ou régie).                                                        |
+| `montant_facture_ht_en_euros`  | `REAL`    | Optionnel  | Montant **HT** facturé cumulé (`T+N`, `>= 0`, net d’avenants, réfactions et avoirs) ; `null` si non facturé.                                          |
+| `montant_facture_ttc_en_euros` | `REAL`    | Optionnel  | Montant **TTC** facturé cumulé (`T+N`, `>= montant_facture_ht_en_euros` quand les deux sont présents).                                                |
+| `bon_emis_le`                  | `DATE`    | **Requis** | Date d’émission ou d’envoi du bon au prestataire (`T0`).                                                                                              |
+| `debut_travaux_prevu_le`       | `DATE`    | Optionnel  | Date prévisionnelle de démarrage inscrite sur le bon.                                                                                                 |
+| `fin_travaux_prevue_le`        | `DATE`    | Optionnel  | Date prévisionnelle de fin inscrite sur le bon.                                                                                                       |
+| `debut_travaux_reel_le`        | `DATE`    | Optionnel  | Date réelle de démarrage sur site (peut être `< bon_emis_le` en régularisation d’astreinte).                                                          |
+| `fin_travaux_reelle_le`        | `DATE`    | Optionnel  | Date réelle d’achèvement / réception sur site (`>= debut_travaux_reel_le` ; jamais la date de facture).                                               |
+| `facturation_soldee_le`        | `DATE`    | Optionnel  | Date de **solde comptable final** (`T+N`, distincte de `fin_travaux_reelle_le` et des acomptes) ; `null` si non soldé.                                |
+
+## Règles métier
+
+- **3 états financiers sans colonne `statut`** :
+  1. **Non facturé** : `montant_facture_ht_en_euros IS NULL AND montant_facture_ttc_en_euros IS NULL AND facturation_soldee_le IS NULL`.
+  2. **Partiellement facturé (acomptes)** : au moins un montant facturé renseigné et `facturation_soldee_le IS NULL`.
+  3. **Soldé (`T+N` définitif)** : `facturation_soldee_le IS NOT NULL` — seule population fiable pour la dérive engagé → facturé et le taux de TVA effectif (`ROUND((montant_facture_ttc_en_euros / NULLIF(montant_facture_ht_en_euros, 0) - 1) * 100, 1)`).
+- **Arbitrage de `contexte_intervention` (priorité à `relocation`)** : `contexte_intervention` est une énumération fermée extensible en `v1.x` (`Optionnel`, `null` autorisé). Dès qu’un bon conditionne le parcours de remise en location du logement (remise en état après départ, reprise de dégradation avant entrée, diagnostic pré-relocation rattaché à la rotation), utiliser `relocation` en priorité ; réserver `diagnostic`, `sinistre`, `gros_entretien`, `rehabilitation` et `entretien_courant` aux interventions hors parcours de relocation, et `autre` au repli.
+- **Avenants et avoirs** : imputer dans les montants facturés cumulés plutôt que d’émettre des montants négatifs.
+- **Dates réelles, facturation et repli `facturation_soldee_le`** : ne jamais renseigner une date de facture dans `fin_travaux_reelle_le`, ni un acompte intermédiaire dans `facturation_soldee_le`. Si l’ERP ne stocke pas de date de solde comptable dédiée mais porte un statut soldé, se replier pour `facturation_soldee_le` sur la date de dernière facture des bons effectivement soldés.
+- **Ancrage spatial** : au moins une clé spatiale (`id_lot`, `batiment`, `residence`) **DEVRAIT** être renseignée (`WARNING` sinon), et `entree` requiert `batiment` (`WARNING` sinon).

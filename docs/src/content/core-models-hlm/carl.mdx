@@ -1,0 +1,448 @@
+---
+title: 'CARL'
+description: 'Modèle open-weight ModernBERT (ONNX CPU, ~50 ms) qui qualifie les messages de locataires et candidats HLM parmi 270 motifs et 4 dimensions transversales.'
+sidebar:
+  order: 1
+  label: 'CARL'
+  badge:
+    text: '50 ms'
+    variant: 'success'
+---
+
+<Badge text="carl-1.0.1" variant="info" size="medium" />
+<Badge text="ONNX · CPU · ~50 ms" variant="success" size="medium" />
+<Badge text="136M paramètres" variant="outline" size="medium" />
+
+**CARL** qualifie en **50 millisecondes**, directement sur votre serveur et sans GPU, le message d’un locataire ou d’un candidat HLM parmi **270 motifs** et **4 dimensions transversales**. Il ne répond pas à la place de vos équipes : il lit et classe chaque sollicitation de manière homogène, afin d’alimenter le routage, la détection d’urgence, les tableaux de bord et les raisonnements de l’assistant IA.
+
+CARL est le premier modèle de **Core Models HLM** : une [famille](/core-models-hlm/) de modèles open-weight, auto-hébergeables, frugaux et souverains, conçus pour le logement social français.
+
+La taxonomie et les données d’entraînement ont été enrichies grâce à la contribution de [Grand Dijon Habitat](https://www.granddijonhabitat.fr/). CARL est un hommage à [Carl von Linné](https://fr.wikipedia.org/wiki/Carl_von_Linn%C3%A9), le « grand nomenclateur », qui a posé les bases de la nomenclature binominale moderne.
+
+Vous souhaitez proposer une amélioration à la taxonomie ou mettre à disposition des messages de locataires ou candidats pour améliorer CARL ? Écrivez à [charnould@pierre-ia.org](mailto:charnould@pierre-ia.org).
+
+<ModelBench model="carl" />
+
+## Du message brut à l’action métier : un exemple concret
+
+Face à un message reçu par téléphone, portail ou courriel :
+
+> _« Bonjour, le volet roulant de la chambre est complètement bloqué depuis hier soir et on ne peut plus aérer. Merci de faire le nécessaire. »_
+
+CARL produit en ~50 ms une qualification structurée en 7 champs :
+
+```json title="Sortie JSON de CARL"
+{
+  "domaine": "technique",
+  "sous_domaine": "menuiserie",
+  "motif": "volet_defectueux",
+  "integrite_physique": "intacte",
+  "lieu": "logement",
+  "obligation_reglementaire": "bailleur",
+  "ton": "neutre"
+}
+```
+
+### Ce que cette qualification débloque immédiatement pour un bailleur
+
+- **Routage et priorisation instantanés** : isoler en temps réel les messages où `integrite_physique` vaut `menacee` ou `atteinte` (fuite de gaz, fil électrique dangereux, détresse sociale, incendie) ou ceux dont le `ton` est `agressif`.
+- **Distinction claire bailleur / locataire** : `obligation_reglementaire` aide le gestionnaire à repérer immédiatement ce qui relève des réparations locatives (décret n° 87-712) ou de l’entretien bailleur.
+- **Statistiques patrimoniales fiables sans ressaisie** : mesurer le volume réel de pannes d’ascenseur, d’humidité ou de nuisibles par résidence, sans dépendre de codes GRC saisis de manière hétérogène.
+- **Croisement direct avec les travaux** : grâce à son `lieu` et son `sous_domaine` partagés avec [MARIO](/core-models-hlm/mario/), PIERRE relie nativement réclamations et bons de commande.
+
+## Fiche technique
+
+| Caractéristique    | Valeur                                                                                   |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| **Version**        | `carl-1.0.1` (`2026-11-01`)                                                              |
+| **Architecture**   | ModernBERT / typed-decisions                                                             |
+| **Modèle de base** | [mmBERT-base-fra-32768](https://huggingface.co/alphaedge-ai/mmBERT-base-fra-32768) (MIT) |
+| **Poids**          | ONNX · FP32 · ~550 Mo (~136M paramètres)                                                 |
+| **Exécution**      | CPU standard (~50 ms par message, aucun GPU requis, 100 % local)                         |
+| **Entraînement**   | Corpus synthétique + jeu de données réelles de Grand Dijon Habitat                       |
+
+## Comment utiliser CARL ?
+
+1. **Automatiquement dans PIERRE** : `pierre install` déploie et met à jour CARL localement ; chaque message chargé dans `core.reclamations.csv` est qualifié automatiquement et injecté dans la base IA.
+2. **En test autonome** : téléchargez `model.zip` depuis la dernière release `carl-*` sur les [releases GitHub](https://github.com/charnould/pierre/releases), décompressez l’archive et suivez les instructions.
+3. **Dans votre propre applicatif** : selon les conditions de la [licence](https://github.com/charnould/pierre/blob/master/LICENSE.md).
+
+## Taxonomie
+
+CARL couvre l’ensemble des principales sollicitations adressées par les locataires et candidats aux bailleurs sociaux : **incidents techniques (logement et parties communes), démarches administratives et bail, tranquillité résidentielle et situations d’assistance ou de vulnérabilité**, enrichis de quatre dimensions transversales : **intégrité physique, lieu concerné, obligation réglementaire et ton du message**.
+
+:::note[Règle d’arbitrage]
+Un message produit une seule qualification. Si un locataire évoque plusieurs sujets dans le même message, la demande la plus aiguë est retenue. Le délai de résolution, l’urgence interne et le service destinataire ne figurent volontairement pas dans la taxonomie : ils relèvent de l’organisation propre à chaque organisme.
+:::
+
+<Accordion>
+  <AccordionTrigger>Consulter la taxonomie YAML complète de CARL (270 motifs)</AccordionTrigger>
+  <AccordionContent>
+
+```yaml title="carl-taxonomy.yaml"
+integrite_physique:
+  - intacte
+  - menacee
+  - atteinte
+  - sans_objet
+
+lieu:
+  - logement
+  - annexe
+  - parties_communes
+  - toit_facade
+  - abords
+  - chez_voisin
+  - plusieurs_logements
+  - indetermine
+  - sans_objet
+
+obligation_reglementaire:
+  - bailleur
+  - locataire
+  - indeterminee
+  - sans_objet
+
+ton:
+  - neutre
+  - insatisfait
+  - agressif
+
+domaine:
+  technique:
+    eau:
+      - fuite_source_indeterminee
+      - canalisation_fuite
+      - compteur_fuite
+      - ballon_fuite
+      - compteur_defectueux
+      - compteur_releve
+      - coupure
+      - pression_insuffisante
+      - eau_chaude_absente
+      - eau_chaude_temperature
+      - eau_chaude_lente
+      - qualite_anormale
+      - autre
+    assainissement:
+      - canalisation_bouchee
+      - refoulement
+      - pompe_relevage_panne
+      - autre
+    gaz:
+      - fuite
+      - coupure
+      - pression_insuffisante
+      - compteur_defectueux
+      - compteur_releve
+      - robinet_flexible_defectueux
+      - autre
+    chauffage:
+      - panne
+      - insuffisant
+      - exces
+      - bruit
+      - equipement_fuite_eau
+      - autre
+    electricite:
+      - coupure
+      - disjonction
+      - luminaire_defectueux
+      - prise_interrupteur_defectueux
+      - tableau_defectueux
+      - compteur_defectueux
+      - compteur_releve
+      - fil_dangereux
+      - autre
+    air:
+      - vmc_panne
+      - vmc_bruit
+      - humidite
+      - moisissure
+      - odeur
+      - surchauffe
+      - autre
+    alarme:
+      - declenchee
+      - defectueuse
+      - autre
+    television:
+      - reception_defectueuse
+      - autre
+    sanitaires:
+      - wc_bouche
+      - wc_refoule
+      - wc_chasse_defectueuse
+      - wc_chasse_coule
+      - wc_fuite
+      - wc_casse
+      - wc_autre
+      - robinet_fuite
+      - robinet_defectueux
+      - douche_baignoire_bouchee
+      - douche_baignoire_fuite
+      - douche_baignoire_defectueuse
+      - lavabo_evier_bouche
+      - lavabo_evier_fuite
+      - lavabo_evier_defectueux
+      - vanne_arret_defectueuse
+      - autre
+    menuiserie:
+      - fenetre_defectueuse
+      - volet_defectueux
+      - porte_interieure_defectueuse
+      - vitrage_casse
+      - autre
+    serrurerie:
+      - porte_logement_bloquee
+      - porte_logement_fermeture_defectueuse
+      - porte_logement_endommagee
+      - cylindre_defectueux
+      - cle_perdue_cassee
+      - autre
+    structure:
+      - fissure
+      - balcon_coursive_degrade
+      - escalier_degrade
+      - garde_corps_defectueux
+      - autre
+    enveloppe:
+      - toiture_infiltration
+      - toiture_degradee
+      - facade_infiltration
+      - facade_degradee
+      - menuiserie_exterieure_infiltration
+      - gouttiere_defectueuse
+      - autre
+    revetements:
+      - mur_plafond_degrade
+      - sol_degrade
+      - isolant_degrade
+      - autre
+    ascenseur:
+      - panne
+      - porte_defectueuse
+      - bruit
+      - personne_enfermee
+      - accident
+      - autre
+    acces:
+      - badge_remplacement
+      - badge_activation
+      - telecommande_remplacement
+      - interphone_panne
+      - boite_lettres_defectueuse
+      - porte_commune_defectueuse
+      - porte_commune_degondee
+      - porte_technique_defectueuse
+      - porte_annexe_defectueuse
+      - portail_barriere_bloque
+      - portail_barriere_defectueux
+      - ferme_porte_defectueux
+      - autre
+    proprete:
+      - salissure
+      - dechets
+      - encombrants
+      - odeur
+      - autre
+    nuisibles:
+      - infestation_punaises
+      - infestation_blattes
+      - presence_rongeurs
+      - nid_guepes_frelons
+      - nid_oiseaux
+      - presence_indeterminee
+      - autre
+    exterieurs:
+      - arbre_dangereux
+      - espaces_verts_entretien
+      - voirie_degradee
+      - neige_verglas
+      - aire_jeux_degradee
+      - stationnement_genant
+      - vehicule_abandonne
+      - mobilier_degrade
+      - cloture_degradee
+      - autre
+    securite_incendie:
+      - incendie_explosion
+      - detecteur_declenche
+      - detecteur_defectueux
+      - alarme_declenchee
+      - alarme_defectueuse
+      - desenfumage_defectueux
+      - extincteur_absent_vide
+      - eclairage_secours_defectueux
+      - porte_coupe_feu_defectueuse
+      - colonne_seche_defectueuse
+      - autre
+    sinistre:
+      - degat_eaux
+      - apres_incendie
+      - remise_en_etat
+      - autre
+    surete:
+      - effraction
+      - vandalisme
+      - vol
+      - alarme_intrusion_declenchee
+      - alarme_intrusion_defectueuse
+      - autre
+    autre:
+      - autre
+  administratif:
+    candidature:
+      - demande
+      - pieces
+      - suivi
+      - autre
+    bail:
+      - copie
+      - clause
+      - avenant
+      - titulaire
+      - autre
+    entree_sortie:
+      - etat_lieux_entree
+      - remise_cles
+      - preavis
+      - etat_lieux_sortie
+      - indemnites_locatives
+      - depot_garantie
+      - deces
+      - logement_abandonne
+      - autre
+    loyer:
+      - quittance
+      - avis_echeance
+      - incomprehension
+      - charges
+      - sls
+      - aides_logement
+      - difficulte
+      - mode_paiement
+      - imputation
+      - facturation
+      - autre
+    assurance:
+      - attestation
+      - autre
+    dossier_sinistre:
+      - declaration
+      - expertise
+      - prise_en_charge
+      - autre
+    documents:
+      - demande
+      - transmission
+      - autre
+    mutation:
+      - demande
+      - logement_inadapte
+      - suivi
+      - autre
+    stationnement:
+      - demande
+      - gestion
+      - autre
+    travaux_locataire:
+      - autorisation
+      - adaptation
+      - fibre
+      - autre
+    travaux_bailleur:
+      - information
+      - programme
+      - suivi
+      - autre
+    diagnostic:
+      - document
+      - rendez_vous
+      - autre
+    contentieux:
+      - procedure
+      - autre
+    indemnisation:
+      - reduction_loyer
+      - compensation
+      - autre
+    rendez_vous:
+      - situation_non_precisee
+      - technique_non_precise
+      - autre
+    accession:
+      - achat
+      - suivi
+      - autre
+    information:
+      - question
+      - autre
+    relation:
+      - agent
+      - prestataire
+      - autre
+    autre:
+      - autre
+  tranquillite_residentielle:
+    bruit:
+      - musique
+      - travaux
+      - animal
+      - tapage
+      - autre
+    conflit:
+      - dispute
+      - harcelement
+      - menaces
+      - violence
+      - autre
+    nuisance:
+      - odeurs
+      - fumee
+      - jets
+      - salete
+      - encombrement
+      - animal
+      - autre
+    occupation:
+      - squat
+      - sous_location
+      - defaut_usage
+      - autre
+    securite:
+      - intrusion
+      - trafic
+      - arme
+      - autre
+    autre:
+      - autre
+  assistance:
+    secours:
+      - detresse
+      - deces_suspect
+      - autre
+    vulnerabilite:
+      - isolement
+      - information_preoccupante
+      - autre
+    aide:
+      - quotidien
+      - autre
+    animal:
+      - enferme
+      - coince
+      - errant
+      - autre
+    autre:
+      - autre
+  inexploitable: {}
+  hors_perimetre: {}
+```
+
+  </AccordionContent>
+</Accordion>
+
+## Attribution du modèle de base
+
+CARL est un modèle fine-tuné à partir de [alphaedge-ai/mmBERT-base-fra-32768](https://huggingface.co/alphaedge-ai/mmBERT-base-fra-32768) (MIT).

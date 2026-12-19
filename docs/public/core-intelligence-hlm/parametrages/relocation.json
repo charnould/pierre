@@ -1,0 +1,19 @@
+{
+  "dateSources": {},
+  "actions": {
+    "dossier": [
+      "Planifier la visite-conseil",
+      "Planifier l’état des lieux de sortie",
+      "Relancer le prestataire travaux",
+      "Relancer le réservataire",
+      "Contacter un candidat",
+      "Planifier une visite",
+      "Inscrire en CALEOL",
+      "Planifier la signature du bail",
+      "Planifier l’état des lieux d’entrée"
+    ],
+    "lot": []
+  },
+  "tags": ["Prioritaire", "Sinistre", "Attente diagnostic", "Litige sortant", "Logement encombré"],
+  "buckets": []
+}
