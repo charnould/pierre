@@ -175,7 +175,7 @@ const paletteFor = (enabled: boolean): Palette =>
 
 const bunEnv = (): Env => {
   const env: Env = {}
-  for (const [key, value] of Object.entries(process.env)) env[key] = value
+  for (const [key, value] of Object.entries(Bun.env)) env[key] = value
   return env
 }
 
@@ -190,7 +190,7 @@ const hasControllingTty = () => {
 }
 
 const defaultStart = (command: string, args: string[], options?: SpawnOptions): Child => {
-  const env = options?.env ? { ...process.env, ...options.env } : undefined
+  const env = options?.env ? { ...Bun.env, ...options.env } : undefined
   if (options?.inherit) {
     const proc = Bun.spawn([command, ...args], {
       stdout: 'inherit',
@@ -331,14 +331,14 @@ export function createRuntime(overrides: RuntimeOverrides = {}): Runtime {
       (() => {
         if (!existsSync('/dev/tty')) return Promise.resolve(null)
         const fd = openSync('/dev/tty', 'r')
-        const chunks: Buffer[] = []
-        const buffer = Buffer.alloc(256)
+        const decoder = new TextDecoder()
+        const chunk = new Uint8Array(256)
+        let text = ''
         try {
           for (;;) {
-            const count = readSync(fd, buffer, 0, buffer.length, null)
+            const count = readSync(fd, chunk, 0, chunk.length, null)
             if (count <= 0) return Promise.resolve(null)
-            chunks.push(Buffer.from(buffer.subarray(0, count)))
-            const text = Buffer.concat(chunks).toString('utf8')
+            text += decoder.decode(chunk.subarray(0, count), { stream: true })
             const end = text.indexOf('\n')
             if (end === -1) continue
             return Promise.resolve(text.slice(0, end).replace(/\r$/, ''))

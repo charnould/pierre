@@ -47,7 +47,7 @@ function resolveMasterKeyPath(): { path: string; autoCreate: boolean } {
 function ensureDevKeyFile(path: string): void {
   mkdirSync(dirname(path), { recursive: true })
   const entry = generateMasterKeyEntry('k1')
-  const tmp = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`
+  const tmp = `${path}.${process.pid}.${Bun.randomUUIDv7()}.tmp`
   try {
     writeFileSync(tmp, formatMasterKeyFile([entry]), { mode: 0o600 })
     chmodSync(tmp, 0o600)
