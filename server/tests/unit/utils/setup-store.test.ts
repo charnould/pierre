@@ -248,6 +248,28 @@ describe('setup store', () => {
     expect(anyChatbotReady()).toBe(false)
   })
 
+  it('considers default public chatbot ready without a custom icon uploaded', async () => {
+    await writeSetup(
+      'chatbots/default',
+      new TextEncoder().encode(
+        JSON.stringify({
+          id: 'default',
+          display: 'Public',
+          community_knowledge: true,
+          trace: 'collapsed',
+          attachments: false,
+          greetings: ['Bonjour'],
+          examples: ['Question ?'],
+          disclaimer: 'Vérifiez.'
+        })
+      )
+    )
+    expect(defaultChatbotReady()).toBeNull()
+
+    await writeSetup('chatbots/default/AGENTS.md', new TextEncoder().encode('réfléchis'))
+    expect(defaultChatbotReady()).not.toBeNull()
+  })
+
   it('rasterizes icon.svg into PNG phone icons', async () => {
     const svg =
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#000"/></svg>'

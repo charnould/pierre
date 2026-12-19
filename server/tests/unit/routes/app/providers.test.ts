@@ -328,15 +328,37 @@ describe('prestataires', () => {
     expect(JSON.stringify(listed)).not.toContain('signing-key')
   })
 
-  it('sert /branding/icons/icon.svg en sandbox CSP avec nosniff', async () => {
-    const svg = new TextEncoder().encode(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect width="16" height="16" fill="#000"/></svg>'
-    )
-    await writeSetup('chatbots/icons/icon.svg', svg)
-    const response = await createApp().request('/branding/icons/icon.svg')
-    expect(response.status).toBe(200)
-    expect(response.headers.get('content-type')).toBe('image/svg+xml')
-    expect(response.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox")
-    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+  it('sert les icônes PIERRE par défaut puis laisse un organisme les remplacer', async () => {
+    const app = createApp()
+    const defaultSvg = await app.request('/branding/icons/icon.svg')
+    expect(defaultSvg.status).toBe(200)
+    expect(defaultSvg.headers.get('content-type')).toBe('image/svg+xml')
+    expect(defaultSvg.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox")
+    expect(defaultSvg.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(await defaultSvg.text()).toContain('<svg')
+
+    for (const path of [
+      '/branding/icons/apple-touch-icon.png',
+      '/branding/icons/icon-192.png',
+      '/branding/icons/icon-512.png'
+    ]) {
+      const png = await app.request(path)
+      expect(png.status).toBe(200)
+      expect(png.headers.get('content-type')).toBe('image/png')
+    }
+
+    const favicon = await app.request('/favicon.ico')
+    expect(favicon.status).toBe(200)
+    expect(favicon.headers.get('content-type')).toBe('image/x-icon')
+
+    const custom =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect width="16" height="16" fill="#123456"/></svg>'
+    await writeSetup('chatbots/icons/icon.svg', new TextEncoder().encode(custom))
+    const overridden = await app.request('/branding/icons/icon.svg')
+    expect(overridden.status).toBe(200)
+    expect(overridden.headers.get('content-type')).toBe('image/svg+xml')
+    expect(overridden.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox")
+    expect(overridden.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(await overridden.text()).toContain('#123456')
   })
 })

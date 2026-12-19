@@ -20,6 +20,17 @@ describe('createApp', () => {
     expect(await response.text()).toBe('ok')
   })
 
+  it('serves static assets with CORS and returns plain 404 for missing assets', async () => {
+    const existing = await app.request('/assets/404.svg')
+    expect(existing.status).toBe(200)
+    expect(existing.headers.get('content-type')).toContain('image/svg+xml')
+    expect(existing.headers.get('access-control-allow-origin')).toBe('*')
+
+    const missing = await app.request('/assets/nonexistent.svg')
+    expect(missing.status).toBe(404)
+    expect(await missing.text()).toBe('Not Found')
+  })
+
   it('mounts every protected canonical route behind authentication', async () => {
     for (const [method, path] of [
       ['GET', '/activities'],

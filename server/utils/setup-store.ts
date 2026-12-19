@@ -519,8 +519,7 @@ export function defaultChatbotReady(): any | null {
   if (root) {
     try {
       const chatbot = parseDefaultChatbot(root)
-      const icon = readText('chatbots/icons/icon.svg') ?? ''
-      if (icon.includes('<svg') && agentsText('chatbots/default/AGENTS.md')) ready = chatbot
+      if (agentsText('chatbots/default/AGENTS.md')) ready = chatbot
     } catch {
       ready = null
     }

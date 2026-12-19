@@ -1,7 +1,9 @@
+import { join } from 'node:path'
+
+import { serveStatic } from '@hono/bun'
 import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import { serveStatic } from 'hono/bun'
 import { cors } from 'hono/cors'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
@@ -129,7 +131,7 @@ export const createApp = () => {
     }
   })
   app.use('/assets/*', serveStatic({ root: SERVER_ROOT }))
-  app.get('/branding/icons/:file', (c) => {
+  app.get('/branding/icons/:file', async (c) => {
     const file = c.req.param('file')
     const id =
       file === 'icon.svg'
@@ -142,7 +144,9 @@ export const createApp = () => {
               ? 'chatbots/icons/icon-512.png'
               : null
     if (!id) return c.notFound()
-    const bytes = readSetupBytes(id)
+    const custom = readSetupBytes(id)
+    const fallback = Bun.file(join(SERVER_ROOT, 'assets/icons', file))
+    const bytes = custom ?? ((await fallback.exists()) ? await fallback.bytes() : null)
     if (!bytes) return c.notFound()
     const isSvg = file.endsWith('.svg')
     const headers: Record<string, string> = {
@@ -154,6 +158,17 @@ export const createApp = () => {
       headers['content-security-policy'] = "default-src 'none'; sandbox"
     }
     return new Response(new Uint8Array(bytes), { headers })
+  })
+  app.get('/favicon.ico', async (c) => {
+    const icon = Bun.file(join(SERVER_ROOT, 'assets/icons/favicon.ico'))
+    if (!(await icon.exists())) return c.notFound()
+    return new Response(await icon.bytes(), {
+      headers: {
+        'content-type': 'image/x-icon',
+        'cache-control': 'public, max-age=300',
+        'x-content-type-options': 'nosniff'
+      }
+    })
   })
   app.get('/branding/manifest.webmanifest', (c) =>
     c.json({

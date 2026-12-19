@@ -1,29 +1,31 @@
 {
   "name": "@pierre/server",
-  "version": "0.40.27",
+  "version": "0.40.28",
   "private": true,
   "license": "SEE LICENSE IN ../LICENSE.md",
   "type": "module",
   "dependencies": {
+    "@hono/bun": "^1.0.2",
     "@huggingface/tokenizers": "^0.2.0",
-    "better-auth": "^1.7.29",
+    "better-auth": "^1.7.30",
     "docxtemplater": "catalog:",
-    "hono": "^4.13.23",
-    "libphonenumber-js": "^1.13.17",
-    "mammoth": "^1.13.0",
+    "hono": "^5.0.3",
+    "libphonenumber-js": "catalog:",
+    "mammoth": "^1.13.1",
     "onnxruntime-node": "^1.31.1",
     "pizzip": "catalog:",
-    "reamkit": "^1.36.1",
+    "reamkit": "^1.37.1",
     "turndown": "catalog:",
     "xlsx": "catalog:",
-    "zod": "^4.6.7"
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
-    "@types/turndown": "catalog:"
+    "@types/turndown": "catalog:",
+    "happy-dom": "catalog:"
   },
   "optionalDependencies": {
-    "@transcribe-cpp/darwin-arm64-metal": "0.4.2",
-    "@transcribe-cpp/linux-x64-cpu-vulkan": "0.4.2"
+    "@transcribe-cpp/darwin-arm64-metal": "0.6.0",
+    "@transcribe-cpp/linux-x64-cpu-vulkan": "0.6.0"
   }
 }

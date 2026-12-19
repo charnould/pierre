@@ -29,6 +29,7 @@
     "routes/**/*",
     "datastores/**/*",
     "knowledge/**/*",
+    "scripts/**/*",
     "tests/**/*",
     "utils/**/*",
     "views/**/*",
