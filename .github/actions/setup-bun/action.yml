@@ -6,6 +6,10 @@ inputs:
     description: Whether to restore the Bun cache and run bun install --frozen-lockfile
     required: false
     default: 'true'
+  filter:
+    description: Optional workspace filter passed to bun install --frozen-lockfile --filter
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -21,6 +25,10 @@ runs:
         key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
         restore-keys: ${{ runner.os }}-bun-
 
-    - if: inputs.install == 'true'
+    - if: inputs.install == 'true' && inputs.filter != ''
+      shell: bash
+      run: bun install --frozen-lockfile --filter "${{ inputs.filter }}"
+
+    - if: inputs.install == 'true' && inputs.filter == ''
       shell: bash
       run: bun install --frozen-lockfile

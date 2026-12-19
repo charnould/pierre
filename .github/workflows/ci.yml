@@ -29,13 +29,13 @@ jobs:
       - run: bun fmt --check
 
   lint:
-    name: Lint (oxlint)
+    name: Lint (bun lint)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun oxlint
+      - run: bun lint --max-warnings 0
 
   knip:
     name: Dead code (knip)
@@ -97,33 +97,23 @@ jobs:
       - run: bun run test:e2e
 
   build-binaries:
-    name: Build · Server & CLI
+    name: Build · Server, CLI & OTTO
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
         with:
-          install: 'false'
+          filter: '@pierre/server'
       - name: Build & smoke server
-        run: |
-          bun install --frozen-lockfile --filter @pierre/server
-          bash server/utils/build-release.sh .
+        run: bun config/build-product.ts server release-assets
       - name: Build & smoke CLI
         run: |
           rm -rf node_modules */node_modules
           bun install --frozen-lockfile --filter @pierre/cli
-          bun build --compile --target=bun-linux-x64 --no-compile-autoload-dotenv \
-            cli/src/main.ts --outfile "$RUNNER_TEMP/pierre-cli"
-          test "$("$RUNNER_TEMP/pierre-cli" --version)" = "cli-$(jq -r .version cli/package.json)"
-      - name: Build & smoke otto
+          bun config/build-product.ts cli "$RUNNER_TEMP/cli-dist"
+      - name: Build & smoke OTTO
         run: |
           rm -rf node_modules */node_modules
           bun install --frozen-lockfile --filter @pierre/etl
-          bun build --compile --target=bun-linux-x64 --no-compile-autoload-dotenv \
-            etl/cli.ts --outfile "$RUNNER_TEMP/otto"
-          test "$("$RUNNER_TEMP/otto" --version)" = "otto-$(jq -r .version etl/package.json)"
-          "$RUNNER_TEMP/otto" demo "$RUNNER_TEMP/core-data-hlm.zip"
-          "$RUNNER_TEMP/otto" demo "$RUNNER_TEMP/core-data-hlm.sqlite"
-          "$RUNNER_TEMP/otto" audit "$RUNNER_TEMP/core-data-hlm.zip" --strict
-          "$RUNNER_TEMP/otto" audit "$RUNNER_TEMP/core-data-hlm.sqlite" --strict
+          bun config/build-product.ts otto "$RUNNER_TEMP/otto-dist"

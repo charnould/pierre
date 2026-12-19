@@ -493,13 +493,15 @@ describe('release reconciliation', () => {
     expect(out).toContain('microvm_reuse_digest=\n')
   })
 
-  it('reconciles and publishes otto from package.json with all 7 assets', async () => {
+  it('reconciles and publishes otto from package.json with generated installers and checksums', async () => {
     const repo = await repository()
     await mkdir(join(repo.root, 'etl'), { recursive: true })
     await writeFile(
       join(repo.root, 'etl/package.json'),
       `${JSON.stringify({ name: '@pierre/etl', version: '0.1.0' }, null, 2)}\n`
     )
+    await writeFile(join(repo.root, 'etl/install.sh'), '#!/bin/sh\nTAG=__TAG__\n')
+    await writeFile(join(repo.root, 'etl/install.ps1'), "$PinnedTag = '__TAG__'\n")
     await must(['git', 'add', '.'], repo.root)
     await must(['git', 'commit', '-m', 'otto 0.1.0'], repo.root)
     const head = await must(['git', 'rev-parse', 'HEAD'], repo.root)
@@ -519,13 +521,10 @@ describe('release reconciliation', () => {
     const assets = join(repo.root, 'otto-assets')
     await mkdir(assets)
     for (const name of [
-      'checksums.txt',
       'otto-linux-arm64',
       'otto-linux-x64',
       'otto-macos-arm64',
-      'otto-windows-x64.exe',
-      'install.ps1',
-      'install.sh'
+      'otto-windows-x64.exe'
     ]) {
       await writeFile(join(assets, name), `content:${name}`)
     }
@@ -536,6 +535,16 @@ describe('release reconciliation', () => {
       releaseEnv(repo)
     )
     expect(published.exitCode).toBe(0)
+    expect(await readFile(join(assets, 'install.sh'), 'utf8')).toBe('#!/bin/sh\nTAG=otto-0.1.0\n')
+    expect(await readFile(join(assets, 'install.ps1'), 'utf8')).toBe("$PinnedTag = 'otto-0.1.0'\n")
+    const checksums = await readFile(join(assets, 'checksums.txt'), 'utf8')
+    const expectedHash = new Bun.CryptoHasher('sha256')
+      .update('content:otto-linux-x64')
+      .digest('hex')
+    expect(checksums).toContain(`${expectedHash}  otto-linux-x64\n`)
+    expect(checksums).toContain('  install.sh\n')
+    expect(checksums).toContain('  install.ps1\n')
+
     const state = JSON.parse(await readFile(repo.state, 'utf8'))
     expect(state.release.isDraft).toBe(false)
     expect(state.release.isLatest).toBe(false)
@@ -570,6 +579,84 @@ describe('release reconciliation', () => {
       'otto-macos-arm64',
       'otto-windows-x64.exe'
     ])
+  })
+
+  it('generates cli install.sh and checksums.txt during publish', async () => {
+    const repo = await repository()
+    await mkdir(join(repo.root, 'cli/scripts'), { recursive: true })
+    await writeFile(
+      join(repo.root, 'cli/package.json'),
+      `${JSON.stringify({ name: '@pierre/cli', version: '0.9.26' }, null, 2)}\n`
+    )
+    await writeFile(
+      join(repo.root, 'cli/scripts/install.sh'),
+      '#!/bin/sh\n# __CLI_TAG__\nTAG=__CLI_TAG__\n'
+    )
+    await must(['git', 'add', '.'], repo.root)
+    await must(['git', 'commit', '-m', 'cli 0.9.26'], repo.root)
+    const head = await must(['git', 'rev-parse', 'HEAD'], repo.root)
+    await must(['git', 'tag', 'cli-0.9.26', head], repo.root)
+
+    const assets = join(repo.root, 'cli-assets')
+    await mkdir(assets)
+    await writeFile(join(assets, 'pierre-cli-linux-x64'), 'cli-binary')
+
+    const published = await run(
+      ['bun', RELEASE_SCRIPT, 'publish', 'cli', head, assets],
+      repo.root,
+      releaseEnv(repo)
+    )
+    expect(published.exitCode).toBe(0)
+    expect(await readFile(join(assets, 'install.sh'), 'utf8')).toBe(
+      '#!/bin/sh\n# cli-0.9.26\nTAG=cli-0.9.26\n'
+    )
+    const checksums = await readFile(join(assets, 'checksums.txt'), 'utf8')
+    const binaryHash = new Bun.CryptoHasher('sha256').update('cli-binary').digest('hex')
+    expect(checksums).toContain(`${binaryHash}  pierre-cli-linux-x64\n`)
+    expect(checksums).toContain('  install.sh\n')
+    const state = JSON.parse(await readFile(repo.state, 'utf8'))
+    expect(state.channels.assets.map((a: { name: string }) => a.name).sort()).toEqual([
+      'cli-install.sh',
+      'cli.json'
+    ])
+  })
+
+  it('validates version bumps against a base commit with check-bump', async () => {
+    const repo = await repository('1.0.0', '1.1.0')
+    const first = await must(['git', 'rev-list', '--max-parents=0', 'HEAD'], repo.root)
+
+    const bumped = await run(
+      ['bun', RELEASE_SCRIPT, 'check-bump', 'server', first],
+      repo.root,
+      releaseEnv(repo)
+    )
+    expect(bumped.exitCode).toBe(0)
+
+    const unchanged = await run(
+      ['bun', RELEASE_SCRIPT, 'check-bump', 'server', repo.head],
+      repo.root,
+      releaseEnv(repo)
+    )
+    expect(unchanged.exitCode).toBe(1)
+    expect(unchanged.stderr).toContain('must be greater than 1.1.0')
+
+    await writeServerVersion(repo.root, '1.0.9')
+    const downgraded = await run(
+      ['bun', RELEASE_SCRIPT, 'check-bump', 'server', repo.head],
+      repo.root,
+      releaseEnv(repo)
+    )
+    expect(downgraded.exitCode).toBe(1)
+    expect(downgraded.stderr).toContain('must be greater than 1.1.0')
+
+    await writeServerVersion(repo.root, '1.2.0-beta.1')
+    const invalid = await run(
+      ['bun', RELEASE_SCRIPT, 'check-bump', 'server', first],
+      repo.root,
+      releaseEnv(repo)
+    )
+    expect(invalid.exitCode).toBe(1)
+    expect(invalid.stderr).toContain('exact semver')
   })
 
   it('keeps Latest on desktop without writing a channel', async () => {

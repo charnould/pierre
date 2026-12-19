@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto'
 import {
   appendFileSync,
-  createReadStream,
+  chmodSync,
   existsSync,
   mkdtempSync,
   rmSync,
@@ -26,8 +25,17 @@ type ReleaseInfo = {
   name: string
 }
 type ChannelInstaller = { asset: string; channelName: string }
+type InstallerSpec = {
+  asset: string
+  executable?: boolean
+  placeholder: string
+  templatePath: string
+  verify: (rendered: string, tag: string) => boolean
+}
 type ReleasePolicy = {
   assets: (version: string) => string[]
+  checksums?: boolean
+  installers?: readonly InstallerSpec[]
   latest: boolean
   notes: string
   packagePath: string
@@ -65,6 +73,16 @@ const CHANNEL_INSTALLERS: Partial<Record<ChannelProduct, readonly ChannelInstall
 const POLICIES: Record<Product, ReleasePolicy> = {
   cli: {
     assets: () => ['checksums.txt', 'install.sh', 'pierre-cli-linux-x64'],
+    checksums: true,
+    installers: [
+      {
+        asset: 'install.sh',
+        executable: true,
+        placeholder: '__CLI_TAG__',
+        templatePath: 'cli/scripts/install.sh',
+        verify: (rendered, tag) => rendered.includes(`TAG=${tag}\n`)
+      }
+    ],
     latest: false,
     notes:
       'Binaire de l’interface en ligne de commande (CLI) nécessaire à l’installation, la configuration et la mise à jour de PIERRE (serveur) et des modèles de langage issus de « Core Models HLM ».',
@@ -82,6 +100,22 @@ const POLICIES: Record<Product, ReleasePolicy> = {
       'otto-windows-x64.exe',
       'install.ps1',
       'install.sh'
+    ],
+    checksums: true,
+    installers: [
+      {
+        asset: 'install.sh',
+        executable: true,
+        placeholder: '__TAG__',
+        templatePath: 'etl/install.sh',
+        verify: (rendered, tag) => rendered.includes(`TAG=${tag}\n`)
+      },
+      {
+        asset: 'install.ps1',
+        placeholder: '__TAG__',
+        templatePath: 'etl/install.ps1',
+        verify: (rendered, tag) => rendered.includes(`$PinnedTag = '${tag}'`)
+      }
     ],
     latest: false,
     notes:
@@ -179,7 +213,7 @@ function command(args: string[]): CommandResult {
     stdout: 'pipe'
   })
   return {
-    exitCode: result.exitCode,
+    exitCode: result.exitCode ?? 1,
     stderr: new TextDecoder().decode(result.stderr),
     stdout: new TextDecoder().decode(result.stdout)
   }
@@ -391,13 +425,50 @@ function tagRelease(tag: string, ref: string) {
 }
 
 async function sha256(path: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = createHash('sha256')
-    const stream = createReadStream(path)
-    stream.on('data', (chunk) => hash.update(chunk))
-    stream.on('error', reject)
-    stream.on('end', () => resolve(hash.digest('hex')))
-  })
+  const hasher = new Bun.CryptoHasher('sha256')
+  for await (const chunk of Bun.file(path).stream()) {
+    hasher.update(chunk)
+  }
+  return hasher.digest('hex')
+}
+
+function fileAt(ref: string, path: string): string {
+  const result = command(['git', 'show', `${ref}:${path}`])
+  if (result.exitCode !== 0) {
+    throw new Error(`Unable to read ${path} at ${ref}\n${result.stderr.trim()}`)
+  }
+  return result.stdout
+}
+
+async function generateInstallersAndChecksums(
+  policy: ReleasePolicy,
+  ref: string,
+  tag: string,
+  assetDirectory: string,
+  assetNames: readonly string[]
+) {
+  for (const installer of policy.installers ?? []) {
+    const template = fileAt(ref, installer.templatePath)
+    const rendered = template.replaceAll(installer.placeholder, tag)
+    if (rendered.includes(installer.placeholder) || !installer.verify(rendered, tag)) {
+      throw new Error(`Invalid installer template rendering for ${installer.asset}`)
+    }
+    const target = join(assetDirectory, installer.asset)
+    writeFileSync(target, rendered)
+    if (installer.executable && process.platform !== 'win32') chmodSync(target, 0o755)
+  }
+
+  if (!policy.checksums) return
+  const hashedNames = assetNames.filter((name) => name !== 'checksums.txt')
+  const lines: string[] = []
+  for (const name of hashedNames) {
+    const path = join(assetDirectory, name)
+    if (!(await Bun.file(path).exists()) || Bun.file(path).size === 0) {
+      throw new Error(`Release asset is missing or empty: ${path}`)
+    }
+    lines.push(`${await sha256(path)}  ${name}`)
+  }
+  writeFileSync(join(assetDirectory, 'checksums.txt'), `${lines.join('\n')}\n`)
 }
 
 async function stage(product: Product, ref: string, assetDirectory: string) {
@@ -407,6 +478,9 @@ async function stage(product: Product, ref: string, assetDirectory: string) {
   const tag = `${policy.prefix}${version}`
   const title = policy.title(tag)
   const assetNames = policy.assets(version).sort()
+
+  await generateInstallersAndChecksums(policy, ref, tag, assetDirectory, assetNames)
+
   const assets = assetNames.map((name) => join(assetDirectory, name))
 
   for (const asset of assets) {
@@ -610,6 +684,24 @@ async function publish(product: Product, ref: string, assetDirectory: string) {
   await promote(product)
 }
 
+async function checkBump(product: Product, baseSha: string) {
+  const policy = POLICIES[product]
+  const after = await currentVersion(policy)
+  if (command(['git', 'rev-parse', '--verify', '--quiet', `${baseSha}^{commit}`]).exitCode !== 0) {
+    throw new Error(`Invalid base commit: ${baseSha}`)
+  }
+  const before = versionAt(baseSha, policy.packagePath)
+  if (!before) return
+  if (!isExactSemver(before)) {
+    throw new Error(`${baseSha}:${policy.packagePath} must contain an exact semver`)
+  }
+  if (compareVersions(after, before) <= 0) {
+    throw new Error(
+      `${policy.packagePath} version (${after}) must be greater than ${before} at ${baseSha}`
+    )
+  }
+}
+
 async function main() {
   const [action, productName, ...args] = Bun.argv.slice(2)
   if (action === 'sync-channels') {
@@ -620,6 +712,14 @@ async function main() {
     return
   }
   const product = productFor(productName ?? '')
+  if (action === 'check-bump') {
+    const [baseSha] = args
+    if (!baseSha || args.length !== 1) {
+      throw new Error('usage: release.ts check-bump <product> <base-sha>')
+    }
+    await checkBump(product, baseSha)
+    return
+  }
   if (action === 'prepare') {
     if (args.length !== 0) throw new Error('usage: release.ts prepare <product>')
     await prepare(product)
@@ -646,7 +746,7 @@ async function main() {
     await promote(product)
     return
   }
-  throw new Error('usage: release.ts <prepare|stage|promote|publish|sync-channels> ...')
+  throw new Error('usage: release.ts <prepare|stage|promote|publish|check-bump|sync-channels> ...')
 }
 
 if (import.meta.main) await main()

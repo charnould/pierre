@@ -11,11 +11,12 @@
     "server/assets/dist/**/*",
     "server/assets/embed/*.css"
   ],
-  // Installed by deployment scripts in the VM host environment, not by Bun.
-  "ignoreBinaries": ["smolvm"],
+  // Installed by deployment scripts in the VM host environment, or built-in Bun 1.5+ subcommands not yet known to Knip.
+  "ignoreBinaries": ["smolvm", "lint", "compile"],
   "workspaces": {
     ".": {
       "entry": [
+        "config/build-product.ts!",
         "config/build-server.ts!",
         "config/release.ts!",
         "config/release.test.ts",
@@ -25,7 +26,7 @@
         "shared/**/*.test.ts"
       ],
       "ignoreDependencies": [
-        // oxlint loads this plugin from a config string that Knip cannot trace.
+        // bun lint loads this plugin from bunfig.toml, which Knip cannot trace.
         "@shadcn/lint",
         // The Pi extension runtime provides TypeBox inside the guest VM.
         "typebox"
