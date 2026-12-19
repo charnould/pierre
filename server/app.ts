@@ -13,13 +13,13 @@ import { activities } from './routes/activities'
 import { admin } from './routes/admin'
 import { automations } from './routes/automations'
 import { bulk } from './routes/bulk'
-import { classifyCarl } from './routes/carl'
 import { chat } from './routes/chat'
 import { communications } from './routes/communications'
 import { datastore } from './routes/datastore'
 import { intakes } from './routes/intakes'
 import { knowledge } from './routes/knowledge'
 import { ledger } from './routes/ledger'
+import { classifyCarl, classifyMario } from './routes/models'
 import { otto } from './routes/otto'
 import { publicRoutes } from './routes/public'
 import { publicIntake } from './routes/public-intake'
@@ -214,11 +214,18 @@ export const createApp = () => {
   app.route('/chat', chat)
   app.route('/workflows', workflows)
   app.post('/telemetry', smallJsonLimit, postTelemetry)
-  app.use(
-    '/carl',
-    cors({ origin: '*', allowMethods: ['POST', 'OPTIONS'], allowHeaders: ['Content-Type'] })
-  )
-  app.post('/carl', smallJsonLimit, classifyCarl)
+  const modelCors = cors({
+    origin: '*',
+    allowMethods: ['POST', 'OPTIONS'],
+    allowHeaders: ['Content-Type']
+  })
+  for (const [path, handler] of [
+    ['/carl', classifyCarl],
+    ['/mario', classifyMario]
+  ] as const) {
+    app.use(path, modelCors)
+    app.post(path, smallJsonLimit, handler)
+  }
   app.get('/speech', getSpeech)
   app.post('/speech/transcribe', authenticate, speechBodyLimit, postSpeech)
   app.get('/up', (c) => c.text('ok'))

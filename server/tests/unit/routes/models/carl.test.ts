@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
-import { classifyCarl as controller } from '../../../../routes/carl'
+import { classifyCarl as controller } from '../../../../routes/models'
 import {
   type CarlLabels,
   decodeLogits,

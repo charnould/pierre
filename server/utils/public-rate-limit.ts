@@ -1,5 +1,5 @@
 const WINDOW_MS = 60_000
-const DEFAULT_CARL_PER_MINUTE = 60
+const DEFAULT_MODEL_PER_MINUTE = 60
 const DEFAULT_TELEMETRY_PER_MINUTE = 120
 const MAX_TRACKED_KEYS = 4_096
 
@@ -48,12 +48,19 @@ export function createWindowLimiter(envName: string, defaultLimit: number) {
   }
 }
 
-const carlLimiter = createWindowLimiter('CARL_PER_MINUTE', DEFAULT_CARL_PER_MINUTE)
+const modelLimiters = {
+  carl: createWindowLimiter('CARL_PER_MINUTE', DEFAULT_MODEL_PER_MINUTE),
+  mario: createWindowLimiter('MARIO_PER_MINUTE', DEFAULT_MODEL_PER_MINUTE)
+}
 const telemetryLimiter = createWindowLimiter('TELEMETRY_PER_MINUTE', DEFAULT_TELEMETRY_PER_MINUTE)
 
-export function checkCarlRateLimit(address: string, now = Date.now()): RateLimitDecision {
+export function checkModelRateLimit(
+  model: keyof typeof modelLimiters,
+  address: string,
+  now = Date.now()
+): RateLimitDecision {
   if (LOCAL_ADDRESSES.has(address)) return { ok: true }
-  return carlLimiter.check(address, now)
+  return modelLimiters[model].check(address, now)
 }
 
 export function checkTelemetryRateLimit(address: string, now = Date.now()): RateLimitDecision {
@@ -61,6 +68,7 @@ export function checkTelemetryRateLimit(address: string, now = Date.now()): Rate
 }
 
 export function resetPublicRateLimits(): void {
-  carlLimiter.reset()
+  modelLimiters.carl.reset()
+  modelLimiters.mario.reset()
   telemetryLimiter.reset()
 }

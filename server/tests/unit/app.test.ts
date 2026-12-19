@@ -11,6 +11,7 @@ describe('createApp', () => {
   afterEach(() => {
     resetPublicRateLimits()
     delete Bun.env['CARL_PER_MINUTE']
+    delete Bun.env['MARIO_PER_MINUTE']
     delete Bun.env['TELEMETRY_PER_MINUTE']
   })
 
@@ -66,6 +67,7 @@ describe('createApp', () => {
       ['POST', '/webhooks/rcs'],
       ['POST', '/telemetry'],
       ['POST', '/carl'],
+      ['POST', '/mario'],
       ['GET', '/speech']
     ] as const) {
       const response = await app.request(path, { method })
@@ -130,35 +132,38 @@ describe('createApp', () => {
     })
   })
 
-  it('rate-limits forwarded external callers on /carl while exempting local microVM traffic', async () => {
+  it('rate-limits forwarded external callers on /carl and /mario while exempting local microVM traffic', async () => {
     Bun.env['CARL_PER_MINUTE'] = '2'
-    const first = await app.request('/carl', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
-      body: JSON.stringify({})
-    })
-    const second = await app.request('/carl', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
-      body: JSON.stringify({})
-    })
-    const third = await app.request('/carl', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
-      body: JSON.stringify({})
-    })
-    expect(first.status).toBe(400)
-    expect(second.status).toBe(400)
-    expect(third.status).toBe(429)
-    expect(third.headers.get('retry-after')).toBeTruthy()
-
-    for (let i = 0; i < 4; i++) {
-      const local = await app.request('/carl', {
+    Bun.env['MARIO_PER_MINUTE'] = '2'
+    for (const path of ['/carl', '/mario'] as const) {
+      const first = await app.request(path, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
         body: JSON.stringify({})
       })
-      expect(local.status).toBe(400)
+      const second = await app.request(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+        body: JSON.stringify({})
+      })
+      const third = await app.request(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+        body: JSON.stringify({})
+      })
+      expect(first.status, path).toBe(400)
+      expect(second.status, path).toBe(400)
+      expect(third.status, path).toBe(429)
+      expect(third.headers.get('retry-after')).toBeTruthy()
+
+      for (let i = 0; i < 4; i++) {
+        const local = await app.request(path, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({})
+        })
+        expect(local.status, path).toBe(400)
+      }
     }
   })
 
