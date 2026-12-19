@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { Hono } from 'hono'
 
 import { createApp } from '../../../../app'
-import { getProviders, putProviders } from '../../../../routes/admin/providers'
+import { allowedLlmUrl, getProviders, putProviders } from '../../../../routes/admin/providers'
 import { getAdminSetup, getSetupFile } from '../../../../routes/setup/admin'
 import type { User } from '../../../../utils/_schema'
 import { authorizeAdministrator } from '../../../../utils/authorize-role'
@@ -126,6 +126,7 @@ describe('prestataires', () => {
     const listed = await (await app.request('/admin/providers')).json()
     expect(listed.data.ai).toEqual({
       configured: true,
+      hasKey: true,
       type: 'openai',
       baseUrl: 'https://api.openai.com/v1',
       model: 'gpt-5.5',
@@ -294,7 +295,69 @@ describe('prestataires', () => {
     })
     const listed = await (await app.request('/admin/providers')).json()
     expect(listed.data.ai.type).toBe('openai-compatible')
+    expect(listed.data.ai.hasKey).toBe(true)
     expect(JSON.stringify(listed)).not.toContain('sk-ok')
+  })
+
+  it('autorise un serveur local openai-compatible en http sans clé et rejette http public / IMDS', async () => {
+    expect(allowedLlmUrl('https://api.openai.com/v1')).toBe(true)
+    expect(allowedLlmUrl('http://127.0.0.1:11434/v1')).toBe(true)
+    expect(allowedLlmUrl('http://localhost:8080/v1')).toBe(true)
+    expect(allowedLlmUrl('http://[::1]:8080/v1')).toBe(true)
+    expect(allowedLlmUrl('http://10.0.1.20:8080/v1')).toBe(true)
+    expect(allowedLlmUrl('http://172.16.4.2:8080/v1')).toBe(true)
+    expect(allowedLlmUrl('http://192.168.1.50:11434/v1')).toBe(true)
+    expect(allowedLlmUrl('http://api.openai.com/v1')).toBe(false)
+    expect(allowedLlmUrl('http://169.254.169.254/latest')).toBe(false)
+    expect(allowedLlmUrl('http://172.32.0.1:8080/v1')).toBe(false)
+    expect(allowedLlmUrl('https://user:pass@api.openai.com/v1')).toBe(false)
+    expect(allowedLlmUrl('file:///etc/passwd')).toBe(false)
+
+    const publicHttp = await put({
+      group: 'ai',
+      llmType: 'openai-compatible',
+      llmBaseUrl: 'http://api.mistral.ai/v1',
+      llmApiKey: '',
+      llmModel: 'mistral-small-latest',
+      llmEffort: 'medium'
+    })
+    expect(publicHttp.status).toBe(400)
+
+    const openaiNoKey = await put({
+      group: 'ai',
+      llmType: 'openai',
+      llmBaseUrl: 'https://api.openai.com/v1',
+      llmApiKey: '',
+      llmModel: 'gpt-5.5',
+      llmEffort: 'medium'
+    })
+    expect(openaiNoKey.status).toBe(400)
+
+    const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, { status: 200 })
+    )
+    const localOk = await put({
+      group: 'ai',
+      llmType: 'openai-compatible',
+      llmBaseUrl: 'http://127.0.0.1:11434/v1',
+      llmApiKey: '',
+      llmModel: 'qwen3:32b',
+      llmEffort: 'medium'
+    })
+    const call = fetchSpy.mock.calls[0]
+    fetchSpy.mockRestore()
+    expect(localOk.status).toBe(200)
+    expect(call?.[0]).toBe('http://127.0.0.1:11434/v1/models')
+    expect(call?.[1]?.headers).toEqual({})
+    const listed = await (await app.request('/admin/providers')).json()
+    expect(listed.data.ai).toEqual({
+      configured: true,
+      hasKey: false,
+      type: 'openai-compatible',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      model: 'qwen3:32b',
+      effort: 'medium'
+    })
   })
 
   it('exige le groupe email complet et n’en renvoie pas le secret', async () => {

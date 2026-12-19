@@ -231,7 +231,11 @@ export function readAi(providers: Providers = readProviders()): {
 }
 
 export function llmConfigured(providers: Providers = readProviders()): boolean {
-  return Boolean(providers.llmType && providers.llmBaseUrl && providers.llmApiKey)
+  return Boolean(
+    providers.llmType &&
+    providers.llmBaseUrl &&
+    (providers.llmType === 'openai-compatible' || providers.llmApiKey)
+  )
 }
 
 export function rcsConfigured(providers: Providers = readProviders()): boolean {

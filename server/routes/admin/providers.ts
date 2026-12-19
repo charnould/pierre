@@ -27,10 +27,26 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-function httpsUrl(value: string): boolean {
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+
+function isLocalOrPrivateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase()
+  if (LOCAL_HOSTS.has(host)) return true
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
+  if (!match) return false
+  const octets = match.slice(1).map(Number)
+  if (octets.some((octet) => octet < 0 || octet > 255)) return false
+  const [a, b] = octets as [number, number, number, number]
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
+
+export function allowedLlmUrl(value: string): boolean {
   try {
     const url = new URL(value)
-    return url.protocol === 'https:' && url.hostname.length > 0
+    if (url.username || url.password || url.hostname.length === 0) return false
+    if (url.protocol === 'https:') return true
+    if (url.protocol === 'http:') return isLocalOrPrivateHost(url.hostname)
+    return false
   } catch {
     return false
   }
@@ -49,6 +65,7 @@ function view(providers: Providers) {
   return {
     ai: {
       configured: llmConfigured(providers),
+      hasKey: Boolean(providers.llmApiKey),
       type: providers.llmType,
       baseUrl: providers.llmBaseUrl,
       model: providers.llmModel,
@@ -97,7 +114,7 @@ async function probe(type: LlmType, baseUrl: string, apiKey: string): Promise<st
             signal: AbortSignal.timeout(10_000)
           })
         : await fetch(`${root}/models`, {
-            headers: { authorization: `Bearer ${apiKey}` },
+            headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
             redirect: 'error',
             signal: AbortSignal.timeout(10_000)
           })
@@ -133,8 +150,11 @@ export const putProviders = async (c: AuthContext) => {
     const pastedKey = text(body['llmApiKey'])
     const sameEndpoint = current.llmType === llmType && current.llmBaseUrl === llmBaseUrl
     const llmApiKey = pastedKey || (sameEndpoint ? current.llmApiKey : '')
-    if (!httpsUrl(llmBaseUrl) || !llmApiKey) {
-      return invalid(c, 'L’adresse doit être en https et la clé est obligatoire.')
+    if (!allowedLlmUrl(llmBaseUrl)) {
+      return invalid(c, 'L’adresse doit être en https (ou http en local / réseau privé).')
+    }
+    if (llmType !== 'openai-compatible' && !llmApiKey) {
+      return invalid(c, 'La clé est obligatoire.')
     }
     if (!llmModel) return invalid(c, 'Le modèle est obligatoire.')
     if (!llmEffort) return invalid(c, 'L’effort est obligatoire.')
