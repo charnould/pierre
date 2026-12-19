@@ -1,0 +1,189 @@
+name: Release · OTTO
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - etl/package.json
+  workflow_dispatch:
+
+concurrency:
+  group: release-otto
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  prepare:
+    name: Prepare release
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
+      ref: ${{ steps.release.outputs.ref }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: config/.bun-version
+
+      - name: Reconcile release state
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun config/release.ts prepare otto
+
+  build:
+    name: Build & smoke (linux-x64)
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: config/.bun-version
+
+      - name: Build OTTO artifacts
+        run: |
+          bun install --frozen-lockfile --filter @pierre/etl
+          bun --cwd etl check
+          bun test --cwd etl
+          mkdir -p etl/dist
+          bun build --compile --target=bun-linux-x64 --no-compile-autoload-dotenv \
+            etl/cli.ts --outfile etl/dist/otto-linux-x64
+          bun build --compile --target=bun-linux-arm64 --no-compile-autoload-dotenv \
+            etl/cli.ts --outfile etl/dist/otto-linux-arm64
+          bun build --compile --target=bun-darwin-arm64 --no-compile-autoload-dotenv \
+            etl/cli.ts --outfile etl/dist/otto-macos-arm64
+          bun build --compile --target=bun-windows-x64 --no-compile-autoload-dotenv \
+            etl/cli.ts --outfile etl/dist/otto-windows-x64.exe
+          sed "s/__TAG__/$TAG/g" etl/install.sh > etl/dist/install.sh
+          grep -qx "TAG=$TAG" etl/dist/install.sh
+          sed "s/__TAG__/$TAG/g" etl/install.ps1 > etl/dist/install.ps1
+          grep -q "PinnedTag = '$TAG'" etl/dist/install.ps1
+          chmod 755 \
+            etl/dist/otto-linux-x64 \
+            etl/dist/otto-linux-arm64 \
+            etl/dist/otto-macos-arm64 \
+            etl/dist/install.sh
+          test "$(./etl/dist/otto-linux-x64 --version)" = "$TAG"
+          ./etl/dist/otto-linux-x64 demo "$RUNNER_TEMP/smoke.zip"
+          ./etl/dist/otto-linux-x64 demo "$RUNNER_TEMP/smoke.sqlite"
+          ./etl/dist/otto-linux-x64 audit "$RUNNER_TEMP/smoke.zip" --strict
+          ./etl/dist/otto-linux-x64 audit "$RUNNER_TEMP/smoke.sqlite" --strict
+          cd etl/dist
+          sha256sum \
+            otto-linux-arm64 \
+            otto-linux-x64 \
+            otto-macos-arm64 \
+            otto-windows-x64.exe \
+            install.ps1 \
+            install.sh > checksums.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: otto-dist
+          path: etl/dist/*
+          if-no-files-found: error
+          retention-days: 1
+
+  smoke-macos:
+    name: Smoke (macos-arm64)
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 5
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: otto-dist
+          path: otto-dist
+
+      - name: Smoke test macOS binary
+        run: |
+          chmod 755 otto-dist/otto-macos-arm64
+          test "$(./otto-dist/otto-macos-arm64 --version)" = "$TAG"
+          ./otto-dist/otto-macos-arm64 demo "$RUNNER_TEMP/smoke.zip"
+          ./otto-dist/otto-macos-arm64 demo "$RUNNER_TEMP/smoke.sqlite"
+          ./otto-dist/otto-macos-arm64 audit "$RUNNER_TEMP/smoke.zip" --strict
+          ./otto-dist/otto-macos-arm64 audit "$RUNNER_TEMP/smoke.sqlite" --strict
+
+  smoke-windows:
+    name: Smoke (windows-x64)
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: otto-dist
+          path: otto-dist
+
+      - name: Smoke test Windows binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = '.\otto-dist\otto-windows-x64.exe'
+          $ver = (& $bin --version).Trim()
+          if ($LASTEXITCODE -ne 0 -or $ver -ne $env:TAG) { throw "Unexpected version: $ver" }
+          & $bin demo "$env:RUNNER_TEMP\smoke.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'demo zip failed' }
+          & $bin demo "$env:RUNNER_TEMP\smoke.sqlite"
+          if ($LASTEXITCODE -ne 0) { throw 'demo sqlite failed' }
+          & $bin audit "$env:RUNNER_TEMP\smoke.zip" --strict
+          if ($LASTEXITCODE -ne 0) { throw 'audit zip failed' }
+          & $bin audit "$env:RUNNER_TEMP\smoke.sqlite" --strict
+          if ($LASTEXITCODE -ne 0) { throw 'audit sqlite failed' }
+
+  publish:
+    name: Publish & verify channel installer
+    needs: [prepare, build, smoke-macos, smoke-windows]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REF: ${{ needs.prepare.outputs.ref }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: config/.bun-version
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: otto-dist
+          path: otto-dist
+
+      - name: Publish
+        run: bun config/release.ts publish otto "$REF" otto-dist
+
+      - name: Smoke test published channel installer
+        run: |
+          mkdir -p "$RUNNER_TEMP/otto-bin"
+          OTTO_DEST="$RUNNER_TEMP/otto-bin/otto" \
+            bash -c 'curl -fsSL --retry 12 --retry-delay 5 "https://github.com/charnould/pierre/releases/download/channels/otto-install.sh" | sh'
+          test "$("$RUNNER_TEMP/otto-bin/otto" --version)" = "$TAG"

@@ -18,5 +18,10 @@
     "noUnusedParameters": true,
     "noPropertyAccessFromIndexSignature": true
   },
-  "include": ["**/*.ts", "../shared/csv.ts", "../shared/zipcodes.ts"]
+  "include": [
+    "**/*.ts",
+    "../shared/csv.ts",
+    "../shared/github-releases.ts",
+    "../shared/release-tag.ts"
+  ]
 }
