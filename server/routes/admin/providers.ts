@@ -117,7 +117,7 @@ export const getProviders = (c: AuthContext) => {
 export const putProviders = async (c: AuthContext) => {
   let body: Record<string, unknown>
   try {
-    body = (await c.req.json()) as Record<string, unknown>
+    body = await c.req.json<Record<string, unknown>>()
   } catch {
     return invalid(c, 'JSON requis.')
   }

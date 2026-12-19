@@ -56,15 +56,16 @@ const nextIp = (): string => {
   return `198.51.100.${requestIp}`
 }
 
-const request = (path: string, init: RequestInit = {}, actor: 'admin' | 'user' | null = 'admin') =>
-  app.request(path, {
-    ...init,
-    headers: {
-      ...(actor ? { 'x-test-user': actor } : {}),
-      ...(actor === 'admin' ? { cookie: adminCookie } : {}),
-      ...init.headers
-    }
-  })
+const request = (
+  path: string,
+  init: RequestInit = {},
+  actor: 'admin' | 'user' | null = 'admin'
+) => {
+  const headers = new Headers(init.headers)
+  if (actor && !headers.has('x-test-user')) headers.set('x-test-user', actor)
+  if (actor === 'admin' && !headers.has('cookie')) headers.set('cookie', adminCookie)
+  return app.request(path, { ...init, headers })
+}
 
 const jsonRequest = (method: string, body: unknown) => ({
   method,

@@ -198,7 +198,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       })
     } finally {
       requestBuild.mockRestore()
-      server.stop(true)
+      await server.stop(true)
       await rm(dir, { recursive: true, force: true })
     }
   })
@@ -247,7 +247,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       expect(second.unchanged).toBe(true)
       expect(second.filesSent).toBe(0)
     } finally {
-      server.stop(true)
+      await server.stop(true)
       await rm(dir, { recursive: true, force: true })
     }
   })
@@ -580,7 +580,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       carlSpy.mockRestore()
       marioSpy.mockRestore()
       requestBuild.mockRestore()
-      server.stop(true)
+      await server.stop(true)
       await rm(dir, { recursive: true, force: true })
     }
   }, 30_000)

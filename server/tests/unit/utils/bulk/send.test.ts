@@ -280,8 +280,10 @@ describe('bulk execution', () => {
     })
     globalThis.fetch = Object.assign(
       async (url: URL | RequestInfo, init?: BunFetchRequestInit | RequestInit) => {
-        if (String(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
-        const reference = JSON.parse(String(init?.body)).messages.msg[0].reference
+        const target = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+        if (target === TELEMETRY_URL) return new Response(null, { status: 204 })
+        const reference = JSON.parse(typeof init?.body === 'string' ? init.body : '').messages
+          .msg[0].reference
         return new Response(
           JSON.stringify({
             errorCode: 0,
@@ -427,8 +429,10 @@ describe('bulk execution', () => {
     })
     globalThis.fetch = Object.assign(
       async (url: URL | RequestInfo, init?: BunFetchRequestInit | RequestInit) => {
-        if (String(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
-        const reference = JSON.parse(String(init?.body)).messages.msg[0].reference
+        const target = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+        if (target === TELEMETRY_URL) return new Response(null, { status: 204 })
+        const reference = JSON.parse(typeof init?.body === 'string' ? init.body : '').messages
+          .msg[0].reference
         return new Response(
           JSON.stringify({
             errorCode: 0,
@@ -488,7 +492,8 @@ describe('bulk execution', () => {
     let fetchCalls = 0
     globalThis.fetch = Object.assign(
       async (url: URL | RequestInfo) => {
-        if (String(url) !== TELEMETRY_URL) fetchCalls += 1
+        const target = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+        if (target !== TELEMETRY_URL) fetchCalls += 1
         return new Response('{}', { status: 200 })
       },
       { preconnect: () => {} }

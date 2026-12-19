@@ -434,7 +434,7 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
         activityStates.set(row.id_dossier, state)
       }
       if (!row.details) continue
-      let apres: unknown = null
+      let apres: unknown
       try {
         const parsed = JSON.parse(row.details) as { apres?: unknown }
         apres = parsed?.apres ?? null

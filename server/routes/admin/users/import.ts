@@ -52,8 +52,8 @@ export const importUsers = async (c: AuthContext) => {
       errors.push({ row: rowNumber, message: 'Deux colonnes sont attendues.' })
       return
     }
-    const email = Email.safeParse(String(row[0] ?? ''))
-    const password = String(row[1] ?? '')
+    const email = Email.safeParse(typeof row[0] === 'string' ? row[0] : '')
+    const password = typeof row[1] === 'string' ? row[1] : ''
     if (!email.success) errors.push({ row: rowNumber, message: 'Adresse e-mail invalide.' })
     else if (!isValidUserLogin(loginFromEmail(email.data))) {
       errors.push({

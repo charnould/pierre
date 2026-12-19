@@ -183,13 +183,20 @@ describe('email transactionnel', () => {
       })
       expect(response.status).toBe(201)
       const sent = (await response.json()) as { data: { id: number; threadId: number | null } }
-      const call = fetchSpy.mock.calls.find((entry) => String(entry[0]) === CM_EMAIL_URL)
+      const call = fetchSpy.mock.calls.find(
+        (entry) =>
+          (typeof entry[0] === 'string'
+            ? entry[0]
+            : entry[0] instanceof URL
+              ? entry[0].href
+              : entry[0].url) === CM_EMAIL_URL
+      )
       const [url, init] = call as [string, RequestInit]
       expect(url).toBe(CM_EMAIL_URL)
       expect((init.headers as Record<string, string>)['x-cm-producttoken']).toBe(
         '00000000-0000-0000-0000-000000000001'
       )
-      const payload = JSON.parse(String(init.body)) as {
+      const payload = JSON.parse(typeof init.body === 'string' ? init.body : '') as {
         from: { email: string; name: string }
         replyTo?: unknown
         html: string
@@ -523,7 +530,14 @@ describe('email transactionnel', () => {
       expect(await response.json()).toMatchObject({
         error: { code: 'not_configured', message: 'Gabarit email incomplet' }
       })
-      expect(fetchSpy.mock.calls.some((call) => String(call[0]).includes('api.cm.com'))).toBe(false)
+      expect(
+        fetchSpy.mock.calls.some((call) => {
+          const target = call[0]
+          const u =
+            typeof target === 'string' ? target : target instanceof URL ? target.href : target.url
+          return u.includes('api.cm.com')
+        })
+      ).toBe(false)
     } finally {
       fetchSpy.mockRestore()
     }
@@ -540,8 +554,16 @@ describe('email transactionnel', () => {
         method: 'POST'
       })
       expect(response.status).toBe(200)
-      const call = fetchSpy.mock.calls.find((entry) => String(entry[0]) === CM_EMAIL_URL)
-      const payload = JSON.parse(String((call as [string, RequestInit])[1].body)) as {
+      const call = fetchSpy.mock.calls.find(
+        (entry) =>
+          (typeof entry[0] === 'string'
+            ? entry[0]
+            : entry[0] instanceof URL
+              ? entry[0].href
+              : entry[0].url) === CM_EMAIL_URL
+      )
+      const body = (call as [string, RequestInit])[1].body
+      const payload = JSON.parse(typeof body === 'string' ? body : '') as {
         to: Array<{ email: string }>
         from: { email: string; name: string }
         subject: string

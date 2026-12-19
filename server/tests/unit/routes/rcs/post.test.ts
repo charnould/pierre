@@ -63,12 +63,16 @@ const postRcs = (
     body: JSON.stringify(body)
   })
 
+const fetchTargetUrl = (input: Parameters<typeof fetch>[0]): string =>
+  typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+
 const acceptProviderRequest = (async (
   url: Parameters<typeof fetch>[0],
   init?: Parameters<typeof fetch>[1]
 ) => {
-  if (String(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
-  const reference = JSON.parse(String(init?.body)).messages.msg[0].reference
+  if (fetchTargetUrl(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
+  const reference = JSON.parse(typeof init?.body === 'string' ? init.body : '').messages.msg[0]
+    .reference
   return new Response(
     JSON.stringify({
       errorCode: 0,
@@ -153,7 +157,9 @@ describe('POST /communications/rcs provider boundary', () => {
       expect((requestInit.headers as Record<string, string>)['X-CM-PRODUCTTOKEN']).toBe(
         'product-token-test'
       )
-      expect(JSON.parse(String(requestInit.body))).toMatchObject({
+      expect(
+        JSON.parse(typeof requestInit.body === 'string' ? requestInit.body : '')
+      ).toMatchObject({
         messages: {
           msg: [
             {
@@ -222,7 +228,7 @@ describe('POST /communications/rcs provider boundary', () => {
       url: Parameters<typeof fetch>[0],
       _init?: Parameters<typeof fetch>[1]
     ) => {
-      if (String(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
+      if (fetchTargetUrl(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
       return new Response(JSON.stringify({ message: 'Rejected by provider' }), { status: 422 })
     }) as typeof fetch)
     try {
@@ -259,7 +265,7 @@ describe('POST /communications/rcs provider boundary', () => {
       url: Parameters<typeof fetch>[0],
       init?: Parameters<typeof fetch>[1]
     ) => {
-      if (String(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
+      if (fetchTargetUrl(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
       attempts += 1
       if (attempts === 1) throw new TypeError('network unavailable')
       return acceptProviderRequest(url, init)
@@ -301,8 +307,8 @@ describe('POST /communications/rcs provider boundary', () => {
       })
       const calls = provider_calls(fetchSpy.mock.calls)
       expect(calls).toHaveLength(1)
-      const message = JSON.parse(String((calls[0] as [string, RequestInit])[1].body)).messages
-        .msg[0]
+      const body = (calls[0] as [string, RequestInit])[1].body
+      const message = JSON.parse(typeof body === 'string' ? body : '').messages.msg[0]
       expect(message.allowedChannels).toEqual(['SMS'])
       expect(message.body).toEqual({ type: 'auto', content: 'Texte SMS' })
       expect(message.richContent).toBeUndefined()

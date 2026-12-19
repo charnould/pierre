@@ -91,37 +91,38 @@ export const findConversationOwner = (convId: string): string | null | undefined
   return row ? row.user_email : undefined
 }
 
-export const save_reply = async (context: AIContext): Promise<void> => {
-  if (typeof context.config === 'string') return
-  const now = new Date().toISOString()
-  const message = JSON.stringify({
-    id: Bun.randomUUIDv7(),
-    role: context.role,
-    createdAt: now,
-    content: context.content
-  })
-  using db = openDatastore()
-  db.run(
-    `INSERT INTO conversations (
+export const save_reply = (context: AIContext): Promise<void> =>
+  Promise.try(() => {
+    if (typeof context.config === 'string') return
+    const now = new Date().toISOString()
+    const message = JSON.stringify({
+      id: Bun.randomUUIDv7(),
+      role: context.role,
+      createdAt: now,
+      content: context.content
+    })
+    using db = openDatastore()
+    db.run(
+      `INSERT INTO conversations (
        id, config_id, user_email, started_at, updated_at, messages, review
      ) VALUES (?, ?, ?, ?, ?, json_array(json(?)), NULL)
      ON CONFLICT(id) DO UPDATE SET
        messages = json_insert(conversations.messages, '$[#]', json(?)),
        updated_at = ?,
        user_email = COALESCE(conversations.user_email, ?)`,
-    [
-      context.conv_id,
-      context.config.id,
-      context.user_email ?? null,
-      now,
-      now,
-      message,
-      message,
-      now,
-      context.user_email ?? null
-    ]
-  )
-}
+      [
+        context.conv_id,
+        context.config.id,
+        context.user_email ?? null,
+        now,
+        now,
+        message,
+        message,
+        now,
+        context.user_email ?? null
+      ]
+    )
+  })
 
 export const init_mention_conversation = (input: {
   convId: string

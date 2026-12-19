@@ -18,7 +18,7 @@ import {
 } from '../utils/automations/store'
 import { readJsonBody } from '../utils/http-body'
 
-export const listAutomations = async (c: AuthContext) => {
+export const listAutomations = (c: AuthContext) => {
   try {
     return c.json({ data: list_automations(c.get('user')) })
   } catch (error) {
@@ -99,7 +99,7 @@ export const patchAutomation = async (c: AuthContext) => {
   }
 }
 
-export const deleteAutomation = async (c: AuthContext) => {
+export const deleteAutomation = (c: AuthContext) => {
   const id = c.req.param('id')
   if (!id) {
     return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
@@ -148,7 +148,7 @@ export const runAutomation = async (c: AuthContext) => {
   }
 }
 
-export const stopAutomationRun = async (c: AuthContext) => {
+export const stopAutomationRun = (c: AuthContext) => {
   const id = c.req.param('id')
   if (!id) {
     return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
@@ -165,7 +165,7 @@ export const stopAutomationRun = async (c: AuthContext) => {
   }
 }
 
-export const pinAutomation = async (c: AuthContext) => {
+export const pinAutomation = (c: AuthContext) => {
   const id = c.req.param('id')
   if (!id) {
     return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
@@ -184,7 +184,7 @@ export const pinAutomation = async (c: AuthContext) => {
   }
 }
 
-export const unpinAutomation = async (c: AuthContext) => {
+export const unpinAutomation = (c: AuthContext) => {
   const id = c.req.param('id')
   if (!id) {
     return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)

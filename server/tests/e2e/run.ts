@@ -23,7 +23,7 @@ const reservePort = (): number => {
     fetch: () => new Response()
   })
   const port = reservation.port
-  reservation.stop(true)
+  void reservation.stop(true)
   if (port === undefined) throw new Error('Bun did not allocate an E2E server port')
   return port
 }

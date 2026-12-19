@@ -117,7 +117,7 @@ export const previewBulkMessage = async (c: AuthContext) => {
   }
 }
 
-export const listBulkOperations = async (c: AuthContext) => {
+export const listBulkOperations = (c: AuthContext) => {
   return c.json({ data: list_bulk_operations() })
 }
 
@@ -157,7 +157,7 @@ export const listBulkOperationReports = (c: AuthContext) => {
   return c.json({ data: list_bulk_reports(id) })
 }
 
-export const getBulkOperation = async (c: AuthContext) => {
+export const getBulkOperation = (c: AuthContext) => {
   const bulkOperation = get_bulk_operation(c.req.param('id')!)
   if (!bulkOperation) {
     return c.json({ error: { code: 'not_found', message: 'Bulk operation not found' } }, 404)
@@ -203,7 +203,7 @@ export const patchBulkOperation = async (c: AuthContext) => {
   }
 }
 
-export const deleteBulkOperation = async (c: AuthContext) => {
+export const deleteBulkOperation = (c: AuthContext) => {
   try {
     return c.json({
       data: delete_bulk_operation(c.req.param('id')!)

@@ -18,7 +18,14 @@ export const contact_issues = (medium: BulkMedium, row: PreviewRow): PreviewStep
       medium === 'rcs'
         ? status === 'rcs_compatible'
         : status === 'sms_compatible' || status === 'rcs_compatible'
-    return compatible ? [] : [{ code: 'incompatible_contact', status: String(status) }]
+    return compatible
+      ? []
+      : [
+          {
+            code: 'incompatible_contact',
+            status: typeof status === 'string' ? status : JSON.stringify(status)
+          }
+        ]
   }
   if (medium === 'email' || medium === 'lre') {
     if (!row.email) return [{ code: 'missing_destination' }]

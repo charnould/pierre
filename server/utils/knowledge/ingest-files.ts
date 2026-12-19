@@ -32,9 +32,17 @@ export const is_keep_as_text_column = (column_key: string): boolean => {
   )
 }
 
+const cellText = (value: unknown): string => {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value)
+  }
+  return ''
+}
+
 export const stringify_identifier = (value: unknown): string | null => {
   if (value === null || value === undefined) return null
-  const identifier = String(value).trim()
+  const identifier = cellText(value).trim()
   return identifier === '' ? null : identifier
 }
 
@@ -102,7 +110,7 @@ export const parseKnowledgeCsv = (text: string): ParsedTable => {
     throw new KnowledgeCsvError('missing_csv_header', 'Le CSV est vide.')
   }
 
-  const rawHeaders = headerRow.map((cell) => (cell == null ? '' : String(cell)))
+  const rawHeaders = headerRow.map((cell) => cellText(cell))
   if (rawHeaders.length === 1 && rawHeaders[0]!.includes(',')) {
     throw new KnowledgeCsvError('invalid_csv_separator', 'Le séparateur CSV doit être « ; ».')
   }
@@ -120,7 +128,7 @@ export const parseKnowledgeCsv = (text: string): ParsedTable => {
 
   const rows = matrix.slice(1).flatMap((record) => {
     const cells = columns.map((_, index) => record[index] ?? null)
-    if (cells.every((cell) => cell === null || String(cell).trim() === '')) return []
+    if (cells.every((cell) => cell === null || cellText(cell).trim() === '')) return []
     return [
       Object.fromEntries(
         columns.map((column, index) => [column, normalize_sheet_value(cells[index], column)])

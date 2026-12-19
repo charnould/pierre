@@ -318,15 +318,22 @@ const postToHost = (message: object) => {
   window.parent.postMessage(message, host_origin)
 }
 
-const isTrustedHostMessage = (event: MessageEvent): boolean => {
-  const type = event.data?.type
-  return (
-    event.source === window.parent &&
-    !!host_origin &&
-    event.origin === host_origin &&
-    typeof type === 'string' &&
-    HOST_INBOUND_TYPES.has(type)
-  )
+type HostInboundMessage = { type: string; rect?: unknown }
+
+const readTrustedHostMessage = (event: MessageEvent): HostInboundMessage | null => {
+  const data =
+    event.data && typeof event.data === 'object' ? (event.data as Record<string, unknown>) : null
+  const type = data?.['type']
+  if (
+    event.source !== window.parent ||
+    !host_origin ||
+    event.origin !== host_origin ||
+    typeof type !== 'string' ||
+    !HOST_INBOUND_TYPES.has(type)
+  ) {
+    return null
+  }
+  return { type, rect: data?.['rect'] }
 }
 
 const notifyHostClosed = () => postToHost({ type: 'pierre:closed' })
@@ -392,16 +399,16 @@ document.addEventListener('DOMContentLoaded', () => {
   host_origin = parseHostOrigin()
 
   window.addEventListener('message', (event) => {
-    if (!isTrustedHostMessage(event)) return
+    const message = readTrustedHostMessage(event)
+    if (!message) return
 
-    const type = event.data.type as string
-    if (type === 'pierre:probe') {
+    if (message.type === 'pierre:probe') {
       postToHost({ type: 'pierre:ready' })
       return
     }
-    if (type !== 'pierre:open') return
-    if (!isValidHostRect(event.data.rect)) return
-    void openModal(event.data.rect)
+    if (message.type !== 'pierre:open') return
+    if (!isValidHostRect(message.rect)) return
+    void openModal(message.rect)
   })
 
   if (host_origin) postToHost({ type: 'pierre:ready' })

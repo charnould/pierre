@@ -205,11 +205,15 @@ export const list_ledger_balances = (input: LedgerListInput): LedgerListResult =
         : undefined
 
   const stripped = strip_internal_columns(rows)
-  const leaseIds = stripped.map((row) => String(row['id_bail'] ?? '').trim()).filter(Boolean)
+  const leaseIdOf = (row: Record<string, unknown>): string => {
+    const raw = row['id_bail']
+    return typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : ''
+  }
+  const leaseIds = stripped.map(leaseIdOf).filter(Boolean)
   const activityStates = latest_repayment_states(db, leaseIds)
   const phases = repaymentPhases()
   const data = stripped.map((row) => {
-    const leaseId = String(row['id_bail'] ?? '').trim()
+    const leaseId = leaseIdOf(row)
     const state = activityStates.get(leaseId)
     const pierreGestionnaire = state?.gestionnaire?.trim() || null
     return {

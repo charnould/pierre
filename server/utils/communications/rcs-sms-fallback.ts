@@ -77,7 +77,7 @@ export const settle_definitive_rcs_failure = (
 ): { activity: Activity; smsFallback: OutboundMessageActivity | null } => {
   const db = openDatastore()
   let result: ReturnType<typeof update_status_with_db>
-  let smsFallback: OutboundMessageActivity | null = null
+  let smsFallback: OutboundMessageActivity | null
   try {
     db.run('BEGIN IMMEDIATE')
     const source = get_activite_row_with_db(db, activity_id)

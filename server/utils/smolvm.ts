@@ -92,7 +92,7 @@ export function withVmCreationSlot<T>(
         try {
           resolveTask(await task())
         } catch (error) {
-          rejectTask(error)
+          rejectTask(error instanceof Error ? error : new Error(String(error), { cause: error }))
         }
       }
     }
@@ -193,18 +193,27 @@ const defaultStartMachineDeps: StartMachineDeps = {
 
 export async function listSmolvmMachines(): Promise<SmolvmMachineInfo[]> {
   try {
-    const raw = await $`${SMOLVM_BIN} machine ls --json`.json()
-    const machines = Array.isArray(raw) ? raw : (raw?.machines ?? [])
-    return machines
-      .filter((m: { name?: unknown }) => typeof m.name === 'string')
-      .map((m: { name: string; state?: unknown; labels?: unknown }) => ({
+    const raw = (await $`${SMOLVM_BIN} machine ls --json`.json()) as unknown
+    const rawMachines = Array.isArray(raw)
+      ? (raw as unknown[])
+      : raw && typeof raw === 'object' && Array.isArray((raw as { machines?: unknown }).machines)
+        ? (raw as { machines: unknown[] }).machines
+        : []
+    const result: SmolvmMachineInfo[] = []
+    for (const entry of rawMachines) {
+      if (!entry || typeof entry !== 'object') continue
+      const m = entry as { name?: unknown; state?: unknown; labels?: unknown }
+      if (typeof m.name !== 'string') continue
+      result.push({
         name: m.name,
         state: typeof m.state === 'string' ? m.state : '',
         labels:
           m.labels && typeof m.labels === 'object' && !Array.isArray(m.labels)
             ? (m.labels as Record<string, string>)
             : {}
-      }))
+      })
+    }
+    return result
   } catch {
     return []
   }
@@ -396,7 +405,7 @@ export function spawnPiProcess(
 ): { piProcess: Subprocess<'pipe', 'pipe', 'inherit'>; thinkingLevel: string } {
   const { provider, envArgs } = piLaunch()
   const ai = readAi()
-  const piProcess = Bun.spawn(
+  const piProcess = Bun.spawn<'pipe', 'pipe', 'inherit'>(
     buildPiCommand(name, {
       provider,
       envArgs,
@@ -409,9 +418,9 @@ export function spawnPiProcess(
       stdout: 'pipe',
       stderr: 'inherit'
     }
-  ) as Subprocess<'pipe', 'pipe', 'inherit'>
+  )
 
-  piProcess.exited.then((code) =>
+  void piProcess.exited.then((code) =>
     console.log(`[SMOLVM] Pi process exited with code ${code} for VM ${name}`)
   )
 
@@ -542,7 +551,9 @@ export async function activateHotPoolVm(
   slot.piClient?.dispose()
   try {
     slot.piProcess?.kill()
-  } catch {}
+  } catch {
+    // Process may already have exited.
+  }
 
   const { piProcess, thinkingLevel } = spawnPiProcess(slot.name, autonomous)
   const piClient = new PiRpcClient(piProcess)
@@ -552,7 +563,9 @@ export async function activateHotPoolVm(
     piClient.dispose()
     try {
       piProcess.kill()
-    } catch {}
+    } catch {
+      // Process may already have exited.
+    }
     throw error
   }
 
@@ -579,10 +592,10 @@ type ColdInstanceDeps = {
 }
 
 const defaultColdInstanceDeps: ColdInstanceDeps = {
-  create: rawSmolvm.create,
-  start: rawSmolvm.start,
+  create: (input) => rawSmolvm.create(input),
+  start: (name) => rawSmolvm.start(name),
   spawn: spawnPiProcess,
-  remove: rawSmolvm.remove
+  remove: (name) => rawSmolvm.remove(name)
 }
 
 /**

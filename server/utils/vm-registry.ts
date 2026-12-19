@@ -391,7 +391,6 @@ export async function acquireVm(
         preserveUploads: true,
         throwOnDestroyError: true
       })
-      entry = undefined
     } else {
       if (entry.timer) {
         clearTimeout(entry.timer)
@@ -466,7 +465,9 @@ export async function acquireVm(
       piClient?.dispose()
       try {
         instance.piProcess.kill()
-      } catch {}
+      } catch {
+        // Process may already have exited.
+      }
       if (instance.fromPool) {
         void dependencies
           .recyclePoolVm(instance.name)
@@ -701,7 +702,9 @@ async function teardownVmEntry(
   entry.piClient.dispose()
   try {
     entry.instance.piProcess.kill()
-  } catch {}
+  } catch {
+    // Process may already have exited.
+  }
 
   if (!options.preserveUploads) {
     try {

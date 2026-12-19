@@ -55,6 +55,23 @@ const textOf = (content: Uint8Array): string => textDecoder.decode(content)
 
 const bytesOf = (text: string): Uint8Array => textEncoder.encode(text)
 
+type TicketsSetup = Record<string, unknown> & {
+  actions: ModuleActions
+  buckets?: unknown[]
+}
+
+type RepaymentSetup = Record<string, unknown> & {
+  actions: ModuleActions
+  phases: string[]
+  tags: string[]
+}
+
+type ChatbotSetup = Record<string, unknown> & {
+  id: string
+  display: string
+  community_knowledge: boolean
+}
+
 type SetupCache = {
   version: string
   rows: Map<string, Uint8Array | null>
@@ -62,10 +79,10 @@ type SetupCache = {
   lengths: Map<string, number>
   jsons: Map<string, Record<string, unknown> | null>
   prefixes: Map<string, string[]>
-  ticketsReady?: { value: any | null }
+  ticketsReady?: { value: TicketsSetup | null }
   repaymentGaps?: string[]
-  repaymentReady?: { value: any | null }
-  defaultChatbotReady?: { value: any | null }
+  repaymentReady?: { value: RepaymentSetup | null }
+  defaultChatbotReady?: { value: ChatbotSetup | null }
 }
 
 let setupCache: SetupCache | null = null
@@ -228,9 +245,9 @@ function isIana(timezone: string): boolean {
   }
 }
 
-function chatbotFields(root: Record<string, unknown>, id: string): Record<string, unknown> {
+function chatbotFields(root: Record<string, unknown>, id: string): ChatbotSetup {
   if (root['id'] !== id) throw new SetupError('id incohérent.')
-  requireString(root['display'], 'display')
+  const display = requireString(root['display'], 'display')
   if (typeof root['community_knowledge'] !== 'boolean')
     throw new SetupError('community_knowledge requis.')
   if (typeof root['attachments'] !== 'boolean') throw new SetupError('attachments requis.')
@@ -242,12 +259,13 @@ function chatbotFields(root: Record<string, unknown>, id: string): Record<string
   if ('instructions' in root || 'prompt' in root)
     throw new SetupError('prompt système hors du JSON.')
   const { reasoning_effort: _, ...clean } = root
-  return clean
+  return { ...clean, id, display, community_knowledge: root['community_knowledge'] }
 }
 
-function optionalEmail(root: any, label: string) {
-  if (!('email_from' in root) || root.email_from == null || root.email_from === '') return
-  if (typeof root.email_from !== 'string' || !EMAIL_ADDRESS.test(root.email_from.trim())) {
+function optionalEmail(root: Record<string, unknown>, label: string) {
+  const emailFrom = root['email_from']
+  if (!('email_from' in root) || emailFrom == null || emailFrom === '') return
+  if (typeof emailFrom !== 'string' || !EMAIL_ADDRESS.test(emailFrom.trim())) {
     throw new SetupError(`${label}.email_from invalide.`)
   }
 }
@@ -260,38 +278,43 @@ function moduleActionsFrom(raw: unknown, label: string): ModuleActions {
   }
 }
 
-function parseTickets(root: any): any {
-  buckets(root.buckets, ['non_traitees'], 'tickets')
-  const actions = moduleActionsFrom(root.actions, 'tickets')
-  labels(root.tags, 'tickets.tags')
+function parseTickets(root: Record<string, unknown>): TicketsSetup {
+  buckets(root['buckets'], ['non_traitees'], 'tickets')
+  const actions = moduleActionsFrom(root['actions'], 'tickets')
+  labels(root['tags'], 'tickets.tags')
   if ('prompt' in root) throw new SetupError('prompt système hors du JSON.')
-  if ('external_application' in root && root.external_application != null) {
+  if ('external_application' in root && root['external_application'] != null) {
     const errors = validateExternalApplication(
-      root.external_application,
+      root['external_application'],
       'tickets.external_application'
     )
     if (errors.length > 0) throw new SetupError(errors.join('\n'))
   }
   optionalEmail(root, 'tickets')
-  return { ...root, actions }
+  return {
+    ...root,
+    actions,
+    ...(Array.isArray(root['buckets']) ? { buckets: root['buckets'] } : {})
+  }
 }
 
-function parseRepayment(root: any): any {
+function parseRepayment(root: Record<string, unknown>): RepaymentSetup {
   onlyKeys(root, ['phases', 'actions', 'tags', 'senderEmail', 'schedule'], 'repayment')
-  const phases = uniqueLabels(root.phases, 'repayment.phases')
+  const phases = uniqueLabels(root['phases'], 'repayment.phases')
   if (phases.length < 2) throw new SetupError('repayment.phases requiert au moins deux phases.')
   if (phases.includes(RECLASSIFY_PHASE)) {
     throw new SetupError(`repayment.phases « ${RECLASSIFY_PHASE} » est réservé.`)
   }
-  const actions = moduleActionsFrom(root.actions, 'repayment')
-  uniqueLabels(root.tags, 'repayment.tags')
-  if ('senderEmail' in root && root.senderEmail != null && root.senderEmail !== '') {
-    if (typeof root.senderEmail !== 'string' || !EMAIL_ADDRESS.test(root.senderEmail.trim())) {
+  const actions = moduleActionsFrom(root['actions'], 'repayment')
+  const tags = uniqueLabels(root['tags'], 'repayment.tags')
+  const senderEmail = root['senderEmail']
+  if ('senderEmail' in root && senderEmail != null && senderEmail !== '') {
+    if (typeof senderEmail !== 'string' || !EMAIL_ADDRESS.test(senderEmail.trim())) {
       throw new SetupError('repayment.senderEmail invalide.')
     }
   }
-  parseSchedule(root.schedule)
-  return { ...root, actions }
+  parseSchedule(root['schedule'])
+  return { ...root, actions, phases, tags }
 }
 
 function parseAllowedDays(value: unknown): void {
@@ -377,9 +400,9 @@ function parseSchedule(value: unknown): void {
   }
 }
 
-function parseGlobal(root: any): { name: string; timezone: string } {
-  const name = requireString(root.name, 'name')
-  const timezone = requireString(root.timezone, 'timezone')
+function parseGlobal(root: Record<string, unknown>): { name: string; timezone: string } {
+  const name = requireString(root['name'], 'name')
+  const timezone = requireString(root['timezone'], 'timezone')
   if (!isIana(timezone)) throw new SetupError('fuseau IANA requis.')
   return { name, timezone }
 }
@@ -401,20 +424,20 @@ function agentsText(id: string): string | null {
   return text ? text : null
 }
 
-function parseDefaultChatbot(root: Record<string, unknown>): Record<string, unknown> {
+function parseDefaultChatbot(root: Record<string, unknown>): ChatbotSetup {
   const { enabled: _, ...rest } = root
   const clean = chatbotFields(rest, 'default')
   if ('custom_data' in clean) throw new SetupError('custom_data retiré.')
   return clean
 }
 
-function parseInternalChatbot(root: Record<string, unknown>, id: string): Record<string, unknown> {
+function parseInternalChatbot(root: Record<string, unknown>, id: string): ChatbotSetup {
   const clean = chatbotFields(root, id)
   if ('enabled' in clean || 'custom_data' in clean) throw new SetupError('champ public interdit.')
   return clean
 }
 
-function jsonText(id: string): any | null {
+function jsonText(id: string): Record<string, unknown> | null {
   const { cache } = currentCache()
   if (cache.jsons.has(id)) return cache.jsons.get(id) ?? null
   const text = readText(id)
@@ -468,11 +491,11 @@ export function moduleEmailFrom(context: 'tickets' | 'repayment' | 'relocation')
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-export function ticketsReady(): any | null {
+export function ticketsReady(): TicketsSetup | null {
   const { cache } = currentCache()
   if (cache.ticketsReady) return cache.ticketsReady.value
   const root = jsonText('tickets')
-  let ready: any | null = null
+  let ready: TicketsSetup | null = null
   if (root) {
     try {
       const parsed = parseTickets(root)
@@ -512,7 +535,7 @@ export function repaymentGaps(): string[] {
   return [...gaps]
 }
 
-export function repaymentReady(): any | null {
+export function repaymentReady(): RepaymentSetup | null {
   const { cache } = currentCache()
   if (cache.repaymentReady) return cache.repaymentReady.value
   const root = jsonText('repayment')
@@ -582,11 +605,11 @@ export function emailReady(): boolean {
   return rowByteLength('email/logo.png') > 0
 }
 
-export function defaultChatbotReady(): any | null {
+export function defaultChatbotReady(): ChatbotSetup | null {
   const { cache } = currentCache()
   if (cache.defaultChatbotReady) return cache.defaultChatbotReady.value
   const root = jsonText('chatbots/default')
-  let ready: Record<string, unknown> | null = null
+  let ready: ChatbotSetup | null = null
   if (root) {
     try {
       const chatbot = parseDefaultChatbot(root)
@@ -600,16 +623,16 @@ export function defaultChatbotReady(): any | null {
 }
 
 export function name(): string {
-  const value = jsonText('global')?.name
+  const value = jsonText('global')?.['name']
   return typeof value === 'string' && value.trim() ? value.trim() : 'PIERRE'
 }
 
 export function timezone(): string {
-  const value = jsonText('global')?.timezone
+  const value = jsonText('global')?.['timezone']
   return typeof value === 'string' && isIana(value.trim()) ? value.trim() : 'Europe/Paris'
 }
 
-export function internalChatbot(id: string): any | null {
+export function internalChatbot(id: string): ChatbotSetup | null {
   if (id === 'default' || !CHATBOT_ID.test(id)) return null
   const root = jsonText(`chatbots/${id}`)
   if (!root) return null
@@ -628,7 +651,8 @@ function listChatbots(): Array<{ id: string; display: string }> {
     .flatMap((rowId) => {
       const id = rowId.slice('chatbots/'.length)
       const config = id === 'default' ? jsonText('chatbots/default') : internalChatbot(id)
-      return config ? [{ id, display: String(config.display) }] : []
+      const display = config?.['display']
+      return typeof display === 'string' ? [{ id, display }] : []
     })
     .sort((a, b) => a.display.localeCompare(b.display, 'fr'))
 }

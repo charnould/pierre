@@ -467,7 +467,7 @@ const queryLotContext = (
   return {
     id_lot: idLot,
     ...fields
-  } as TimelineLot
+  }
 }
 
 // ---------------------------------------------------------------------------

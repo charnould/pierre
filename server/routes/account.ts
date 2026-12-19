@@ -95,7 +95,7 @@ export const postAvatar = async (c: AuthContext) => {
   })
 }
 
-export const getAvatar = async (c: AuthContext) => {
+export const getAvatar = (c: AuthContext) => {
   const email = parseAvatarEmail(c.req.param('email'))
   if (!email) {
     return c.json({ error: { code: 'not_found', message: 'Avatar not found' } }, 404)
@@ -116,7 +116,7 @@ export const getAvatar = async (c: AuthContext) => {
   })
 }
 
-export const listUsers = async (c: AuthContext) => {
+export const listUsers = (c: AuthContext) => {
   try {
     return c.json({ data: list_user_identities() })
   } catch (e) {

@@ -38,7 +38,7 @@ import { readOttoCoreMeta } from './knowledge/knowledge-sources'
 import { neutralError, parseSessionCounters, recordLlmRun, type SessionCounters } from './llm-runs'
 import { datastorePaths } from './paths'
 import { readAi } from './providers'
-import { builtinPrompt, type BuiltinPromptId, moduleInstructions, timezone } from './setup-store'
+import { builtinPrompt, moduleInstructions, timezone } from './setup-store'
 import { getConversationWorkspacePath } from './smolvm'
 import { today_is } from './today-is'
 import {
@@ -195,9 +195,7 @@ export async function buildConversationAgentsFile(
   const parts: string[] = [formatSessionBlock(dbPath)]
 
   const isBuiltin = configId === 'mention' || isPromptId(configId)
-  let raw = (
-    isBuiltin ? builtinPrompt(configId as BuiltinPromptId) : chatbotInstructions(configId)
-  ).trim()
+  let raw = (isBuiltin ? builtinPrompt(configId) : chatbotInstructions(configId)).trim()
 
   if (raw) {
     if (raw.includes(KNOWLEDGE_SCHEMA_SLOT)) {
@@ -933,7 +931,8 @@ export async function* streamCopilot(
         while (queue.length > 0) {
           yield queue.shift()!
         }
-        if (streamError) throw streamError
+        const error = streamError as Error | null
+        if (error) throw error
         if (streamDone) break
       }
     } finally {

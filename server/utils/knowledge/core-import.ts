@@ -537,7 +537,9 @@ export const importCoreDataSnapshot = async (options: {
     if (!committed && db.inTransaction) {
       try {
         db.run('ROLLBACK')
-      } catch {}
+      } catch {
+        // Rollback is best-effort before rethrowing original error.
+      }
     }
     throw error
   } finally {

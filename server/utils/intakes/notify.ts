@@ -30,16 +30,22 @@ export type SubmittedRowSummary = {
   files: IntakeSubmittedFile[]
 }
 
+function scalarText(raw: unknown): string {
+  if (typeof raw === 'string') return raw
+  if (typeof raw === 'number' || typeof raw === 'boolean') return String(raw)
+  return ''
+}
+
 function formatFieldActivityValue(field: IntakeField, raw: unknown): IntakeActivityValue {
   if (raw === null || raw === undefined || raw === '') return null
   if (field.type === 'checkbox') return Number(raw) === 1 ? 'Oui' : 'Non'
   if (field.type === 'multiple_choice' || field.type === 'file') {
-    return parseIntakeJsonArray(raw) ?? String(raw)
+    return parseIntakeJsonArray(raw) ?? scalarText(raw)
   }
   if (field.type === 'number') {
     return typeof raw === 'number' ? raw : Number(raw)
   }
-  return String(raw)
+  return scalarText(raw)
 }
 
 export function buildSubmissionActivityValues(

@@ -24,7 +24,13 @@ const toStringRows = (rows: Record<string, unknown>[], columns: string[]) =>
     Object.fromEntries(
       columns.map((col) => {
         const val = row[col]
-        return [col, val == null ? '' : String(val)]
+        const text =
+          typeof val === 'string'
+            ? val
+            : typeof val === 'number' || typeof val === 'boolean'
+              ? String(val)
+              : ''
+        return [col, text]
       })
     )
   )
@@ -461,7 +467,11 @@ describe('ledger SQL queries', () => {
     })
 
     const rows = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} }).data
-    expect(rows.map((row) => row['id_bail']).sort()).toEqual(['BAIL-1', 'BAIL-2'])
+    expect(
+      rows
+        .map((row) => (typeof row['id_bail'] === 'string' ? row['id_bail'] : ''))
+        .sort((a, b) => a.localeCompare(b))
+    ).toEqual(['BAIL-1', 'BAIL-2'])
     expect(rows.find((row) => row['id_bail'] === 'BAIL-1')).toEqual(
       expect.objectContaining({ solde_locataire: 400, id_client: 'CLI-1' })
     )

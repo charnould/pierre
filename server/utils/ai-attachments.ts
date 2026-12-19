@@ -125,7 +125,7 @@ export function assertAttachmentLimits(
   }
 }
 
-async function withStagingLock<T>(key: string, operation: () => Promise<T>): Promise<T> {
+async function withStagingLock<T>(key: string, operation: () => T | Promise<T>): Promise<T> {
   const previous = stagingLocks.get(key) ?? Promise.resolve()
   let release!: () => void
   const current = new Promise<void>((resolveLock) => {
@@ -375,7 +375,9 @@ async function readImageForPi(
     if (resizedPath) {
       try {
         unlinkSync(resizedPath)
-      } catch {}
+      } catch {
+        // Best-effort temp file cleanup.
+      }
     }
   }
 }
@@ -445,7 +447,7 @@ export async function processUploadedAttachments(
   if (rawFiles.length === 0) {
     if (convKey) {
       const stagingDir = conversationStagingDir(uploadRoot, convKey)
-      return withStagingLock(stagingDir, async () => {
+      return withStagingLock(stagingDir, () => {
         const existing = buildExistingUploadsPrompt(uploadRoot, convKey, userMessage)
         return existing ?? emptyProcessedAttachments(userMessage)
       })
@@ -499,20 +501,28 @@ export async function processUploadedAttachments(
       for (const path of writtenPaths) {
         try {
           unlinkSync(path)
-        } catch {}
+        } catch {
+          // Best-effort rollback of staged file.
+        }
         try {
           unlinkSync(`${path}.resized.jpg`)
-        } catch {}
+        } catch {
+          // Resized derivative may not exist.
+        }
       }
       if (!stagingDirExisted && existsSync(stagingDir) && readdirSync(stagingDir).length === 0) {
         try {
           rmSync(stagingDir, { recursive: true, force: true })
-        } catch {}
+        } catch {
+          // Best-effort empty directory cleanup.
+        }
         const workspace = dirname(stagingDir)
         if (existsSync(workspace) && readdirSync(workspace).length === 0) {
           try {
             rmSync(workspace, { recursive: true, force: true })
-          } catch {}
+          } catch {
+            // Best-effort empty workspace cleanup.
+          }
         }
       }
     }
@@ -580,7 +590,7 @@ export async function processUploadedAttachments(
       async rollback() {
         if (claimed || rolledBack) return
         rolledBack = true
-        await withStagingLock(stagingDir, async () => removeWrittenFiles())
+        await withStagingLock(stagingDir, () => removeWrittenFiles())
       }
     }
   })
@@ -593,10 +603,12 @@ export async function cleanupConversationWorkspace(
 ): Promise<void> {
   const workspace = containedPath(workspacesRoot, assertCanonicalConversationId(convId))
   const stagingDir = conversationStagingDir(workspacesRoot, convId)
-  await withStagingLock(stagingDir, async () => {
+  await withStagingLock(stagingDir, () => {
     if (!existsSync(workspace)) return
     try {
       rmSync(workspace, { recursive: true, force: true })
-    } catch {}
+    } catch {
+      // Best-effort workspace cleanup.
+    }
   })
 }

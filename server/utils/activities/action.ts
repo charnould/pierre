@@ -125,7 +125,7 @@ export const patch_task_activity = (
   let nextDueOn = row.echeance_le
   let nextSubject = row.objet ?? ''
   let nextContent = row.contenu
-  let nextDetails = { ...currentDetails }
+  let nextDetails: typeof currentDetails
   let nextInteractions = technique.interactions ?? {}
 
   if (patch.operation === 'updateTask') {

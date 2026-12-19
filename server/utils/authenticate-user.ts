@@ -1,4 +1,4 @@
-import type { Context } from 'hono'
+import type { Context, Env } from 'hono'
 import { bearerAuth } from 'hono/bearer-auth'
 import { createMiddleware } from 'hono/factory'
 
@@ -24,7 +24,7 @@ const readSessionUser = async (c: Context): Promise<User | null> => {
   return (await getUser(session.user.email)) ?? null
 }
 
-export const authenticateOtto = createMiddleware(async (c, next) => {
+export const authenticateOtto = createMiddleware<Env>(async (c, next) => {
   const token = Bun.env['OTTO_TOKEN']
   if (!token) {
     return c.json({ error: { code: 'misconfigured', message: 'OTTO_TOKEN is required' } }, 503)

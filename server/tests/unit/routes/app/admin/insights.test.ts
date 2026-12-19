@@ -42,8 +42,11 @@ app.get('/admin/llm-usage', getLlmUsage)
 app.get('/admin/llm-runs', listRuns)
 app.get('/admin/llm-runs/:id', getRun)
 
-const request = (path: string, init: RequestInit = {}, actor: 'admin' | 'user' = 'admin') =>
-  app.request(path, { ...init, headers: { 'x-test-user': actor, ...init.headers } })
+const request = (path: string, init: RequestInit = {}, actor: 'admin' | 'user' = 'admin') => {
+  const headers = new Headers(init.headers)
+  if (!headers.has('x-test-user')) headers.set('x-test-user', actor)
+  return app.request(path, { ...init, headers })
+}
 
 withTestDatastore('admin_insights', {
   afterInit: async () => {

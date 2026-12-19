@@ -62,8 +62,8 @@ function row_to_record(row: AutomationDbRow, pinned = false): AutomationRecord {
     type: row.type,
     status: row.status,
     last_run_status: row.last_run_status,
-    schedule: JSON.parse(row.schedule),
-    config: JSON.parse(row.payload)
+    schedule: JSON.parse(row.schedule) as unknown,
+    config: JSON.parse(row.payload) as unknown
   })
   const record = {
     id: row.id,

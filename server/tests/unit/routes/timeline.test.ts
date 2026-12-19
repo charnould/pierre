@@ -275,7 +275,10 @@ describe('GET /timeline', () => {
 
     // 7. Desktop session attaches id_activite + supports id_client fallback
     const repNotes = repBody.evenements.filter((e) => e.type === 'note')
-    expect(repNotes.map((e) => e.module).sort()).toEqual(['impayes', 'reclamations'])
+    expect(repNotes.map((e) => e.module ?? '').sort((a, b) => a.localeCompare(b))).toEqual([
+      'impayes',
+      'reclamations'
+    ])
     expect(repNotes.every((e) => typeof e.id_activite === 'number' && e.id_activite > 0)).toBe(true)
     expect(typeof repBody.en_cours.taches[0]?.id_activite).toBe('number')
 

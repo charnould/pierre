@@ -2,7 +2,7 @@ const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 
 export function decodeBase32(input: string): Uint8Array {
   const clean = input.trim().replace(/=+$/g, '').replace(/ /g, '').toUpperCase()
-  if (!clean || [...clean].some((char) => !ALPHABET.includes(char))) {
+  if (!clean || !/^[A-Z2-7]+$/.test(clean)) {
     throw new Error('Clé TOTP invalide')
   }
   const bytes: number[] = []

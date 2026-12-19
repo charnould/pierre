@@ -1,4 +1,5 @@
 import { type Context, Hono } from 'hono'
+import { createMiddleware } from 'hono/factory'
 import { z } from 'zod'
 
 import {
@@ -123,7 +124,7 @@ const activityErrorResponse = (c: Context, error: ActivitiesError) => {
   return c.json({ error: { code: error.code, message: error.message } }, status)
 }
 
-const syncActivityFeed = async (c: AuthContext) => {
+const syncActivityFeed = (c: AuthContext) => {
   const user = c.get('user')
   const actor = actorToken(user.email)
 
@@ -180,7 +181,7 @@ const syncActivityFeed = async (c: AuthContext) => {
   return c.json({ data })
 }
 
-const listActivities = async (c: AuthContext) => {
+const listActivities = (c: AuthContext) => {
   const user = c.get('user')
   const actor = actorToken(user.email)
   const searchParams = new URL(c.req.url).searchParams
@@ -394,7 +395,7 @@ export const patchActivity = async (c: AuthContext) => {
   }
 }
 
-export const deleteActivity = async (c: AuthContext) => {
+export const deleteActivity = (c: AuthContext) => {
   const user = c.get('user')
   const actor = actorToken(user.email)
   const id = z.coerce.number().int().positive().safeParse(c.req.param('id'))
@@ -417,15 +418,13 @@ export const deleteActivity = async (c: AuthContext) => {
 
 export const activities = new Hono<AuthEnv>()
 
+const authenticateOrVmBearer = createMiddleware<AuthEnv>(async (c, next) => {
+  if (extractBearerToken(c.req.header('authorization')) === null) return authenticate(c, next)
+  return createVmActivity(c)
+})
+
 activities.get('/feed', authenticate, syncActivityFeed)
 activities.get('/', authenticate, listActivities)
-activities.post(
-  '/',
-  async (c, next) => {
-    if (extractBearerToken(c.req.header('authorization')) === null) return authenticate(c, next)
-    return createVmActivity(c)
-  },
-  createActivity
-)
+activities.post('/', authenticateOrVmBearer, createActivity)
 activities.patch('/:id', authenticate, patchActivity)
 activities.delete('/:id', authenticate, deleteActivity)

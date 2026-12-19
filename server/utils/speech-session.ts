@@ -90,7 +90,9 @@ function spawnProcess(): Worker {
   }
   void pull()
   return {
-    write: (frame) => proc.stdin.write(frame),
+    write: (frame) => {
+      void proc.stdin.write(frame)
+    },
     readLine: () => {
       const queued = lines.shift()
       if (queued !== undefined) return Promise.resolve(queued)

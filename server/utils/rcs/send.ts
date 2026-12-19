@@ -95,7 +95,7 @@ async function send_cm_message(input: {
   }
 
   const text = await response.text()
-  let body: unknown = text
+  let body: unknown
   try {
     body = text ? JSON.parse(text) : null
   } catch {
@@ -145,8 +145,8 @@ const cm_acceptance = (body: unknown, reference: string): CmAcceptance => {
   if (rootCode === 'error') return 'rejected'
   if (rootCode === 'invalid') return 'invalid'
   const raw_messages = record['messages']
-  const messages = Array.isArray(raw_messages)
-    ? raw_messages
+  const messages: unknown[] = Array.isArray(raw_messages)
+    ? (raw_messages as unknown[])
     : raw_messages &&
         typeof raw_messages === 'object' &&
         Array.isArray((raw_messages as Record<string, unknown>)['msg'])

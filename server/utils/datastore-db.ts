@@ -21,13 +21,17 @@ export function closeReadonlyDatastore(path?: string): void {
     readonlyHandles.delete(path)
     try {
       entry.db.close()
-    } catch {}
+    } catch {
+      // Handle may already be closed.
+    }
     return
   }
   for (const entry of readonlyHandles.values()) {
     try {
       entry.db.close()
-    } catch {}
+    } catch {
+      // Handle may already be closed.
+    }
   }
   readonlyHandles.clear()
 }
@@ -73,7 +77,9 @@ export function readDatastore(path?: string): { db: Database; version: string } 
       readonlyHandles.delete(target)
       try {
         entry.db.close()
-      } catch {}
+      } catch {
+        // Previous handle may already be closed.
+      }
     }
     const db = openDatastore({ path: target, readonly: true })
     entry = {

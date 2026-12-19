@@ -124,11 +124,15 @@ describe('webhooks de communication', () => {
     const rcsRow = rows.find((row) => row.id === rcs.id)
     expect(rcsRow?.type).toBe('message_sortant')
     expect(rcsRow?.status).toBe('echoue')
-    const calls = fetchSpy.mock.calls.filter((call) =>
-      String(call[0]).includes('gw.messaging.cm.com')
-    )
+    const calls = fetchSpy.mock.calls.filter((call) => {
+      const target = call[0]
+      const url =
+        typeof target === 'string' ? target : target instanceof URL ? target.href : target.url
+      return url.includes('gw.messaging.cm.com')
+    })
     expect(calls).toHaveLength(2)
-    const message = JSON.parse(String((calls[1] as [string, RequestInit])[1].body)).messages.msg[0]
+    const body = (calls[1] as [string, RequestInit])[1].body
+    const message = JSON.parse(typeof body === 'string' ? body : '').messages.msg[0]
     expect(message.allowedChannels).toEqual(['SMS'])
     expect(message.body).toEqual({ type: 'auto', content: 'Relance SMS' })
     expect(message.richContent).toBeUndefined()

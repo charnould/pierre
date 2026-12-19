@@ -150,7 +150,7 @@ publicIntake.post(
 
     let body: { password?: unknown }
     try {
-      body = (await c.req.json()) as { password?: unknown }
+      body = await c.req.json<{ password?: unknown }>()
     } catch {
       return c.json({ error: { code: 'invalid_body', message: 'JSON invalide.' } }, 400)
     }

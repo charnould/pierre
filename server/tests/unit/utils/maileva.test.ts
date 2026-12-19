@@ -201,7 +201,7 @@ function installTransport(): { calls: string[]; submits: number; authentications
   const threads = new Map<string, string>()
   const state = { submits: 0, authentications: 0 }
   set_maileva_transport_for_tests(async (input, init) => {
-    const url = String(input)
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     calls.push(url)
     if (url.endsWith('/token')) return Response.json({ access_token: 'token', expires_in: 3600 })
     if (url.includes('/authenticate_by_otp')) {
@@ -217,7 +217,9 @@ function installTransport(): { calls: string[]; submits: number; authentications
     if (url.includes('/recipients')) return Response.json({ id: crypto.randomUUID() })
     if (init?.method === 'POST' && url.endsWith('/sendings')) {
       const id = crypto.randomUUID()
-      const body = JSON.parse(String(init.body)) as { custom_id: string }
+      const body = JSON.parse(typeof init.body === 'string' ? init.body : '') as {
+        custom_id: string
+      }
       threads.set(id, body.custom_id)
       return Response.json({ id })
     }

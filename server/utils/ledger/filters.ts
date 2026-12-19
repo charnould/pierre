@@ -46,8 +46,13 @@ export const build_filters = (
   return { where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '', params }
 }
 
-export const normalize_facet_value = (value: unknown): string =>
-  value === null || value === undefined || value === '' ? '' : String(value)
+export const normalize_facet_value = (value: unknown): string => {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value)
+  }
+  return ''
+}
 
 export const parse_ledger_filters = (
   params: URLSearchParams,

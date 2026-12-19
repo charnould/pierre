@@ -402,7 +402,7 @@ const localizeActiviteDetails = (
     const parsed = JSON.parse(raw) as Record<string, unknown>
     const history = parsed['historique_statuts']
     if (!Array.isArray(history)) return raw
-    parsed['historique_statuts'] = history.map((entry) => {
+    parsed['historique_statuts'] = (history as unknown[]).map((entry): unknown => {
       if (
         entry &&
         typeof entry === 'object' &&

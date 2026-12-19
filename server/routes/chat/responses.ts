@@ -43,7 +43,7 @@ export const createPostUiResponseController =
 
     const body = (() => {
       try {
-        return JSON.parse(rawBody)
+        return JSON.parse(rawBody) as unknown
       } catch {
         return null
       }

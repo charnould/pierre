@@ -93,7 +93,7 @@ export function patch_me_preferences(
         const fallback = default_display_name(email)
         const normalized =
           hasDisplayName && body.display_name !== null
-            ? normalizeDisplayName(body.display_name as string)
+            ? normalizeDisplayName(body.display_name)
             : null
         const display_name =
           normalized?.toLowerCase() === fallback.toLowerCase() ? null : normalized

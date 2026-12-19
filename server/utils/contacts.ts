@@ -40,7 +40,8 @@ export const phone_raw_from_cell = (value: unknown): string | null => {
     if (/^[1-9]\d{8}$/.test(digits)) return `0${digits}`
     return digits
   }
-  const s = String(value).trim()
+  if (typeof value !== 'string') return null
+  const s = value.trim()
   return s === '' ? null : s
 }
 
@@ -89,9 +90,7 @@ export const normalize_french_national_phone = (raw: string): string | null => {
 
 /** Normalize + classify an email (lowercase trim; syntax via Zod). */
 export const normalize_email = (raw: unknown): { value: string; status: EmailStatus } => {
-  const value = String(raw ?? '')
-    .trim()
-    .toLowerCase()
+  const value = (typeof raw === 'string' ? raw : '').trim().toLowerCase()
   if (value === '') return { value: '', status: 'invalid' }
   return {
     value,

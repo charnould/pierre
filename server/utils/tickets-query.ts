@@ -20,7 +20,7 @@ const DEFAULT_TICKET_BUCKET = 'non_traitees'
 function ticketBuckets(): { ids: Set<string>; sql: string } {
   const tickets = ticketsReady()
   const ids = Array.isArray(tickets?.buckets)
-    ? tickets.buckets.flatMap((entry: { id?: unknown }) =>
+    ? tickets.buckets.flatMap((entry) =>
         entry && typeof entry === 'object' && 'id' in entry ? [String(entry.id)] : []
       )
     : []
@@ -395,8 +395,11 @@ const merge_conditions = (
 }
 
 const normalize_facet_value = (value: unknown): string => {
-  if (value === null || value === undefined || value === '') return ''
-  return String(value)
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value)
+  }
+  return ''
 }
 
 /** Parse repeated query params into multi-value filters. */

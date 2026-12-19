@@ -13,28 +13,29 @@ export type KnowledgeProfile = {
   communityKnowledge: boolean
 }
 
-export const listKnowledgeProfiles = async (): Promise<KnowledgeProfile[]> => {
-  const profiles: KnowledgeProfile[] = PROMPTS.flatMap((prompt) =>
-    skillPrompt(prompt.id)
-      ? [{ id: prompt.id, label: prompt.label, kind: 'skill' as const, communityKnowledge: true }]
-      : []
-  )
-  const publicChatbot = defaultChatbotReady()
-  if (publicChatbot) {
-    profiles.push({
-      id: 'default',
-      label: String(publicChatbot.display),
-      kind: 'chatbot',
-      communityKnowledge: publicChatbot.community_knowledge === true
-    })
-  }
-  for (const chatbot of listInternalChatbots()) {
-    profiles.push({
-      id: chatbot.id,
-      label: chatbot.display,
-      kind: 'chatbot',
-      communityKnowledge: internalChatbot(chatbot.id)?.community_knowledge === true
-    })
-  }
-  return profiles.sort((a, b) => a.label.localeCompare(b.label, 'fr'))
-}
+export const listKnowledgeProfiles = (): Promise<KnowledgeProfile[]> =>
+  Promise.try(() => {
+    const profiles: KnowledgeProfile[] = PROMPTS.flatMap((prompt) =>
+      skillPrompt(prompt.id)
+        ? [{ id: prompt.id, label: prompt.label, kind: 'skill' as const, communityKnowledge: true }]
+        : []
+    )
+    const publicChatbot = defaultChatbotReady()
+    if (publicChatbot) {
+      profiles.push({
+        id: 'default',
+        label: String(publicChatbot.display),
+        kind: 'chatbot',
+        communityKnowledge: publicChatbot.community_knowledge === true
+      })
+    }
+    for (const chatbot of listInternalChatbots()) {
+      profiles.push({
+        id: chatbot.id,
+        label: chatbot.display,
+        kind: 'chatbot',
+        communityKnowledge: internalChatbot(chatbot.id)?.community_knowledge === true
+      })
+    }
+    return profiles.sort((a, b) => a.label.localeCompare(b.label, 'fr'))
+  })

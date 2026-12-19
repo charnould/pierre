@@ -21,7 +21,7 @@ const HASHED_JS = /^\/assets\/dist\/js\/.+-[A-Za-z0-9_-]{8,}\.js$/
 const HASHED_CSS = /^\/assets\/dist\/css\/.+-[A-Za-z0-9_-]{8,}\.css$/
 const STAMPED_ASSET = /\.\d{13}\.(?:js|css)/
 
-async function render(page: ReturnType<typeof chatPage> | ReturnType<typeof emptyPage>) {
+async function render(page: ReturnType<typeof chatPage>) {
   return String(await page)
 }
 

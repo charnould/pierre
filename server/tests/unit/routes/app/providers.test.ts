@@ -289,7 +289,7 @@ describe('prestataires', () => {
     expect(response.status).toBe(200)
     expect(readProviders().llmType).toBe('openai-compatible')
     expect(call?.[0]).toBe('https://api.mistral.ai/v1/models')
-    expect((call?.[1] as RequestInit | undefined)?.headers).toMatchObject({
+    expect(call?.[1]?.headers).toMatchObject({
       authorization: 'Bearer sk-ok'
     })
     const listed = await (await app.request('/admin/providers')).json()

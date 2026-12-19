@@ -21,7 +21,7 @@ const paths = withTestDatastore('tickets_query', {
 })
 const DATASTORE_SQLITE = paths.database
 
-export const FIXTURE_ROWS = [
+const FIXTURE_ROWS = [
   {
     id_reclamation: 'REQ-1',
     id_bail: 'LOC-A',

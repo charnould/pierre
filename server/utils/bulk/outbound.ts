@@ -74,7 +74,7 @@ export const record_applied_outbound_with_db = (
 
   let activity: Activity
   if (delivery.kind === 'rich_rcs') {
-    const node = delivery.nodes[0]!
+    const node = delivery.nodes[0]
     const rendered = render_content(
       { body: node.body, richContent: node.richContent },
       delivery.placeholderBindings,

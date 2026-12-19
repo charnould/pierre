@@ -148,7 +148,7 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
     expect(url).toBe('https://gw.messaging.cm.com/v1.0/message')
     expect(init.method).toBe('POST')
     expect((init.headers as Record<string, string>)['X-CM-PRODUCTTOKEN']).toBe('test-token')
-    expect(JSON.parse(String(init.body))).toMatchObject({
+    expect(JSON.parse(typeof init.body === 'string' ? init.body : '')).toMatchObject({
       messages: {
         msg: [{ to: [{ number: PHONE_CM }], allowedChannels: ['RCS'], reference: 'jtest' }]
       }

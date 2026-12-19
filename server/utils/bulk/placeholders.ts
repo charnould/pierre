@@ -48,7 +48,8 @@ export const unresolved_placeholders = (rendered: unknown): string[] => [
 export const stringify_placeholder_value = (value: unknown): string => {
   if (value === null || value === undefined) return ''
   if (typeof value === 'boolean') return value ? 'oui' : 'non'
-  return String(value).trim()
+  if (typeof value === 'string' || typeof value === 'number') return String(value).trim()
+  return ''
 }
 
 export class BulkPlaceholderError extends Error {

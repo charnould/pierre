@@ -168,7 +168,9 @@ async function defaultWarmPi(name: string): Promise<WarmPiResult> {
     piClient.dispose()
     try {
       piProcess.kill()
-    } catch {}
+    } catch {
+      // Process may already have exited.
+    }
     throw error
   }
 }
@@ -181,7 +183,9 @@ function defaultEmptySlot(slotKnowledgePath: string, slotWorkPath: string): void
 function defaultRemoveSlotDir(slotsRoot: string, name: string): void {
   try {
     rmSync(resolvePathWithin(slotsRoot, name), { recursive: true, force: true })
-  } catch {}
+  } catch {
+    // Best-effort slot directory cleanup.
+  }
 }
 
 const defaultVmPoolDependencies: VmPoolDependencies = {
@@ -206,7 +210,9 @@ function disposeWarmPi(warm: WarmPiResult): void {
   warm.piClient?.dispose()
   try {
     warm.piProcess?.kill()
-  } catch {}
+  } catch {
+    // Process may already have exited.
+  }
 }
 
 export function createVmPool(deps: VmPoolDependencies = defaultVmPoolDependencies) {
@@ -457,7 +463,9 @@ export function createVmPool(deps: VmPoolDependencies = defaultVmPoolDependencie
       slot.piClient?.dispose()
       try {
         slot.piProcess?.kill()
-      } catch {}
+      } catch {
+        // Process may already have exited.
+      }
 
       let shouldRecycle = false
       try {

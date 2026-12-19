@@ -346,7 +346,7 @@ const init = () => {
   }
 
   const origin = new URL(url).origin
-  let iframe: HTMLIFrameElement
+  const iframe = ensure_embed_iframe(url)
   let iframe_ready = false
   let pending_open: { rect: HostRect; launcher: HTMLElement } | null = null
   let active_launcher: HTMLElement | null = null
@@ -396,22 +396,22 @@ const init = () => {
     }
   }
 
-  iframe = ensure_embed_iframe(url)
-
-  const isTrustedEmbedMessage = (event: MessageEvent): boolean => {
-    const type = event.data?.type
-    return (
-      event.origin === origin &&
+  const readTrustedEmbedMessageType = (event: MessageEvent): string | null => {
+    const data =
+      event.data && typeof event.data === 'object' ? (event.data as Record<string, unknown>) : null
+    const type = data?.['type']
+    return event.origin === origin &&
       event.source === iframe.contentWindow &&
       typeof type === 'string' &&
       EMBED_OUTBOUND_TYPES.has(type)
-    )
+      ? type
+      : null
   }
 
   window.addEventListener('message', (event) => {
-    if (!isTrustedEmbedMessage(event)) return
+    const type = readTrustedEmbedMessageType(event)
+    if (!type) return
 
-    const type = event.data.type as string
     if (type === 'pierre:ready') mark_ready()
     if (type === 'pierre:open-cancelled') rollback_host_open()
     if (type === 'pierre:closing' && active_launcher) {

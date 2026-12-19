@@ -21,7 +21,7 @@ export function createE2EView(
 }
 
 export async function evaluate<T>(view: Bun.WebView, expression: string): Promise<T> {
-  return (await view.evaluate(expression)) as T
+  return await view.evaluate(expression)
 }
 
 async function waitFor(

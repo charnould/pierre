@@ -21,12 +21,14 @@ export function assertCanonicalSkillId(value: string): string {
   return skillId
 }
 
-export async function loadConfiguredSkill(
+export function loadConfiguredSkill(
   skillIdInput: string
 ): Promise<{ id: string; trace: 'expanded' }> {
-  const skillId = assertCanonicalSkillId(skillIdInput)
-  if (!isPromptId(skillId)) {
-    throw new SkillRequestError('skill_not_found', 'Skill is not configured', 404)
-  }
-  return { id: skillId, trace: 'expanded' }
+  return Promise.try(() => {
+    const skillId = assertCanonicalSkillId(skillIdInput)
+    if (!isPromptId(skillId)) {
+      throw new SkillRequestError('skill_not_found', 'Skill is not configured', 404)
+    }
+    return { id: skillId, trace: 'expanded' }
+  })
 }

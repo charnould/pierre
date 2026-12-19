@@ -537,7 +537,7 @@ function retirerTelephone(segment: string): string {
   const morceaux: string[] = []
   let indice = 0
   while (indice < points.length) {
-    let curseur = indice
+    let curseur: number
     if (points.slice(indice, indice + 3).join('') === '+33') curseur = indice + 3
     else if (
       points[indice] === '0' &&

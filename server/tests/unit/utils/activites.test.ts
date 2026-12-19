@@ -277,7 +277,9 @@ describe('in-place item mutations, boosts & deletes', () => {
 
     const aliceInbox = list_activities(ALICE, { inbox: true, unreadOnly: true })
     expect(aliceInbox).toHaveLength(2)
-    expect(aliceInbox.map((row) => row.boost?.emoji).sort()).toEqual(['🎉', '👍'])
+    expect(
+      aliceInbox.map((row) => row.boost?.emoji ?? '').sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    ).toEqual(['🎉', '👍'])
 
     patch_activity(ALICE, created.id, {
       operation: 'setBoostRead',

@@ -209,7 +209,7 @@ export const putKnowledgeProfileSources = async (c: AuthContext) => {
   }
 }
 
-export const deleteKnowledgeSourceController = async (c: AuthContext) => {
+export const deleteKnowledgeSourceController = (c: AuthContext) => {
   const id = c.req.param('id')
   if (!id) return apiError(c, 404, 'source_not_found', 'Source introuvable.')
 

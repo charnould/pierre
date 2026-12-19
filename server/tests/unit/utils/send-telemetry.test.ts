@@ -41,7 +41,8 @@ const with_fetch_spy = (run: (spy: ReturnType<typeof spyOn>) => void): void => {
 
 const forwarded = (spy: ReturnType<typeof spyOn>) => {
   const [url, init] = spy.mock.calls[0] ?? []
-  return { url, body: JSON.parse(String((init as RequestInit | undefined)?.body)) }
+  const body = (init as RequestInit | undefined)?.body
+  return { url, body: JSON.parse(typeof body === 'string' ? body : '') }
 }
 
 describe('send_telemetry', () => {

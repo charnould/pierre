@@ -13,7 +13,7 @@ import {
   TicketsSchemaError
 } from '../utils/tickets-query'
 
-export const listTickets = async (c: Context<AuthEnv>) => {
+export const listTickets = (c: Context<AuthEnv>) => {
   const parsed = TicketsPaginationQuery.safeParse({
     limit: c.req.query('limit'),
     offset: c.req.query('offset'),
@@ -31,7 +31,7 @@ export const listTickets = async (c: Context<AuthEnv>) => {
   const raw_rules = c.req.query('rules')
   if (raw_rules !== undefined) {
     try {
-      const decoded = JSON.parse(raw_rules)
+      const decoded: unknown = JSON.parse(raw_rules)
       if (!Array.isArray(decoded)) throw new Error('rules must be an array')
       filter_rules = parseTicketFilterRules(decoded)
     } catch {
@@ -64,7 +64,7 @@ export const listTickets = async (c: Context<AuthEnv>) => {
   }
 }
 
-export const listTicketFacets = async (c: Context<AuthEnv>) => {
+export const listTicketFacets = (c: Context<AuthEnv>) => {
   const column = c.req.query('column')?.trim()
   if (!column) {
     return c.json({ error: { code: 'invalid_query', message: 'column is required' } }, 400)

@@ -348,7 +348,7 @@ export const storedOutcome = (outcome: BulkOutcome): StoredOutcome => {
       activity_id: outcome.activityId
     })
   }
-  throw new Error(`Unsupported bulk outcome: ${outcome.code}`)
+  throw new Error(`Unsupported bulk outcome: ${JSON.stringify(outcome)}`)
 }
 
 export const parseStoredOutcome = (raw: unknown): BulkOutcome => {
@@ -407,5 +407,5 @@ export const parseStoredOutcome = (raw: unknown): BulkOutcome => {
       activityId: outcome.activity_id
     }
   }
-  throw new Error(`Unsupported stored bulk outcome: ${outcome.code}`)
+  throw new Error(`Unsupported stored bulk outcome: ${JSON.stringify(outcome)}`)
 }

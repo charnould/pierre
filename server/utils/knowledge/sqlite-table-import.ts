@@ -67,7 +67,11 @@ export const import_rows = (
           ? null
           : typeof raw === 'number'
             ? raw
-            : String(raw)
+            : typeof raw === 'string'
+              ? raw
+              : typeof raw === 'boolean' || typeof raw === 'bigint'
+                ? String(raw)
+                : JSON.stringify(raw)
       flat[base + c] = value
       if (value != null) {
         hasNonNull[c] = 1

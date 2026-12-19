@@ -98,9 +98,9 @@ const process_fallback_attempt = async (
   job: Job,
   payload: Extract<BulkItemPayload, { kind: 'fallback' }>
 ): Promise<void> => {
-  let context: BulkRunContext | null = null
+  let context: BulkRunContext | null
   let activePayload = payload
-  let skipped = [...payload.row.skippedSteps]
+  let skipped: typeof payload.row.skippedSteps
   let resolved:
     | {
         step: SimpleDeliveryStep
@@ -108,8 +108,8 @@ const process_fallback_attempt = async (
         rendered: ReturnType<typeof render_fallback_step>
       }
     | undefined
-  let activity: Activity | null = null
-  let attemptKey = ''
+  let activity: Activity | null
+  let attemptKey: string
   const prepare = openDatastore()
   prepare.run('BEGIN IMMEDIATE')
   try {
@@ -356,8 +356,8 @@ const process_rich_send = async (
   job: Job,
   payload: Extract<BulkItemPayload, { kind: 'rich_rcs' }>
 ): Promise<void> => {
-  let activity: Activity | null = null
-  let rendered: { body: string; richContent: Record<string, unknown> } | null = null
+  let activity: Activity | null
+  let rendered: { body: string; richContent: Record<string, unknown> } | null
   const db = openDatastore()
   db.run('BEGIN IMMEDIATE')
   try {

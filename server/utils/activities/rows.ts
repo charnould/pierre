@@ -155,7 +155,7 @@ export const row_to_activity = (row: ActiviteDbRow): Activity => {
   const base = {
     id: Number(row.id_activite),
     threadId: row.id_fil !== null ? Number(row.id_fil) : null,
-    module: row.module as ActivityModule,
+    module: row.module,
     targetRef: row.id_dossier,
     id_bail: row.id_bail,
     id_lot: row.id_lot,
