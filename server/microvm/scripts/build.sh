@@ -415,13 +415,37 @@ const { spawn } = require('node:child_process')
 
 const MARKER = 'HOT_CONTEXT_SMOKE_MARKER_42'
 let sawHead = false
+let chatReq = null
+let resolveChatReq
+const gotChatReq = new Promise((r) => { resolveChatReq = r })
 let systemMessage = null
 let resolveSystem
 const gotSystem = new Promise((r) => { resolveSystem = r })
 
 const server = http.createServer((req, res) => {
-  if (req.method === 'HEAD') sawHead = true
-  res.writeHead(200)
+  if (req.method === 'HEAD') {
+    sawHead = true
+    res.writeHead(200)
+    res.end()
+    return
+  }
+  if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+    let raw = ''
+    req.setEncoding('utf8')
+    req.on('data', (chunk) => { raw += chunk })
+    req.on('end', () => {
+      chatReq = { url: req.url, auth: req.headers.authorization, body: JSON.parse(raw) }
+      resolveChatReq()
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(
+        'data: {"id":"smoke","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"pong"},"finish_reason":null}]}\n\n' +
+        'data: {"id":"smoke","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":1,"total_tokens":11}}\n\n' +
+        'data: [DONE]\n\n'
+      )
+    })
+    return
+  }
+  res.writeHead(404)
   res.end()
 })
 
@@ -509,7 +533,6 @@ const server = http.createServer((req, res) => {
 
   pi.stdin.write(JSON.stringify({ type: 'abort' }) + '\n')
   pi.kill('SIGKILL')
-  server.close()
   fs.rmSync('/work/AGENTS.md', { force: true })
 
   if (extensionErrors.length > 0) {
@@ -524,6 +547,72 @@ const server = http.createServer((req, res) => {
   }
   if (projectContext.includes('\uFEFF')) {
     throw new Error('BOM was not stripped from AGENTS.md')
+  }
+
+  const localPi = spawn('pi', [
+    '--mode', 'rpc',
+    '--no-session',
+    '--provider', 'openai-compatible',
+    '--model', 'smoke-local',
+    '--thinking', 'medium',
+    '--no-extensions',
+    '-ns', '-np', '--no-themes', '--offline',
+    '--tools', 'read,bash,grep,find,ls',
+    '--append-system-prompt', '/opt/pierre/PI_SYSTEM_APPEND.md',
+    '-e', '/opt/pierre'
+  ], {
+    cwd: '/work',
+    env: {
+      ...process.env,
+      NODE_COMPILE_CACHE: '/opt/pierre/.node-cache',
+      PIERRE_LLM_PROVIDER: 'openai-compatible',
+      PIERRE_LLM_BASE_URL: baseUrl + '/v1',
+      PIERRE_LLM_MODEL: 'smoke-local'
+    },
+    stdio: ['pipe', 'pipe', 'inherit']
+  })
+  const localErrors = []
+  let localBuf = ''
+  let resolveSettled
+  const settled = new Promise((r) => { resolveSettled = r })
+  localPi.stdout.setEncoding('utf8')
+  localPi.stdout.on('data', (chunk) => {
+    localBuf += chunk
+    const lines = localBuf.split('\n')
+    localBuf = lines.pop()
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed) continue
+      const msg = JSON.parse(trimmed)
+      if (msg.type === 'extension_error') localErrors.push(msg)
+      if (msg.type === 'agent_settled') resolveSettled()
+    }
+  })
+  localPi.stdin.write(JSON.stringify({ type: 'prompt', message: 'ping', id: 'local-1' }) + '\n')
+  await Promise.race([
+    Promise.all([gotChatReq, settled]),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('timed out waiting for openai-compatible smoke')), 15000))
+  ])
+  localPi.kill('SIGKILL')
+  server.close()
+
+  if (localErrors.length > 0) {
+    throw new Error('local extension_error: ' + JSON.stringify(localErrors))
+  }
+  if (!chatReq || chatReq.url !== '/v1/chat/completions') {
+    throw new Error('expected /v1/chat/completions request, got: ' + JSON.stringify(chatReq))
+  }
+  if (chatReq.body?.model !== 'smoke-local') {
+    throw new Error('unexpected model: ' + JSON.stringify(chatReq.body?.model))
+  }
+  if (chatReq.body?.messages?.[0]?.role !== 'system') {
+    throw new Error('expected system role, got: ' + JSON.stringify(chatReq.body?.messages?.[0]?.role))
+  }
+  if (chatReq.body?.store !== undefined || chatReq.body?.reasoning_effort !== undefined) {
+    throw new Error('unexpected unsupported compat fields: ' + JSON.stringify(chatReq.body))
+  }
+  if (chatReq.auth !== 'Bearer local') {
+    throw new Error('expected fallback local auth, got: ' + JSON.stringify(chatReq.auth))
   }
 })().catch((err) => {
   console.error(err)

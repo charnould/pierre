@@ -50,6 +50,8 @@ const DEFAULT_VM_MEMORY_MIB = 512
 
 /** Default smolvm virtio-net host gateway (forwards to host 127.0.0.1; TSI blocks localhost). */
 const PIERRE_HOST_GATEWAY = '100.96.0.1'
+/** Hostname mapped by smolvm to 100.96.0.1 in /etc/hosts; accepted by Ollama's Host check. */
+const PIERRE_HOST_ALIAS = 'host.docker.internal'
 const NODE_COMPILE_CACHE_PATH = '/opt/pierre/.node-cache'
 
 /** Faster Pi RPC boot: skip extension/skill/template discovery and startup network I/O. */
@@ -300,16 +302,35 @@ export function getConversationUploadsPath(configId: string, convId: string): st
   return resolvePathWithin(getConversationWorkspacePath(configId, convId), '_uploads')
 }
 
-function piProvider(llmType: LlmType | ''): '' | 'anthropic' | 'openai' {
-  if (llmType === 'anthropic') return 'anthropic'
-  if (llmType === 'openai' || llmType === 'openai-compatible') return 'openai'
-  return ''
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
+const DEFAULT_BASE_URLS: Partial<Record<LlmType, string>> = {
+  anthropic: 'https://api.anthropic.com',
+  openai: 'https://api.openai.com/v1'
 }
 
-function warmOrigin(provider: '' | 'anthropic' | 'openai', llmBaseUrl: string): string | null {
-  if (llmBaseUrl) {
+export function guestBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '')
+  if (!trimmed) return ''
+  try {
+    const url = new URL(trimmed)
+    if (LOOPBACK_HOSTS.has(url.hostname.toLowerCase())) {
+      url.hostname = PIERRE_HOST_ALIAS
+      return url.toString().replace(/\/+$/, '')
+    }
+  } catch {
+    // Leave unparseable URL untouched.
+  }
+  return trimmed
+}
+
+function piProvider(llmType: LlmType | ''): '' | LlmType {
+  return llmType
+}
+
+function warmOrigin(provider: '' | LlmType, guestUrl: string): string | null {
+  if (guestUrl) {
     try {
-      return new URL(llmBaseUrl).origin
+      return new URL(guestUrl).origin
     } catch {
       // Fall through to provider default origin
     }
@@ -320,11 +341,13 @@ function warmOrigin(provider: '' | 'anthropic' | 'openai', llmBaseUrl: string): 
 }
 
 export function piLaunch(providers: Providers = readProviders()): {
-  provider: '' | 'anthropic' | 'openai'
+  provider: '' | LlmType
   envArgs: string[]
 } {
-  const { llmType, llmApiKey, llmBaseUrl } = providers
+  const { llmType, llmApiKey, llmBaseUrl, llmModel } = providers
   const provider = piProvider(llmType)
+  const guestUrl = guestBaseUrl(llmBaseUrl)
+  const model = llmModel.trim()
   const port = Number(Bun.env['BUN_PORT'] ?? 3000) || 3000
   const envArgs: string[] = [
     '-e',
@@ -332,14 +355,30 @@ export function piLaunch(providers: Providers = readProviders()): {
     '-e',
     `PIERRE_URL=http://${PIERRE_HOST_GATEWAY}:${port}`
   ]
-  const warmUrl = warmOrigin(provider, llmBaseUrl)
+  const warmUrl = warmOrigin(provider, guestUrl)
   if (warmUrl) envArgs.push('-e', `PIERRE_WARM_URL=${warmUrl}`)
-  if (provider === 'openai' && llmApiKey) {
+  if (provider === 'openai-compatible') {
+    if (guestUrl && model) {
+      envArgs.push(
+        '-e',
+        'PIERRE_LLM_PROVIDER=openai-compatible',
+        '-e',
+        `PIERRE_LLM_BASE_URL=${guestUrl}`,
+        '-e',
+        `PIERRE_LLM_MODEL=${model}`
+      )
+      if (llmApiKey) envArgs.push('-e', `PIERRE_LLM_API_KEY=${llmApiKey}`)
+    }
+  } else if (provider === 'openai' && llmApiKey) {
     envArgs.push('-e', `OPENAI_API_KEY=${llmApiKey}`)
-    if (llmBaseUrl) envArgs.push('-e', `OPENAI_BASE_URL=${llmBaseUrl}`)
+    if (guestUrl && guestUrl !== DEFAULT_BASE_URLS.openai) {
+      envArgs.push('-e', 'PIERRE_LLM_PROVIDER=openai', '-e', `PIERRE_LLM_BASE_URL=${guestUrl}`)
+    }
   } else if (provider === 'anthropic' && llmApiKey) {
     envArgs.push('-e', `ANTHROPIC_API_KEY=${llmApiKey}`)
-    if (llmBaseUrl) envArgs.push('-e', `ANTHROPIC_BASE_URL=${llmBaseUrl}`)
+    if (guestUrl && guestUrl !== DEFAULT_BASE_URLS.anthropic) {
+      envArgs.push('-e', 'PIERRE_LLM_PROVIDER=anthropic', '-e', `PIERRE_LLM_BASE_URL=${guestUrl}`)
+    }
   }
   return { provider, envArgs }
 }
@@ -362,7 +401,7 @@ export function providerFingerprint(providers: Providers = readProviders()): str
 export function buildPiCommand(
   name: string,
   input: {
-    provider: '' | 'anthropic' | 'openai'
+    provider: '' | LlmType
     envArgs: string[]
     model: string
     thinking?: string
