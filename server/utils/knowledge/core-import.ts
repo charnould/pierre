@@ -31,13 +31,13 @@ import {
 import { dropSourceTable } from './source-tables'
 
 const DEFAULT_CORE_DATA_PROFILES: Record<DatastoreTable, readonly string[]> = {
-  patrimoine: ['replies', 'repayment', 'about', 'report'],
-  communes: ['replies', 'repayment', 'about', 'report'],
-  baux: ['replies', 'repayment', 'about', 'report'],
-  reclamations: ['replies', 'repayment', 'about', 'report'],
-  bons_travaux: ['replies', 'repayment', 'about', 'report'],
+  patrimoine: ['replies', 'repayment', 'relocation', 'about', 'report'],
+  communes: ['replies', 'repayment', 'relocation', 'about', 'report'],
+  baux: ['replies', 'repayment', 'relocation', 'about', 'report'],
+  reclamations: ['replies', 'repayment', 'relocation', 'about', 'report'],
+  bons_travaux: ['replies', 'repayment', 'relocation', 'about', 'report'],
   ecritures_locataires: ['repayment', 'about', 'report'],
-  candidatures: ['about', 'report']
+  candidatures: ['relocation', 'about', 'report']
 }
 
 const defaultCoreDataProfiles = (

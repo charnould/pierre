@@ -22,6 +22,7 @@ const Body = z
   .object({
     module: z.enum(OUTBOUND_COMMUNICATION_MODULES),
     targetRef: z.string().trim().min(1),
+    id_bail: z.string().trim().min(1).optional(),
     recipient: z.string().trim().min(1),
     content: z.record(z.string(), z.unknown())
   })
@@ -57,6 +58,7 @@ export const postRcs = async (c: AuthContext) => {
       actor: c.get('user').email,
       module: data.module,
       targetRef: data.targetRef,
+      id_bail: data.id_bail,
       channel,
       recipient: normalized.value,
       destinataire,

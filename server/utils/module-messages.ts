@@ -1,20 +1,44 @@
+import {
+  type MessageModule,
+  type ModuleMessage,
+  moduleMessageKey,
+  type RelocationEmailRecipient,
+  type RelocationMessage,
+  type RelocationRcsRecipient,
+  type RepaymentMessage
+} from '../../shared/module-messages'
 import { parse_choices } from '../../shared/rcs-message'
-import { type RepaymentMessage, repaymentMessageKey } from '../../shared/repayment-messages'
 
-export class RepaymentMessageError extends Error {
+export class ModuleMessageError extends Error {
   constructor(message: string) {
     super(message)
-    this.name = 'RepaymentMessageError'
+    this.name = 'ModuleMessageError'
   }
 }
 
 const EMAIL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/
-const RCS_KEYS = ['group', 'action', 'label', 'body', 'sms_fallback', 'choices'] as const
+const REPAYMENT_RCS_KEYS = ['group', 'action', 'label', 'body', 'sms_fallback', 'choices'] as const
+const RELOCATION_RCS_KEYS = [
+  'group',
+  'action',
+  'to',
+  'label',
+  'body',
+  'sms_fallback',
+  'choices'
+] as const
 const EMAIL_KEYS = ['group', 'action', 'to', 'label', 'subject', 'email'] as const
+const RELOCATION_RCS_TO = new Set<RelocationRcsRecipient>(['candidat', 'sortant', 'entrant'])
+const RELOCATION_EMAIL_TO = new Set<RelocationEmailRecipient>([
+  'candidat',
+  'sortant',
+  'entrant',
+  'tiers'
+])
 
 function fail(path: string, message: string): never {
-  throw new RepaymentMessageError(path ? `${path} : ${message}` : message)
+  throw new ModuleMessageError(path ? `${path} : ${message}` : message)
 }
 
 function text(value: unknown, path: string): string {
@@ -38,7 +62,7 @@ function unquote(value: string): string {
   return value
 }
 
-function parseRcs(raw: string): RepaymentMessage {
+function parseRcs(raw: string, module: MessageModule): ModuleMessage {
   let data: unknown
   try {
     data = JSON.parse(raw)
@@ -47,7 +71,7 @@ function parseRcs(raw: string): RepaymentMessage {
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('', 'objet JSON requis.')
   const record = data as Record<string, unknown>
-  only(record, RCS_KEYS, '')
+  only(record, module === 'relocation' ? RELOCATION_RCS_KEYS : REPAYMENT_RCS_KEYS, '')
   const group = text(record['group'], 'group')
   const action = text(record['action'], 'action')
   const label = text(record['label'], 'label')
@@ -58,15 +82,20 @@ function parseRcs(raw: string): RepaymentMessage {
   if (fallback != null && (typeof fallback !== 'string' || !fallback.trim())) {
     fail('sms_fallback', 'texte requis.')
   }
-  return {
-    kind: 'rcs',
-    group,
-    action,
-    label,
-    body,
-    sms_fallback: typeof fallback === 'string' && fallback.trim() ? fallback.trim() : body,
-    choices
+  const sms_fallback = typeof fallback === 'string' && fallback.trim() ? fallback.trim() : body
+
+  if (module === 'relocation') {
+    const rawTo = record['to']
+    const to: RelocationRcsRecipient =
+      rawTo === undefined || rawTo === null || rawTo === ''
+        ? 'candidat'
+        : typeof rawTo === 'string' && RELOCATION_RCS_TO.has(rawTo.trim() as RelocationRcsRecipient)
+          ? (rawTo.trim() as RelocationRcsRecipient)
+          : fail('to', 'candidat, sortant ou entrant requis.')
+    return { kind: 'rcs', to, group, action, label, body, sms_fallback, choices }
   }
+
+  return { kind: 'rcs', group, action, label, body, sms_fallback, choices }
 }
 
 function frontmatter(raw: string): { fields: Map<string, string>; body: string } {
@@ -97,7 +126,7 @@ function field(fields: Map<string, string>, key: string): string {
   return text(fields.get(key), key)
 }
 
-function parseEmail(raw: string): RepaymentMessage {
+function parseEmail(raw: string, module: MessageModule): ModuleMessage {
   const { fields, body } = frontmatter(raw)
   const group = field(fields, 'group')
   const action = field(fields, 'action')
@@ -105,8 +134,27 @@ function parseEmail(raw: string): RepaymentMessage {
   const subject = field(fields, 'subject')
   const message = text(body, 'corps')
   const to = field(fields, 'to')
-  if (to !== 'locataire' && to !== 'caf') fail('to', 'locataire ou caf requis.')
   const email = fields.get('email')?.trim() ?? ''
+
+  if (module === 'relocation') {
+    if (!RELOCATION_EMAIL_TO.has(to as RelocationEmailRecipient)) {
+      fail('to', 'candidat, sortant, entrant ou tiers requis.')
+    }
+    if (to === 'tiers' && !EMAIL_ADDRESS.test(email)) fail('email', 'adresse requise.')
+    if (to !== 'tiers' && email) fail('email', 'interdit.')
+    return {
+      kind: 'email',
+      to: to as RelocationEmailRecipient,
+      group,
+      action,
+      label,
+      subject,
+      body: message,
+      email: to === 'tiers' ? email : null
+    }
+  }
+
+  if (to !== 'locataire' && to !== 'caf') fail('to', 'locataire ou caf requis.')
   if (to === 'locataire' && email) fail('email', 'interdit.')
   if (to === 'caf' && !EMAIL_ADDRESS.test(email)) fail('email', 'adresse requise.')
   return {
@@ -121,13 +169,25 @@ function parseEmail(raw: string): RepaymentMessage {
   }
 }
 
-export function parseRepaymentMessage(raw: string): RepaymentMessage {
-  const text = raw.replace(/^\uFEFF/, '').trim()
-  if (!text) fail('', 'texte requis.')
-  return text.startsWith('{') ? parseRcs(text) : parseEmail(text)
+export function parseModuleMessage(raw: string, module: 'repayment'): RepaymentMessage
+export function parseModuleMessage(raw: string, module: 'relocation'): RelocationMessage
+export function parseModuleMessage(raw: string, module?: MessageModule): ModuleMessage
+export function parseModuleMessage(
+  raw: string,
+  module: MessageModule = 'repayment'
+): ModuleMessage {
+  const cleaned = raw.replace(/^\uFEFF/, '').trim()
+  if (!cleaned) fail('', 'texte requis.')
+  return cleaned.startsWith('{') ? parseRcs(cleaned, module) : parseEmail(cleaned, module)
 }
 
-export function parseRepaymentMessages(raw: string): RepaymentMessage[] {
+export function parseModuleMessages(raw: string, module: 'repayment'): RepaymentMessage[]
+export function parseModuleMessages(raw: string, module: 'relocation'): RelocationMessage[]
+export function parseModuleMessages(raw: string, module?: MessageModule): ModuleMessage[]
+export function parseModuleMessages(
+  raw: string,
+  module: MessageModule = 'repayment'
+): ModuleMessage[] {
   let data: unknown
   try {
     data = JSON.parse(raw)
@@ -135,18 +195,18 @@ export function parseRepaymentMessages(raw: string): RepaymentMessage[] {
     fail('messages', 'JSON invalide.')
   }
   if (!Array.isArray(data) || data.length === 0) fail('messages', 'requis.')
-  const messages: RepaymentMessage[] = []
+  const messages: ModuleMessage[] = []
   const seen = new Set<string>()
   for (const [index, entry] of data.entries()) {
     if (typeof entry !== 'string' || !entry.trim()) fail(`messages[${index}]`, 'texte requis.')
-    let message: RepaymentMessage
+    let message: ModuleMessage
     try {
-      message = parseRepaymentMessage(entry)
+      message = parseModuleMessage(entry, module)
     } catch (error) {
-      const detail = error instanceof RepaymentMessageError ? error.message : 'invalide.'
+      const detail = error instanceof ModuleMessageError ? error.message : 'invalide.'
       fail('', `Message ${index + 1} · ${detail}`)
     }
-    const key = repaymentMessageKey(message)
+    const key = moduleMessageKey(message)
     if (seen.has(key)) {
       fail('', `Message ${index + 1} · « ${message.group} · ${message.label} » en double.`)
     }
@@ -156,7 +216,7 @@ export function parseRepaymentMessages(raw: string): RepaymentMessage[] {
   return messages
 }
 
-export function sortRepaymentMessages(messages: readonly RepaymentMessage[]): RepaymentMessage[] {
+export function sortModuleMessages<T extends ModuleMessage>(messages: readonly T[]): T[] {
   return [...messages].sort((a, b) => {
     const group = a.group.localeCompare(b.group, 'fr')
     return group || a.label.localeCompare(b.label, 'fr')

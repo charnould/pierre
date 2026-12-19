@@ -6,7 +6,9 @@ import {
   DATASTORE_TABLES,
   parseCoreMeta
 } from '../../shared/core-data'
+import { computeLeaseStatus } from '../../shared/lease-status'
 import { isPiiColumn } from '../../shared/pii'
+import { parseRelocationConfig, RELOCATION_DATE_COLUMNS } from '../../shared/relocation'
 import type {
   LeaseStatus,
   RelatedLease,
@@ -29,6 +31,7 @@ import type {
 } from '../../shared/timeline'
 import { FIELDS as CARL_FIELDS } from './carl'
 import { readOttoCoreMetaBytesInDb } from './knowledge/knowledge-sources'
+import { queryLotRotationLeaseIds } from './relocation/sql'
 
 export const MAX_TIMELINE_EVENTS = 2_000
 
@@ -347,39 +350,30 @@ const compactObject = (input: Record<string, unknown>): Record<string, unknown> 
 }
 
 // ---------------------------------------------------------------------------
-// 2. Lease status (5 exclusive states) & lot projection
+// 2. Lease status helpers & lot projection
 // ---------------------------------------------------------------------------
 
-export const computeLeaseStatus = (
-  row: {
-    debut_bail_le?: string
-    conge_recu_le?: string
-    fin_juridique_bail_le?: string
-    liberation_physique_le?: string
-  },
-  asOfDate: string,
-  isOccupantInPatrimoine = false
-): LeaseStatus => {
-  const debut = row.debut_bail_le?.slice(0, 10)
-  const conge = row.conge_recu_le?.slice(0, 10)
-  const finJuridique = row.fin_juridique_bail_le?.slice(0, 10)
-  const liberation = row.liberation_physique_le?.slice(0, 10)
+const EMPTY_MASK_SET: ReadonlySet<string> = new Set()
 
-  if (debut && debut > asOfDate) return 'a_venir'
-  if (
-    finJuridique &&
-    finJuridique < asOfDate &&
-    (!liberation || liberation > asOfDate || isOccupantInPatrimoine)
-  ) {
-    return 'occupant_sans_droit_ni_titre'
+const readManualRelocationDateSet = (
+  db: Database,
+  presentTables: ReadonlySet<string>
+): Set<string> => {
+  const set = new Set<string>()
+  if (!presentTables.has('settings')) return set
+  const row = db
+    .query<{ value: Uint8Array }, []>("SELECT value FROM settings WHERE key = 'relocation' LIMIT 1")
+    .get()
+  if (!row?.value) return set
+  try {
+    const parsed = parseRelocationConfig(JSON.parse(new TextDecoder().decode(row.value)))
+    for (const col of RELOCATION_DATE_COLUMNS) {
+      if (parsed.dateSources[col] === 'pierre') set.add(col)
+    }
+  } catch {
+    // ignore invalid config; ERP stays default source
   }
-  if ((liberation && liberation <= asOfDate) || (finJuridique && finJuridique < asOfDate)) {
-    return 'termine'
-  }
-  if ((conge && conge <= asOfDate) || (finJuridique && finJuridique >= asOfDate)) {
-    return 'en_preavis'
-  }
-  return 'actif'
+  return set
 }
 
 const leasePriority = (status: LeaseStatus): number => {
@@ -1206,6 +1200,8 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
     // -----------------------------------------------------------------------
     let leaseRow: SqlRow | null = null
     let relatedLeaseRows: SqlRow[] = []
+    let lotAllLeases: SqlRow[] = []
+    const currentRotationLeaseIds = new Set<string>()
     let targetLotId: string | null = null
     let targetClaimRow: SqlRow | null = null
     let lotModel: TimelineLot | null = null
@@ -1365,6 +1361,15 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
       }
       const primaryId = leaseRow ? asText(leaseRow['id_bail']) : null
       relatedLeaseRows = sortedLotLeases.filter((r) => asText(r['id_bail']) !== primaryId)
+      lotAllLeases = sortedLotLeases
+      if (leaseRow && primaryId && !lotAllLeases.some((r) => asText(r['id_bail']) === primaryId)) {
+        lotAllLeases = [leaseRow, ...lotAllLeases]
+      }
+      const rotationSelection = queryLotRotationLeaseIds(db, anchor.id, asOfDate)
+      if (rotationSelection.inScope) {
+        if (rotationSelection.b_out_id) currentRotationLeaseIds.add(rotationSelection.b_out_id)
+        if (rotationSelection.b_in_id) currentRotationLeaseIds.add(rotationSelection.b_in_id)
+      }
     }
 
     if (!lotModel && targetLotId) {
@@ -1388,15 +1393,18 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
     // -----------------------------------------------------------------------
     // Step B — Lease events, status & scheduled deadlines
     // -----------------------------------------------------------------------
-    let leaseStatusValue: LeaseStatus | null = null
-    if (leaseRow && leaseId) {
-      const debut = asText(leaseRow['debut_bail_le'])
-      const conge = asText(leaseRow['conge_recu_le'])
-      const finJuridique = asText(leaseRow['fin_juridique_bail_le'])
-      const liberation = asText(leaseRow['liberation_physique_le'])
-      const assurance = asText(leaseRow['echeance_assurance_habitation_le'])
+    const projectLeaseRow = (
+      row: SqlRow,
+      id: string,
+      opts: { emitDeadlines: boolean; maskCols: ReadonlySet<string> }
+    ): LeaseStatus => {
+      const debut = asText(row['debut_bail_le'])
+      const conge = asText(row['conge_recu_le'])
+      const finJuridique = asText(row['fin_juridique_bail_le'])
+      const liberation = asText(row['liberation_physique_le'])
+      const assurance = asText(row['echeance_assurance_habitation_le'])
 
-      leaseStatusValue = computeLeaseStatus(
+      const status = computeLeaseStatus(
         {
           debut_bail_le: debut,
           conge_recu_le: conge,
@@ -1404,27 +1412,31 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
           liberation_physique_le: liberation
         },
         asOfDate,
-        occupantLeases.has(leaseId)
+        occupantLeases.has(id)
       )
 
       // Observed lease events (<= asOfDate)
       for (const [col, type, payloadFields] of LEASE_OBSERVED_DATES) {
-        const val = asText(leaseRow[col])
+        if (opts.maskCols.has(col)) continue
+        const val = asText(row[col])
         if (!val) continue
         if (val.slice(0, 10) <= asOfDate) {
-          const extra = payloadFields ? pickErpFields(leaseRow, payloadFields) : {}
+          const extra = payloadFields ? pickErpFields(row, payloadFields) : {}
           allEvents.push({
             order: 0,
             event: {
               date: val,
               type,
               acteur: 'erp',
-              ref: leaseId,
+              ref: id,
               ...extra
             }
           })
-        } else if (col === 'debut_bail_le' || col === 'fin_juridique_bail_le') {
-          deadlines.push({ date: val, type: col, ref: leaseId })
+        } else if (
+          opts.emitDeadlines &&
+          (col === 'debut_bail_le' || col === 'fin_juridique_bail_le')
+        ) {
+          deadlines.push({ date: val, type: col, ref: id })
         }
       }
 
@@ -1435,13 +1447,14 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
       ])
       for (const [scheduledCol, observedCol] of LEASE_SCHEDULED_PAIRS) {
         handledScheduledCols.add(scheduledCol)
-        const scheduledVal = asText(leaseRow[scheduledCol])
-        const observedVal = asText(leaseRow[observedCol])
+        if (!opts.emitDeadlines || opts.maskCols.has(scheduledCol)) continue
+        const scheduledVal = asText(row[scheduledCol])
+        const observedVal = opts.maskCols.has(observedCol) ? undefined : asText(row[observedCol])
         if (scheduledVal && (!observedVal || observedVal.slice(0, 10) > asOfDate)) {
           deadlines.push({
             date: scheduledVal,
             type: scheduledCol,
-            ref: leaseId,
+            ref: id,
             ...(scheduledVal.slice(0, 10) < asOfDate ? { en_retard: true } : {})
           })
         }
@@ -1449,30 +1462,33 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
 
       // Insurance deadline on active / en_preavis leases within 60-day horizon
       if (
+        opts.emitDeadlines &&
         assurance &&
-        (leaseStatusValue === 'actif' || leaseStatusValue === 'en_preavis') &&
+        (status === 'actif' || status === 'en_preavis') &&
         assurance.slice(0, 10) <= addDays(asOfDate, INSURANCE_HORIZON_DAYS)
       ) {
         deadlines.push({
           date: assurance,
           type: 'echeance_assurance_habitation_le',
-          ref: leaseId,
+          ref: id,
           ...(assurance.slice(0, 10) < asOfDate ? { en_retard: true } : {})
         })
       }
 
       // Any extra *_prevu_le / *_prevue_le / echeance_*_le columns on baux
       for (const col of bauxLeCols) {
-        if (handledScheduledCols.has(col)) continue
-        const val = asText(leaseRow[col])
+        if (handledScheduledCols.has(col) || opts.maskCols.has(col)) continue
+        const val = asText(row[col])
         if (!val) continue
         if (col.includes('_prevu') || col.startsWith('echeance_') || val.slice(0, 10) > asOfDate) {
-          deadlines.push({
-            date: val,
-            type: col,
-            ref: leaseId,
-            ...(val.slice(0, 10) < asOfDate ? { en_retard: true } : {})
-          })
+          if (opts.emitDeadlines) {
+            deadlines.push({
+              date: val,
+              type: col,
+              ref: id,
+              ...(val.slice(0, 10) < asOfDate ? { en_retard: true } : {})
+            })
+          }
         } else {
           allEvents.push({
             order: 0,
@@ -1480,11 +1496,43 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
               date: val,
               type: `bail.${col.replace(/_le$/, '')}`,
               acteur: 'erp',
-              ref: leaseId
+              ref: id
             }
           })
         }
       }
+
+      return status
+    }
+
+    let leaseStatusValue: LeaseStatus | null = null
+    if (anchor.type === 'lot') {
+      const manualDateSet = readManualRelocationDateSet(db, present)
+      for (const row of lotAllLeases) {
+        const id = asText(row['id_bail'])
+        if (!id) continue
+        const statusPre = computeLeaseStatus(
+          {
+            debut_bail_le: asText(row['debut_bail_le']),
+            conge_recu_le: asText(row['conge_recu_le']),
+            fin_juridique_bail_le: asText(row['fin_juridique_bail_le']),
+            liberation_physique_le: asText(row['liberation_physique_le'])
+          },
+          asOfDate,
+          occupantLeases.has(id)
+        )
+        const isCurrentPair = currentRotationLeaseIds.has(id)
+        const status = projectLeaseRow(row, id, {
+          emitDeadlines: statusPre !== 'termine' || isCurrentPair,
+          maskCols: isCurrentPair ? manualDateSet : EMPTY_MASK_SET
+        })
+        if (id === leaseId) leaseStatusValue = status
+      }
+    } else if (leaseRow && leaseId) {
+      leaseStatusValue = projectLeaseRow(leaseRow, leaseId, {
+        emitDeadlines: true,
+        maskCols: EMPTY_MASK_SET
+      })
     }
 
     // -----------------------------------------------------------------------

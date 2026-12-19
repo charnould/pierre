@@ -52,7 +52,7 @@ describe('POST /repayment/documents', () => {
       readFileSync(
         join(
           import.meta.dir,
-          "../../../../../../docs/04-core-intelligence-hlm/templates/Impayés - docx - Plan d'apurement.docx"
+          "../../../../../../docs/public/core-intelligence-hlm/templates/Impayés - docx - Plan d'apurement.docx"
         )
       )
     )

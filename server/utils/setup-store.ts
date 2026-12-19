@@ -6,22 +6,24 @@ import {
   type ModuleActions,
   parseModuleActions
 } from '../../shared/module-actions'
+import {
+  DEFAULT_RELOCATION_CONFIG,
+  parseRelocationConfig,
+  type RelocationConfig
+} from '../../shared/relocation'
 import { MAX_SCHEDULE_MONTHS } from '../../shared/repayment-case-file'
 import { RECLASSIFY_PHASE, resolveRepaymentPhase } from '../../shared/repayment-phases'
 import reportPrompt from './automations/report-prompt.md' with { type: 'text' }
 import { openDatastore, readDatastore } from './datastore-db'
 import { formatMarkdown } from './format-markdown'
+import { ModuleMessageError, parseModuleMessages, sortModuleMessages } from './module-messages'
 import aboutPrompt from './prompts/about.md' with { type: 'text' }
 import mentionPrompt from './prompts/mention.md' with { type: 'text' }
+import relocationPrompt from './prompts/relocation.md' with { type: 'text' }
 import repaymentPrompt from './prompts/repayment.md' with { type: 'text' }
 import repliesPrompt from './prompts/replies.md' with { type: 'text' }
 import { PROVIDERS_SETUP_ID } from './providers'
 import { MAX_REPAYMENT_TEMPLATE_BYTES, repaymentTemplateIssue } from './repayment-documents'
-import {
-  parseRepaymentMessages,
-  RepaymentMessageError,
-  sortRepaymentMessages
-} from './repayment-messages'
 
 const CHATBOT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const EMAIL_FIELDS = ['logo_inline_cid', 'message'] as const
@@ -382,9 +384,17 @@ function parseGlobal(root: any): { name: string; timezone: string } {
   return { name, timezone }
 }
 
-const MODULE_AGENTS_MD = /^(?:about|tickets|repayment|report)\/AGENTS\.md$/
+function parseRelocation(root: Record<string, unknown>): RelocationConfig {
+  try {
+    return parseRelocationConfig(root)
+  } catch (error) {
+    throw new SetupError(error instanceof Error ? error.message : 'relocation invalide.')
+  }
+}
+
+const MODULE_AGENTS_MD = /^(?:about|tickets|repayment|report|relocation)\/AGENTS\.md$/
 const AGENTS_MD =
-  /^(?:about|tickets|repayment|report)\/AGENTS\.md$|^chatbots\/[a-z0-9][a-z0-9_-]{0,63}\/AGENTS\.md$/
+  /^(?:about|tickets|repayment|report|relocation)\/AGENTS\.md$|^chatbots\/[a-z0-9][a-z0-9_-]{0,63}\/AGENTS\.md$/
 
 function agentsText(id: string): string | null {
   const text = readText(id)?.trim()
@@ -431,7 +441,20 @@ export function resolveStoredRepaymentPhase(stored: string | null | undefined): 
   return resolveRepaymentPhase(stored, repaymentPhases())
 }
 
-export function moduleEmailFrom(context: 'tickets' | 'repayment'): string | null {
+export function relocationConfig(): RelocationConfig {
+  const root = jsonText('relocation')
+  if (!root) return DEFAULT_RELOCATION_CONFIG
+  try {
+    return parseRelocationConfig(root)
+  } catch {
+    return DEFAULT_RELOCATION_CONFIG
+  }
+}
+
+export function moduleEmailFrom(context: 'tickets' | 'repayment' | 'relocation'): string | null {
+  if (context === 'relocation') {
+    return relocationConfig().senderEmail ?? null
+  }
   const root = jsonText(context)
   if (!root) return null
   try {
@@ -501,6 +524,7 @@ export function repaymentReady(): any | null {
 export function moduleActions(module: ActivityModule): ModuleActions {
   if (module === 'reclamations') return ticketsReady()?.actions ?? EMPTY_MODULE_ACTIONS
   if (module === 'impayes') return repaymentReady()?.actions ?? EMPTY_MODULE_ACTIONS
+  if (module === 'relocation') return relocationConfig().actions
   return EMPTY_MODULE_ACTIONS
 }
 
@@ -508,7 +532,17 @@ export function repaymentMessages() {
   const text = readText('repayment/messages')
   if (!text || !repaymentReady()) return []
   try {
-    return sortRepaymentMessages(parseRepaymentMessages(text))
+    return sortModuleMessages(parseModuleMessages(text, 'repayment'))
+  } catch {
+    return []
+  }
+}
+
+export function relocationMessages() {
+  const text = readText('relocation/messages')
+  if (!text) return []
+  try {
+    return sortModuleMessages(parseModuleMessages(text, 'relocation'))
   } catch {
     return []
   }
@@ -523,6 +557,7 @@ const BUILTIN_PROMPTS = {
   report: reportPrompt.trim(),
   replies: repliesPrompt.trim(),
   repayment: repaymentPrompt.trim(),
+  relocation: relocationPrompt.trim(),
   mention: mentionPrompt.trim()
 } as const
 
@@ -535,6 +570,7 @@ export function builtinPrompt(id: BuiltinPromptId): string {
 export function moduleInstructions(module: ActivityModule | 'about'): string | null {
   if (module === 'reclamations') return agentsText('tickets/AGENTS.md')
   if (module === 'impayes') return agentsText('repayment/AGENTS.md')
+  if (module === 'relocation') return agentsText('relocation/AGENTS.md')
   if (module === 'about') return agentsText('about/AGENTS.md')
   if (module === 'automatisations') return agentsText('report/AGENTS.md')
   return null
@@ -610,6 +646,7 @@ export function skillPrompt(id: string): string | null {
   if (id === 'report') return BUILTIN_PROMPTS.report
   if (id === 'replies') return ticketsReady() ? BUILTIN_PROMPTS.replies : null
   if (id === 'repayment') return repaymentReady() ? BUILTIN_PROMPTS.repayment : null
+  if (id === 'relocation') return BUILTIN_PROMPTS.relocation
   return null
 }
 
@@ -691,12 +728,24 @@ export async function writeSetup(id: string, content: Uint8Array): Promise<void>
     await writePhoneIcons(svg)
     return
   }
-  if (id === 'repayment/messages') {
+  if (id === 'repayment/messages' || id === 'relocation/messages') {
     const text = textOf(content)
+    const mod = id === 'relocation/messages' ? 'relocation' : 'repayment'
+    if (mod === 'relocation') {
+      try {
+        const parsed = JSON.parse(text) as unknown
+        if (Array.isArray(parsed) && parsed.length === 0) {
+          deleteSetupRows([id])
+          return
+        }
+      } catch {
+        // handled below by parseModuleMessages
+      }
+    }
     try {
-      parseRepaymentMessages(text)
+      parseModuleMessages(text, mod)
     } catch (error) {
-      const message = error instanceof RepaymentMessageError ? error.message : 'messages invalides.'
+      const message = error instanceof ModuleMessageError ? error.message : 'messages invalides.'
       throw new SetupError(message)
     }
     writeRow(id, bytesOf(formatJson(JSON.parse(text))))
@@ -714,12 +763,19 @@ export async function writeSetup(id: string, content: Uint8Array): Promise<void>
     writeRow(id, bytesOf(formatted))
     return
   }
-  if (id === 'global' || id === 'tickets' || id === 'repayment' || id.startsWith('chatbots/')) {
+  if (
+    id === 'global' ||
+    id === 'tickets' ||
+    id === 'repayment' ||
+    id === 'relocation' ||
+    id.startsWith('chatbots/')
+  ) {
     const root = objectOf(textOf(content))
     let stored: unknown
     if (id === 'global') stored = parseGlobal(root)
     else if (id === 'tickets') stored = parseTickets(root)
     else if (id === 'repayment') stored = parseRepayment(root)
+    else if (id === 'relocation') stored = parseRelocation(root)
     else if (id === 'chatbots/default') stored = parseDefaultChatbot(root)
     else {
       const chatbotId = id.slice('chatbots/'.length)

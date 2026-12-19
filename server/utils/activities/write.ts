@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite'
 
 import {
   type Activity,
+  type ActivityChangeField,
   type ActivityModule,
   type ActivityPatch,
   activityTimestamp,
@@ -14,6 +15,13 @@ import {
 import { DESKTOP_AGENT_ACTOR } from '../../../shared/agent-identity'
 import { openDatastore } from '../datastore-db'
 import { flag_conversation_action_required } from '../handle-conversation'
+import {
+  currentCivilDate,
+  isRelocationOnlyChangeField,
+  resolveRelocationChange,
+  validateRelocationTargetRef
+} from '../relocation/change-policy'
+import { relocationConfig, timezone } from '../setup-store'
 import { create_task_activity, patch_task_activity } from './action'
 import {
   create_repayment_case_file,
@@ -74,6 +82,7 @@ export const create_activity = (
   try {
     const perform = (): Activity => {
       const targetRef = parsed.targetRef.trim()
+      if (parsed.module === 'relocation') validateRelocationTargetRef(targetRef)
       const facets = resolve_activity_facets(db, parsed.module, targetRef)
       const now = activityTimestamp()
 
@@ -160,16 +169,15 @@ export const create_activity = (
       if (occurredAt > now) {
         throw new ActivitiesError('La date d’un changement ne peut pas être dans le futur')
       }
+      if (parsed.module !== 'relocation' && isRelocationOnlyChangeField(parsed.field)) {
+        throw new ActivitiesError(`Le champ ${parsed.field} est réservé au module relocation`)
+      }
       const avant = current_case_field_value(db, parsed.module, targetRef, parsed.field, occurredAt)
       let apres: string | string[] | null = parsed.after
+      let effectiveFacets = facets
       const newAssignees: string[] = []
 
-      if (parsed.field === 'etape') {
-        if (Array.isArray(apres)) {
-          throw new ActivitiesError('Une étape doit être une chaîne ou null')
-        }
-        apres = typeof apres === 'string' && apres.trim() ? apres.trim() : null
-      } else if (parsed.field === 'referents') {
+      if (parsed.field === 'referents') {
         if (!Array.isArray(apres)) {
           throw new ActivitiesError('Les référents doivent être un tableau')
         }
@@ -189,12 +197,30 @@ export const create_activity = (
             newAssignees.push(handle)
           }
         }
-      } else {
-        // etiquettes
+      } else if (parsed.field === 'etiquettes') {
         if (!Array.isArray(apres)) {
           throw new ActivitiesError('Les étiquettes doivent être un tableau')
         }
         apres = [...new Set(apres.map((entry) => entry.trim()).filter(Boolean))]
+      } else if (parsed.module === 'relocation') {
+        const resolution = resolveRelocationChange(db, {
+          targetRef,
+          field: parsed.field,
+          after: apres,
+          config: relocationConfig(),
+          today: currentCivilDate(timezone())
+        })
+        apres = resolution.normalizedAfter
+        if (resolution.facetOverride) {
+          effectiveFacets = { ...facets, ...resolution.facetOverride }
+        }
+      } else if (parsed.field === 'etape') {
+        if (Array.isArray(apres)) {
+          throw new ActivitiesError('Une étape doit être une chaîne ou null')
+        }
+        apres = typeof apres === 'string' && apres.trim() ? apres.trim() : null
+      } else {
+        throw new ActivitiesError(`Champ de changement non pris en charge : ${parsed.field}`)
       }
 
       const content = parsed.content?.trim() || null
@@ -203,7 +229,7 @@ export const create_activity = (
         module: parsed.module,
         type: 'changement',
         id_dossier: targetRef,
-        facets,
+        facets: effectiveFacets,
         date_heure: occurredAt,
         auteur: actorHandle,
         objet: parsed.field,
@@ -271,7 +297,7 @@ export type TrustedActivityInput =
       module: ActivityModule
       targetRef: string
       type: 'changement'
-      field: 'etape' | 'referents' | 'etiquettes'
+      field: ActivityChangeField
       after: string | string[] | null
       content?: string | null
       author: string
@@ -287,6 +313,7 @@ export const create_trusted_activity = (
   try {
     const perform = (): Activity => {
       const targetRef = input.targetRef.trim()
+      if (input.module === 'relocation') validateRelocationTargetRef(targetRef)
       const facets = resolve_activity_facets(db, input.module, targetRef)
       const now = activityTimestamp()
       const occurredAt = input.occurredAt ? normalize_occurred_at(input.occurredAt) : now
@@ -351,19 +378,41 @@ export const create_trusted_activity = (
         return row_to_activity(row)
       }
 
-      // trusted changement (e.g. bulk stage change)
+      // trusted changement (e.g. bulk stage change or relocation update)
       const author = TrustedAuthorSchema.parse(input.author)
+      if (input.module !== 'relocation' && isRelocationOnlyChangeField(input.field)) {
+        throw new ActivitiesError(`Le champ ${input.field} est réservé au module relocation`)
+      }
       const avant = current_case_field_value(db, input.module, targetRef, input.field, occurredAt)
+      let apres: string | string[] | null = input.after
+      let effectiveFacets = facets
+      if (
+        input.module === 'relocation' &&
+        input.field !== 'referents' &&
+        input.field !== 'etiquettes'
+      ) {
+        const resolution = resolveRelocationChange(db, {
+          targetRef,
+          field: input.field,
+          after: input.after,
+          config: relocationConfig(),
+          today: currentCivilDate(timezone())
+        })
+        apres = resolution.normalizedAfter
+        if (resolution.facetOverride) {
+          effectiveFacets = { ...facets, ...resolution.facetOverride }
+        }
+      }
       const row = insert_or_conflict(db, {
         module: input.module,
         type: 'changement',
         id_dossier: targetRef,
-        facets,
+        facets: effectiveFacets,
         date_heure: occurredAt,
         auteur: author,
         objet: input.field,
         contenu: input.content?.trim() || null,
-        details: { avant, apres: input.after },
+        details: { avant, apres },
         cle_idempotence: input.idempotencyKey ?? null
       })
       return row_to_activity(row)

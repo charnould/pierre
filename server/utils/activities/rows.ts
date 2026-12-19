@@ -3,6 +3,7 @@ import { Database } from 'bun:sqlite'
 import {
   type Activity,
   ACTIVITY_DETAILS_SCHEMAS,
+  type ActivityChangeField,
   type ActivityModule,
   type ActivityType,
   ACTOR_HANDLE_RE,
@@ -26,6 +27,7 @@ import {
   TechniquePayloadSchema
 } from '../../../shared/activities'
 import { DESKTOP_AGENT_ACTOR, desktopAgentMentionHandle } from '../../../shared/agent-identity'
+import { parseRelocationTargetRef } from '../../../shared/relocation'
 import {
   assembleRepaymentCaseFile,
   emptyRepaymentCaseFile,
@@ -465,23 +467,13 @@ export const resolve_activity_facets = (
   }
 
   if (module === 'relocation') {
-    const patrimoine = table_columns(db, 'patrimoine')
-    if (!patrimoine.has('id_lot')) {
-      return { id_bail: null, id_lot: targetRef, id_reclamation: null, id_client: null }
-    }
-    const row = patrimoine.has('id_bail_occupant')
-      ? db
-          .query<{ id_bail_occupant: string | null }, [string]>(
-            'SELECT id_bail_occupant FROM patrimoine WHERE id_lot = ? LIMIT 1'
-          )
-          .get(targetRef)
-      : null
-    const id_bail = row?.id_bail_occupant ? String(row.id_bail_occupant) : null
+    const parsed = parseRelocationTargetRef(targetRef)
+    const id_lot = parsed ? parsed.id_lot : targetRef
     return {
-      id_bail,
-      id_lot: targetRef,
+      id_bail: null,
+      id_lot,
       id_reclamation: null,
-      id_client: resolve_client_from_bail(db, id_bail)
+      id_client: null
     }
   }
 
@@ -508,7 +500,7 @@ export const resolve_activity_facets = (
   }
 }
 
-export type CaseField = 'etape' | 'referents' | 'etiquettes'
+export type CaseField = ActivityChangeField
 
 export const current_case_field_value = (
   db: Database,
@@ -535,7 +527,7 @@ export const current_case_field_value = (
            LIMIT 1`
         )
         .get(module, field, targetRef)
-  if (!row?.details) return field === 'etape' ? null : []
+  if (!row?.details) return field === 'referents' || field === 'etiquettes' ? [] : null
   const parsed = parse_details('changement', row.details)
   return parsed.apres
 }

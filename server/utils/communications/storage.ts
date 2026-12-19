@@ -12,8 +12,10 @@ import {
   type TechniquePayload
 } from '../../../shared/activities'
 import type { RcsChoice } from '../../../shared/rcs-message'
+import { parseRelocationTargetRef } from '../../../shared/relocation'
 import {
   type ActiviteDbRow,
+  type ActivityFacets,
   build_interactions,
   current_case_referents,
   get_activite_row_with_db,
@@ -50,10 +52,50 @@ const to_actor = (actor: string): string =>
     ? actor
     : actorToken(actor)
 
+const resolve_communication_facets = (
+  db: Database,
+  module: ActivityModule,
+  targetRef: string,
+  explicitLeaseId?: string | null
+): ActivityFacets => {
+  if (module === 'relocation' && !parseRelocationTargetRef(targetRef)) {
+    throw new CommunicationsError(
+      'targetRef relocation invalide : format attendu "<id_lot>::<id_bail|initial>"'
+    )
+  }
+  const facets = resolve_activity_facets(db, module, targetRef)
+  const leaseId = explicitLeaseId?.trim()
+  if (!leaseId || !facets.id_lot) return facets
+  if (
+    !table_has_column(db, 'baux', 'id_bail') ||
+    !table_has_column(db, 'baux', 'id_lot_principal')
+  ) {
+    throw new CommunicationsError('Bail introuvable pour ce lot')
+  }
+  const hasClient = table_has_column(db, 'baux', 'id_client')
+  const row = db
+    .query<{ id_bail: string; id_client?: string | null }, [string, string]>(
+      `SELECT "id_bail"${hasClient ? ', "id_client"' : ''}
+       FROM "baux"
+       WHERE "id_bail" = ? AND "id_lot_principal" = ?
+       LIMIT 1`
+    )
+    .get(leaseId, facets.id_lot)
+  if (!row) {
+    throw new CommunicationsError('Le bail spécifié n’est pas rattaché à ce lot')
+  }
+  return {
+    ...facets,
+    id_bail: row.id_bail,
+    id_client: row.id_client ? String(row.id_client) : facets.id_client
+  }
+}
+
 export type CreateOutboundInput = {
   actor: string
   module: ActivityModule
   targetRef: string
+  id_bail?: string | null
   channel: CommunicationChannel | null
   recipient?: string | null
   allowMissingRecipient?: boolean
@@ -146,7 +188,7 @@ export const create_outbound_with_db = (
     return { activity: row_to_activity(existing) as OutboundMessageActivity, replayed: true }
   }
 
-  const facets = resolve_activity_facets(db, input.module, targetRef)
+  const facets = resolve_communication_facets(db, input.module, targetRef, input.id_bail)
   const now = activityTimestamp()
   const occurredAt = input.occurredAt ? normalize_occurred_at(input.occurredAt) : now
   if (occurredAt > now) {
@@ -325,6 +367,7 @@ export const claim_outbound_dispatch = (activityId: number): DispatchClaim => {
 export type CreateInboundInput = {
   module: ActivityModule
   targetRef: string
+  id_bail?: string | null
   channel: CommunicationChannel
   senderRole?: ExternalRole
   senderAddress?: string | null
@@ -357,7 +400,7 @@ export const create_inbound = (input: CreateInboundInput): InboundMessageActivit
     }
 
     const targetRef = input.targetRef.trim()
-    const facets = resolve_activity_facets(db, input.module, targetRef)
+    const facets = resolve_communication_facets(db, input.module, targetRef, input.id_bail)
     const referents = current_case_referents(db, input.module, targetRef)
     const interactions = build_interactions(db, '', referents)
 

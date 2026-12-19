@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { DESKTOP_AGENT_ACTOR } from './agent-identity'
 import { RcsChoiceSchema, type RcsContenu } from './rcs-message'
+import { RELOCATION_DATE_COLUMNS } from './relocation'
 import {
   type RepaymentCaseFile,
   RepaymentCaseFileFormPiiSchema,
@@ -547,6 +548,15 @@ export type HistoricalStageChange = {
   note?: string
 }
 
+export const ACTIVITY_CHANGE_FIELDS = [
+  'etape',
+  'referents',
+  'etiquettes',
+  'disponibilite_du_logement_le',
+  ...RELOCATION_DATE_COLUMNS
+] as const
+export type ActivityChangeField = (typeof ACTIVITY_CHANGE_FIELDS)[number]
+
 export type CreateActivityBody =
   | {
       module: ActivityModule
@@ -574,7 +584,7 @@ export type CreateActivityBody =
       module: ActivityModule
       targetRef: string
       type: 'changement'
-      field: 'etape' | 'referents' | 'etiquettes'
+      field: ActivityChangeField
       after: string | string[] | null
       content?: string | null
       occurredAt?: string
@@ -674,6 +684,7 @@ type SendCommunicationBase = {
   idempotencyKey: string
   module: OutboundCommunicationModule
   targetRef: string
+  id_bail?: string
 }
 
 export type PostalAddress = {
@@ -744,6 +755,7 @@ export type RecordExternalCommunicationPayload = {
   idempotencyKey: string
   module: ActivityModule
   targetRef: string
+  id_bail?: string
   channel: CommunicationChannel
   occurredAt?: string
 } & (

@@ -23,6 +23,7 @@ import { ledger } from './routes/ledger'
 import { otto } from './routes/otto'
 import { publicRoutes } from './routes/public'
 import { publicIntake } from './routes/public-intake'
+import { relocation } from './routes/relocation'
 import { repayment } from './routes/repayment'
 import { setup } from './routes/setup'
 import { getSpeech, postSpeech, speechBodyLimit } from './routes/speech'
@@ -201,6 +202,7 @@ export const createApp = () => {
   app.route('/tickets', tickets)
   app.route('/timeline', timeline)
   app.route('/ledger', ledger)
+  app.route('/relocation', relocation)
   app.route('/repayment', repayment)
   app.route('/datastore', datastore)
   app.route('/setup', setup)

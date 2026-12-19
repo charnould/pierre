@@ -4,11 +4,12 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { computeLeaseStatus } from '../../../../shared/lease-status'
 import { openDatastore } from '../../../utils/datastore-db'
 import { ensure_datastore_indexes } from '../../../utils/datastore-indexes'
 import { writeOttoCoreMetaInDb } from '../../../utils/knowledge/knowledge-sources'
 import { migrate_datastore } from '../../../utils/migrations'
-import { computeLeaseStatus, getTimeline, MAX_TIMELINE_EVENTS } from '../../../utils/timeline'
+import { getTimeline, MAX_TIMELINE_EVENTS } from '../../../utils/timeline'
 
 async function withTempDb(run: (db: Database) => void): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'pierre-timeline-unit-'))

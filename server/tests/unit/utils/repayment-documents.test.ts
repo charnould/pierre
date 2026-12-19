@@ -13,7 +13,7 @@ import {
 } from '../../../utils/repayment-documents'
 import { filledChronology, filledRepaymentCaseFile } from '../../repayment-document-fixture'
 
-const templates = join(import.meta.dir, '../../../../docs/04-core-intelligence-hlm/templates')
+const templates = join(import.meta.dir, '../../../../docs/public/core-intelligence-hlm/templates')
 const caseFile = filledRepaymentCaseFile()
 
 const template = (name: string) =>

@@ -22,6 +22,12 @@ export const PROMPTS = [
     label: 'Impayés',
     access: 'repayment',
     autonomous: false
+  },
+  {
+    id: 'relocation',
+    label: 'Relocation',
+    access: 'relocation',
+    autonomous: false
   }
 ] as const
 

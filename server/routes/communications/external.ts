@@ -33,6 +33,7 @@ const OutboundBody = z
     direction: z.literal('sortante').default('sortante'),
     module: z.enum(ACTIVITY_MODULES),
     targetRef: z.string().trim().min(1),
+    id_bail: z.string().trim().min(1).optional(),
     channel: z.enum(COMMUNICATION_CHANNELS),
     recipient: z.string().trim().min(1).optional(),
     occurredAt: OccurredAtSchema.optional(),
@@ -56,6 +57,7 @@ const InboundBody = z
     direction: z.literal('entrante'),
     module: z.enum(ACTIVITY_MODULES),
     targetRef: z.string().trim().min(1),
+    id_bail: z.string().trim().min(1).optional(),
     channel: z.enum(COMMUNICATION_CHANNELS),
     occurredAt: OccurredAtSchema.optional(),
     content: z
@@ -89,6 +91,7 @@ export const postExternal = async (c: AuthContext) => {
       const activity = create_inbound({
         module: data.module,
         targetRef: data.targetRef,
+        id_bail: data.id_bail,
         channel: data.channel,
         senderRole: data.content.senderRole ?? 'locataire',
         senderAddress: data.content.senderAddress ?? null,
@@ -106,6 +109,7 @@ export const postExternal = async (c: AuthContext) => {
       actor: c.get('user').email,
       module: data.module,
       targetRef: data.targetRef,
+      id_bail: data.id_bail,
       channel: data.channel,
       recipient: data.recipient ?? null,
       allowMissingRecipient: true,

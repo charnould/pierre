@@ -172,6 +172,7 @@ export function formatSessionBlock(
 function resolveDefaultModuleInstructions(configId: string): string | null {
   if (configId === 'replies') return moduleInstructions('reclamations')
   if (configId === 'repayment') return moduleInstructions('impayes')
+  if (configId === 'relocation') return moduleInstructions('relocation')
   if (configId === 'about') return moduleInstructions('about')
   if (configId === 'report') return moduleInstructions('automatisations')
   return null

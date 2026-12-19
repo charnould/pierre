@@ -158,12 +158,15 @@ const recentDossierActivitiesExcerpt = (module: ActivityModule, targetRef: strin
 
 const timelineCommandsFor = (activity: Activity, grant: TimelineGrantSpec): string[] => {
   const commands: string[] = []
+  if (activity.module === 'relocation' && activity.id_lot) {
+    commands.push(`timeline lot ${activity.id_lot}`)
+  }
   if (activity.id_reclamation) {
     commands.push(`timeline reclamation ${activity.id_reclamation}`)
   }
   if (activity.id_bail) {
     commands.push(`timeline bail ${activity.id_bail}${grant.allowLedger ? ' --comptes' : ''}`)
-  } else if (!activity.id_reclamation && activity.id_lot) {
+  } else if (activity.module !== 'relocation' && !activity.id_reclamation && activity.id_lot) {
     commands.push(`timeline lot ${activity.id_lot}`)
   } else if (commands.length === 0 && grant.allowedLeaseIds?.size) {
     const firstLease = [...grant.allowedLeaseIds][0]
@@ -287,9 +290,11 @@ const resolveMentionBrain = (
       ? 'replies'
       : module === 'impayes'
         ? 'repayment'
-        : module === 'automatisations'
-          ? 'report'
-          : '_base'
+        : module === 'relocation'
+          ? 'relocation'
+          : module === 'automatisations'
+            ? 'report'
+            : '_base'
   const knowledgeRoot = datastorePaths().knowledge
   const hasPreferred = existsSync(join(knowledgeRoot, preferredProfile, 'db.sqlite'))
   const hasBase = existsSync(join(knowledgeRoot, '_base', 'db.sqlite'))

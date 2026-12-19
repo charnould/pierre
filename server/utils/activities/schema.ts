@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import {
+  ACTIVITY_CHANGE_FIELDS,
   ACTIVITY_MODULES,
   type ActivityModule,
   type ActivityType,
@@ -85,7 +86,7 @@ export const CreateActivityInput = z.discriminatedUnion('type', [
       module: z.enum(ACTIVITY_MODULES),
       targetRef: nonEmptyText,
       type: z.literal('changement'),
-      field: z.enum(['etape', 'referents', 'etiquettes']),
+      field: z.enum(ACTIVITY_CHANGE_FIELDS),
       after: z.union([z.null(), z.string(), z.array(z.string())]),
       content: z.string().nullable().optional(),
       occurredAt: OccurredAtSchema.optional(),

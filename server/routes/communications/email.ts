@@ -22,6 +22,7 @@ const Body = z
   .object({
     module: z.enum(OUTBOUND_COMMUNICATION_MODULES),
     targetRef: z.string().trim().min(1),
+    id_bail: z.string().trim().min(1).optional(),
     recipient: z.string().trim().min(1),
     content: z
       .object({
@@ -48,7 +49,9 @@ export const postEmail = async (c: AuthContext) => {
   }
   const businessModule = businessModuleForActivityModule(data.module)
   const from =
-    businessModule === 'tickets' || businessModule === 'repayment'
+    businessModule === 'tickets' ||
+    businessModule === 'repayment' ||
+    businessModule === 'relocation'
       ? moduleEmailFrom(businessModule)
       : null
   if (!from) {
@@ -65,6 +68,7 @@ export const postEmail = async (c: AuthContext) => {
       actor: c.get('user').email,
       module: data.module,
       targetRef: data.targetRef,
+      id_bail: data.id_bail,
       channel: 'email',
       recipient: recipient.value,
       destinataire: data.content.destinataire,

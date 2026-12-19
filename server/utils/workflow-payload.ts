@@ -38,10 +38,18 @@ const RepliesWorkflowPayloadSchema = z
   })
   .strict()
 
+const RelocationWorkflowPayloadSchema = z
+  .object({
+    id_lot: z.string().trim().min(1),
+    context: z.string().trim().min(1)
+  })
+  .strict()
+
 export type WorkflowPayload =
   | z.infer<typeof AboutWorkflowPayloadSchema>
   | z.infer<typeof RepaymentWorkflowPayloadSchema>
   | z.infer<typeof RepliesWorkflowPayloadSchema>
+  | z.infer<typeof RelocationWorkflowPayloadSchema>
 
 export function parseWorkflowPayload(raw: string, skillId = 'about'): WorkflowPayload | null {
   try {
@@ -50,7 +58,9 @@ export function parseWorkflowPayload(raw: string, skillId = 'about'): WorkflowPa
         ? RepaymentWorkflowPayloadSchema
         : skillId === 'replies'
           ? RepliesWorkflowPayloadSchema
-          : AboutWorkflowPayloadSchema
+          : skillId === 'relocation'
+            ? RelocationWorkflowPayloadSchema
+            : AboutWorkflowPayloadSchema
     const parsed = schema.safeParse(JSON.parse(raw))
     return parsed.success ? parsed.data : null
   } catch {

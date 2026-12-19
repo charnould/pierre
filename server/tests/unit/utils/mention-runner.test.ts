@@ -432,4 +432,56 @@ describe('mention runner', () => {
     })
     expect(editedWithMention.mentions.some((m) => m.actor === '@agent')).toBe(true)
   })
+
+  it('emits timeline lot <id_lot> in priority and resolves relocation instructions for relocation mentions', async () => {
+    await writeSetup(
+      'relocation/AGENTS.md',
+      new TextEncoder().encode('Priorise les travaux de relocation.')
+    )
+    const relocUser: User = {
+      email: 'alice@example.org',
+      isAdministrator: false,
+      moduleIds: ['relocation'],
+      chatbotIds: []
+    }
+    const activity = create_activity('alice@example.org', {
+      module: 'relocation',
+      targetRef: 'LOT-1::BAIL-1',
+      type: 'note',
+      content: '@pierre fais un point sur la relocation'
+    })
+    const calls: StreamCall[] = []
+    const deps: Partial<MentionRunnerDeps> = {
+      providerFingerprint: () => 'test-fp',
+      destroyVm: async () => {},
+      getActivityCounts: () => ({ notes: 1, tasks: 0 }),
+      stream: async function* (
+        convId,
+        configId,
+        prompt,
+        _h,
+        _s,
+        _i,
+        _a,
+        options
+      ): AsyncGenerator<CopilotChunk> {
+        calls.push({
+          convId,
+          configId,
+          prompt,
+          knowledgeProfileId: options?.knowledgeProfileId,
+          moduleInstructions: options?.moduleInstructions,
+          vmGrant: options?.vmGrant,
+          usage: options?.usage
+        })
+        yield { type: 'done', fullContent: 'ok' }
+      }
+    }
+
+    await enqueueMentionReply(relocUser, activity, deps)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.prompt).toContain('`timeline lot LOT-1`')
+    expect(calls[0]?.moduleInstructions).toBe('Priorise les travaux de relocation.')
+    expect(calls[0]?.vmGrant?.timeline?.allowedLotIds).toEqual(new Set(['LOT-1']))
+  })
 })

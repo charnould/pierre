@@ -164,11 +164,20 @@ const activitesModulesForProfile = (
 ): ActivityModule[] => {
   if (profileId === 'default') return []
   const coreTables = new Set(assigned.map((p) => p.coreDataTable).filter(Boolean))
-  if (coreTables.size === 0 && profileId !== 'replies' && profileId !== 'repayment') return []
+  if (
+    coreTables.size === 0 &&
+    profileId !== 'replies' &&
+    profileId !== 'repayment' &&
+    profileId !== 'relocation'
+  ) {
+    return []
+  }
   const modules: ActivityModule[] = ['bail']
   if (coreTables.has('ecritures_locataires') || profileId === 'repayment') modules.push('impayes')
   if (coreTables.has('reclamations') || profileId === 'replies') modules.push('reclamations')
-  if (coreTables.has('patrimoine') && coreTables.has('baux')) modules.push('relocation')
+  if ((coreTables.has('patrimoine') && coreTables.has('baux')) || profileId === 'relocation') {
+    modules.push('relocation')
+  }
   if (coreTables.has('baux')) modules.push('assurances')
   return modules
 }

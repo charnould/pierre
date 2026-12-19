@@ -768,7 +768,7 @@ describe('administrator knowledge API', () => {
       data: { sources: Array<{ source: { id: string; title: string; profileIds: string[] } }> }
     }
     const baux = uploadBody.data.sources.find((s) => s.source.title === 'baux')!.source
-    expect(baux.profileIds).toEqual(['replies', 'repayment', 'about', 'report'])
+    expect(baux.profileIds).toEqual(['replies', 'repayment', 'relocation', 'about', 'report'])
 
     // Unknown profile -> 404
     const missingRes = await request('/knowledge/profiles/missing', {

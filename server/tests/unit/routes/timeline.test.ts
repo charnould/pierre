@@ -566,4 +566,74 @@ describe('GET /timeline VM Bearer capability', () => {
       })
     ).toBeNull()
   })
+
+  it('GET /timeline?id_lot= projects all lot leases, scopes deadlines, and masks manual dateSources only on current couple', async () => {
+    {
+      using db = openDatastore()
+      db.run('DROP TABLE baux')
+      db.run(`CREATE TABLE baux (
+        id_bail TEXT PRIMARY KEY,
+        id_client TEXT,
+        id_lot_principal TEXT,
+        debut_bail_le TEXT,
+        conge_recu_le TEXT,
+        fin_juridique_bail_le TEXT,
+        liberation_physique_le TEXT,
+        pre_etat_des_lieux_sortie_prevu_le TEXT,
+        pre_etat_des_lieux_sortie_realise_le TEXT,
+        etat_des_lieux_sortie_prevu_le TEXT
+      )`)
+      db.run("UPDATE patrimoine SET id_bail_occupant = NULL WHERE id_lot = 'LOT-100'")
+      // Historical lease with an old scheduled date + realized VC
+      db.run(`INSERT INTO baux VALUES (
+        'BAIL-HIST', 'CLI-0', 'LOT-100', '2018-01-01', '2020-01-01', '2020-03-01', '2020-03-01',
+        '2020-02-01', '2020-02-02', '2020-02-28'
+      )`)
+      // Current outgoing lease (termine) with realized VC & scheduled EDLS
+      db.run(`INSERT INTO baux VALUES (
+        'BAIL-OUT', 'CLI-1', 'LOT-100', '2021-01-01', '2026-04-01', '2026-05-01', '2026-05-01',
+        '2026-04-10', '2026-04-11', '2026-04-29'
+      )`)
+      db.run(
+        `INSERT INTO settings (key, value) VALUES ('relocation', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        [
+          new TextEncoder().encode(
+            JSON.stringify({
+              dateSources: { pre_etat_des_lieux_sortie_realise_le: 'pierre' }
+            })
+          )
+        ]
+      )
+    }
+
+    const res = await app.request('/timeline?id_lot=LOT-100', {
+      headers: { Cookie: repaymentCookie }
+    })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as TimelineResponse
+
+    // Both leases appear in evenements[]
+    expect(body.evenements.some((e) => e.ref === 'BAIL-HIST' && e.type === 'bail.debut')).toBe(true)
+    expect(body.evenements.some((e) => e.ref === 'BAIL-OUT' && e.type === 'bail.debut')).toBe(true)
+    // Historical lease keeps its ERP pre_etat_des_lieux_sortie_realise_le event
+    expect(
+      body.evenements.some(
+        (e) => e.ref === 'BAIL-HIST' && e.type === 'bail.pre_etat_des_lieux_sortie'
+      )
+    ).toBe(true)
+    // Current outgoing lease masks its ERP pre_etat_des_lieux_sortie_realise_le event
+    expect(
+      body.evenements.some(
+        (e) => e.ref === 'BAIL-OUT' && e.type === 'bail.pre_etat_des_lieux_sortie'
+      )
+    ).toBe(false)
+    // Deadlines exclude historical terminated lease, keep current outgoing couple
+    expect(body.en_cours.echeances.some((d) => d.ref === 'BAIL-HIST')).toBe(false)
+    expect(
+      body.en_cours.echeances.some(
+        (d) => d.ref === 'BAIL-OUT' && d.type === 'etat_des_lieux_sortie_prevu_le'
+      )
+    ).toBe(true)
+  })
 })
