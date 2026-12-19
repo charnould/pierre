@@ -8,6 +8,628 @@ sortImports = true
 sortTailwindcss = true
 ignorePatterns = ["**/*.js", "**/dist/**", "docs/.astro/**", "docs/public/**", "**/plans/**"]
 
+[lint]
+typeAware = true
+plugins = ["@shadcn/lint"]
+ignorePatterns = [
+  "**/*.js",
+  "**/dist/**",
+  "docs/.astro/**",
+  "docs/.nimbus/**",
+  "docs/public/**",
+  "**/plans/**"
+]
+
+[lint.categories]
+correctness = "error"
+
+[lint.rules]
+"jsx-a11y/*" = "off"
+"react-hooks/rules-of-hooks" = "error"
+"react-hooks/exhaustive-deps" = "error"
+
+[lint.settings.shadcn]
+ui = "@/shared/components/ui"
+note = "See desktop/DESIGN.md for design rules and approved exceptions."
+
+[[lint.overrides]]
+files = ["desktop/**"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = "error"
+"shadcn/no-inline-styles" = "error"
+"shadcn/no-raw-colors" = ["error", { deny = ["*-white", "*-black"] }]
+"shadcn/no-restyle" = ["error", { allow = ["layout"] }]
+"shadcn/no-unknown-classes" = "error"
+"shadcn/require-static-classes" = "error"
+
+[[lint.overrides]]
+files = ["**/shared/components/ui/**"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = "off"
+"shadcn/no-restyle" = "off"
+"shadcn/require-static-classes" = "off"
+
+[[lint.overrides]]
+files = ["**/src/mascot/**"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = "off"
+"shadcn/no-raw-colors" = "off"
+
+# Measured runtime geometry. The property list is the whole exemption.
+[[lint.overrides]]
+files = ["**/src/features/chat/ChatPanel.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["padding-bottom"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/chat/ChatWindow.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["left", "top", "width", "height"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/bulk/components/BulkReports.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["top"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/settings/components/IdentityField.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["width", "height", "transform"] }]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/table/BoardTableSkeleton.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["width"] }]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/table/VirtualizedTableBody.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["height"] }]
+
+[[lint.overrides]]
+files = [
+  "**/src/shared/components/table/board-dual-table.tsx",
+  "**/src/shared/components/table/board-table-data-row.tsx"
+]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["top", "left", "width"] }]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/table/TableCellValue.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["--cell-bg", "--cell-fg"] }]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [{ pattern = "^Badge$", allow = ["layout", "tabular-nums"] }] }
+]
+
+[[lint.overrides]]
+files = [
+  "**/src/shared/components/table/ColumnHeaderPopover.tsx",
+  "**/src/shared/components/table/ColumnVisibilityPopover.tsx"
+]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^PopoverContent$", allow = ["layout", "gap-0", "rounded-lg", "p-0", "shadow-md"] },
+    { pattern = "^Command$", allow = [
+      "layout",
+      "rounded-none!",
+      "bg-transparent",
+      "p-0",
+      "shadow-none"
+    ] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/board/board-surface.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^Button$", allow = [
+      "layout",
+      "text-background",
+      "text-background/70",
+      "hover:bg-background/15",
+      "hover:text-background"
+    ] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/ui/code-block.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["counter-reset"] }]
+
+# Widths come from a finite typed map but are composed dynamically.
+[[lint.overrides]]
+files = ["**/src/shared/components/inspector/inspector-timeline-skeleton.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^Skeleton$", allow = ["layout", "rounded-full"] }
+  ] }
+]
+"shadcn/require-static-classes" = "off"
+
+[[lint.overrides]]
+files = ["**/src/features/activity/ActivityPanel.tsx", "**/src/features/home/TasksPanel.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [{ pattern = "^Tabs$", allow = ["layout", "gap-0"] }] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/home/HomeView.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^Card$", allow = ["layout", "gap-1", "px-4", "py-3", "aspect-[1.618]"] },
+    { pattern = "^CardHeader$", allow = ["layout", "px-0"] },
+    { pattern = "^CardContent$", allow = ["layout", "px-0"] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/automations/components/AutomationRunsMenu.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^Button$", allow = [
+      "layout",
+      "text-muted-foreground",
+      "hover:text-foreground",
+      "p-0",
+      "font-normal"
+    ] },
+    { pattern = "^DropdownMenuItem$", allow = ["layout", "gap-0.5"] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/automations/components/AutomationsList.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^Button$", allow = [
+      "layout",
+      "opacity-0",
+      "group-hover:opacity-100",
+      "focus-visible:opacity-100"
+    ] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/inspector/collaborator-chip.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^Badge$", allow = [
+      "layout",
+      "gap-1",
+      "px-0",
+      "py-0",
+      "ps-px",
+      "pe-1",
+      "leading-none",
+      "pe-1.5"
+    ] }
+  ] }
+]
+
+[[lint.overrides]]
+files = [
+  "**/src/features/repayment/components/RepaymentComposeBlock.tsx",
+  "**/src/shared/components/timeline/timeline-action-row.tsx"
+]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^Button$", allow = [
+      "layout",
+      "gap-2",
+      "rounded-md",
+      "border-border/60",
+      "px-3",
+      "has-data-[icon=inline-end]:pr-3",
+      "has-data-[icon=inline-start]:pl-3",
+      "[&_svg]:text-muted-foreground"
+    ] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/chat/components/ChatMessages.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^Button$", allow = ["layout", "p-0", "text-inherit"] },
+    { pattern = "^MessageContent$", allow = ["layout", "generated-stream-caret"] },
+    { pattern = "^ItemGroup$", allow = ["layout", "max-w-[80%]"] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/activity/components/ActivityBoostControl.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^Button$", allow = [
+      "layout",
+      "aria-pressed:bg-muted",
+      "text-xl",
+      "leading-none"
+    ] },
+    { pattern = "^PopoverContent$", allow = ["layout", "gap-2", "p-2"] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/settings/components/LoginPanel.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = ["error", { allow = ["[font-size:12px]"] }]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^FieldDescription$", allow = ["layout", "[font-size:12px]", "leading-4"] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/IntakeFormFields.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = ["error", { allow = ["[font-size:12px]"] }]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^FieldDescription$", allow = ["layout", "[font-size:12px]", "leading-4"] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/bulk/components/BulkEditor.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^FieldLabel$", allow = ["layout", "font-normal"] }
+  ] }
+]
+
+[[lint.overrides]]
+files = [
+  "**/src/features/activity/components/ActivityNotificationsTrigger.tsx",
+  "**/src/features/activity/components/ActivityTasksTrigger.tsx",
+  "**/src/shared/components/inspector/copy-id-button.tsx",
+  "**/src/shared/components/layout/TitleBar.tsx"
+]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [{ pattern = "^Button$", allow = ["layout", "no-drag"] }] }
+]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/CollaboratorPopoverPicker.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^Button$", allow = ["layout", "py-1", "font-normal"] },
+    { pattern = "^PopoverContent$", allow = ["layout", "gap-0", "rounded-md", "p-0", "shadow-sm"] },
+    { pattern = "^Command$", allow = [
+      "layout",
+      "rounded-none!",
+      "bg-transparent",
+      "p-0",
+      "shadow-none"
+    ] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/administration/components/KnowledgeRow.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^Button$", allow = [
+      "layout",
+      "text-muted-foreground",
+      "hover:text-foreground",
+      "border-0",
+      "bg-transparent",
+      "p-0",
+      "text-xs",
+      "font-normal"
+    ] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/automations/components/AutomationAccessAvatars.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^AvatarGroup$", allow = ["layout", "-space-x-1"] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/find-in-page/FindInPageBar.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^InputGroup$", allow = ["layout", "border-0", "bg-transparent", "shadow-none"] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/chat/ChatPanel.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^MessageScrollerContent$", allow = [
+      "layout",
+      "gap-6",
+      "gap-8",
+      "px-6",
+      "pt-8",
+      "pb-6",
+      "py-6"
+    ] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/table/VirtualizedTableBody.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [{ pattern = "^TableCell$", allow = ["layout", "p-0"] }] }
+]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/AttachmentItems.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^ItemGroup$", allow = ["layout", "gap-2"] },
+    { pattern = "^ItemContent$", allow = ["layout", "group-data-[size=xs]/item:gap-1.5"] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/chat/components/ChatComposer.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^InputGroup$", allow = [
+      "layout",
+      "rounded-xl",
+      "shadow-sm",
+      "has-disabled:bg-transparent",
+      "has-disabled:opacity-100",
+      "has-[[data-slot=input-group-control]:focus-visible]:border-foreground/30",
+      "has-[[data-slot=input-group-control]:focus-visible]:ring-0",
+      "border-ring",
+      "ring-1",
+      "ring-2",
+      "ring-ring/20",
+      "ring-ring/30"
+    ] },
+    { pattern = "^InputGroupAddon$", allow = [
+      "layout",
+      "px-2",
+      "px-1.5",
+      "py-1",
+      "pb-1.5",
+      "h-10"
+    ] },
+    { pattern = "^InputGroupTextarea$", allow = ["layout", "px-3", "pt-2.5", "pb-1", "leading-5"] },
+    { pattern = "^InputGroupButton$", allow = [
+      "layout",
+      "text-muted-foreground",
+      "disabled:opacity-100"
+    ] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/chat/components/ProfileSelector.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^InputGroupButton$", allow = ["layout", "font-normal", "text-muted-foreground"] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/ChoiceTile.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^Item$", allow = ["layout", "bg-muted", "pointer-events-none", "opacity-50"] }
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/repayment/case-file/form-controls.tsx"]
+[lint.overrides.rules]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [{ pattern = "^PopoverContent$", allow = ["layout", "p-0"] }] }
+]
+
+# Measured local geometry. Each file may use only the classes named here.
+[[lint.overrides]]
+files = ["**/src/features/activity/components/ActivityNotificationRow.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = [
+  "error",
+  { allow = ["font-[350]", "grid-cols-[minmax(0,1fr)_auto]"] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/activity/components/ActivityNotificationsTrigger.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = ["error", { allow = ["origin-[50%_10%]"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/administration/components/UsersPanel.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = [
+  "error",
+  { allow = [
+    "grid-cols-[minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(8rem,1fr)_4rem]",
+    "grid-cols-[2rem_minmax(14rem,1.4fr)_minmax(10rem,1fr)_8rem_4rem]"
+  ] }
+]
+
+[[lint.overrides]]
+files = [
+  "**/src/features/automations/components/AutomationsList.tsx",
+  "**/src/features/intakes/components/IntakesList.tsx"
+]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = ["error", { allow = ["max-h-[2lh]"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/chat/ChatPanel.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = [
+  "error",
+  { allow = ["font-[450]", "[font-optical-sizing:auto]", "text-[0.625rem]"] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/chat/ChatWindow.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = [
+  "error",
+  { allow = [
+    "z-[60]",
+    "h-[min(36rem,calc(100dvh-var(--titlebar-height)-1rem))]",
+    "top-[calc(var(--titlebar-height)+0.5rem)]"
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/chat/components/ChatMessages.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = ["error", { allow = ["max-w-[80%]"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/home/HomeDoor.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = ["error", { allow = ["aspect-[1.618]", "font-[350]"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/home/HomeView.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = ["error", { allow = ["aspect-[1.618]"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/bulk/components/BulkMessagePreview.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = ["error", { allow = ["h-[60vh]"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/bulk/components/BulkOperationsList.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = [
+  "error",
+  { allow = ["grid-cols-[minmax(0,1fr)_minmax(12rem,auto)_8rem_7.5rem]", "max-h-[2lh]"] }
+]
+
+[[lint.overrides]]
+files = ["**/src/features/updates/components/UpdateArticleBody.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = [
+  "error",
+  { allow = [
+    "[--typeset-flow:1em]",
+    "[--typeset-font-body:var(--font-sans)]",
+    "[--typeset-font-heading:var(--font-sans)]",
+    "[--typeset-leading:1.5]",
+    "[--typeset-size:1em]"
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/DirectoryList.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = [
+  "error",
+  { allow = ["grid-cols-[24rem_minmax(0,1fr)_max-content_7.5rem]"] }
+]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/UserAvatar.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = ["error", { allow = ["[container-type:size]"] }]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/inspector/open-actions-card.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = ["error", { allow = ["grid-cols-[max-content_minmax(0,1fr)]"] }]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/reui/timeline.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = [
+  "error",
+  { allow = [
+    "group-data-[orientation=horizontal]/timeline:w-[calc(100%-1rem-0.25rem)]",
+    "group-data-[orientation=vertical]/timeline:h-[calc(100%-1rem-0.25rem)]"
+  ] }
+]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/timeline/timeline-communication-envelope.tsx"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = [
+  "error",
+  { allow = ["grid-cols-[max-content_minmax(0,1fr)]", "size-[1em]"] }
+]
+
+# Test stubs return values from async mocks, and expect.any() / JSON.parse() return `any`.
+[[lint.overrides]]
+files = ["**/*.test.ts", "**/*.test.tsx", "**/tests/**", "**/test/**"]
+[lint.overrides.rules]
+"@typescript-eslint/require-await" = "off"
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-call" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
+
+# `.astro` component imports resolve as `any` outside `astro check`.
+[[lint.overrides]]
+files = ["docs/src/components.ts"]
+[lint.overrides.rules]
+"@typescript-eslint/no-unsafe-assignment" = "off"
+
 [test]
 root = "config"
 

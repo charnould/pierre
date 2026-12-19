@@ -7,14 +7,14 @@
   "dependencies": {
     "@hono/bun": "^1.0.2",
     "@huggingface/tokenizers": "^0.2.0",
-    "better-auth": "^1.7.30",
+    "better-auth": "^1.7.31",
     "docxtemplater": "catalog:",
     "hono": "^5.0.3",
     "libphonenumber-js": "catalog:",
     "mammoth": "^1.13.1",
     "onnxruntime-node": "^1.31.1",
     "pizzip": "catalog:",
-    "reamkit": "^1.37.1",
+    "reamkit": "^1.38.0",
     "turndown": "catalog:",
     "xlsx": "catalog:",
     "zod": "catalog:"

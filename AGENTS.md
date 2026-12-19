@@ -85,18 +85,18 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## Formatting and lint
 
-Run these from the **repo root**. `bun fmt` and oxlint rewrite files when asked to fix: check first, then fix only the files you touched. Do not format or lint-fix the whole repository.
+Run these from the **repo root**. `bun fmt` and `bun lint --fix` rewrite files when asked to fix: check first, then fix only the files you touched. Do not format or lint-fix the whole repository.
 
 ```bash
 bun fmt --check
 bun fmt <files>
-bun oxlint
-bun oxlint --fix <files>
+bun lint --max-warnings 0
+bun lint --fix <files>
 bun check
 bun knip
 ```
 
-Style (single quotes, no semicolons, `printWidth` 100, `sortImports`, `sortTailwindcss`, `sortPackageJson`) lives in `bunfig.toml`. Lint rules and ignore patterns live in `.oxlintrc.jsonc` at the repo root: Oxlint anchors those patterns on the config file's directory, so the file cannot live under `config/`. Bun 1.4.5 ships `bun fmt` only: `bun lint` is still canary, so this repo keeps oxlint. Do not add a `fmt` or `lint` script — a `fmt` script hides `bun fmt`, and a `lint` script would hide `bun lint` once a stable release includes it.
+Formatting (`[fmt]`: single quotes, no semicolons, `printWidth` 100, `sortImports`, `sortTailwindcss`, `sortPackageJson`) and type-aware linting (`[lint]`, including `@shadcn/lint` rules and overrides) both live natively in `bunfig.toml`. Do not add a `fmt`, `lint`, or `check` script to `package.json` — scripts with those names hide Bun's built-in commands.
 
 ```bash
 bun test
