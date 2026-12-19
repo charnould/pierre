@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { Context } from 'hono'
 
 import type { ActivityModule } from '../../shared/activities'
+import { constantTimeEqual, randomToken, sha512, sha512Hex } from '../../shared/crypto'
 import { promptById } from '../../shared/prompts'
 import type { TimelineAnchor } from '../../shared/timeline'
 import { cleanupConversationWorkspace } from './ai-attachments'
@@ -231,13 +232,11 @@ export function vmOwnerEmail(convId: string): string | null | undefined {
 }
 
 function hashVmToken(token: string): string {
-  return new Bun.CryptoHasher('sha256').update(token).digest('hex')
+  return sha512Hex(token)
 }
 
 function generateVmToken(): string {
-  const bytes = new Uint8Array(24)
-  crypto.getRandomValues(bytes)
-  return bytes.toBase64({ alphabet: 'base64url', omitPadding: true })
+  return randomToken(32)
 }
 
 function hasTimelineGrantScope(
@@ -583,17 +582,12 @@ export function scheduleUiResponseExpiry(
 }
 
 export function hashResponseSecret(secret: string): Uint8Array {
-  return new Bun.CryptoHasher('sha256').update(secret).digest()
+  return sha512(secret)
 }
 
 /** Compares fixed-size hashes so invalid secret lengths do not leak timing information. */
 export function matchesResponseSecret(expectedHash: Uint8Array, candidate: string): boolean {
-  const candidateHash = hashResponseSecret(candidate)
-  let mismatch = expectedHash.length ^ candidateHash.length
-  for (let index = 0; index < candidateHash.length; index++) {
-    mismatch |= (expectedHash[index] ?? 0) ^ candidateHash[index]!
-  }
-  return mismatch === 0
+  return constantTimeEqual(expectedHash, hashResponseSecret(candidate))
 }
 
 /** Atomically validates and spends a single-use UI response capability. */

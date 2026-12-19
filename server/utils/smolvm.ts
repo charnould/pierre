@@ -14,8 +14,15 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Subprocess } from 'bun'
 import { $ } from 'bun'
 
+import { sha512Hex } from '../../shared/crypto'
 import { assertCanonicalConversationId } from './ai-attachments'
-import { datastorePaths, resolvePathWithin, SMOLMACHINE_PATH, SMOLVM_BIN } from './paths'
+import {
+  datastorePaths,
+  minimalChildEnv,
+  resolvePathWithin,
+  SMOLMACHINE_PATH,
+  SMOLVM_BIN
+} from './paths'
 import { PiRpcClient } from './pi-rpc'
 import { type LlmType, type Providers, readAi, readProviders } from './providers'
 
@@ -384,7 +391,7 @@ export function piLaunch(providers: Providers = readProviders()): {
 }
 
 /**
- * Computes a 16-char SHA-256 fingerprint of the active LLM provider configuration.
+ * Computes a 16-char SHA-512 fingerprint of the active LLM provider configuration.
  * Never exposes the raw API key. Returns `null` when no provider/model is configured.
  */
 export function providerFingerprint(providers: Providers = readProviders()): string | null {
@@ -392,10 +399,9 @@ export function providerFingerprint(providers: Providers = readProviders()): str
   const model = providers.llmModel.trim()
   if (!provider || !model) return null
   const effort = readAi(providers).effort
-  return new Bun.CryptoHasher('sha256')
-    .update(`${provider}|${providers.llmBaseUrl}|${model}|${effort}|${providers.llmApiKey}`)
-    .digest('hex')
-    .slice(0, 16)
+  return sha512Hex(
+    `${provider}|${providers.llmBaseUrl}|${model}|${effort}|${providers.llmApiKey}`
+  ).slice(0, 16)
 }
 
 export function buildPiCommand(
@@ -455,7 +461,8 @@ export function spawnPiProcess(
     {
       stdin: 'pipe',
       stdout: 'pipe',
-      stderr: 'inherit'
+      stderr: 'inherit',
+      env: minimalChildEnv()
     }
   )
 

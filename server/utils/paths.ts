@@ -88,3 +88,22 @@ export const SMOLVM_BIN = PIERRE_HOME
       `smolvm-${microvmVersions.smolvm.version}-${process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x86_64'}`,
       'smolvm'
     )
+
+const CHILD_ENV_KEYS = [
+  'PATH',
+  'HOME',
+  'XDG_CACHE_HOME',
+  'XDG_DATA_HOME',
+  'TMPDIR',
+  'LANG',
+  'TZ'
+] as const
+
+export function minimalChildEnv(): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const key of CHILD_ENV_KEYS) {
+    const value = Bun.env[key]
+    if (value !== undefined && value !== '') env[key] = value
+  }
+  return env
+}

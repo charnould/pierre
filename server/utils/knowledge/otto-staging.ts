@@ -1,10 +1,11 @@
-import { mkdir, readdir, rm, stat } from 'node:fs/promises'
+import { chmod, mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
+import { randomToken } from '../../../shared/crypto'
 import { datastorePaths } from '../paths'
 
 const SESSION_TTL_MS = 15 * 60 * 1000
-const SESSION_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/iu
+const SESSION_ID_RE = /^[A-Za-z0-9_-]{16,64}$/u
 
 type OttoPlanFile = {
   sha256: string
@@ -48,6 +49,16 @@ const stagedFilePath = (id: string, filename: string): string =>
   join(sessionDir(id), 'files', filename)
 const committedMarkerPath = (id: string): string => join(ottoStagingRoot(), `${id}.committed.json`)
 
+async function ensurePrivateDir(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  await chmod(dir, 0o700)
+}
+
+async function writePrivateFile(path: string, data: string | Uint8Array): Promise<void> {
+  await Bun.write(path, data)
+  await chmod(path, 0o600)
+}
+
 export const pruneExpiredOttoSessions = async (now = Date.now()): Promise<void> => {
   const root = ottoStagingRoot()
   const entries = await readdir(root, { withFileTypes: true }).catch(
@@ -70,10 +81,12 @@ export const createOttoSession = async (
   plan: Omit<OttoSessionPlan, 'id' | 'createdAt'>
 ): Promise<OttoSessionPlan> => {
   await pruneExpiredOttoSessions()
-  const id = Bun.randomUUIDv7()
+  const id = randomToken(32)
   const record: OttoSessionPlan = { id, createdAt: Date.now(), ...plan }
-  await mkdir(join(sessionDir(id), 'files'), { recursive: true })
-  await Bun.write(planFilePath(id), JSON.stringify(record))
+  await ensurePrivateDir(ottoStagingRoot())
+  await ensurePrivateDir(sessionDir(id))
+  await ensurePrivateDir(join(sessionDir(id), 'files'))
+  await writePrivateFile(planFilePath(id), JSON.stringify(record))
   return record
 }
 
@@ -93,7 +106,7 @@ export const writeOttoStagedFile = async (
   filename: string,
   bytes: Uint8Array
 ): Promise<void> => {
-  await Bun.write(stagedFilePath(id, filename), bytes)
+  await writePrivateFile(stagedFilePath(id, filename), bytes)
 }
 
 export const getOttoStagedFilePath = async (
@@ -128,7 +141,7 @@ export const markOttoSessionCommitted = async (
   id: string,
   result: OttoCommitResult
 ): Promise<void> => {
-  await mkdir(ottoStagingRoot(), { recursive: true })
-  await Bun.write(committedMarkerPath(id), JSON.stringify(result))
+  await ensurePrivateDir(ottoStagingRoot())
+  await writePrivateFile(committedMarkerPath(id), JSON.stringify(result))
   await rm(sessionDir(id), { recursive: true, force: true })
 }

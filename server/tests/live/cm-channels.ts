@@ -200,14 +200,11 @@ const fallbackEvent = JSON.stringify({
   received: new Date().toISOString()
 })
 for (let replay = 0; replay < 2; replay += 1) {
-  const response = await fetch(
-    `${origin}/webhooks/rcs?webhook_secret=${encodeURIComponent(webhookSecret)}`,
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: fallbackEvent
-    }
-  )
+  const response = await fetch(`${origin}/webhooks/rcs`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'Webhook-Secret': webhookSecret },
+    body: fallbackEvent
+  })
   assert(response.ok, `Déclenchement du repli refusé (${response.status})`)
 }
 

@@ -17,6 +17,7 @@ import reportPrompt from './automations/report-prompt.md' with { type: 'text' }
 import { openDatastore, readDatastore } from './datastore-db'
 import { formatMarkdown } from './format-markdown'
 import { ModuleMessageError, parseModuleMessages, sortModuleMessages } from './module-messages'
+import { minimalChildEnv } from './paths'
 import aboutPrompt from './prompts/about.md' with { type: 'text' }
 import mentionPrompt from './prompts/mention.md' with { type: 'text' }
 import relocationPrompt from './prompts/relocation.md' with { type: 'text' }
@@ -708,7 +709,7 @@ async function writePhoneIcons(svg: string): Promise<void> {
   for (const [id, size] of PHONE_ICONS) {
     const proc = Bun.spawn(
       [bin, '-background', 'none', 'svg:-', '-resize', `${size}x${size}`, 'png:-'],
-      { stdin: new Blob([svg]), stdout: 'pipe', stderr: 'pipe' }
+      { stdin: new Blob([svg]), stdout: 'pipe', stderr: 'pipe', env: minimalChildEnv() }
     )
     const bytes = new Uint8Array(await new Response(proc.stdout).arrayBuffer())
     const code = await proc.exited

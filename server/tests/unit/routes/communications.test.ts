@@ -189,7 +189,7 @@ describe('webhooks de communication', () => {
           })
         })
       ).status
-    ).toBe(200)
+    ).toBe(401)
 
     const status = await app.request('/webhooks/rcs', {
       method: 'POST',

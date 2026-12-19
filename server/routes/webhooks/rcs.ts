@@ -263,7 +263,7 @@ const handle_inbound = (payload: Record<string, unknown>): void => {
 }
 
 export const receiveRcsWebhook = async (c: Context) => {
-  const secret = c.req.header('Webhook-Secret') ?? c.req.query('webhook_secret')
+  const secret = c.req.header('Webhook-Secret')
   if (!cm_webhook_authorized(secret)) {
     return c.json({ error: { code: 'unauthorized', message: 'Webhook key invalide' } }, 401)
   }

@@ -1,4 +1,5 @@
 import { type Activity, activityTimestamp, isMessageType } from '../../../shared/activities'
+import { constantTimeStringEqual } from '../../../shared/crypto'
 import {
   type ActiviteDbRow,
   get_activity,
@@ -92,5 +93,5 @@ export const find_recent_thread = (
 /** Header CM.com `Webhook-Secret` — obligatoire (secret vide ou mismatch → rejet). */
 export const cm_webhook_authorized = (header: string | undefined): boolean => {
   const expected = readProviders().rcsSecret
-  return Boolean(expected && header === expected)
+  return Boolean(expected && header && constantTimeStringEqual(header, expected))
 }
