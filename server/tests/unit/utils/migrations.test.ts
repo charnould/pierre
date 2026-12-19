@@ -71,7 +71,6 @@ describe('datastore migrations', () => {
       .map((row) => row.name)
 
     expect(tables).toEqual([
-      'account',
       'activites',
       'automations',
       'bulk_jobs',
@@ -83,13 +82,13 @@ describe('datastore migrations', () => {
       'lease_balances',
       'llm_runs',
       'model_qualifications',
+      'otto_tokens',
       'schema_migrations',
-      'session',
+      'sessions',
       'settings',
       'telemetry_events',
       'user_profiles',
-      'users',
-      'verification'
+      'users'
     ])
 
     const explicitIndexes = db
@@ -114,6 +113,8 @@ describe('datastore migrations', () => {
       'idx_knowledge_records_source_sheet',
       'idx_lease_balances_debt',
       'idx_llm_runs_started_at',
+      'idx_sessions_expires',
+      'idx_sessions_user',
       'idx_users_login'
     ])
     for (const row of explicitIndexes) {
@@ -146,22 +147,17 @@ describe('datastore migrations', () => {
         .map(({ name }) => name)
     ).toEqual([
       'id',
-      'name',
       'email',
-      'emailVerified',
-      'image',
-      'createdAt',
-      'updatedAt',
+      'password_hash',
       'role',
-      'banned',
-      'banReason',
-      'banExpires',
       'module_ids',
       'chatbot_ids',
       'profile_id',
       'preferences',
       'avatar',
-      'avatar_version'
+      'avatar_version',
+      'created_at',
+      'updated_at'
     ])
     expect(
       db
@@ -236,8 +232,8 @@ describe('datastore migrations', () => {
     const seeded = open()
     seeded.run(
       `INSERT INTO users
-         (id, name, email, emailVerified, createdAt, updatedAt, role)
-       VALUES ('user-1', 'Kept', 'kept@example.com', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'admin')`
+         (id, email, password_hash, role, created_at, updated_at)
+       VALUES ('user-1', 'kept@example.com', 'hash', 'admin', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`
     )
     seeded.run('CREATE TABLE reclamations (id_reclamation TEXT, id_bail TEXT)')
     seeded.run('CREATE INDEX idx_reclamations_dynamic ON reclamations (id_reclamation)')
@@ -320,8 +316,8 @@ describe('datastore migrations', () => {
     const seeded = open()
     seeded.run(
       `INSERT INTO users
-         (id, name, email, emailVerified, createdAt, updatedAt, role)
-       VALUES ('u-1', 'Kept', 'kept@example.com', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'admin')`
+         (id, email, password_hash, role, created_at, updated_at)
+       VALUES ('u-1', 'kept@example.com', 'hash', 'admin', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`
     )
     seeded.run('PRAGMA foreign_keys = OFF')
     seeded.run('DROP TABLE activites')

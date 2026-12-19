@@ -1,4 +1,4 @@
--- Auth & users (Better Auth tables remain non-STRICT for DATE columns)
+-- Auth, users & OTTO ingestion tokens (STRICT)
 
 CREATE TABLE user_profiles (
   id TEXT PRIMARY KEY NOT NULL,
@@ -9,64 +9,44 @@ CREATE TABLE user_profiles (
 
 CREATE TABLE users (
   id TEXT PRIMARY KEY NOT NULL,
-  name TEXT NOT NULL,
   email TEXT NOT NULL COLLATE NOCASE UNIQUE,
-  emailVerified INTEGER NOT NULL,
-  image TEXT,
-  createdAt DATE NOT NULL,
-  updatedAt DATE NOT NULL,
-  role TEXT,
-  banned INTEGER,
-  banReason TEXT,
-  banExpires DATE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
   module_ids TEXT NOT NULL DEFAULT '[]',
   chatbot_ids TEXT NOT NULL DEFAULT '[]',
   profile_id TEXT REFERENCES user_profiles(id),
   preferences TEXT NOT NULL DEFAULT '{}',
   avatar BLOB,
-  avatar_version INTEGER NOT NULL DEFAULT 0
-);
+  avatar_version INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
 
 CREATE UNIQUE INDEX idx_users_login
   ON users (lower(substr(email, 1, instr(email, '@') - 1)))
   WHERE instr(email, '@') > 1;
 
-CREATE TABLE session (
-  id TEXT PRIMARY KEY NOT NULL,
-  expiresAt DATE NOT NULL,
-  token TEXT UNIQUE NOT NULL,
-  createdAt DATE NOT NULL,
-  updatedAt DATE NOT NULL,
-  ipAddress TEXT,
-  userAgent TEXT,
-  userId TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-  impersonatedBy TEXT
-);
+CREATE TABLE sessions (
+  token_hash BLOB PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  ip_address TEXT,
+  user_agent TEXT
+) STRICT;
 
-CREATE TABLE account (
-  id TEXT PRIMARY KEY NOT NULL,
-  accountId TEXT NOT NULL,
-  providerId TEXT NOT NULL,
-  userId TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-  accessToken TEXT,
-  refreshToken TEXT,
-  idToken TEXT,
-  accessTokenExpiresAt DATE,
-  refreshTokenExpiresAt DATE,
-  scope TEXT,
-  password TEXT,
-  createdAt DATE NOT NULL,
-  updatedAt DATE NOT NULL
-);
+CREATE INDEX idx_sessions_user ON sessions (user_id);
+CREATE INDEX idx_sessions_expires ON sessions (expires_at);
 
-CREATE TABLE verification (
+CREATE TABLE otto_tokens (
   id TEXT PRIMARY KEY NOT NULL,
-  identifier TEXT NOT NULL,
-  value TEXT NOT NULL,
-  expiresAt DATE NOT NULL,
-  createdAt DATE NOT NULL,
-  updatedAt DATE NOT NULL
-);
+  name TEXT NOT NULL,
+  prefix TEXT NOT NULL,
+  token_hash BLOB NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT
+) STRICT;
 
 -- Conversations, LLM runs & telemetry
 

@@ -1,7 +1,9 @@
 import { Database } from 'bun:sqlite'
 import { expect, it } from 'bun:test'
 
-import { getAuth } from '../../../utils/auth'
+import { Hono } from 'hono'
+
+import { postSignInEmail } from '../../../utils/auth'
 import {
   createUser,
   createUserProfile,
@@ -30,20 +32,21 @@ const storedAccessColumns = (email: string) => {
 
 use_identity_test_env('_test_handle_user')
 
+const authApp = new Hono()
+authApp.post('/auth/sign-in/email', postSignInEmail)
+
 let requestIp = 1
 const canSignIn = async (email: string, password: string): Promise<boolean> => {
   requestIp += 1
   return (
-    await getAuth().handler(
-      new Request('http://localhost/auth/sign-in/email', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-forwarded-for': `198.51.100.${requestIp}`
-        },
-        body: JSON.stringify({ email, password })
-      })
-    )
+    await authApp.request('/auth/sign-in/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-for': `198.51.100.${requestIp}`
+      },
+      body: JSON.stringify({ email, password })
+    })
   ).ok
 }
 

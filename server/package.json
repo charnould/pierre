@@ -7,7 +7,6 @@
   "dependencies": {
     "@hono/bun": "^1.0.2",
     "@huggingface/tokenizers": "^0.2.0",
-    "better-auth": "^1.7.31",
     "docxtemplater": "catalog:",
     "hono": "^5.0.3",
     "libphonenumber-js": "catalog:",

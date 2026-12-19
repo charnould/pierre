@@ -3,12 +3,12 @@ import { Database } from 'bun:sqlite'
 import { isValidUserLogin, loginFromEmail } from '../../shared/activities'
 import { type User, User as UserSchema } from './_schema'
 import { hashPassword } from './auth'
-import { openDatastore, readDatastore } from './datastore-db'
+import { createVersionedCache, openDatastore } from './datastore-db'
 
-type UserRow = {
+export type UserRow = {
   id: string
   email: string
-  role: string | null
+  role: string
   profile_id: string | null
   user_module_ids: string
   user_chatbot_ids: string
@@ -104,7 +104,7 @@ const deserializeProfile = (row: ProfileRow): UserProfile =>
     chatbotIds: UserSchema.shape.chatbotIds.parse(JSON.parse(row.chatbot_ids) as unknown)
   })
 
-const deserializeUser = (row: UserRow): StoredUser => {
+export const deserializeUser = (row: UserRow): StoredUser => {
   const profileId = row.profile_id
   let moduleIdsJson = row.user_module_ids
   let chatbotIdsJson = row.user_chatbot_ids
@@ -120,7 +120,7 @@ const deserializeUser = (row: UserRow): StoredUser => {
     profileId,
     ...normalizeUser({
       email: row.email,
-      isAdministrator: (row.role ?? '').split(',').includes('admin'),
+      isAdministrator: row.role === 'admin',
       moduleIds: UserSchema.shape.moduleIds.parse(JSON.parse(moduleIdsJson) as unknown),
       chatbotIds: UserSchema.shape.chatbotIds.parse(JSON.parse(chatbotIdsJson) as unknown)
     })
@@ -180,71 +180,38 @@ function insertUser(db: Database, user: User & { profileId: string | null }, pas
   )
   db.run(
     `INSERT INTO users
-       (id, name, email, emailVerified, createdAt, updatedAt, role, banned, module_ids, chatbot_ids, profile_id)
-     VALUES (?, ?, ?, 0, ?, ?, ?, 0, ?, ?, ?)`,
+       (id, email, password_hash, role, module_ids, chatbot_ids, profile_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       user.email,
-      user.email,
-      now,
-      now,
+      passwordHash,
       user.isAdministrator ? 'admin' : 'user',
       columns.moduleIds,
       columns.chatbotIds,
-      columns.profileId
+      columns.profileId,
+      now,
+      now
     ]
-  )
-  db.run(
-    `INSERT INTO account
-       (id, accountId, providerId, userId, password, createdAt, updatedAt)
-     VALUES (?, ?, 'credential', ?, ?, ?, ?)`,
-    [Bun.randomUUIDv7(), id, id, passwordHash, now, now]
   )
 }
 
 function setPassword(db: Database, userId: string, passwordHash: string): void {
   const now = new Date().toISOString()
-  const account = db
-    .query<{ id: string }, [string]>(
-      `SELECT id FROM account WHERE userId = ? AND providerId = 'credential'`
-    )
-    .get(userId)
-  if (account) {
-    db.run('UPDATE account SET password = ?, updatedAt = ? WHERE id = ?', [
-      passwordHash,
-      now,
-      account.id
-    ])
-  } else {
-    db.run(
-      `INSERT INTO account
-         (id, accountId, providerId, userId, password, createdAt, updatedAt)
-       VALUES (?, ?, 'credential', ?, ?, ?, ?)`,
-      [Bun.randomUUIDv7(), userId, userId, passwordHash, now, now]
-    )
-  }
-  db.run('DELETE FROM session WHERE userId = ?', [userId])
+  db.run('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', [
+    passwordHash,
+    now,
+    userId
+  ])
+  db.run('DELETE FROM sessions WHERE user_id = ?', [userId])
 }
 
-type StoredUserCache = {
-  version: string
-  byEmail: Map<string, StoredUser | undefined>
-}
-
-let storedUserCache: StoredUserCache | null = null
+const storedUserCache = createVersionedCache<string, StoredUser | undefined>()
 
 export const getStoredUser = (email: string): Promise<StoredUser | undefined> =>
   Promise.try(() => {
     const normalized = email.trim().toLowerCase()
-    const { db, version } = readDatastore()
-    if (!storedUserCache || storedUserCache.version !== version) {
-      storedUserCache = { version, byEmail: new Map() }
-    }
-    if (storedUserCache.byEmail.has(normalized)) return storedUserCache.byEmail.get(normalized)
-    const stored = getStoredUserFromDatabase(db, email)
-    if (storedUserCache.byEmail.size >= 512) storedUserCache.byEmail.clear()
-    storedUserCache.byEmail.set(normalized, stored)
-    return stored
+    return storedUserCache.getOrLoad(normalized, (db) => getStoredUserFromDatabase(db, email))
   })
 
 export const getUser = async (email: string): Promise<User | undefined> => {
@@ -328,13 +295,8 @@ type ProfileMutationResult =
   | { ok: false; code: 'profile_not_found' | 'profile_in_use' | 'profile_name_taken' }
 
 const countAdministrators = (db: Database): number =>
-  db
-    .query<{ count: number }, []>(
-      `SELECT COUNT(*) AS count
-       FROM users
-       WHERE ',' || COALESCE(role, '') || ',' LIKE '%,admin,%'`
-    )
-    .get()!.count
+  db.query<{ count: number }, []>(`SELECT COUNT(*) AS count FROM users WHERE role = 'admin'`).get()!
+    .count
 
 export const saveUserAsAdministrator = async (
   actorEmail: string,
@@ -385,7 +347,7 @@ export const saveUserAsAdministrator = async (
     const columns = accessColumns(access)
     db.run(
       `UPDATE users
-       SET role = ?, profile_id = ?, module_ids = ?, chatbot_ids = ?, updatedAt = ?
+       SET role = ?, profile_id = ?, module_ids = ?, chatbot_ids = ?, updated_at = ?
        WHERE id = ?`,
       [
         user.isAdministrator ? 'admin' : 'user',
@@ -537,9 +499,7 @@ export const deleteAllUsers = (): Promise<void> =>
   Promise.try(() => {
     using db = openDatastore()
     const remove = db.transaction(() => {
-      db.run('DELETE FROM session')
-      db.run('DELETE FROM account')
-      db.run('DELETE FROM verification')
+      db.run('DELETE FROM sessions')
       db.run('DELETE FROM users')
       db.run('DELETE FROM user_profiles')
     })

@@ -32,7 +32,7 @@ import { tickets } from './routes/tickets'
 import { timeline } from './routes/timeline'
 import { webhooks } from './routes/webhooks'
 import { workflows } from './routes/workflows'
-import { getAuth } from './utils/auth'
+import { postSignInEmail, postSignOut } from './utils/auth'
 import { authenticate } from './utils/authenticate-user'
 import { SERVER_ROOT } from './utils/paths'
 import { name, readSetupBytes } from './utils/setup-store'
@@ -100,12 +100,14 @@ export const createApp = () => {
 
   const defaultSecureHeaders = secureHeaders({
     crossOriginResourcePolicy: false,
+    strictTransportSecurity: 'max-age=31536000; includeSubDomains',
     contentSecurityPolicy: {
       frameAncestors: ["'self'", 'http://localhost:*', '*']
     }
   })
   const intakeSecureHeaders = secureHeaders({
     crossOriginResourcePolicy: false,
+    strictTransportSecurity: 'max-age=31536000; includeSubDomains',
     contentSecurityPolicy: {
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'"],
@@ -189,8 +191,8 @@ export const createApp = () => {
     })
   )
 
-  app.all('/auth/admin/*', (c) => c.notFound())
-  app.all('/auth/*', (c) => getAuth().handler(c.req.raw))
+  app.post('/auth/sign-in/email', smallJsonLimit, postSignInEmail)
+  app.post('/auth/sign-out', postSignOut)
 
   app.route('/', publicRoutes)
   app.route('/repondre', publicIntake)

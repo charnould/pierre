@@ -13,7 +13,7 @@ import {
 } from '../../../../../../routes/admin/users/profiles'
 import { deleteUser as deleteUserController } from '../../../../../../routes/admin/users/remove'
 import type { User } from '../../../../../../utils/_schema'
-import { getAuth } from '../../../../../../utils/auth'
+import { postSignInEmail } from '../../../../../../utils/auth'
 import { authorizeAdministrator } from '../../../../../../utils/authorize-role'
 import { deleteAllUsers, getUser, getUsers } from '../../../../../../utils/handle-user'
 import { withTestDatastore } from '../../../../../helpers/with-test-datastore'
@@ -73,37 +73,36 @@ const jsonRequest = (method: string, body: unknown) => ({
   body: JSON.stringify(body)
 })
 
+const authApp = new Hono()
+authApp.post('/auth/sign-in/email', postSignInEmail)
+
 const canSignIn = async (email: string, password: string): Promise<boolean> =>
   (
-    await getAuth().handler(
-      new Request('http://localhost/auth/sign-in/email', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-forwarded-for': nextIp()
-        },
-        body: JSON.stringify({ email, password })
-      })
-    )
-  ).ok
-
-beforeEach(async () => {
-  await deleteAllUsers()
-  await createTestUser(ADMIN, 'admin-password')
-  const login = await getAuth().handler(
-    new Request('http://localhost/auth/sign-in/email', {
+    await authApp.request('/auth/sign-in/email', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'x-forwarded-for': nextIp()
       },
-      body: JSON.stringify({ email: ADMIN.email, password: 'admin-password' })
+      body: JSON.stringify({ email, password })
     })
-  )
+  ).ok
+
+beforeEach(async () => {
+  await deleteAllUsers()
+  await createTestUser(ADMIN, 'admin-password')
+  const login = await authApp.request('/auth/sign-in/email', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-forwarded-for': nextIp()
+    },
+    body: JSON.stringify({ email: ADMIN.email, password: 'admin-password' })
+  })
   adminCookie =
     login.headers
       .getSetCookie()
-      .find((cookie) => cookie.includes('pierre.session_token='))
+      .find((cookie) => cookie.includes('pierre.session='))
       ?.split(';', 1)[0] ?? ''
 })
 

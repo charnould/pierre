@@ -11,8 +11,7 @@ export async function createTestUser(user: User, password = DEFAULT_TEST_PASSWOR
   if (existing) {
     using db = new Database(datastorePaths().database)
     const remove = db.transaction(() => {
-      db.run('DELETE FROM session WHERE userId = ?', [existing.id])
-      db.run('DELETE FROM account WHERE userId = ?', [existing.id])
+      db.run('DELETE FROM sessions WHERE user_id = ?', [existing.id])
       db.run('DELETE FROM users WHERE id = ?', [existing.id])
     })
     remove.immediate()

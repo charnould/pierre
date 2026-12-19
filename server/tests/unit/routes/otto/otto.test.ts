@@ -20,6 +20,7 @@ import {
 } from '../../../../utils/knowledge/knowledge-sources'
 import { runKnowledgePipeline } from '../../../../utils/knowledge/run-pipeline'
 import { list_ledger_balances, list_ledger_movements } from '../../../../utils/ledger/query'
+import { createOttoToken } from '../../../../utils/otto-tokens'
 import { datastorePaths } from '../../../../utils/paths'
 import * as qualifyModel from '../../../../utils/qualify-model'
 import { list_tickets, TicketsPaginationQuery } from '../../../../utils/tickets-query'
@@ -68,7 +69,7 @@ const runOttoPush = async (
 ): Promise<OttoPushJson> =>
   JSON.parse(await runOtto(['push', sourcePath, targetUrl, '--json'], token)) as OttoPushJson
 
-const originalOttoToken = Bun.env['OTTO_TOKEN']
+let ottoToken = ''
 
 const buildWorkbookBytes = (sheets: Array<[string, unknown[][]]>) => {
   const book = XLSX.utils.book_new()
@@ -84,12 +85,8 @@ app.route('/knowledge', knowledge)
 
 withTestDatastore('otto_receiver', {
   afterInit: async () => {
-    Bun.env['OTTO_TOKEN'] = 'otto-receiver-secret'
     await seedInstanceSetup()
-  },
-  beforeCleanup: () => {
-    if (originalOttoToken === undefined) delete Bun.env['OTTO_TOKEN']
-    else Bun.env['OTTO_TOKEN'] = originalOttoToken
+    ottoToken = createOttoToken('Test receiver').token
   }
 })
 
@@ -126,7 +123,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
     form.set('files[]', new File(['# Note'], 'Note.md'))
     const knowRes = await app.request('/knowledge/sources', {
       method: 'POST',
-      headers: { Authorization: 'Bearer otto-receiver-secret' },
+      headers: { Authorization: `Bearer ${ottoToken}` },
       body: form
     })
     expect(knowRes.status).toBe(401)
@@ -165,14 +162,14 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       await Bun.write(join(docsDir, 'Guide.md'), '# Guide v1\n')
       await Bun.write(join(docsDir, 'indicateurs.csv'), 'agence;taux\nNord;97\n')
 
-      const first = await runOttoPush(docsDir, targetUrl, 'otto-receiver-secret')
+      const first = await runOttoPush(docsDir, targetUrl, ottoToken)
       expect(first.pushed).toBe(true)
       expect(first.unchanged).toBe(false)
       expect(first.encoding).toBe('zstd')
       expect(first.filesSent).toBe(2)
       expect(requestBuild).not.toHaveBeenCalled()
 
-      const second = await runOttoPush(docsDir, targetUrl, 'otto-receiver-secret')
+      const second = await runOttoPush(docsDir, targetUrl, ottoToken)
       expect(second.pushed).toBe(true)
       expect(second.unchanged).toBe(true)
       expect(second.filesSent).toBe(0)
@@ -184,7 +181,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       setKnowledgeProfileSources('default', [guide.id], new Set(['default']))
       await Bun.write(join(docsDir, 'Guide.md'), '# Guide v2\n')
 
-      const third = await runOttoPush(docsDir, targetUrl, 'otto-receiver-secret')
+      const third = await runOttoPush(docsDir, targetUrl, ottoToken)
       expect(third.pushed).toBe(true)
       expect(third.filesSent).toBe(1)
       expect(third.filesReused).toBe(1)
@@ -232,7 +229,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       ])
       await Bun.write(xlsxPath, bytes)
 
-      const pushed = await runOttoPush(xlsxPath, targetUrl, 'otto-receiver-secret')
+      const pushed = await runOttoPush(xlsxPath, targetUrl, ottoToken)
       expect(pushed.pushed).toBe(true)
       expect(pushed.filesSent).toBe(1)
 
@@ -243,7 +240,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       expect(agences.headerRow).toBe(2)
       expect(brouillon.headerRow).toBeNull()
 
-      const second = await runOttoPush(xlsxPath, targetUrl, 'otto-receiver-secret')
+      const second = await runOttoPush(xlsxPath, targetUrl, ottoToken)
       expect(second.unchanged).toBe(true)
       expect(second.filesSent).toBe(0)
     } finally {
@@ -258,7 +255,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
     )
     try {
       const headers = {
-        Authorization: 'Bearer otto-receiver-secret',
+        Authorization: `Bearer ${ottoToken}`,
         'Content-Type': 'application/json'
       }
       const enc = (text: string) => new TextEncoder().encode(text)
@@ -324,7 +321,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       const badPut = await app.request(`/otto/${plan.id}/core.patrimoine.csv`, {
         method: 'PUT',
         headers: {
-          Authorization: 'Bearer otto-receiver-secret',
+          Authorization: `Bearer ${ottoToken}`,
           'Content-Encoding': 'zstd',
           'X-Content-SHA256': '0'.repeat(64)
         },
@@ -343,7 +340,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
         const putRes = await app.request(`/otto/${plan.id}/${encodeURIComponent(name)}`, {
           method: 'PUT',
           headers: {
-            Authorization: 'Bearer otto-receiver-secret',
+            Authorization: `Bearer ${ottoToken}`,
             ...(useIdentity ? {} : { 'Content-Encoding': 'zstd' }),
             'X-Content-SHA256': sha(raw)
           },
@@ -356,7 +353,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       const commitRes = await app.request(`/otto/${plan.id}/commit`, {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer otto-receiver-secret',
+          Authorization: `Bearer ${ottoToken}`,
           'Idempotency-Key': plan.id
         }
       })
@@ -375,7 +372,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       const retryCommit = await app.request(`/otto/${plan.id}/commit`, {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer otto-receiver-secret',
+          Authorization: `Bearer ${ottoToken}`,
           'Idempotency-Key': plan.id
         }
       })
@@ -431,7 +428,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       await app.request(`/otto/${nextPlan.id}/core.meta.json`, {
         method: 'PUT',
         headers: {
-          Authorization: 'Bearer otto-receiver-secret',
+          Authorization: `Bearer ${ottoToken}`,
           'X-Content-SHA256': sha(meta2Bytes)
         },
         body: meta2Bytes
@@ -439,7 +436,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       const nextCommit = await app.request(`/otto/${nextPlan.id}/commit`, {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer otto-receiver-secret',
+          Authorization: `Bearer ${ottoToken}`,
           'Idempotency-Key': nextPlan.id
         }
       })
@@ -476,7 +473,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       await runOtto(['demo', demoDir, '--date', '2026-12-02'])
       await runOtto(['build', demoDir, builtZip, '--date', '2026-12-02T06:00:00'])
 
-      const first = await runOttoPush(builtZip, targetUrl, 'otto-receiver-secret')
+      const first = await runOttoPush(builtZip, targetUrl, ottoToken)
       expect(first.pushed).toBe(true)
       expect(first.unchanged).toBe(false)
       expect(first.mode).toBe('core')
@@ -484,7 +481,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       expect(first.filesSent).toBe(8)
 
       // 2. Second identical push -> 204 INCHANGÉ (0 bytes sent)
-      const second = await runOttoPush(builtZip, targetUrl, 'otto-receiver-secret')
+      const second = await runOttoPush(builtZip, targetUrl, ottoToken)
       expect(second.pushed).toBe(true)
       expect(second.unchanged).toBe(true)
       expect(second.filesSent).toBe(0)

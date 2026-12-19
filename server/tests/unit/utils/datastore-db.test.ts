@@ -29,16 +29,17 @@ describe('openDatastore', () => {
     expect(db.query<{ synchronous: number }, []>('PRAGMA synchronous').get()?.synchronous).toBe(1)
     db.run(
       `INSERT INTO users
-         (id, name, email, emailVerified, createdAt, updatedAt)
-       VALUES ('user-1', 'Ada', 'ada@example.com', 1, '2026-01-01', '2026-01-01')`
+         (id, email, password_hash, role, created_at, updated_at)
+       VALUES ('user-1', 'ada@example.com', 'hash', 'user', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`
     )
     db.run(
-      `INSERT INTO session
-         (id, expiresAt, token, createdAt, updatedAt, userId)
-       VALUES ('session-1', '2026-02-01', 'token-1', '2026-01-01', '2026-01-01', 'user-1')`
+      `INSERT INTO sessions
+         (token_hash, user_id, created_at, updated_at, expires_at)
+       VALUES (?, 'user-1', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z')`,
+      [new Uint8Array(64).fill(1)]
     )
     db.run(`DELETE FROM users WHERE id = 'user-1'`)
-    expect(db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM session').get()?.n).toBe(0)
+    expect(db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM sessions').get()?.n).toBe(0)
 
     using readonly = openDatastore({ readonly: true })
     expect(() =>

@@ -8,6 +8,7 @@ import { verifyModuleMessage } from '../setup/messages'
 import { getConversation, listConversations, putConversationReview } from './conversations'
 import { sendTestEmail } from './email-test'
 import { getLlmUsage, getRun, listRuns } from './llm-runs'
+import { ottoTokens } from './otto-tokens'
 import { getProviders, putProviders } from './providers'
 import { createUser } from './users/create'
 import { importUsers } from './users/import'
@@ -52,3 +53,4 @@ admin.patch('/users/profiles/:id', patchProfile)
 admin.delete('/users/profiles/:id', deleteProfile)
 admin.patch('/users/:email', patchUser)
 admin.delete('/users/:email', deleteUser)
+admin.route('/otto-tokens', ottoTokens)

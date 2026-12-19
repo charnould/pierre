@@ -152,9 +152,11 @@ const applied_version = (db: Database, migrations: readonly DatastoreMigration[]
 }
 
 const OBSOLETE_TABLES = [
+  'account',
   'activities',
   'carl_qualifications',
   'cases',
+  'session',
   'suivi_dossiers',
   'activity_mentions',
   'activity_user_states',
@@ -162,19 +164,24 @@ const OBSOLETE_TABLES = [
   'setup',
   'telemetry',
   'comptes',
-  'travaux'
+  'travaux',
+  'verification'
 ] as const
 
 const REQUIRED_TABLES = [
   'activites',
   'lease_balances',
   'model_qualifications',
+  'otto_tokens',
+  'sessions',
   'settings',
   'telemetry_events'
 ] as const
 
 const REQUIRED_INDEXES = [
   'idx_users_login',
+  'idx_sessions_user',
+  'idx_sessions_expires',
   'idx_activites_dossier',
   'idx_activites_changements',
   'idx_activites_bail',
@@ -222,6 +229,7 @@ const assert_current_schema_baseline = (db: Database): void => {
   if (
     missingTables.length > 0 ||
     missingIndexes.length > 0 ||
+    !has_column(db, 'users', 'password_hash') ||
     !has_column(db, 'activites', 'id_activite') ||
     !has_column(db, 'activites', 'module') ||
     !has_column(db, 'activites', 'details') ||
