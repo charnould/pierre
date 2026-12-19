@@ -5,7 +5,7 @@ import {
   normalizePreferredName,
   type UserPreferences
 } from '../../shared/user-preferences'
-import { get_user_preferences, patch_user_preferences } from './automations/store'
+import { getUserPreferences, patchUserPreferences } from './automations/store'
 import { openDatastore } from './datastore-db'
 import { name } from './setup-store'
 import { parseStoredUserPreferences, storedUserPreferences } from './user-preferences-stored'
@@ -20,19 +20,19 @@ function display_name_from_prefs(email: string, prefs: UserPreferences): string 
 }
 
 /** Resolved display name (custom or email local-part). */
-export function resolve_display_name(email: string): string {
-  return display_name_from_prefs(email, get_user_preferences(email))
+export function resolveDisplayName(email: string): string {
+  return display_name_from_prefs(email, getUserPreferences(email))
 }
 
 /**
  * Persist custom display name.
  * null / empty / equal to email local-part → clear (use default).
  */
-export function set_display_name(email: string, raw: string | null): string {
+export function setDisplayName(email: string, raw: string | null): string {
   const fallback = default_display_name(email)
   let next = raw === null || raw === '' ? null : normalizeDisplayName(raw)
   if (next && next.toLowerCase() === fallback.toLowerCase()) next = null
-  patch_user_preferences(email, { displayName: next })
+  patchUserPreferences(email, { displayName: next })
   return next ?? fallback
 }
 
@@ -43,7 +43,7 @@ export type MePreferencesPatch = {
 }
 
 /** Apply a partial preferences patch for the current user. */
-export function patch_me_preferences(
+export function patchMePreferences(
   email: string,
   body: {
     avatar?: unknown

@@ -15,9 +15,9 @@ import type {
 } from '../../../shared/bulk-operations'
 import {
   type ActiviteDbRow,
-  parse_details,
-  parse_technique,
-  serialize_technique
+  parseDetails,
+  parseTechnique,
+  serializeTechnique
 } from '../activities/rows'
 import { openDatastore } from '../datastore-db'
 import {
@@ -58,8 +58,8 @@ const report_to_campaign_status = (status: BulkRunReportStatus): CampaignStatus 
 }
 
 const parse_run = (row: ActiviteDbRow, items: BulkReportItem[] = []): BulkReportSummary => {
-  const details = parse_details('campagne', row.details)
-  const technique = parse_technique(row.technique)
+  const details = parseDetails('campagne', row.details)
+  const technique = parseTechnique(row.technique)
   const executionId = row.reference_fournisseur ?? ''
   const counts: BulkReportCounts = { total: 0, inProgress: 0, ok: 0, ko: 0 }
   for (const item of items) {
@@ -170,7 +170,7 @@ const get_bulk_report_with_db = (
   return { report: parse_run(run, items), items }
 }
 
-export const get_bulk_report = (
+export const getBulkReport = (
   bulkOperationId: string,
   executionId: string
 ): BulkReportDetail | null => {
@@ -182,7 +182,7 @@ export const get_bulk_report = (
   }
 }
 
-export const list_bulk_reports = (bulkOperationId: string): BulkReportDetail[] => {
+export const listBulkReports = (bulkOperationId: string): BulkReportDetail[] => {
   const db = openDatastore({ readonly: true })
   try {
     return db
@@ -201,7 +201,7 @@ export const list_bulk_reports = (bulkOperationId: string): BulkReportDetail[] =
   }
 }
 
-export const purge_completed_runs_with_db = (
+export const purgeCompletedRunsWithDb = (
   db: Database,
   bulkOperationId: string,
   reportsToKeep: number
@@ -225,7 +225,7 @@ export const purge_completed_runs_with_db = (
   return purged
 }
 
-export const aggregate_bulk_run_with_db = (
+export const aggregateBulkRunWithDb = (
   db: Database,
   executionId: string,
   terminalizedAt = activityTimestamp()
@@ -264,8 +264,8 @@ export const aggregate_bulk_run_with_db = (
   let latestRow = run
   if (status !== 'in_progress') {
     const campaignStatus = report_to_campaign_status(status)
-    const details = parse_details('campagne', run.details)
-    const technique = parse_technique(run.technique)
+    const details = parseDetails('campagne', run.details)
+    const technique = parseTechnique(run.technique)
     const nextDetails = {
       ...details,
       totaux: {
@@ -274,7 +274,7 @@ export const aggregate_bulk_run_with_db = (
         echecs: counts.ko
       }
     }
-    const nextTechniqueJson = serialize_technique({
+    const nextTechniqueJson = serializeTechnique({
       ...technique,
       date_heure_modification: terminalizedAt
     })
@@ -294,13 +294,13 @@ export const aggregate_bulk_run_with_db = (
           'SELECT reports_to_keep FROM bulk_operations WHERE id = ?'
         )
         .get(run.id_dossier)?.reports_to_keep ?? 10
-    purge_completed_runs_with_db(db, run.id_dossier, reportsToKeep)
+    purgeCompletedRunsWithDb(db, run.id_dossier, reportsToKeep)
   }
 
   return parse_run(latestRow, items_for_execution(db, executionId))
 }
 
-export const finalize_bulk_item_with_db = (
+export const finalizeBulkItemWithDb = (
   db: Database,
   input: {
     jobId: string
@@ -333,5 +333,5 @@ export const finalize_bulk_item_with_db = (
       input.jobId
     ]
   )
-  return aggregate_bulk_run_with_db(db, row.execution_id, completedAt)
+  return aggregateBulkRunWithDb(db, row.execution_id, completedAt)
 }

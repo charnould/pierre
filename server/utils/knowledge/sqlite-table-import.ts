@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite'
 
-import { normalize_knowledge_name } from '../../../shared/knowledge'
-import { is_keep_as_text_column, stringify_identifier } from './ingest-files'
+import { normalizeKnowledgeName } from '../../../shared/knowledge'
+import { isKeepAsTextColumn, stringifyIdentifier } from './ingest-files'
 
 /** One tabular cell map for non-core tables (Excel sheets, annex CSVs, intakes). */
 export type DataRow = Record<string, unknown>
@@ -11,7 +11,7 @@ const quote_identifier = (identifier: string): string => `"${identifier.replaceA
 const build_unique_sql_identifiers = (keys: string[]): string[] => {
   const seen = new Map<string, number>()
   return keys.map((key) => {
-    const base_identifier = normalize_knowledge_name(key) || 'column'
+    const base_identifier = normalizeKnowledgeName(key) || 'column'
     const occurrence = seen.get(base_identifier) ?? 0
     seen.set(base_identifier, occurrence + 1)
     return occurrence === 0 ? base_identifier : `${base_identifier}_${occurrence + 1}`
@@ -22,7 +22,7 @@ const build_unique_sql_identifiers = (keys: string[]): string[] => {
  * Atomically replaces a non-core table (Excel sheet, annex CSV, or intake) with the supplied rows.
  * Core Data HLM tables use streaming `core-import.ts` instead.
  */
-export const import_rows = (
+export const importRows = (
   db: Database,
   table_name: string,
   rows: DataRow[],
@@ -41,7 +41,7 @@ export const import_rows = (
   const keys = [...key_set].filter((key) => !key.startsWith('__empty'))
   if (keys.length === 0) return Promise.resolve()
 
-  const table = normalize_knowledge_name(table_name)
+  const table = normalizeKnowledgeName(table_name)
   if (!table) throw new Error('Invalid table name')
 
   const sanitized_keys = build_unique_sql_identifiers(keys)
@@ -49,7 +49,7 @@ export const import_rows = (
   const rowCount = rows.length
 
   const keepText = sanitized_keys.map(
-    (column) => is_keep_as_text_column(column) || column.endsWith('_le')
+    (column) => isKeepAsTextColumn(column) || column.endsWith('_le')
   )
   const hasNonNull = new Uint8Array(colCount)
   const allNumbers = new Uint8Array(colCount).fill(1)
@@ -62,7 +62,7 @@ export const import_rows = (
     for (let c = 0; c < colCount; c++) {
       const raw = row[keys[c]!]
       const value = keepText[c]
-        ? stringify_identifier(raw)
+        ? stringifyIdentifier(raw)
         : raw == null || raw === ''
           ? null
           : typeof raw === 'number'

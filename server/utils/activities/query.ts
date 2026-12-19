@@ -7,7 +7,7 @@ import {
   type TeamInteractions
 } from '../../../shared/activities'
 import { readDatastore } from '../datastore-db'
-import { type ActiviteDbRow, parse_technique, row_to_activity } from './rows'
+import { type ActiviteDbRow, parseTechnique, rowToActivity } from './rows'
 import type { ListActivitiesOptions } from './schema'
 
 const to_actor_handle = (actor: string): string =>
@@ -23,8 +23,8 @@ const extract_reactions = (interactions: TeamInteractions | undefined): Record<s
 }
 
 const to_list_item = (row: ActiviteDbRow, viewerHandle: string): ActivityListItem => {
-  const activity = row_to_activity(row)
-  const interactions = parse_technique(row.technique).interactions
+  const activity = rowToActivity(row)
+  const interactions = parseTechnique(row.technique).interactions
   const myState = interactions?.[viewerHandle]
   return {
     ...activity,
@@ -79,11 +79,11 @@ const list_inbox = (
 
   const candidates: Candidate[] = []
   for (const row of rows) {
-    const technique = parse_technique(row.technique)
+    const technique = parseTechnique(row.technique)
     const interactions = technique.interactions
     if (!interactions) continue
     const reactions = extract_reactions(interactions)
-    const activity = row_to_activity(row)
+    const activity = rowToActivity(row)
     const my = mentionOf(activity.mentions, viewerHandle)
     const myState = interactions[viewerHandle]
 
@@ -146,7 +146,7 @@ const list_inbox = (
   return sliced.map((entry) => entry.item)
 }
 
-export const list_activities = (
+export const listActivities = (
   actor: string,
   options: ListActivitiesOptions = {}
 ): ActivityListItem[] => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'bun:test'
 
 import { type Mention } from '../../../utils/carl'
 import { type MarioResult } from '../../../utils/mario'
-import { migrate_datastore } from '../../../utils/migrations'
+import { migrateDatastore } from '../../../utils/migrations'
 import {
   parseQualificationOutput,
   QualificationError,
@@ -38,7 +38,7 @@ const marioSample = {
 const seedReclamations = async (
   rows: Array<{ id_reclamation: string; message_initial: string | null }>
 ) => {
-  await migrate_datastore(paths.database)
+  await migrateDatastore(paths.database)
   const db = new Database(paths.database)
   db.run('DROP TABLE IF EXISTS reclamations')
   db.run('CREATE TABLE reclamations (id_reclamation TEXT PRIMARY KEY, message_initial TEXT)')
@@ -53,7 +53,7 @@ const seedReclamations = async (
 const seedBonsTravaux = async (
   rows: Array<{ id_bon_travaux: string; prestations: string | null }>
 ) => {
-  await migrate_datastore(paths.database)
+  await migrateDatastore(paths.database)
   const db = new Database(paths.database)
   db.run('DROP TABLE IF EXISTS bons_travaux')
   db.run('CREATE TABLE bons_travaux (id_bon_travaux TEXT PRIMARY KEY, prestations TEXT)')
@@ -108,7 +108,7 @@ describe('qualify-model (versioned delta JSON cache)', () => {
   })
 
   it('classifies bons_travaux with MARIO and skips cleanly when optional prestations column is absent', async () => {
-    await migrate_datastore(paths.database)
+    await migrateDatastore(paths.database)
     const db = new Database(paths.database)
     db.run('CREATE TABLE bons_travaux (id_bon_travaux TEXT PRIMARY KEY, bon_emis_le TEXT)')
     db.run("INSERT INTO bons_travaux VALUES ('BT-1', '2026-12-01')")
@@ -147,7 +147,7 @@ describe('qualify-model (versioned delta JSON cache)', () => {
   })
 
   it('rejects a reclamations table missing message_initial', async () => {
-    await migrate_datastore(paths.database)
+    await migrateDatastore(paths.database)
     const db = new Database(paths.database)
     db.run('CREATE TABLE reclamations (id_reclamation TEXT PRIMARY KEY)')
     db.close()

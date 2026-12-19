@@ -3,205 +3,98 @@ import { Hono } from 'hono'
 import { type AuthContext, authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { authorizeModule } from '../utils/authorize-role'
 import {
-  abort_automation_run,
-  run_automation_now,
-  stop_automation_run
+  abortAutomationRun,
+  runAutomationNow,
+  stopAutomationRun as cancelAutomationRun
 } from '../utils/automations/run'
 import { CreateAutomationBodySchema, PatchAutomationBodySchema } from '../utils/automations/schemas'
 import {
   AutomationsError,
-  create_automation,
-  delete_automation,
-  list_automations,
-  set_automation_pin,
-  update_automation
+  createAutomation as insertAutomation,
+  deleteAutomation as removeAutomation,
+  listAutomations as queryAutomations,
+  setAutomationPin,
+  updateAutomation
 } from '../utils/automations/store'
-import { readJsonBody } from '../utils/http-body'
+import { jsonDomainError, parseJsonBody } from '../utils/http-body'
 
-export const listAutomations = (c: AuthContext) => {
+async function runAutomationRoute(
+  c: AuthContext,
+  context: string,
+  failureMessage: string,
+  fn: () => Response | Promise<Response>
+): Promise<Response> {
   try {
-    return c.json({ data: list_automations(c.get('user')) })
+    return await fn()
   } catch (error) {
-    if (error instanceof AutomationsError) {
-      return c.json({ error: { code: error.code, message: error.message } }, 400)
-    }
-    console.error('[automations.list]', error)
-    return c.json({ error: { code: 'internal_error', message: 'Failed to list automations' } }, 500)
+    if (error instanceof AutomationsError) return jsonDomainError(c, error)
+    console.error(`[automations.${context}]`, error)
+    return c.json({ error: { code: 'internal_error', message: failureMessage } }, 500)
   }
 }
 
+export const listAutomations = (c: AuthContext) =>
+  runAutomationRoute(c, 'list', 'Failed to list automations', () =>
+    c.json({ data: queryAutomations(c.get('user')) })
+  )
+
 export const createAutomation = async (c: AuthContext) => {
-  const user = c.get('user')
-  const raw = await readJsonBody(c, 'Invalid JSON body')
-  if (!raw.ok) return raw.response
-  const body = raw.data
-  const parsed = CreateAutomationBodySchema.safeParse(body)
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: {
-          code: 'invalid_body',
-          message: parsed.error.issues.map((i) => i.message).join('; ')
-        }
-      },
-      400
-    )
-  }
-  try {
-    return c.json({ data: await create_automation(user.email, parsed.data) }, 201)
-  } catch (error) {
-    if (error instanceof AutomationsError) {
-      const status = error.code === 'forbidden' ? 403 : 400
-      return c.json({ error: { code: error.code, message: error.message } }, status)
-    }
-    console.error('[automations.create]', error)
-    return c.json(
-      { error: { code: 'internal_error', message: 'Failed to create automation' } },
-      500
-    )
-  }
+  const parsed = await parseJsonBody(c, CreateAutomationBodySchema, 'Invalid JSON body')
+  if (!parsed.ok) return parsed.response
+  return runAutomationRoute(c, 'create', 'Failed to create automation', async () =>
+    c.json({ data: await insertAutomation(c.get('user').email, parsed.data) }, 201)
+  )
 }
 
 export const patchAutomation = async (c: AuthContext) => {
   const id = c.req.param('id')
-  if (!id) {
-    return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
-  }
-  const raw = await readJsonBody(c, 'Invalid JSON body')
-  if (!raw.ok) return raw.response
-  const body = raw.data
-  const parsed = PatchAutomationBodySchema.safeParse(body)
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: {
-          code: 'invalid_body',
-          message: parsed.error.issues.map((i) => i.message).join('; ')
-        }
-      },
-      400
-    )
-  }
-  try {
-    return c.json({
-      data: await update_automation(id, c.get('user'), parsed.data)
-    })
-  } catch (error) {
-    if (error instanceof AutomationsError) {
-      const status = error.code === 'not_found' ? 404 : error.code === 'forbidden' ? 403 : 400
-      return c.json({ error: { code: error.code, message: error.message } }, status)
-    }
-    console.error('[automations.patch]', error)
-    return c.json(
-      { error: { code: 'internal_error', message: 'Failed to update automation' } },
-      500
-    )
-  }
+  if (!id) return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
+  const parsed = await parseJsonBody(c, PatchAutomationBodySchema, 'Invalid JSON body')
+  if (!parsed.ok) return parsed.response
+  return runAutomationRoute(c, 'patch', 'Failed to update automation', async () =>
+    c.json({ data: await updateAutomation(id, c.get('user'), parsed.data) })
+  )
 }
 
 export const deleteAutomation = (c: AuthContext) => {
   const id = c.req.param('id')
-  if (!id) {
-    return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
-  }
-  try {
-    delete_automation(id, c.get('user'))
-    abort_automation_run(id)
+  if (!id) return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
+  return runAutomationRoute(c, 'delete', 'Failed to delete automation', () => {
+    removeAutomation(id, c.get('user'))
+    abortAutomationRun(id)
     return c.json({ data: { deleted: true } })
-  } catch (error) {
-    if (error instanceof AutomationsError) {
-      const status = error.code === 'not_found' ? 404 : error.code === 'forbidden' ? 403 : 400
-      return c.json({ error: { code: error.code, message: error.message } }, status)
-    }
-    console.error('[automations.delete]', error)
-    return c.json(
-      { error: { code: 'internal_error', message: 'Failed to delete automation' } },
-      500
-    )
-  }
+  })
 }
 
-export const runAutomation = async (c: AuthContext) => {
+export const runAutomation = (c: AuthContext) => {
   const id = c.req.param('id')
-  if (!id) {
-    return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
-  }
-  try {
-    const data = await run_automation_now(id, c.get('user'))
-    return c.json({ data })
-  } catch (error) {
-    if (error instanceof AutomationsError) {
-      const status =
-        error.code === 'not_found'
-          ? 404
-          : error.code === 'forbidden'
-            ? 403
-            : error.code === 'conflict'
-              ? 409
-              : error.code === 'unavailable'
-                ? 503
-                : 400
-      return c.json({ error: { code: error.code, message: error.message } }, status)
-    }
-    console.error('[automations.run]', error)
-    return c.json({ error: { code: 'internal_error', message: 'Failed to run automation' } }, 500)
-  }
+  if (!id) return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
+  return runAutomationRoute(c, 'run', 'Failed to run automation', async () =>
+    c.json({ data: await runAutomationNow(id, c.get('user')) })
+  )
 }
 
 export const stopAutomationRun = (c: AuthContext) => {
   const id = c.req.param('id')
-  if (!id) {
-    return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
-  }
-  try {
-    return c.json({ data: stop_automation_run(id, c.get('user')) })
-  } catch (error) {
-    if (error instanceof AutomationsError) {
-      const status = error.code === 'not_found' ? 404 : error.code === 'forbidden' ? 403 : 400
-      return c.json({ error: { code: error.code, message: error.message } }, status)
-    }
-    console.error('[automations.stopRun]', error)
-    return c.json({ error: { code: 'internal_error', message: 'Failed to stop automation' } }, 500)
-  }
+  if (!id) return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
+  return runAutomationRoute(c, 'stopRun', 'Failed to stop automation', () =>
+    c.json({ data: cancelAutomationRun(id, c.get('user')) })
+  )
 }
 
-export const pinAutomation = (c: AuthContext) => {
+const toggleAutomationPin = (c: AuthContext, pinned: boolean) => {
   const id = c.req.param('id')
-  if (!id) {
-    return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
-  }
-  try {
-    return c.json({
-      data: set_automation_pin(id, c.get('user'), true)
-    })
-  } catch (error) {
-    if (error instanceof AutomationsError) {
-      const status = error.code === 'not_found' ? 404 : error.code === 'forbidden' ? 403 : 400
-      return c.json({ error: { code: error.code, message: error.message } }, status)
-    }
-    console.error('[automations.pin]', error)
-    return c.json({ error: { code: 'internal_error', message: 'Failed to pin automation' } }, 500)
-  }
+  if (!id) return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
+  return runAutomationRoute(
+    c,
+    pinned ? 'pin' : 'unpin',
+    pinned ? 'Failed to pin automation' : 'Failed to unpin automation',
+    () => c.json({ data: setAutomationPin(id, c.get('user'), pinned) })
+  )
 }
 
-export const unpinAutomation = (c: AuthContext) => {
-  const id = c.req.param('id')
-  if (!id) {
-    return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
-  }
-  try {
-    return c.json({
-      data: set_automation_pin(id, c.get('user'), false)
-    })
-  } catch (error) {
-    if (error instanceof AutomationsError) {
-      const status = error.code === 'not_found' ? 404 : error.code === 'forbidden' ? 403 : 400
-      return c.json({ error: { code: error.code, message: error.message } }, status)
-    }
-    console.error('[automations.unpin]', error)
-    return c.json({ error: { code: 'internal_error', message: 'Failed to unpin automation' } }, 500)
-  }
-}
+export const pinAutomation = (c: AuthContext) => toggleAutomationPin(c, true)
+export const unpinAutomation = (c: AuthContext) => toggleAutomationPin(c, false)
 
 export const automations = new Hono<AuthEnv>()
 

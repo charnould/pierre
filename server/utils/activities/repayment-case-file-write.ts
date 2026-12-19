@@ -7,18 +7,18 @@ import {
   type HistoricalStageChange
 } from '../../../shared/activities'
 import { type RepaymentCaseFile, splitRepaymentCaseFile } from '../../../shared/repayment-case-file'
-import { send_telemetry } from '../send-telemetry'
+import { sendTelemetry } from '../send-telemetry'
 import {
   type ActiviteDbRow,
   type ActivityFacets,
-  append_status_history,
-  build_interactions,
-  current_case_field_value,
-  insert_activite_row,
-  parse_details,
-  parse_technique,
-  row_to_activity,
-  serialize_technique
+  appendStatusHistory,
+  buildInteractions,
+  currentCaseFieldValue,
+  insertActiviteRow,
+  parseDetails,
+  parseTechnique,
+  rowToActivity,
+  serializeTechnique
 } from './rows'
 import { ActivitiesError } from './schema'
 
@@ -71,8 +71,8 @@ const record_historical_stages = (
   const sorted = [...stages].sort((a, b) => a.date.localeCompare(b.date))
   for (const stage of sorted) {
     const dateHeure = `${stage.date}T00:00:00Z`
-    const avant = current_case_field_value(db, 'impayes', targetRef, 'etape', dateHeure)
-    insert_activite_row(db, {
+    const avant = currentCaseFieldValue(db, 'impayes', targetRef, 'etape', dateHeure)
+    insertActiviteRow(db, {
       module: 'impayes',
       type: 'changement',
       id_dossier: targetRef,
@@ -86,7 +86,7 @@ const record_historical_stages = (
   }
 }
 
-export const create_repayment_case_file = (
+export const createRepaymentCaseFile = (
   db: Database,
   values: {
     createdAt: string
@@ -102,11 +102,11 @@ export const create_repayment_case_file = (
   require_case_file_identity(values.caseFile, values.targetRef)
   const facets = case_file_facets(db, values.facets, values.caseFile)
   const { details, contenu, formulaire } = splitRepaymentCaseFile(values.caseFile)
-  const interactions = build_interactions(db, contenu ?? '', values.recipients)
+  const interactions = buildInteractions(db, contenu ?? '', values.recipients)
 
   let created: ActiviteDbRow
   try {
-    created = insert_activite_row(db, {
+    created = insertActiviteRow(db, {
       module: 'impayes',
       type: 'dossier_impayes',
       id_dossier: values.targetRef,
@@ -135,10 +135,10 @@ export const create_repayment_case_file = (
   }
 
   record_historical_stages(db, values.targetRef, values.author, facets, values.historicalStages)
-  return row_to_activity(created)
+  return rowToActivity(created)
 }
 
-export const save_repayment_case_file = (
+export const saveRepaymentCaseFile = (
   db: Database,
   input: {
     row: ActiviteDbRow
@@ -152,7 +152,7 @@ export const save_repayment_case_file = (
   }
   require_case_file_identity(input.caseFile, input.row.id_dossier)
 
-  const existingTechnique = parse_technique(input.row.technique)
+  const existingTechnique = parseTechnique(input.row.technique)
   const existingId = existingTechnique.formulaire?.identification
   const incomingId = input.caseFile.donnees_communes.identification
   if (
@@ -164,7 +164,7 @@ export const save_repayment_case_file = (
     throw new ActivitiesError('Les identifiants du dossier ne peuvent pas être modifiés')
   }
 
-  const currentDetails = parse_details('dossier_impayes', input.row.details)
+  const currentDetails = parseDetails('dossier_impayes', input.row.details)
   const { details, contenu, formulaire } = splitRepaymentCaseFile(input.caseFile)
   const now = activityTimestamp()
   const nextDetails = {
@@ -173,7 +173,7 @@ export const save_repayment_case_file = (
       ? { historique_statuts: currentDetails.historique_statuts }
       : {})
   }
-  const nextTechniqueJson = serialize_technique({
+  const nextTechniqueJson = serializeTechnique({
     ...existingTechnique,
     formulaire,
     date_heure_modification: now,
@@ -203,10 +203,10 @@ export const save_repayment_case_file = (
     facets,
     input.historicalStages
   )
-  return row_to_activity(updated)
+  return rowToActivity(updated)
 }
 
-export const transition_repayment_case_file = (
+export const transitionRepaymentCaseFile = (
   db: Database,
   input: {
     row: ActiviteDbRow
@@ -223,10 +223,10 @@ export const transition_repayment_case_file = (
   }
 
   const now = activityTimestamp()
-  const currentDetails = parse_details('dossier_impayes', input.row.details)
+  const currentDetails = parseDetails('dossier_impayes', input.row.details)
   const nextDetails = {
     ...currentDetails,
-    historique_statuts: append_status_history(
+    historique_statuts: appendStatusHistory(
       currentDetails.historique_statuts,
       currentStatus,
       input.row.date_heure,
@@ -234,8 +234,8 @@ export const transition_repayment_case_file = (
       now
     )
   }
-  const existingTechnique = parse_technique(input.row.technique)
-  const nextTechniqueJson = serialize_technique({
+  const existingTechnique = parseTechnique(input.row.technique)
+  const nextTechniqueJson = serializeTechnique({
     ...existingTechnique,
     date_heure_modification: now,
     modifie_par: input.actorHandle
@@ -258,6 +258,6 @@ export const transition_repayment_case_file = (
     )
   if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
 
-  send_telemetry(`dossier_impayes.${input.status}`, db)
-  return row_to_activity(updated)
+  sendTelemetry(`dossier_impayes.${input.status}`, db)
+  return rowToActivity(updated)
 }

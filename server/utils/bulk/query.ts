@@ -7,8 +7,8 @@ import {
   type BulkOperationDefinition,
   type BulkOperationQueryDefinition
 } from '../../../shared/bulk-operations'
-import { rich_rcs_graph_issues } from '../../../shared/bulk-rich-rcs'
-import { case_states_cte } from '../activities/rows'
+import { richRcsGraphIssues } from '../../../shared/bulk-rich-rcs'
+import { caseStatesCte } from '../activities/rows'
 import {
   BAUX_TABLE,
   COMMUNES_TABLE,
@@ -18,7 +18,7 @@ import {
   type LedgerColumnMeta,
   PATRIMOINE_TABLE
 } from '../ledger/schema'
-import { build_ledger_view_sql } from '../ledger/view'
+import { buildLedgerViewSql } from '../ledger/view'
 import { moduleActions, repaymentReady } from '../setup-store'
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/
@@ -184,7 +184,7 @@ const DeliverySchema = z.discriminatedUnion('kind', [
     })
     .strict()
     .superRefine((delivery, ctx) => {
-      for (const message of rich_rcs_graph_issues(delivery.nodes)) {
+      for (const message of richRcsGraphIssues(delivery.nodes)) {
         ctx.addIssue({ code: 'custom', path: ['nodes'], message })
       }
     })
@@ -330,7 +330,7 @@ export type CompiledQuery = {
 
 const parse_bound = (raw: string | undefined): number | null => parsed_bound(raw)
 
-export const compile_query = (
+export const compileQuery = (
   definition: BulkOperationQueryDefinition,
   existing_columns: Set<string>,
   has_contacts = false,
@@ -356,7 +356,7 @@ export const compile_query = (
 
   const toMeta = (columns: Set<string>): LedgerColumnMeta[] =>
     [...columns].map((name) => ({ name, type: 'TEXT' }))
-  const ledgerSql = build_ledger_view_sql(
+  const ledgerSql = buildLedgerViewSql(
     toMeta(baux_columns),
     toMeta(patrimoine_columns),
     has_contacts,
@@ -391,7 +391,7 @@ export const compile_query = (
   let casesJoin = ''
   if (usesTags) {
     if (has_cases) {
-      casesCte = `WITH ${case_states_cte('impayes')}\n`
+      casesCte = `WITH ${caseStatesCte('impayes')}\n`
       casesJoin = `\nLEFT JOIN case_states c ON c.id_dossier = ledger.id_bail`
       for (const tag of parsed.requiredTags) {
         where.push(
@@ -415,7 +415,7 @@ FROM (${ledgerSql}) ledger${casesJoin}${where.length ? `\nWHERE ${where.join('\n
   return { sql, params }
 }
 
-export const execute_query = (db: Database, compiled: CompiledQuery): Record<string, unknown>[] => {
+export const executeQuery = (db: Database, compiled: CompiledQuery): Record<string, unknown>[] => {
   const rows = db
     .query<Record<string, unknown>, Array<string | number>>(compiled.sql)
     .all(...compiled.params)
@@ -433,7 +433,7 @@ export const execute_query = (db: Database, compiled: CompiledQuery): Record<str
   return rows
 }
 
-export const compile_for_db = (
+export const compileForDb = (
   db: Database,
   definition: BulkOperationQueryDefinition | BulkOperationDefinition
 ): CompiledQuery => {
@@ -443,7 +443,7 @@ export const compile_for_db = (
   if (!table_exists(db, ECRITURES_TABLE)) {
     throw new BulkQueryError(`Table absente du datastore : ${ECRITURES_TABLE}`)
   }
-  return compile_query(
+  return compileQuery(
     definition,
     table_columns(db, ECRITURES_TABLE),
     table_exists(db, CONTACTS_TABLE),

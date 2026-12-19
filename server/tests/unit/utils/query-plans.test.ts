@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { openDatastore } from '../../../utils/datastore-db'
-import { ensure_datastore_indexes } from '../../../utils/datastore-indexes'
+import { ensureDatastoreIndexes } from '../../../utils/datastore-indexes'
 import type { LedgerColumnMeta } from '../../../utils/ledger/schema'
-import { build_ledger_view_sql } from '../../../utils/ledger/view'
-import { migrate_datastore } from '../../../utils/migrations'
+import { buildLedgerViewSql } from '../../../utils/ledger/view'
+import { migrateDatastore } from '../../../utils/migrations'
 
 let tempDir: string
 let db: Database
@@ -22,7 +22,7 @@ const explain = (sql: string, params: Array<string | number> = []): string[] =>
 beforeAll(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'pierre-query-plans-'))
   const dbPath = join(tempDir, 'datastore.sqlite')
-  await migrate_datastore(dbPath)
+  await migrateDatastore(dbPath)
   db = openDatastore({ path: dbPath })
 
   // Create canonical Core Data HLM v1.0 tables (inline PRIMARY KEY + secondary indexes)
@@ -74,7 +74,7 @@ beforeAll(async () => {
     id_lot TEXT,
     id_reclamation TEXT
   )`)
-  ensure_datastore_indexes(db)
+  ensureDatastoreIndexes(db)
 
   db.run('BEGIN')
   const insertCommune = db.prepare(
@@ -319,7 +319,7 @@ describe('EXPLAIN QUERY PLAN guarantees (Core Data HLM v1.0 & activites)', () =>
       .query<LedgerColumnMeta, []>('PRAGMA table_info("patrimoine")')
       .all()
       .map(({ name, type }) => ({ name, type }))
-    const viewSql = build_ledger_view_sql(bauxCols, patCols, true, true, 50)
+    const viewSql = buildLedgerViewSql(bauxCols, patCols, true, true, 50)
     const plan = explain(
       `SELECT v.*
        FROM (${viewSql}) v

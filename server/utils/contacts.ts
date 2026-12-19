@@ -32,7 +32,7 @@ const EmailRowSchema = z.object({
 
 const EmailSyntaxSchema = z.email()
 
-export const phone_raw_from_cell = (value: unknown): string | null => {
+export const phoneRawFromCell = (value: unknown): string | null => {
   if (value === null || value === undefined) return null
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return null
@@ -45,18 +45,18 @@ export const phone_raw_from_cell = (value: unknown): string | null => {
   return s === '' ? null : s
 }
 
-export const clean_phone_digits = (raw: string): string => {
+export const cleanPhoneDigits = (raw: string): string => {
   let s = raw.trim()
   if (s.startsWith('00')) s = `+${s.slice(2)}`
   return s.replace(/[\s.\-()/]/g, '')
 }
 
 /** Normalize + classify a phone for registry insert and outbound validation. */
-export const normalize_telephone = (raw: unknown): { value: string; status: TelephoneStatus } => {
-  const as_str = phone_raw_from_cell(raw)
+export const normalizeTelephone = (raw: unknown): { value: string; status: TelephoneStatus } => {
+  const as_str = phoneRawFromCell(raw)
   if (as_str === null) return { value: '', status: 'invalid' }
 
-  const cleaned = clean_phone_digits(as_str)
+  const cleaned = cleanPhoneDigits(as_str)
   if (cleaned === '' || cleaned === '+') return { value: cleaned, status: 'invalid' }
   if (!/^\+?\d+$/.test(cleaned)) return { value: cleaned, status: 'invalid' }
 
@@ -74,8 +74,8 @@ export const normalize_telephone = (raw: unknown): { value: string; status: Tele
 const FRENCH_PHONE_REGIONS = ['FR', 'RE', 'GP', 'MQ', 'GF', 'YT'] as const
 const FRENCH_PHONE_REGION_SET = new Set<string>(FRENCH_PHONE_REGIONS)
 
-export const normalize_french_national_phone = (raw: string): string | null => {
-  const cleaned = clean_phone_digits(raw)
+export const normalizeFrenchNationalPhone = (raw: string): string | null => {
+  const cleaned = cleanPhoneDigits(raw)
   if (cleaned === '' || cleaned === '+' || !/^\+?\d+$/.test(cleaned)) return null
   const candidates = cleaned.startsWith('+') ? (['FR'] as const) : FRENCH_PHONE_REGIONS
   for (const region of candidates) {
@@ -89,7 +89,7 @@ export const normalize_french_national_phone = (raw: string): string | null => {
 }
 
 /** Normalize + classify an email (lowercase trim; syntax via Zod). */
-export const normalize_email = (raw: unknown): { value: string; status: EmailStatus } => {
+export const normalizeEmail = (raw: unknown): { value: string; status: EmailStatus } => {
   const value = (typeof raw === 'string' ? raw : '').trim().toLowerCase()
   if (value === '') return { value: '', status: 'invalid' }
   return {
@@ -98,13 +98,13 @@ export const normalize_email = (raw: unknown): { value: string; status: EmailSta
   }
 }
 
-export const parse_contact_row = (row: { value: string; status: string }): ContactRow => {
+export const parseContactRow = (row: { value: string; status: string }): ContactRow => {
   if (row.value.includes('@')) return EmailRowSchema.parse(row)
   return TelephoneRowSchema.parse(row)
 }
 
 /** `sms_compatible` skips RCS. Absent or `rcs_compatible` still tries RCS. */
-export const mobile_channel = (e164: string, db?: Database): 'rcs' | 'sms' => {
+export const mobileChannel = (e164: string, db?: Database): 'rcs' | 'sms' => {
   if (!e164) return 'rcs'
   const conn = db ?? readDatastore().db
   const row = conn
@@ -114,7 +114,7 @@ export const mobile_channel = (e164: string, db?: Database): 'rcs' | 'sms' => {
 }
 
 /** Remember that RCS failed for this phone. Re-ingest must not overwrite it. */
-export const mark_sms_compatible = (db: Database, value: string, now: Date = new Date()): void => {
+export const markSmsCompatible = (db: Database, value: string, now: Date = new Date()): void => {
   if (!value || value.includes('@')) return
   const checked_at = activityTimestamp(now)
   db.run(
@@ -124,14 +124,14 @@ export const mark_sms_compatible = (db: Database, value: string, now: Date = new
   )
 }
 
-export const insert_contact_if_absent = (
+export const insertContactIfAbsent = (
   db: Database,
   value: string,
   status: ContactStatus,
   checked_at: string = activityTimestamp()
 ): void => {
   if (value === '') return
-  const row = parse_contact_row({ value, status })
+  const row = parseContactRow({ value, status })
   db.run(
     `INSERT INTO contacts (address, status, checked_at) VALUES (?, ?, ?) ON CONFLICT(address) DO NOTHING`,
     [row.value, row.status, checked_at]
@@ -142,7 +142,7 @@ export const insert_contact_if_absent = (
  * INSERT-only bulk contact registration for Core Data HLM (`baux` / `candidatures`).
  * Existing addresses keep their observed status (`sms_compatible`, email bounces).
  */
-export const insert_core_contacts = (
+export const insertCoreContacts = (
   db: Database,
   emails: Iterable<string>,
   phones: Iterable<string>
@@ -153,11 +153,11 @@ export const insert_core_contacts = (
   )
   try {
     for (const rawEmail of emails) {
-      const { value, status } = normalize_email(rawEmail)
+      const { value, status } = normalizeEmail(rawEmail)
       if (value) insert.run(value, status, checked_at)
     }
     for (const rawPhone of phones) {
-      const { value, status } = normalize_telephone(rawPhone)
+      const { value, status } = normalizeTelephone(rawPhone)
       if (value) insert.run(value, status, checked_at)
     }
   } finally {
@@ -172,7 +172,7 @@ const months_ago = (months: number, from: Date): Date => {
 }
 
 /** Reset stale `sms_compatible` phones to `rcs_compatible` (same assumption as ingest). */
-export const refresh_stale_sms_contacts = (db?: Database, now: Date = new Date()): number => {
+export const refreshStaleSmsContacts = (db?: Database, now: Date = new Date()): number => {
   const run = (database: Database) => {
     const checked_at = activityTimestamp(now)
     const cutoff = activityTimestamp(months_ago(RCS_RECHECK_MONTHS, now))

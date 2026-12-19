@@ -9,7 +9,7 @@ import {
 } from '../../../shared/activities'
 import { RcsChoiceSchema } from '../../../shared/rcs-message'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { create_inbound, create_outbound } from '../../utils/communications/storage'
+import { createInbound, createOutbound } from '../../utils/communications/storage'
 import {
   assertModuleAccess,
   parseValidatedBody,
@@ -88,7 +88,7 @@ export const postExternal = async (c: AuthContext) => {
 
   try {
     if (data.direction === 'entrante') {
-      const activity = create_inbound({
+      const activity = createInbound({
         module: data.module,
         targetRef: data.targetRef,
         id_bail: data.id_bail,
@@ -105,7 +105,7 @@ export const postExternal = async (c: AuthContext) => {
       return c.json({ data: activity }, 201)
     }
 
-    const { activity, replayed } = create_outbound({
+    const { activity, replayed } = createOutbound({
       actor: c.get('user').email,
       module: data.module,
       targetRef: data.targetRef,

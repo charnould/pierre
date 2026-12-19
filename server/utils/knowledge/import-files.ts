@@ -8,7 +8,7 @@ import {
 import {
   isKnowledgeSourceAssigned,
   isKnowledgeSourceConfigured,
-  normalize_knowledge_name
+  normalizeKnowledgeName
 } from '../../../shared/knowledge'
 import { openDatastore } from '../datastore-db'
 import {
@@ -35,7 +35,7 @@ import {
 } from './parse-upload'
 import { listKnowledgeProfiles } from './profiles'
 import { dropSourceTable, sourceTableName } from './source-tables'
-import { import_rows } from './sqlite-table-import'
+import { importRows } from './sqlite-table-import'
 
 export class KnowledgeImportError extends Error {
   constructor(
@@ -91,7 +91,7 @@ const stemWithoutExtension = (filename: string): string => filename.replace(/\.[
 
 const writeTable = (db: Database, sourceId: string, table: ParsedTable): void => {
   dropSourceTable(db, sourceId)
-  void import_rows(db, sourceTableName(sourceId), table.rows, {
+  void importRows(db, sourceTableName(sourceId), table.rows, {
     columns: table.columns,
     transaction: false
   })
@@ -136,7 +136,7 @@ const prepareSingleAnnexUpload = async (
 }
 
 const defaultSheetTitle = (originalName: string, sheetName: string): string => {
-  const normalized = normalize_knowledge_name(sheetName)
+  const normalized = normalizeKnowledgeName(sheetName)
   if (!normalized || isReservedCoreDataTitle(normalized)) {
     return `${stemWithoutExtension(originalName)} — ${sheetName}`
   }

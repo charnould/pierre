@@ -1,10 +1,10 @@
 import type { Context } from 'hono'
 
-import { communication_from_reference } from '../../utils/communications/parsing'
-import { create_inbound, create_unmatched_inbound } from '../../utils/communications/storage'
-import { normalize_email } from '../../utils/contacts'
-import { update_status } from '../../utils/delivery-status'
-import { cm_signature_valid } from '../../utils/email/cm'
+import { communicationFromReference } from '../../utils/communications/parsing'
+import { createInbound, createUnmatchedInbound } from '../../utils/communications/storage'
+import { normalizeEmail } from '../../utils/contacts'
+import { updateStatus } from '../../utils/delivery-status'
+import { cmSignatureValid } from '../../utils/email/cm'
 import { readProviders } from '../../utils/providers'
 
 const MAX_BYTES = 32_000_000
@@ -104,7 +104,7 @@ const receive = (
   if (!domain) return false
   const recipient = as_string(body['originalRecipient']) || as_string(body['to'])
   if (domain_of(recipient) !== domain) return true
-  const sender = normalize_email(email_of(as_string(body['from'])))
+  const sender = normalizeEmail(email_of(as_string(body['from'])))
   if (sender.status === 'invalid') return true
   const references = Array.isArray(body['references']) ? body['references'] : []
   const echoes = [
@@ -121,12 +121,12 @@ const receive = (
   const text = as_string(body['textBody']) || text_of_html(as_string(body['htmlBody']))
 
   for (const echo of echoes) {
-    const activity = communication_from_reference(echo)
+    const activity = communicationFromReference(echo)
     if (
       activity?.channel === 'email' &&
       (activity.recipient === sender.value || activity.type === 'message_entrant')
     ) {
-      create_inbound({
+      createInbound({
         module: activity.module,
         targetRef: activity.targetRef,
         channel: 'email',
@@ -142,7 +142,7 @@ const receive = (
       return true
     }
   }
-  create_unmatched_inbound({
+  createUnmatchedInbound({
     channel: 'email',
     senderRole: 'tiers',
     senderAddress: sender.value,
@@ -169,10 +169,10 @@ const track = (body: Record<string, unknown>, occurredAt: string) => {
       : ''
   const statut = statut_of(type, bounceType)
   if (!statut) return
-  const activity = communication_from_reference(as_string(data['customerReference']))
+  const activity = communicationFromReference(as_string(data['customerReference']))
   if (!activity || activity.channel !== 'email') return
   const eventId = as_string(data['id'])
-  update_status({
+  updateStatus({
     activity_id: activity.id,
     type: 'email',
     statut,
@@ -193,7 +193,7 @@ export const receiveEmailWebhook = async (c: Context) => {
   const id = c.req.header('svix-id') ?? ''
   const timestamp = c.req.header('svix-timestamp') ?? ''
   const signature = c.req.header('svix-signature') ?? ''
-  if (!(await cm_signature_valid(id, timestamp, signature, raw))) {
+  if (!(await cmSignatureValid(id, timestamp, signature, raw))) {
     return c.json({ error: { code: 'unauthorized', message: 'Signature webhook invalide' } }, 401)
   }
   let body: Record<string, unknown>

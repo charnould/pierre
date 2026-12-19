@@ -7,8 +7,8 @@ import { postExternal as externalCommunication } from '../../../routes/communica
 import { receiveEmailWebhook as emailWebhook } from '../../../routes/webhooks/email'
 import { receiveRcsWebhook as rcsWebhook } from '../../../routes/webhooks/rcs'
 import type { User } from '../../../utils/_schema'
-import { list_activities } from '../../../utils/activities/query'
-import { create_outbound } from '../../../utils/communications/storage'
+import { listActivities } from '../../../utils/activities/query'
+import { createOutbound } from '../../../utils/communications/storage'
 import { emptyProviders, writeProviders } from '../../../utils/providers'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
@@ -71,7 +71,7 @@ describe('webhooks de communication', () => {
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       )
     }) as typeof fetch)
-    const { activity: rcs } = create_outbound({
+    const { activity: rcs } = createOutbound({
       actor: 'alice@example.org',
       module: 'automatisations',
       targetRef: 'RCS-FALLBACK',
@@ -110,7 +110,7 @@ describe('webhooks de communication', () => {
       ).status
     ).toBe(200)
 
-    const rows = list_activities('alice@example.org', {
+    const rows = listActivities('alice@example.org', {
       module: 'automatisations',
       targetRef: 'RCS-FALLBACK',
       limit: 10
@@ -146,7 +146,7 @@ describe('webhooks de communication', () => {
   })
 
   it('mappe les statuts CM et rattache une réponse au thread référencé', async () => {
-    const { activity } = create_outbound({
+    const { activity } = createOutbound({
       actor: 'alice@example.org',
       module: 'automatisations',
       targetRef: 'RCS-1',
@@ -202,7 +202,7 @@ describe('webhooks de communication', () => {
     })
     expect(status.status).toBe(200)
     expect(
-      list_activities('alice@example.org', {
+      listActivities('alice@example.org', {
         module: activity.module,
         targetRef: activity.targetRef,
         limit: 10
@@ -249,7 +249,7 @@ describe('webhooks de communication', () => {
         })
       ).status
     ).toBe(200)
-    const rows = list_activities('alice@example.org', {
+    const rows = listActivities('alice@example.org', {
       module: 'automatisations',
       targetRef: 'RCS-1',
       limit: 10,
@@ -264,7 +264,7 @@ describe('webhooks de communication', () => {
   })
 
   it('rattache un texte RCS au fil cité, sinon au plus récent', async () => {
-    const { activity: first } = create_outbound({
+    const { activity: first } = createOutbound({
       actor: 'alice@example.org',
       module: 'automatisations',
       targetRef: 'RCS-LINK-1',
@@ -273,7 +273,7 @@ describe('webhooks de communication', () => {
       body: 'Premier',
       idempotencyKey: Bun.randomUUIDv7()
     })
-    const { activity: second } = create_outbound({
+    const { activity: second } = createOutbound({
       actor: 'alice@example.org',
       module: 'automatisations',
       targetRef: 'RCS-LINK-2',
@@ -299,7 +299,7 @@ describe('webhooks de communication', () => {
       ).status
     ).toBe(200)
     expect(
-      list_activities('alice@example.org', {
+      listActivities('alice@example.org', {
         module: 'automatisations',
         targetRef: 'RCS-LINK-2',
         limit: 10
@@ -321,7 +321,7 @@ describe('webhooks de communication', () => {
       ).status
     ).toBe(200)
     expect(
-      list_activities('alice@example.org', {
+      listActivities('alice@example.org', {
         module: 'automatisations',
         targetRef: 'RCS-LINK-1',
         limit: 10
@@ -346,7 +346,7 @@ describe('webhooks de communication', () => {
         })
       ).status
     ).toBe(200)
-    const free = list_activities('alice@example.org', { limit: 20 }).find((row) =>
+    const free = listActivities('alice@example.org', { limit: 20 }).find((row) =>
       row.content?.includes('Texte libre')
     )
     expect(free?.threadId === first.id || free?.threadId === second.id).toBe(true)
@@ -364,7 +364,7 @@ describe('webhooks de communication', () => {
         })
       ).status
     ).toBe(200)
-    const unmatched = list_activities('alice@example.org', { limit: 20 }).find((row) =>
+    const unmatched = listActivities('alice@example.org', { limit: 20 }).find((row) =>
       row.content?.includes('Contexte inconnu')
     )
     expect(unmatched?.module).toBe('a_qualifier')
@@ -373,7 +373,7 @@ describe('webhooks de communication', () => {
   })
 
   it('rattache une réponse SMS avec reference quand messageContext manque', async () => {
-    const { activity: sms } = create_outbound({
+    const { activity: sms } = createOutbound({
       actor: 'alice@example.org',
       module: 'automatisations',
       targetRef: 'SMS-REPLY',
@@ -395,7 +395,7 @@ describe('webhooks de communication', () => {
       })
     })
     expect(response.status).toBe(200)
-    const received = list_activities('alice@example.org', {
+    const received = listActivities('alice@example.org', {
       module: 'automatisations',
       targetRef: 'SMS-REPLY',
       limit: 10

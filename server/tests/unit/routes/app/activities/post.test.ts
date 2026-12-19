@@ -8,9 +8,9 @@ import {
   patchActivity
 } from '../../../../../routes/activities'
 import type { User } from '../../../../../utils/_schema'
-import { list_activities } from '../../../../../utils/activities/query'
-import { get_activity } from '../../../../../utils/activities/rows'
-import { create_activity } from '../../../../../utils/activities/write'
+import { listActivities } from '../../../../../utils/activities/query'
+import { getActivity } from '../../../../../utils/activities/rows'
+import { createActivity } from '../../../../../utils/activities/write'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 
 withTestDatastore('activity_write_controllers', { scope: 'each' })
@@ -90,7 +90,7 @@ describe('activity write routes', () => {
 
     const deleted = await app.request(`/activities/${created.data.id}`, jsonRequest('DELETE'))
     expect(deleted.status).toBe(200)
-    expect(get_activity(created.data.id)).toBeNull()
+    expect(getActivity(created.data.id)).toBeNull()
   })
 
   it('allows standard users on every mutation route', async () => {
@@ -107,7 +107,7 @@ describe('activity write routes', () => {
   })
 
   it('runs a generated AI draft through in-place edit, evaluation and hard delete', async () => {
-    const draft = create_activity('alice@example.org', {
+    const draft = createActivity('alice@example.org', {
       module: 'reclamations',
       targetRef: 'REQ-DRAFT',
       type: 'brouillon_ia',
@@ -129,7 +129,7 @@ describe('activity write routes', () => {
       activityId = ((await response.json()) as { data: { id: number } }).data.id
       expect(activityId).toBe(draft.id)
     }
-    const stored = get_activity(activityId)
+    const stored = getActivity(activityId)
     expect(stored?.type).toBe('brouillon_ia')
     if (stored?.type === 'brouillon_ia') {
       expect(stored.content).toBe('Version relue')
@@ -144,10 +144,10 @@ describe('activity write routes', () => {
     const discarded = await app.request(`/activities/${activityId}`, jsonRequest('DELETE'))
     expect(discarded.status).toBe(200)
     expect(
-      list_activities('alice@example.org', { module: 'reclamations', targetRef: 'REQ-DRAFT' })
+      listActivities('alice@example.org', { module: 'reclamations', targetRef: 'REQ-DRAFT' })
     ).toEqual([])
 
-    const disposable = create_activity('alice@example.org', {
+    const disposable = createActivity('alice@example.org', {
       module: 'reclamations',
       targetRef: 'REQ-DISPOSABLE',
       type: 'brouillon_ia',
@@ -160,7 +160,7 @@ describe('activity write routes', () => {
       200
     )
     expect(
-      list_activities('alice@example.org', {
+      listActivities('alice@example.org', {
         module: 'reclamations',
         targetRef: 'REQ-DISPOSABLE'
       })

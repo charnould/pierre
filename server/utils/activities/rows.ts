@@ -34,7 +34,7 @@ import {
   type RepaymentCaseFilePublicDetails
 } from '../../../shared/repayment-case-file'
 import { readDatastore } from '../datastore-db'
-import { send_telemetry } from '../send-telemetry'
+import { sendTelemetry } from '../send-telemetry'
 import { name } from '../setup-store'
 import { ActivitiesError } from './schema'
 
@@ -68,13 +68,13 @@ export type ActivityFacets = {
   id_client: string | null
 }
 
-export const parse_technique = (raw: string | null | undefined): TechniquePayload => {
+export const parseTechnique = (raw: string | null | undefined): TechniquePayload => {
   if (!raw) return {}
   const parsed = JSON.parse(raw) as unknown
   return TechniquePayloadSchema.parse(parsed)
 }
 
-export const serialize_technique = (technique: TechniquePayload): string | null => {
+export const serializeTechnique = (technique: TechniquePayload): string | null => {
   const cleaned: TechniquePayload = {}
   if (technique.interactions && Object.keys(technique.interactions).length > 0) {
     cleaned.interactions = technique.interactions
@@ -109,7 +109,7 @@ const mentions_from_interactions = (interactions: TeamInteractions | undefined):
   return result
 }
 
-export const parse_details = <T extends ActivityType>(
+export const parseDetails = <T extends ActivityType>(
   type: T,
   raw: string | null
 ): ReturnType<(typeof ACTIVITY_DETAILS_SCHEMAS)[T]['parse']> => {
@@ -119,7 +119,7 @@ export const parse_details = <T extends ActivityType>(
   >
 }
 
-export const normalize_occurred_at = (raw: string): string => {
+export const normalizeOccurredAt = (raw: string): string => {
   const trimmed = raw.trim()
   if (isCivilDate(trimmed)) return `${trimmed}T00:00:00Z`
   const date = new Date(trimmed)
@@ -127,7 +127,7 @@ export const normalize_occurred_at = (raw: string): string => {
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
-export const append_status_history = (
+export const appendStatusHistory = (
   existing: readonly StatusHistoryEntry[] | undefined,
   initialStatus: string,
   initialDate: string,
@@ -141,7 +141,7 @@ export const append_status_history = (
   return [...base, { statut: nextStatus, date_heure: nextDate }]
 }
 
-export const row_to_activity = (row: ActiviteDbRow): Activity => {
+export const rowToActivity = (row: ActiviteDbRow): Activity => {
   if (!isActivityType(row.type)) throw new Error(`Unknown activity type: ${row.type}`)
   if (!isActivityModule(row.module)) throw new Error(`Unknown activity module: ${row.module}`)
   const channel = row.canal
@@ -151,7 +151,7 @@ export const row_to_activity = (row: ActiviteDbRow): Activity => {
           throw new Error(`Unknown channel: ${row.canal}`)
         })()
     : null
-  const technique = parse_technique(row.technique)
+  const technique = parseTechnique(row.technique)
   const base = {
     id: Number(row.id_activite),
     threadId: row.id_fil !== null ? Number(row.id_fil) : null,
@@ -198,7 +198,7 @@ export const row_to_activity = (row: ActiviteDbRow): Activity => {
         dueOn: row.echeance_le ?? '',
         subject: row.objet ?? '',
         content: row.contenu,
-        details: parse_details('tache', row.details)
+        details: parseDetails('tache', row.details)
       }
     case 'message_sortant':
       return {
@@ -207,7 +207,7 @@ export const row_to_activity = (row: ActiviteDbRow): Activity => {
         status: row.statut as OutboundStatus,
         subject: row.objet,
         content: row.contenu,
-        details: parse_details('message_sortant', row.details)
+        details: parseDetails('message_sortant', row.details)
       }
     case 'message_entrant':
       return {
@@ -217,7 +217,7 @@ export const row_to_activity = (row: ActiviteDbRow): Activity => {
         channel: channel as CommunicationChannel,
         subject: row.objet,
         content: row.contenu ?? '',
-        details: parse_details('message_entrant', row.details)
+        details: parseDetails('message_entrant', row.details)
       }
     case 'changement':
       return {
@@ -226,10 +226,10 @@ export const row_to_activity = (row: ActiviteDbRow): Activity => {
         status: null,
         subject: row.objet ?? '',
         content: row.contenu,
-        details: parse_details('changement', row.details)
+        details: parseDetails('changement', row.details)
       }
     case 'dossier_impayes': {
-      const details = parse_details('dossier_impayes', row.details)
+      const details = parseDetails('dossier_impayes', row.details)
       const publicDetails: RepaymentCaseFilePublicDetails = {
         bail: details.bail,
         compte_locataire: details.compte_locataire,
@@ -257,7 +257,7 @@ export const row_to_activity = (row: ActiviteDbRow): Activity => {
         status: row.statut as CampaignStatus,
         subject: row.objet ?? '',
         content: null,
-        details: parse_details('campagne', row.details)
+        details: parseDetails('campagne', row.details)
       }
     case 'automatisation':
       return {
@@ -275,7 +275,7 @@ export const row_to_activity = (row: ActiviteDbRow): Activity => {
         status: null,
         subject: row.objet ?? '',
         content: row.contenu,
-        details: parse_details('collecte', row.details)
+        details: parseDetails('collecte', row.details)
       }
     case 'brouillon_ia':
       return {
@@ -284,7 +284,7 @@ export const row_to_activity = (row: ActiviteDbRow): Activity => {
         status: row.statut as AiDraftStatus,
         subject: row.objet ?? '',
         content: row.contenu ?? '',
-        details: parse_details('brouillon_ia', row.details)
+        details: parseDetails('brouillon_ia', row.details)
       }
   }
 }
@@ -308,13 +308,13 @@ export type InsertActiviteValues = {
   technique?: TechniquePayload
 }
 
-export const insert_activite_row = (db: Database, values: InsertActiviteValues): ActiviteDbRow => {
+export const insertActiviteRow = (db: Database, values: InsertActiviteValues): ActiviteDbRow => {
   if (!isValidActor(values.auteur)) {
     throw new ActivitiesError(`Invalid author: ${values.auteur}`)
   }
   const validatedDetails = ACTIVITY_DETAILS_SCHEMAS[values.type].parse(values.details ?? null)
   const detailsJson = validatedDetails === null ? null : JSON.stringify(validatedDetails)
-  const techniqueJson = values.technique ? serialize_technique(values.technique) : null
+  const techniqueJson = values.technique ? serializeTechnique(values.technique) : null
   const row = db
     .query<ActiviteDbRow, Array<string | number | null>>(
       `INSERT INTO activites (
@@ -348,31 +348,31 @@ export const insert_activite_row = (db: Database, values: InsertActiviteValues):
       techniqueJson
     )
   if (!row) throw new Error('Failed to insert activite row')
-  send_telemetry(values.type, db)
+  sendTelemetry(values.type, db)
   return row
 }
 
-export const get_activite_row_with_db = (db: Database, id: number): ActiviteDbRow | null =>
+export const getActiviteRowWithDb = (db: Database, id: number): ActiviteDbRow | null =>
   db
     .query<ActiviteDbRow, [number]>('SELECT * FROM activites WHERE id_activite = ? LIMIT 1')
     .get(id) ?? null
 
-export const get_activity_with_db = (db: Database, id: number): Activity | null => {
-  const row = get_activite_row_with_db(db, id)
-  return row ? row_to_activity(row) : null
+export const getActivityWithDb = (db: Database, id: number): Activity | null => {
+  const row = getActiviteRowWithDb(db, id)
+  return row ? rowToActivity(row) : null
 }
 
-export const get_activity = (id: number): Activity | null => {
+export const getActivity = (id: number): Activity | null => {
   const { db } = readDatastore()
-  return get_activity_with_db(db, id)
+  return getActivityWithDb(db, id)
 }
 
-export const get_activity_by_idempotency_key = (key: string): Activity | null => {
+export const getActivityByIdempotencyKey = (key: string): Activity | null => {
   const { db } = readDatastore()
   const row = db
     .query<ActiviteDbRow, [string]>('SELECT * FROM activites WHERE cle_idempotence = ? LIMIT 1')
     .get(key)
-  return row ? row_to_activity(row) : null
+  return row ? rowToActivity(row) : null
 }
 
 // ---------------------------------------------------------------------------
@@ -423,7 +423,7 @@ const resolve_client_from_bail = (db: Database, id_bail: string | null): string 
   return row?.id_client ? String(row.id_client) : null
 }
 
-export const resolve_activity_facets = (
+export const resolveActivityFacets = (
   db: Database,
   module: ActivityModule,
   targetRef: string
@@ -502,7 +502,7 @@ export const resolve_activity_facets = (
 
 export type CaseField = ActivityChangeField
 
-export const current_case_field_value = (
+export const currentCaseFieldValue = (
   db: Database,
   module: ActivityModule,
   targetRef: string,
@@ -528,21 +528,21 @@ export const current_case_field_value = (
         )
         .get(module, field, targetRef)
   if (!row?.details) return field === 'referents' || field === 'etiquettes' ? [] : null
-  const parsed = parse_details('changement', row.details)
+  const parsed = parseDetails('changement', row.details)
   return parsed.apres
 }
 
-export const current_case_referents = (
+export const currentCaseReferents = (
   db: Database,
   module: ActivityModule,
   targetRef: string
 ): string[] => {
-  const value = current_case_field_value(db, module, targetRef, 'referents')
+  const value = currentCaseFieldValue(db, module, targetRef, 'referents')
   return Array.isArray(value) ? value : []
 }
 
 /** CTE SQL réutilisable reconstruisant l’état courant `(id_dossier, etape, referents, etiquettes)` depuis `idx_activites_changements`. */
-export const case_states_cte = (module: ActivityModule, cteName = 'case_states'): string => `
+export const caseStatesCte = (module: ActivityModule, cteName = 'case_states'): string => `
 ${cteName} AS (
   SELECT
     id_dossier,
@@ -574,7 +574,7 @@ ${cteName} AS (
 type OrgLoginIndex = { byLogin: Map<string, string>; byEmail: Map<string, string> }
 let orgLoginCache: { version: string; index: OrgLoginIndex } | null = null
 
-export const org_login_index = (db: Database): OrgLoginIndex => {
+export const orgLoginIndex = (db: Database): OrgLoginIndex => {
   const load = (source: Database): OrgLoginIndex => {
     const byLogin = new Map<string, string>()
     const byEmail = new Map<string, string>()
@@ -602,7 +602,7 @@ export const org_login_index = (db: Database): OrgLoginIndex => {
   return load(db)
 }
 
-export const resolve_actor_handle = (raw: string, index: OrgLoginIndex): string | null => {
+export const resolveActorHandle = (raw: string, index: OrgLoginIndex): string | null => {
   const trimmed = raw.trim().toLowerCase()
   if (!trimmed) return null
   const agentHandle = desktopAgentMentionHandle(name())
@@ -626,14 +626,14 @@ const extract_text_mentions = (text: string): string[] =>
     .map((match) => match[1])
     .filter((token): token is string => Boolean(token))
 
-export const build_interactions = (
+export const buildInteractions = (
   db: Database,
   text: string,
   explicit: readonly string[] = [],
   assignees: readonly string[] = [],
   existing?: TeamInteractions
 ): TeamInteractions => {
-  const index = org_login_index(db)
+  const index = orgLoginIndex(db)
   const next: TeamInteractions = {}
 
   // Preserve existing reactions on all actors
@@ -650,7 +650,7 @@ export const build_interactions = (
   }
 
   for (const raw of [...extract_text_mentions(text), ...explicit]) {
-    const actor = resolve_actor_handle(raw, index)
+    const actor = resolveActorHandle(raw, index)
     if (!actor) continue
     const prev = existing?.[actor]
     next[actor] = {
@@ -661,7 +661,7 @@ export const build_interactions = (
   }
 
   for (const raw of assignees) {
-    const actor = resolve_actor_handle(raw, index)
+    const actor = resolveActorHandle(raw, index)
     if (!actor) continue
     const prev = existing?.[actor]
     next[actor] = {

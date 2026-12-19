@@ -4,7 +4,7 @@ import { z } from 'zod/v4'
 import { clientAddress } from '../utils/client-address'
 import { openDatastore } from '../utils/datastore-db'
 import { checkTelemetryRateLimit } from '../utils/public-rate-limit'
-import { persist_telemetry } from '../utils/send-telemetry'
+import { persistTelemetry } from '../utils/send-telemetry'
 
 const TelemetryPayload = z.object({
   host: z.string().trim().min(1).max(255),
@@ -32,7 +32,7 @@ export const postTelemetry = async (c: Context) => {
     }
 
     using sql = openDatastore()
-    persist_telemetry(sql, payload.data.host, payload.data.event)
+    persistTelemetry(sql, payload.data.host, payload.data.event)
 
     return c.body(null, 204)
   } catch {

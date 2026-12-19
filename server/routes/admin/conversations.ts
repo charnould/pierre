@@ -7,9 +7,9 @@ import {
 } from '../../../shared/admin-conversations'
 import type { AuthContext } from '../../utils/authenticate-user'
 import {
-  get_conversation,
-  list_conversations,
-  save_conversation_review
+  getConversation as readConversation,
+  listConversations as queryConversations,
+  saveConversationReview
 } from '../../utils/handle-conversation'
 
 const ListQuery = z.object({
@@ -39,11 +39,11 @@ export const listConversations = (c: AuthContext) => {
   if (!parsed.success) {
     return c.json({ error: { code: 'invalid_query', message: 'Requête invalide.' } }, 400)
   }
-  return c.json({ data: list_conversations(parsed.data) })
+  return c.json({ data: queryConversations(parsed.data) })
 }
 
 export const getConversation = (c: AuthContext) => {
-  const conversation = get_conversation(c.req.param('convId') ?? '')
+  const conversation = readConversation(c.req.param('convId') ?? '')
   if (!conversation) {
     return c.json({ error: { code: 'not_found', message: 'Conversation introuvable.' } }, 404)
   }
@@ -56,7 +56,7 @@ export const putConversationReview = async (c: AuthContext) => {
     return c.json({ error: { code: 'invalid_body', message: 'Revue invalide.' } }, 400)
   }
   const categories = [...new Set(body.data.categories)] as ReviewCategory[]
-  const saved = save_conversation_review(c.req.param('convId') ?? '', c.get('user').email, {
+  const saved = saveConversationReview(c.req.param('convId') ?? '', c.get('user').email, {
     ...body.data,
     categories
   })

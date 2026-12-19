@@ -97,7 +97,7 @@ export const COMPUTED_LEDGER_COLUMNS = new Set([
 /**
  * API column manifest: computed fields + non-overlapping columns from `baux` and `patrimoine`.
  */
-export const build_ledger_output_column_meta = (
+export const buildLedgerOutputColumnMeta = (
   baux_column_list: LedgerColumnMeta[] = [],
   patrimoine_column_list: LedgerColumnMeta[] = []
 ): LedgerColumnMeta[] => {

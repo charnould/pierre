@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 
 import type { AutomationRecord } from '../../../../../shared/automations'
 import { assertCanonicalConversationId } from '../../../../utils/ai-attachments'
-import { execute_automation } from '../../../../utils/automations/execute'
+import { executeAutomation } from '../../../../utils/automations/execute'
 import { insertAutomationPrompt } from '../../../../utils/copilot-agent'
 import { WORKFLOW_USER_PROMPT } from '../../../../utils/workflow-payload'
 
@@ -27,7 +27,7 @@ const run = (
     | { type: 'toolCall'; id: string; name: string; arguments: unknown }
   >
 ) =>
-  execute_automation(
+  executeAutomation(
     report,
     { runToken: 'run-1', signal: new AbortController().signal },
     async function* () {
@@ -52,7 +52,7 @@ describe('report execution', () => {
   it('stores the single article from the final message and ignores earlier turns', async () => {
     let mission = ''
     let automationPrompt: string | undefined
-    const result = await execute_automation(
+    const result = await executeAutomation(
       report,
       { runToken: 'run-1', signal: new AbortController().signal },
       async function* (convId, configId, prompt, _model, _signal, _images, _effort, options) {

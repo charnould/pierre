@@ -2,25 +2,25 @@ import { Database } from 'bun:sqlite'
 
 import { type Activity, activityTimestamp } from '../../../../shared/activities'
 import type { SimpleDeliveryStep } from '../../../../shared/bulk-operations'
-import { collect_rich_rcs_replies } from '../../../../shared/bulk-rich-rcs'
-import { communication_reference, next_status_timestamp } from '../../communications/parsing'
-import { create_outbound_with_db } from '../../communications/storage'
+import { collectRichRcsReplies } from '../../../../shared/bulk-rich-rcs'
+import { communicationReference, nextStatusTimestamp } from '../../communications/parsing'
+import { createOutboundWithDb } from '../../communications/storage'
 import { openDatastore } from '../../datastore-db'
-import { update_status, update_status_with_db } from '../../delivery-status'
-import { send_rcs_message } from '../../rcs/send'
-import { to_cm_number } from '../../rcs/wrap'
-import { bulk_medium_to_channel, record_bulk_no_route } from '../activities'
+import { updateStatus, updateStatusWithDb } from '../../delivery-status'
+import { sendRcsMessage } from '../../rcs/send'
+import { toCmNumber } from '../../rcs/wrap'
+import { bulkMediumToChannel, recordBulkNoRoute } from '../activities'
 import type { DeliveryStatus } from '../jobs'
 import {
   type BulkItemPayload,
   type BulkRunContext,
-  enrich_final_failure,
-  load_bulk_run_context_with_db
+  enrichFinalFailure,
+  loadBulkRunContextWithDb
 } from '../jobs'
-import { bulk_step_destination, render_fallback_step } from '../outbound'
-import { render_content } from '../placeholders'
-import { finalize_bulk_item_with_db } from '../reports'
-import { select_fallback_route } from '../route-policy'
+import { bulkStepDestination, renderFallbackStep } from '../outbound'
+import { renderContent } from '../placeholders'
+import { finalizeBulkItemWithDb } from '../reports'
+import { selectFallbackRoute } from '../route-policy'
 import { parseStoredPayload, stringifyStoredPayload } from '../stored-job'
 
 export type Job = {
@@ -48,24 +48,24 @@ let clock: Clock = { now: () => new Date() }
 let clockOverridden = false
 let transactionHook: ((point: 'fallback_created' | 'rich_created') => void) | null = null
 
-export const set_bulk_transport_for_tests = (override: SimulationOverride | null): void => {
+export const setBulkTransportForTests = (override: SimulationOverride | null): void => {
   simulationOverride = override
 }
 
-export const set_transport_clock_for_tests = (override: Clock | null): void => {
+export const setTransportClockForTests = (override: Clock | null): void => {
   clockOverridden = override !== null
   clock = override ?? { now: () => new Date() }
 }
 
-export const set_bulk_transaction_hook_for_tests = (
+export const setBulkTransactionHookForTests = (
   hook: ((point: 'fallback_created' | 'rich_created') => void) | null
 ): void => {
   transactionHook = hook
 }
 
-export const bulk_now = (): Date => clock.now()
+export const bulkNow = (): Date => clock.now()
 
-export const bulk_clock_overridden = (): boolean => clockOverridden
+export const bulkClockOverridden = (): boolean => clockOverridden
 
 const hash = (value: string): number => {
   let result = 2166136261
@@ -92,7 +92,7 @@ const transition_delay = (key: string, status: DeliveryStatus): number =>
   5 + (hash(`${key}:${status}`) % 6)
 
 const guarded_context = (db: Database, job: Job): BulkRunContext | null =>
-  load_bulk_run_context_with_db(db, job.execution_id, job.bulk_operation_id)
+  loadBulkRunContextWithDb(db, job.execution_id, job.bulk_operation_id)
 
 const process_fallback_attempt = async (
   job: Job,
@@ -105,7 +105,7 @@ const process_fallback_attempt = async (
     | {
         step: SimpleDeliveryStep
         index: number
-        rendered: ReturnType<typeof render_fallback_step>
+        rendered: ReturnType<typeof renderFallbackStep>
       }
     | undefined
   let activity: Activity | null
@@ -132,7 +132,7 @@ const process_fallback_attempt = async (
       return
     }
     activePayload = currentPayload
-    const selection = select_fallback_route(
+    const selection = selectFallbackRoute(
       activePayload.row,
       context.operation.definition.delivery.steps,
       activePayload.stepIndex
@@ -149,21 +149,21 @@ const process_fallback_attempt = async (
     if (!selection.route) {
       let currentActivityId = activePayload.previousActivityId ?? null
       if (activePayload.previousActivityId) {
-        enrich_final_failure(prepare, activePayload.previousActivityId, {
+        enrichFinalFailure(prepare, activePayload.previousActivityId, {
           code: 'no_usable_fallback',
           skipped_steps: skipped
         })
       } else {
-        currentActivityId = record_bulk_no_route(prepare, {
+        currentActivityId = recordBulkNoRoute(prepare, {
           actor: context.actor,
           executionId: job.execution_id,
           row: activePayload.row,
-          canauxTentes: skipped.map((step) => bulk_medium_to_channel(step.medium)),
+          canauxTentes: skipped.map((step) => bulkMediumToChannel(step.medium)),
           notifyManager: context.operation.definition.notifyManager,
           idempotencyKey: `bulk:${job.execution_id}:recipient:${activePayload.row.id_bail}:no-route`
         })
       }
-      finalize_bulk_item_with_db(prepare, {
+      finalizeBulkItemWithDb(prepare, {
         jobId: job.id,
         status: 'ko',
         outcome: {
@@ -180,15 +180,15 @@ const process_fallback_attempt = async (
     resolved = {
       step,
       index: selection.route.stepIndex,
-      rendered: render_fallback_step(activePayload.row, context.confirmedAt, step)
+      rendered: renderFallbackStep(activePayload.row, context.confirmedAt, step)
     }
     attemptKey = `bulk:${job.execution_id}:recipient:${activePayload.row.id_bail}:attempt:${resolved.index}`
-    activity = create_outbound_with_db(prepare, {
+    activity = createOutboundWithDb(prepare, {
       actor: context.actor,
       module: 'impayes',
       targetRef: activePayload.row.id_bail,
-      channel: bulk_medium_to_channel(resolved.step.medium),
-      recipient: bulk_step_destination(activePayload.row, resolved.step),
+      channel: bulkMediumToChannel(resolved.step.medium),
+      recipient: bulkStepDestination(activePayload.row, resolved.step),
       destinataire: 'locataire',
       subject: resolved.rendered.subject ?? null,
       body: 'fileBase64' in resolved.step ? resolved.step.summary : resolved.rendered.body,
@@ -313,11 +313,11 @@ const process_fallback_status = (job: Job): void => {
       )
       .get(current.activity_id)
     if (!activity) throw new Error('Activité de simulation introuvable')
-    update_status_with_db(db, {
+    updateStatusWithDb(db, {
       activity_id: current.activity_id,
       type: context.operation.definition.delivery.steps[payload.stepIndex]!.medium,
       statut: status,
-      occurred_at: next_status_timestamp({ occurredAt: activity.date_heure }, clock.now())
+      occurred_at: nextStatusTimestamp({ occurredAt: activity.date_heure }, clock.now())
     })
     const after = db
       .query<{ payload: string; report_status: string }, [string]>(
@@ -382,14 +382,14 @@ const process_rich_send = async (
     const delivery = context.operation.definition.delivery
     const node = delivery.nodes.find((candidate) => candidate.id === currentPayload.nodeId)
     if (!node) throw new Error(`Nœud RCS introuvable : ${currentPayload.nodeId}`)
-    rendered = render_content(
+    rendered = renderContent(
       { body: node.body, richContent: node.richContent },
       delivery.placeholderBindings,
       currentPayload.row.values,
       new Date(context.confirmedAt)
     ) as { body: string; richContent: Record<string, unknown> }
     const key = `bulk:${job.execution_id}:recipient:${currentPayload.row.id_bail}:node:${node.id}`
-    activity = create_outbound_with_db(db, {
+    activity = createOutboundWithDb(db, {
       actor: context.actor,
       module: 'impayes',
       targetRef: currentPayload.row.id_bail,
@@ -406,7 +406,7 @@ const process_rich_send = async (
       }
     }).activity
     transactionHook?.('rich_created')
-    const waitsForReply = collect_rich_rcs_replies(rendered.richContent).length > 0
+    const waitsForReply = collectRichRcsReplies(rendered.richContent).length > 0
     const nextPayload: BulkItemPayload = {
       ...currentPayload,
       stage: waitsForReply ? 'rich_wait_reply' : 'rich_wait_delivery'
@@ -433,24 +433,24 @@ const process_rich_send = async (
   if (!activity || !rendered) return
 
   try {
-    await send_rcs_message({
-      phone: to_cm_number(payload.row.telephone ?? ''),
+    await sendRcsMessage({
+      phone: toCmNumber(payload.row.telephone ?? ''),
       richContent: rendered.richContent,
       body: { content: rendered.body },
-      reference: communication_reference(activity.id)
+      reference: communicationReference(activity.id)
     })
-    update_status({
+    updateStatus({
       activity_id: activity.id,
       type: 'rcs',
       statut: 'sent',
-      occurred_at: next_status_timestamp(activity, clock.now())
+      occurred_at: nextStatusTimestamp(activity, clock.now())
     })
   } catch {
-    update_status({
+    updateStatus({
       activity_id: activity.id,
       type: 'rcs',
       statut: 'failed',
-      occurred_at: next_status_timestamp(activity, clock.now())
+      occurred_at: nextStatusTimestamp(activity, clock.now())
     })
   }
 }
@@ -475,7 +475,7 @@ const process_rich_timeout = (
       currentPayload.nodeId === payload.nodeId
     ) {
       const code = payload.stage === 'rich_wait_reply' ? 'reply_timeout' : 'delivery_timeout'
-      finalize_bulk_item_with_db(db, {
+      finalizeBulkItemWithDb(db, {
         jobId: job.id,
         status: 'ko',
         outcome: { code, nodeId: payload.nodeId },
@@ -493,7 +493,7 @@ const process_rich_timeout = (
   }
 }
 
-export const process_job = async (job: Job): Promise<void> => {
+export const processJob = async (job: Job): Promise<void> => {
   try {
     const payload = parseStoredPayload(JSON.parse(job.payload))
     if (payload.kind === 'fallback') {

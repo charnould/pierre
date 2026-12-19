@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite'
 
 import { actorToken } from '../../../../shared/activities'
-import { insert_activite_row } from '../../../utils/activities/rows'
+import { insertActiviteRow } from '../../../utils/activities/rows'
 import { datastorePaths, testDatastorePaths } from '../../../utils/paths'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { createTestUser } from '../../test-user'
@@ -44,7 +44,7 @@ export const insert_repayment_change = (
 ) => {
   const db = new Database(datastorePaths().database)
   try {
-    insert_activite_row(db, {
+    insertActiviteRow(db, {
       module: 'impayes',
       type: 'changement',
       id_dossier: id_bail,

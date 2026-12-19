@@ -6,16 +6,16 @@ import {
   type OutboundMessageActivity
 } from '../../../shared/activities'
 import {
-  get_activite_row_with_db,
-  get_activity_with_db,
-  parse_details,
-  parse_technique
+  getActiviteRowWithDb,
+  getActivityWithDb,
+  parseDetails,
+  parseTechnique
 } from '../activities/rows'
-import { arm_bulk_scheduler } from '../bulk/scheduler/queue'
-import { mark_sms_compatible } from '../contacts'
+import { armBulkScheduler } from '../bulk/scheduler/queue'
+import { markSmsCompatible } from '../contacts'
 import { openDatastore } from '../datastore-db'
-import { update_status_with_db } from '../delivery-status'
-import { CommunicationsError, create_outbound_with_db } from './storage'
+import { updateStatusWithDb } from '../delivery-status'
+import { CommunicationsError, createOutboundWithDb } from './storage'
 
 const sms_fallback_key = (rcsId: number): string => `fallback:rcs:${rcsId}:sms`
 
@@ -25,16 +25,14 @@ const find_sms_fallback_with_db = (db: Database, rcsId: number): OutboundMessage
       'SELECT id_activite FROM activites WHERE cle_idempotence = ? LIMIT 1'
     )
     .get(sms_fallback_key(rcsId))
-  return existing
-    ? (get_activity_with_db(db, existing.id_activite) as OutboundMessageActivity)
-    : null
+  return existing ? (getActivityWithDb(db, existing.id_activite) as OutboundMessageActivity) : null
 }
 
 const create_sms_fallback_with_db = (
   db: Database,
   rcsId: number
 ): OutboundMessageActivity | null => {
-  const row = get_activite_row_with_db(db, rcsId)
+  const row = getActiviteRowWithDb(db, rcsId)
   if (!row || row.type !== 'message_sortant' || row.canal !== 'rcs') return null
   if (!isHumanActor(row.auteur)) return null
 
@@ -45,7 +43,7 @@ const create_sms_fallback_with_db = (
       .get(rcsId) != null
   if (isBulkJob) return null
 
-  const technique = parse_technique(row.technique)
+  const technique = parseTechnique(row.technique)
   const recipient = technique.coordonnee_destinataire
   if (!recipient) return null
   const smsBody = technique.secours_sms ?? row.contenu
@@ -54,9 +52,9 @@ const create_sms_fallback_with_db = (
   const existing = find_sms_fallback_with_db(db, rcsId)
   if (existing) return existing
 
-  const details = parse_details('message_sortant', row.details)
-  mark_sms_compatible(db, recipient)
-  return create_outbound_with_db(db, {
+  const details = parseDetails('message_sortant', row.details)
+  markSmsCompatible(db, recipient)
+  return createOutboundWithDb(db, {
     actor: 'automatisation',
     module: row.module as Activity['module'],
     targetRef: row.id_dossier,
@@ -71,23 +69,23 @@ const create_sms_fallback_with_db = (
   }).activity
 }
 
-export const settle_definitive_rcs_failure = (
+export const settleDefinitiveRcsFailure = (
   activity_id: number,
   occurred_at: string
 ): { activity: Activity; smsFallback: OutboundMessageActivity | null } => {
   const db = openDatastore()
-  let result: ReturnType<typeof update_status_with_db>
+  let result: ReturnType<typeof updateStatusWithDb>
   let smsFallback: OutboundMessageActivity | null
   try {
     db.run('BEGIN IMMEDIATE')
-    const source = get_activite_row_with_db(db, activity_id)
+    const source = getActiviteRowWithDb(db, activity_id)
     if (!source) {
       throw new CommunicationsError('Communication introuvable', 'not_found')
     }
     if (source.canal !== 'rcs') {
       throw new CommunicationsError('La communication n’est pas un RCS', 'invalid_body')
     }
-    result = update_status_with_db(db, {
+    result = updateStatusWithDb(db, {
       activity_id,
       type: 'rcs',
       statut: 'failed',
@@ -103,6 +101,6 @@ export const settle_definitive_rcs_failure = (
   } finally {
     db.close()
   }
-  if (result!.fallbackScheduled) queueMicrotask(arm_bulk_scheduler)
+  if (result!.fallbackScheduled) queueMicrotask(armBulkScheduler)
   return { activity: result!.activity, smsFallback }
 }

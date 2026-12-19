@@ -4,16 +4,13 @@ import { Hono } from 'hono'
 
 import { postMaileva } from '../../../routes/communications/maileva'
 import type { User } from '../../../utils/_schema'
-import { create_outbound } from '../../../utils/communications/storage'
+import { createOutbound } from '../../../utils/communications/storage'
 import { openDatastore } from '../../../utils/datastore-db'
 import {
-  clear_maileva_sessions_for_tests,
-  set_maileva_transport_for_tests
+  clearMailevaSessionsForTests,
+  setMailevaTransportForTests
 } from '../../../utils/maileva/http'
-import {
-  clear_maileva_sender_sessions_for_tests,
-  dispatchMaileva
-} from '../../../utils/maileva/send'
+import { clearMailevaSenderSessionsForTests, dispatchMaileva } from '../../../utils/maileva/send'
 import { totpCode } from '../../../utils/maileva/totp'
 import { mailevaResourceStatus } from '../../../utils/maileva/track'
 import {
@@ -41,14 +38,14 @@ app.post('/lre', postMaileva('lre'))
 
 withTestDatastore('maileva', {
   beforeCleanup: () => {
-    set_maileva_transport_for_tests(null)
+    setMailevaTransportForTests(null)
   }
 })
 
 beforeEach(async () => {
-  clear_maileva_sessions_for_tests()
-  clear_maileva_sender_sessions_for_tests()
-  set_maileva_transport_for_tests(null)
+  clearMailevaSessionsForTests()
+  clearMailevaSenderSessionsForTests()
+  setMailevaTransportForTests(null)
   await writeProviders(emptyProviders())
 })
 
@@ -200,7 +197,7 @@ function installTransport(): { calls: string[]; submits: number; authentications
   const calls: string[] = []
   const threads = new Map<string, string>()
   const state = { submits: 0, authentications: 0 }
-  set_maileva_transport_for_tests(async (input, init) => {
+  setMailevaTransportForTests(async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     calls.push(url)
     if (url.endsWith('/token')) return Response.json({ access_token: 'token', expires_in: 3600 })
@@ -273,7 +270,7 @@ async function configure(username: string, electronic = false): Promise<void> {
 }
 
 function outbound(type: 'courrier' | 'lre') {
-  return create_outbound({
+  return createOutbound({
     actor: user.email,
     module: 'reclamations',
     targetRef: crypto.randomUUID(),

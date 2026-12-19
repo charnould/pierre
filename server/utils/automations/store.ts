@@ -101,7 +101,7 @@ const set_user_preferences_with_db = (
   ])
 }
 
-export function get_user_preferences(email: string): UserPreferences {
+export function getUserPreferences(email: string): UserPreferences {
   const db = openDatastore()
   try {
     return get_user_preferences_with_db(db, email)
@@ -110,7 +110,7 @@ export function get_user_preferences(email: string): UserPreferences {
   }
 }
 
-export function set_user_preferences(email: string, preferences: UserPreferences): void {
+export function setUserPreferences(email: string, preferences: UserPreferences): void {
   const db = openDatastore()
   try {
     set_user_preferences_with_db(db, email, preferences)
@@ -119,7 +119,7 @@ export function set_user_preferences(email: string, preferences: UserPreferences
   }
 }
 
-export function patch_user_preferences(
+export function patchUserPreferences(
   email: string,
   patch: Partial<UserPreferences>
 ): UserPreferences {
@@ -162,7 +162,7 @@ function can_see(row: AutomationDbRow, actor: CollaboratorActor): boolean {
   return canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)
 }
 
-export function list_automations(actor: CollaboratorActor): AutomationRecord[] {
+export function listAutomations(actor: CollaboratorActor): AutomationRecord[] {
   using db = openDatastore({ readonly: true })
   const pinned = new Set(get_user_preferences_with_db(db, actor.email).pinnedAutomationIds)
   return db
@@ -172,7 +172,7 @@ export function list_automations(actor: CollaboratorActor): AutomationRecord[] {
     .map((row) => row_to_record(row, pinned.has(row.id)))
 }
 
-export function get_automation(id: string, actor: CollaboratorActor): AutomationRecord | null {
+export function getAutomation(id: string, actor: CollaboratorActor): AutomationRecord | null {
   using db = openDatastore({ readonly: true })
   const row = db
     .query<AutomationDbRow, [string]>('SELECT * FROM automations WHERE id = ? LIMIT 1')
@@ -182,7 +182,7 @@ export function get_automation(id: string, actor: CollaboratorActor): Automation
   return row_to_record(row, pinned)
 }
 
-export async function create_automation(
+export async function createAutomation(
   owner: string,
   body: CreateAutomationBody
 ): Promise<AutomationRecord> {
@@ -211,15 +211,15 @@ export async function create_automation(
       ]
     )
   }
-  return get_automation(id, { email: canonicalOwner })!
+  return getAutomation(id, { email: canonicalOwner })!
 }
 
-export async function update_automation(
+export async function updateAutomation(
   id: string,
   actor: CollaboratorActor,
   patch: PatchAutomationBody
 ): Promise<AutomationRecord> {
-  const existing = get_automation(id, actor)
+  const existing = getAutomation(id, actor)
   if (!existing) throw new AutomationsError('Automation not found', 'not_found')
   if (!canManageCollaboratorResource(existing.owner, actor)) {
     throw new AutomationsError('Forbidden', 'forbidden')
@@ -275,11 +275,11 @@ export async function update_automation(
       if (updated.changes === 0) throw new AutomationsError('Automation changed', 'conflict')
     }).immediate()
   }
-  if (trimReportsTo !== null) trim_report_activities(id, trimReportsTo)
-  return get_automation(id, actor)!
+  if (trimReportsTo !== null) trimReportActivities(id, trimReportsTo)
+  return getAutomation(id, actor)!
 }
 
-export function delete_automation(id: string, actor: CollaboratorActor): void {
+export function deleteAutomation(id: string, actor: CollaboratorActor): void {
   using db = openDatastore()
   db.transaction(() => {
     const row = db
@@ -296,7 +296,7 @@ export function delete_automation(id: string, actor: CollaboratorActor): void {
   }).immediate()
 }
 
-export function set_automation_pin(
+export function setAutomationPin(
   id: string,
   actor: CollaboratorActor,
   pinned: boolean
@@ -320,7 +320,7 @@ export function set_automation_pin(
     .immediate()
 }
 
-export function trim_report_activities(
+export function trimReportActivities(
   _automation_id: string,
   _maxReports: number,
   _type = 'automation.reported'
@@ -328,7 +328,7 @@ export function trim_report_activities(
   // Append-only: reports stay in activites.
 }
 
-export function list_due_automation_ids(nowIso: string = new Date().toISOString()): string[] {
+export function listDueAutomationIds(nowIso: string = new Date().toISOString()): string[] {
   const db = openDatastore()
   try {
     return db
@@ -345,7 +345,7 @@ export function list_due_automation_ids(nowIso: string = new Date().toISOString(
   }
 }
 
-export function list_stuck_running_ids(
+export function listStuckRunningIds(
   nowIso: string = new Date().toISOString()
 ): Array<{ id: string; run_token: string }> {
   const db = openDatastore()
@@ -366,7 +366,7 @@ export function list_stuck_running_ids(
 const lease_expiry = (): string => new Date(Date.now() + 2 * 60_000).toISOString()
 
 /** Claim for scheduler: scheduled → running. Returns a fencing token. */
-export function claim_automation(
+export function claimAutomation(
   id: string,
   due_before: string = new Date().toISOString()
 ): string | null {
@@ -387,7 +387,7 @@ export function claim_automation(
 }
 
 /** Force claim for manual run (owner): any non-running → running. */
-export function claim_automation_manual(id: string): string | null {
+export function claimAutomationManual(id: string): string | null {
   const db = openDatastore()
   try {
     const token = Bun.randomUUIDv7()
@@ -403,7 +403,7 @@ export function claim_automation_manual(id: string): string | null {
   }
 }
 
-export function renew_automation_lease(id: string, run_token: string): boolean {
+export function renewAutomationLease(id: string, run_token: string): boolean {
   const db = openDatastore()
   try {
     return (
@@ -418,7 +418,7 @@ export function renew_automation_lease(id: string, run_token: string): boolean {
   }
 }
 
-export function finalize_automation_run(
+export function finalizeAutomationRun(
   id: string,
   run_token: string,
   outcome: AutomationRunStatus,
@@ -468,7 +468,7 @@ export function finalize_automation_run(
   }
 }
 
-export function stop_running_automation(id: string): void {
+export function stopRunningAutomation(id: string): void {
   using db = openDatastore()
   db.transaction(() => {
     const row = db
@@ -496,7 +496,7 @@ export function stop_running_automation(id: string): void {
   }).immediate()
 }
 
-export function get_automation_raw(id: string): AutomationRecord | null {
+export function getAutomationRaw(id: string): AutomationRecord | null {
   const db = openDatastore()
   try {
     const row = db

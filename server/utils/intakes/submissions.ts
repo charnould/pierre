@@ -33,7 +33,7 @@ export type RecordSubmissionResult = {
  * Re-reads the active intake row inside the transaction (matching its token) so concurrent
  * edits, revocations or closures are honored, and handles idempotency on `submissionId`.
  */
-export function record_intake_submission(
+export function recordIntakeSubmission(
   intake: Pick<IntakeRecord, 'id' | 'token'>,
   input: {
     submissionId: string
@@ -136,7 +136,7 @@ export function record_intake_submission(
   return { id: input.submissionId, duplicate: false }
 }
 
-export function get_intake_submission_file(
+export function getIntakeSubmissionFile(
   intakeId: string,
   submissionId: string,
   filename: string,

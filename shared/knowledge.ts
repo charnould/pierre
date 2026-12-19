@@ -163,7 +163,7 @@ const normalize_text_value = (value: string): string =>
  * Normalizes knowledge labels, table names, and column names to
  * lowercase ASCII `snake_case` (`Nom complet` → `nom_complet`).
  */
-export const normalize_knowledge_name = (value: string): string =>
+export const normalizeKnowledgeName = (value: string): string =>
   normalize_text_value(value)
     .replace(/[^a-z0-9_]+/g, '_')
     .replace(/^_+|_+$/g, '')
@@ -197,7 +197,7 @@ export const validateSpreadsheetHeaders = (
       untitledColumns.push(col.colLetter)
       continue
     }
-    const name = normalize_knowledge_name(raw)
+    const name = normalizeKnowledgeName(raw)
     if (!name) {
       untitledColumns.push(col.colLetter)
       continue

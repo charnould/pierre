@@ -1,5 +1,5 @@
 import { activityTimestamp } from '../../../shared/activities'
-import { get_activite_row_with_db, parse_technique, serialize_technique } from '../activities/rows'
+import { getActiviteRowWithDb, parseTechnique, serializeTechnique } from '../activities/rows'
 import { openDatastore } from '../datastore-db'
 import { mailevaLines, mailevaTarget, readProviders } from '../providers'
 import { MAILEVA_PRODUCTS, type MailevaProduct } from './endpoints'
@@ -49,7 +49,7 @@ type Operation = {
 
 const lreSessions = new Map<string, number>()
 
-export function clear_maileva_sender_sessions_for_tests(): void {
+export function clearMailevaSenderSessionsForTests(): void {
   lreSessions.clear()
 }
 
@@ -71,7 +71,7 @@ export function unsubmittedMailevaOperations(): number {
       .all()
     let count = 0
     for (const row of rows) {
-      const step = parse_technique(row.technique).suivi_envoi?.step
+      const step = parseTechnique(row.technique).suivi_envoi?.step
       if (step && step !== 'submitted') count += 1
     }
     return count
@@ -363,9 +363,9 @@ function expiration(body: unknown): number {
 function operation(activityId: number): Operation | null {
   const db = openDatastore()
   try {
-    const row = get_activite_row_with_db(db, activityId)
+    const row = getActiviteRowWithDb(db, activityId)
     if (!row?.technique) return null
-    const tracking = parse_technique(row.technique).suivi_envoi
+    const tracking = parseTechnique(row.technique).suivi_envoi
     if (!tracking?.step || !tracking.target || !tracking.account || !tracking.product) return null
     return {
       activity_id: activityId,
@@ -386,9 +386,9 @@ function store(operation: Operation): void {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
-    const row = get_activite_row_with_db(db, operation.activity_id)
+    const row = getActiviteRowWithDb(db, operation.activity_id)
     if (row) {
-      const technique = parse_technique(row.technique)
+      const technique = parseTechnique(row.technique)
       const next = {
         ...technique,
         suivi_envoi: {
@@ -404,7 +404,7 @@ function store(operation: Operation): void {
         }
       }
       db.run('UPDATE activites SET technique = ? WHERE id_activite = ?', [
-        serialize_technique(next),
+        serializeTechnique(next),
         operation.activity_id
       ])
     }

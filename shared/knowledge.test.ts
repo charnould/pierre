@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 
 import {
   isKnowledgeSourceAssigned,
-  normalize_knowledge_name,
+  normalizeKnowledgeName,
   validateSpreadsheetHeaders
 } from './knowledge'
 
@@ -77,43 +77,43 @@ describe('validateSpreadsheetHeaders', () => {
   })
 })
 
-describe('normalize_knowledge_name', () => {
+describe('normalizeKnowledgeName', () => {
   describe('basic normalization', () => {
     it('converts to lowercase', () => {
-      expect(normalize_knowledge_name('Hello')).toBe('hello')
+      expect(normalizeKnowledgeName('Hello')).toBe('hello')
     })
 
     it('removes common accents', () => {
-      expect(normalize_knowledge_name('résumé')).toBe('resume')
-      expect(normalize_knowledge_name('àéîõü')).toBe('aeiou')
+      expect(normalizeKnowledgeName('résumé')).toBe('resume')
+      expect(normalizeKnowledgeName('àéîõü')).toBe('aeiou')
     })
 
     it('replaces spaces and special chars with underscores', () => {
-      expect(normalize_knowledge_name('hello world')).toBe('hello_world')
-      expect(normalize_knowledge_name('foo-bar+baz')).toBe('foo_bar_baz')
+      expect(normalizeKnowledgeName('hello world')).toBe('hello_world')
+      expect(normalizeKnowledgeName('foo-bar+baz')).toBe('foo_bar_baz')
     })
 
     it('collapses consecutive special chars into a single underscore', () => {
-      expect(normalize_knowledge_name('foo   bar')).toBe('foo_bar')
+      expect(normalizeKnowledgeName('foo   bar')).toBe('foo_bar')
     })
 
     it('trims leading and trailing underscores', () => {
-      expect(normalize_knowledge_name('_leading')).toBe('leading')
-      expect(normalize_knowledge_name('trailing_')).toBe('trailing')
+      expect(normalizeKnowledgeName('_leading')).toBe('leading')
+      expect(normalizeKnowledgeName('trailing_')).toBe('trailing')
     })
   })
 
   describe('ligature and special letter handling', () => {
     it('replaces all occurrences of œ (not just the first one)', () => {
-      expect(normalize_knowledge_name('cœur_sœur')).toBe('coeur_soeur')
+      expect(normalizeKnowledgeName('cœur_sœur')).toBe('coeur_soeur')
     })
 
     it('replaces uppercase Œ ligatures after lowercasing', () => {
-      expect(normalize_knowledge_name("Résumé de l'Œuvre")).toBe('resume_de_l_oeuvre')
+      expect(normalizeKnowledgeName("Résumé de l'Œuvre")).toBe('resume_de_l_oeuvre')
     })
 
     it('replaces ç via NFD decomposition', () => {
-      expect(normalize_knowledge_name('garçon')).toBe('garcon')
+      expect(normalizeKnowledgeName('garçon')).toBe('garcon')
     })
   })
 })

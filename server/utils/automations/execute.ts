@@ -22,7 +22,7 @@ function reportArticle(text: string): string {
   return articles[0]![0]
 }
 
-export async function execute_automation(
+export async function executeAutomation(
   automation: AutomationRecord,
   context: { runToken: string; signal: AbortSignal },
   stream: ReportStream = streamCopilot

@@ -25,12 +25,12 @@ type MailevaTransport = (input: string | URL | Request, init?: RequestInit) => P
 const tokens = new Map<string, Token>()
 let transport: MailevaTransport = globalThis.fetch
 
-export const set_maileva_transport_for_tests = (next: MailevaTransport | null): void => {
+export const setMailevaTransportForTests = (next: MailevaTransport | null): void => {
   transport = next ?? globalThis.fetch
   tokens.clear()
 }
 
-export const clear_maileva_sessions_for_tests = (): void => {
+export const clearMailevaSessionsForTests = (): void => {
   tokens.clear()
 }
 

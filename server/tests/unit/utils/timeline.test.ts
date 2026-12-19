@@ -6,15 +6,15 @@ import { join } from 'node:path'
 
 import { computeLeaseStatus } from '../../../../shared/lease-status'
 import { openDatastore } from '../../../utils/datastore-db'
-import { ensure_datastore_indexes } from '../../../utils/datastore-indexes'
+import { ensureDatastoreIndexes } from '../../../utils/datastore-indexes'
 import { writeOttoCoreMetaInDb } from '../../../utils/knowledge/knowledge-sources'
-import { migrate_datastore } from '../../../utils/migrations'
+import { migrateDatastore } from '../../../utils/migrations'
 import { getTimeline, MAX_TIMELINE_EVENTS } from '../../../utils/timeline'
 
 async function withTempDb(run: (db: Database) => void): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'pierre-timeline-unit-'))
   const dbPath = join(dir, 'datastore.sqlite')
-  await migrate_datastore(dbPath)
+  await migrateDatastore(dbPath)
   const db = openDatastore({ path: dbPath })
   try {
     run(db)
@@ -135,7 +135,7 @@ function createCoreDataTables(db: Database): void {
     compte_comptable TEXT,
     id_bon_travaux TEXT
   )`)
-  ensure_datastore_indexes(db)
+  ensureDatastoreIndexes(db)
 }
 
 describe('getTimeline — EXPLAIN QUERY PLAN (zero SCAN, zero TEMP B-TREE)', () => {

@@ -2,28 +2,25 @@ import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
 import { emptyBulkOperationDefinition } from '../../../../../shared/bulk-operations'
-import { get_activity_by_idempotency_key } from '../../../../utils/activities/rows'
-import { handle_rich_rcs_reply } from '../../../../utils/bulk/rich-rcs'
+import { getActivityByIdempotencyKey } from '../../../../utils/activities/rows'
+import { handleRichRcsReply } from '../../../../utils/bulk/rich-rcs'
 import {
-  arm_bulk_scheduler,
-  drain_bulk_jobs,
-  set_bulk_clock_for_tests,
-  start_bulk_scheduler,
-  stop_bulk_scheduler
+  armBulkScheduler,
+  drainBulkJobs,
+  setBulkClockForTests,
+  startBulkScheduler,
+  stopBulkScheduler
 } from '../../../../utils/bulk/scheduler/queue'
 import {
-  set_bulk_transaction_hook_for_tests,
-  set_bulk_transport_for_tests
+  setBulkTransactionHookForTests,
+  setBulkTransportForTests
 } from '../../../../utils/bulk/scheduler/transport'
-import { execute_bulk_operation } from '../../../../utils/bulk/send'
-import { create_bulk_operation, update_bulk_operation } from '../../../../utils/bulk/store'
-import { next_status_timestamp } from '../../../../utils/communications/parsing'
-import { create_inbound } from '../../../../utils/communications/storage'
-import { insert_contact_if_absent } from '../../../../utils/contacts'
-import {
-  set_delivery_status_hook_for_tests,
-  update_status
-} from '../../../../utils/delivery-status'
+import { executeBulkOperation } from '../../../../utils/bulk/send'
+import { createBulkOperation, updateBulkOperation } from '../../../../utils/bulk/store'
+import { nextStatusTimestamp } from '../../../../utils/communications/parsing'
+import { createInbound } from '../../../../utils/communications/storage'
+import { insertContactIfAbsent } from '../../../../utils/contacts'
+import { setDeliveryStatusHookForTests, updateStatus } from '../../../../utils/delivery-status'
 import { setDatastoreRoot } from '../../../../utils/paths'
 import { emptyProviders, writeProviders } from '../../../../utils/providers'
 import { TELEMETRY_URL } from '../../../../utils/send-telemetry'
@@ -37,7 +34,7 @@ const paths = withTestDatastore('bulk_operations_send', {
   scope: 'each',
   afterInit: async (p) => {
     now = new Date(Date.now() + 60_000)
-    set_bulk_clock_for_tests({ now: () => now })
+    setBulkClockForTests({ now: () => now })
     await seedInstanceSetup()
     await writeProviders(emptyProviders())
     const db = new Database(p.database)
@@ -56,23 +53,23 @@ const paths = withTestDatastore('bulk_operations_send', {
     db.run(`INSERT INTO ecritures_locataires VALUES ('LOC-1', 'CLI-1', 40, '2026-01-01')`)
     db.run(`INSERT INTO lease_balances VALUES ('LOC-1', 4000)`)
     db.run(`INSERT INTO baux VALUES ('LOC-1', 'CLI-1', 'Ada', 'ada@example.org', '+33612345678')`)
-    insert_contact_if_absent(db, 'ada@example.org', 'ok')
-    insert_contact_if_absent(db, '+33612345678', 'rcs_compatible')
+    insertContactIfAbsent(db, 'ada@example.org', 'ok')
+    insertContactIfAbsent(db, '+33612345678', 'rcs_compatible')
     db.close()
   },
   beforeCleanup: () => {
-    stop_bulk_scheduler()
-    set_delivery_status_hook_for_tests(null)
-    set_bulk_transaction_hook_for_tests(null)
-    set_bulk_transport_for_tests(null)
-    set_bulk_clock_for_tests(null)
+    stopBulkScheduler()
+    setDeliveryStatusHookForTests(null)
+    setBulkTransactionHookForTests(null)
+    setBulkTransportForTests(null)
+    setBulkClockForTests(null)
     globalThis.fetch = ORIGINAL_FETCH
   }
 })
 
 describe('bulk execution', () => {
   it('keeps inline fallback content in the operation without duplicating it in jobs', async () => {
-    const operation = create_bulk_operation('alice', {
+    const operation = createBulkOperation('alice', {
       name: 'Relance',
       definition: {
         ...emptyBulkOperationDefinition(),
@@ -90,12 +87,12 @@ describe('bulk execution', () => {
         }
       }
     })
-    set_bulk_transport_for_tests(async () => 'accepted')
-    const result = await execute_bulk_operation('alice@example.org', operation.id, {
+    setBulkTransportForTests(async () => 'accepted')
+    const result = await executeBulkOperation('alice@example.org', operation.id, {
       mode: 'send',
       clientCommandId: 'fallback'
     })
-    await drain_bulk_jobs(now)
+    await drainBulkJobs(now)
     const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
     const run = db
       .query<{ reference_fournisseur: string; details: string }, [string]>(
@@ -116,13 +113,12 @@ describe('bulk execution', () => {
     expect(storedOperation.delivery.steps[0].body).toContain('{{nom}}')
     expect(job.payload).not.toContain('Bonjour {{nom}}')
     expect(
-      get_activity_by_idempotency_key(`bulk:${result.executionId}:recipient:LOC-1:attempt:0`)
-        ?.content
+      getActivityByIdempotencyKey(`bulk:${result.executionId}:recipient:LOC-1:attempt:0`)?.content
     ).toContain('Bonjour Ada')
   })
 
   it('loads the current definition inside the execution transaction', async () => {
-    const stale = create_bulk_operation('alice', {
+    const stale = createBulkOperation('alice', {
       name: 'Relance',
       definition: {
         ...emptyBulkOperationDefinition(),
@@ -140,7 +136,7 @@ describe('bulk execution', () => {
         }
       }
     })
-    update_bulk_operation(stale.id, 'alice', {
+    updateBulkOperation(stale.id, 'alice', {
       definition: {
         ...stale.definition,
         delivery: {
@@ -157,15 +153,15 @@ describe('bulk execution', () => {
         }
       }
     })
-    set_bulk_transport_for_tests(async () => 'accepted')
+    setBulkTransportForTests(async () => 'accepted')
 
-    const result = await execute_bulk_operation('alice@example.org', stale.id, {
+    const result = await executeBulkOperation('alice@example.org', stale.id, {
       mode: 'send',
       clientCommandId: 'transactional-definition'
     })
-    await drain_bulk_jobs(now)
+    await drainBulkJobs(now)
 
-    const activity = get_activity_by_idempotency_key(
+    const activity = getActivityByIdempotencyKey(
       `bulk:${result.executionId}:recipient:LOC-1:attempt:0`
     )
     expect(activity?.content).toContain('NOUVEAU')
@@ -173,7 +169,7 @@ describe('bulk execution', () => {
   })
 
   it('rolls back activity creation with its job link and retries idempotently', async () => {
-    const operation = create_bulk_operation('alice', {
+    const operation = createBulkOperation('alice', {
       name: 'Relance atomique',
       definition: {
         ...emptyBulkOperationDefinition(),
@@ -191,15 +187,15 @@ describe('bulk execution', () => {
         }
       }
     })
-    set_bulk_transport_for_tests(async () => 'accepted')
-    set_bulk_transaction_hook_for_tests((point) => {
+    setBulkTransportForTests(async () => 'accepted')
+    setBulkTransactionHookForTests((point) => {
       if (point === 'fallback_created') throw new Error('injected transaction failure')
     })
-    const result = await execute_bulk_operation('alice@example.org', operation.id, {
+    const result = await executeBulkOperation('alice@example.org', operation.id, {
       mode: 'send',
       clientCommandId: 'atomic-retry'
     })
-    await drain_bulk_jobs(now)
+    await drainBulkJobs(now)
 
     let db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
     expect(
@@ -219,14 +215,14 @@ describe('bulk execution', () => {
     ).toEqual({ activity_id: null, attempts: 1 })
     db.close()
 
-    set_bulk_transaction_hook_for_tests(null)
+    setBulkTransactionHookForTests(null)
     now = new Date(now.getTime() + 1_000)
-    await drain_bulk_jobs(now)
-    set_delivery_status_hook_for_tests(() => {
+    await drainBulkJobs(now)
+    setDeliveryStatusHookForTests(() => {
       throw new Error('injected status failure')
     })
     now = new Date(now.getTime() + 20_000)
-    await drain_bulk_jobs(now)
+    await drainBulkJobs(now)
 
     db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
     expect(
@@ -246,11 +242,11 @@ describe('bulk execution', () => {
     ).toBe('in_progress')
     db.close()
 
-    set_delivery_status_hook_for_tests(null)
+    setDeliveryStatusHookForTests(null)
     now = new Date(now.getTime() + 1_000)
-    await drain_bulk_jobs(now)
+    await drainBulkJobs(now)
     now = new Date(now.getTime() + 20_000)
-    await drain_bulk_jobs(now)
+    await drainBulkJobs(now)
 
     db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
     expect(
@@ -294,7 +290,7 @@ describe('bulk execution', () => {
       },
       { preconnect: () => {} }
     )
-    const operation = create_bulk_operation('alice', {
+    const operation = createBulkOperation('alice', {
       name: 'Parcours',
       definition: {
         ...emptyBulkOperationDefinition(),
@@ -328,22 +324,22 @@ describe('bulk execution', () => {
         }
       }
     })
-    const result = await execute_bulk_operation('alice@example.org', operation.id, {
+    const result = await executeBulkOperation('alice@example.org', operation.id, {
       mode: 'send',
       clientCommandId: 'rich'
     })
-    await drain_bulk_jobs(now)
-    const first = get_activity_by_idempotency_key(
+    await drainBulkJobs(now)
+    const first = getActivityByIdempotencyKey(
       `bulk:${result.executionId}:recipient:LOC-1:node:message_1`
     )!
     expect(first).toMatchObject({ type: 'message_sortant', channel: 'rcs', status: 'envoye' })
-    const inbound = create_inbound({
+    const inbound = createInbound({
       module: 'impayes',
       targetRef: 'LOC-1',
       channel: 'rcs',
       senderRole: 'locataire',
       body: 'Suite',
-      occurredAt: next_status_timestamp(first, now),
+      occurredAt: nextStatusTimestamp(first, now),
       threadId: first.threadId ?? first.id,
       idempotencyKey: 'cm:reply-1'
     })
@@ -351,18 +347,18 @@ describe('bulk execution', () => {
       event: { custom: { label: 'Suite', postbackdata: 'suite' } },
       messageContext: `${first.id}`
     }
-    expect(handle_rich_rcs_reply(first, inbound, replyPayload)).toBe(true)
-    expect(handle_rich_rcs_reply(first, inbound, replyPayload)).toBe(false)
+    expect(handleRichRcsReply(first, inbound, replyPayload)).toBe(true)
+    expect(handleRichRcsReply(first, inbound, replyPayload)).toBe(false)
     now = new Date(now.getTime() + 1_000)
-    await drain_bulk_jobs(now)
-    const second = get_activity_by_idempotency_key(
+    await drainBulkJobs(now)
+    const second = getActivityByIdempotencyKey(
       `bulk:${result.executionId}:recipient:LOC-1:node:message_2`
     )!
-    update_status({
+    updateStatus({
       activity_id: second.id,
       type: 'rcs',
       statut: 'delivered',
-      occurred_at: next_status_timestamp(second, now)
+      occurred_at: nextStatusTimestamp(second, now)
     })
     const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
     expect(
@@ -384,7 +380,7 @@ describe('bulk execution', () => {
   })
 
   it('fails rich RCS terminally when CM is not configured', async () => {
-    const operation = create_bulk_operation('alice', {
+    const operation = createBulkOperation('alice', {
       name: 'Parcours',
       definition: {
         ...emptyBulkOperationDefinition(),
@@ -404,11 +400,11 @@ describe('bulk execution', () => {
         }
       }
     })
-    const result = await execute_bulk_operation('alice@example.org', operation.id, {
+    const result = await executeBulkOperation('alice@example.org', operation.id, {
       mode: 'send',
       clientCommandId: 'rich-no-token'
     })
-    await drain_bulk_jobs(now)
+    await drainBulkJobs(now)
     const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
     const job = db
       .query<{ report_status: string; outcome: string }, [string]>(
@@ -443,7 +439,7 @@ describe('bulk execution', () => {
       },
       { preconnect: () => {} }
     )
-    const operation = create_bulk_operation('alice', {
+    const operation = createBulkOperation('alice', {
       name: 'Expiration',
       definition: {
         ...emptyBulkOperationDefinition(),
@@ -470,13 +466,13 @@ describe('bulk execution', () => {
         }
       }
     })
-    const result = await execute_bulk_operation('alice@example.org', operation.id, {
+    const result = await executeBulkOperation('alice@example.org', operation.id, {
       mode: 'send',
       clientCommandId: 'rich-timeout'
     })
-    await drain_bulk_jobs(now)
+    await drainBulkJobs(now)
     now = new Date(now.getTime() + 2 * 60 * 60 * 1000 + 1)
-    await drain_bulk_jobs(now)
+    await drainBulkJobs(now)
     const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
     const job = db
       .query<{ report_status: string; outcome: string }, [string]>(
@@ -498,7 +494,7 @@ describe('bulk execution', () => {
       },
       { preconnect: () => {} }
     )
-    const operation = create_bulk_operation('alice', {
+    const operation = createBulkOperation('alice', {
       name: 'Relance',
       definition: {
         ...emptyBulkOperationDefinition(),
@@ -517,11 +513,11 @@ describe('bulk execution', () => {
         }
       }
     })
-    const result = await execute_bulk_operation('alice@example.org', operation.id, {
+    const result = await executeBulkOperation('alice@example.org', operation.id, {
       mode: 'apply_without_send',
       clientCommandId: 'apply-no-send'
     })
-    const activity = get_activity_by_idempotency_key(
+    const activity = getActivityByIdempotencyKey(
       `bulk:${result.executionId}:recipient:LOC-1:attempt:0`
     )!
     expect(activity).toMatchObject({
@@ -554,7 +550,7 @@ describe('bulk execution', () => {
   })
 
   it('refuses to execute an incomplete delivery', async () => {
-    const operation = create_bulk_operation('alice', {
+    const operation = createBulkOperation('alice', {
       name: 'Brouillon',
       definition: emptyBulkOperationDefinition()
     })
@@ -564,7 +560,7 @@ describe('bulk execution', () => {
       body: ''
     })
     await expect(
-      execute_bulk_operation('alice@example.org', operation.id, {
+      executeBulkOperation('alice@example.org', operation.id, {
         mode: 'send',
         clientCommandId: 'incomplete'
       })
@@ -580,11 +576,11 @@ describe('bulk execution', () => {
     const gate = new Promise<'accepted'>((resolve) => {
       release = resolve
     })
-    set_bulk_transport_for_tests(async () => {
+    setBulkTransportForTests(async () => {
       entered()
       return gate
     })
-    const operation = create_bulk_operation('alice', {
+    const operation = createBulkOperation('alice', {
       name: 'Relance',
       definition: {
         ...emptyBulkOperationDefinition(),
@@ -602,11 +598,11 @@ describe('bulk execution', () => {
         }
       }
     })
-    const result = await execute_bulk_operation('alice@example.org', operation.id, {
+    const result = await executeBulkOperation('alice@example.org', operation.id, {
       mode: 'send',
       clientCommandId: 'blocked'
     })
-    start_bulk_scheduler()
+    startBulkScheduler()
     await enteredGate
     const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
     expect(
@@ -618,7 +614,7 @@ describe('bulk execution', () => {
     ).toBe('in_progress')
     db.close()
     release('accepted')
-    await drain_bulk_jobs(now)
+    await drainBulkJobs(now)
   })
 
   it('schedules one retry when the datastore cannot be read', () => {
@@ -629,14 +625,14 @@ describe('bulk execution', () => {
       return 1 as unknown as ReturnType<typeof setTimeout>
     }) as unknown as typeof setTimeout
     try {
-      set_bulk_clock_for_tests(null)
+      setBulkClockForTests(null)
       setDatastoreRoot(`${paths.root}/absent`)
-      arm_bulk_scheduler()
+      armBulkScheduler()
       expect(delays).toEqual([60_000])
     } finally {
       globalThis.setTimeout = original
       setDatastoreRoot(paths.root)
-      set_bulk_clock_for_tests({ now: () => now })
+      setBulkClockForTests({ now: () => now })
     }
   })
 })

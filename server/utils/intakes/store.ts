@@ -180,7 +180,7 @@ function assertTableNameFreeInDb(db: Database, tableName: string, ignoreId?: str
   }
 }
 
-export function list_intakes(actor: CollaboratorActor): IntakeRecord[] {
+export function listIntakes(actor: CollaboratorActor): IntakeRecord[] {
   using db = openDatastore({ readonly: true })
   return db
     .query<IntakeDbRow, []>(`SELECT ${INTAKE_META_COLUMNS} FROM intakes ORDER BY created_at DESC`)
@@ -191,7 +191,7 @@ export function list_intakes(actor: CollaboratorActor): IntakeRecord[] {
     .map((row) => rowToRecord(db, row))
 }
 
-export function get_intake(id: string, actor: CollaboratorActor): IntakeRecord | null {
+export function getIntake(id: string, actor: CollaboratorActor): IntakeRecord | null {
   using db = openDatastore({ readonly: true })
   const row = getIntakeRowById(db, id)
   if (!row || !canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)) {
@@ -200,7 +200,7 @@ export function get_intake(id: string, actor: CollaboratorActor): IntakeRecord |
   return rowToRecord(db, row)
 }
 
-export function get_intake_logo(
+export function getIntakeLogo(
   id: string,
   actor: CollaboratorActor
 ): { bytes: Uint8Array; version: string } | null {
@@ -224,7 +224,7 @@ export function get_intake_logo(
 }
 
 /** Public lookup: returns only fields needed to render and validate an open public intake. */
-export function get_active_intake_by_token(token: string): PublicIntake | null {
+export function getActiveIntakeByToken(token: string): PublicIntake | null {
   const trimmed = token.trim()
   if (!trimmed) return null
   using db = openDatastore({ readonly: true })
@@ -253,7 +253,7 @@ export function get_active_intake_by_token(token: string): PublicIntake | null {
   }
 }
 
-export function get_active_intake_logo_by_token(
+export function getActiveIntakeLogoByToken(
   token: string
 ): { bytes: Uint8Array; version: string } | null {
   const trimmed = token.trim()
@@ -270,7 +270,7 @@ export function get_active_intake_logo_by_token(
   return { bytes: row.logo, version: row.logo_version }
 }
 
-export function create_intake(owner: string, body: CreateIntakeBody): IntakeRecord {
+export function createIntake(owner: string, body: CreateIntakeBody): IntakeRecord {
   const tableName = validateIntakeTableName(body.tableName)
   if (!tableName) {
     throw new IntakesError('Nom de table invalide ou réservé', 'invalid')
@@ -333,7 +333,7 @@ export function create_intake(owner: string, body: CreateIntakeBody): IntakeReco
     .immediate()
 }
 
-export function update_intake(
+export function updateIntake(
   id: string,
   actor: CollaboratorActor,
   patch: PatchIntakeBody
@@ -475,7 +475,7 @@ export function update_intake(
   return record
 }
 
-export function publish_intake(id: string, actor: CollaboratorActor): IntakeRecord {
+export function publishIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at !== null) {
       throw new IntakesError('Cette collecte est déjà publiée', 'conflict')
@@ -515,7 +515,7 @@ export function publish_intake(id: string, actor: CollaboratorActor): IntakeReco
   })
 }
 
-export function revoke_intake(id: string, actor: CollaboratorActor): IntakeRecord {
+export function revokeIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null) {
       throw new IntakesError('Impossible de révoquer une collecte en brouillon', 'conflict')
@@ -529,7 +529,7 @@ export function revoke_intake(id: string, actor: CollaboratorActor): IntakeRecor
   })
 }
 
-export function close_intake(id: string, actor: CollaboratorActor): IntakeRecord {
+export function closeIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null) {
       throw new IntakesError('Impossible de clôturer une collecte en brouillon', 'conflict')
@@ -546,7 +546,7 @@ export function close_intake(id: string, actor: CollaboratorActor): IntakeRecord
   })
 }
 
-export function reopen_intake(id: string, actor: CollaboratorActor): IntakeRecord {
+export function reopenIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null || existing.closed_at === null) {
       throw new IntakesError('Cette collecte n’est pas clôturée', 'conflict')
@@ -563,7 +563,7 @@ export function reopen_intake(id: string, actor: CollaboratorActor): IntakeRecor
   })
 }
 
-export function purge_intake(id: string, actor: CollaboratorActor): IntakeRecord {
+export function purgeIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   const { record, rebuild } = withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null) {
       throw new IntakesError('Impossible de purger une collecte en brouillon', 'conflict')
@@ -585,7 +585,7 @@ export function purge_intake(id: string, actor: CollaboratorActor): IntakeRecord
   return record
 }
 
-export function delete_intake(id: string, actor: CollaboratorActor): void {
+export function deleteIntake(id: string, actor: CollaboratorActor): void {
   const rebuild = withManagedIntake(id, actor, (db, existing) => {
     db.run(`DROP TABLE IF EXISTS ${quoteSqlIdent(intakeTableName(existing.table_name))}`)
     db.run('DELETE FROM intakes WHERE id = ?', [id])

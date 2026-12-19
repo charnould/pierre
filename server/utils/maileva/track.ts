@@ -1,8 +1,8 @@
 import { activityTimestamp, type CommunicationChannel } from '../../../shared/activities'
-import { type ActiviteDbRow, parse_technique, row_to_activity } from '../activities/rows'
-import { next_status_timestamp } from '../communications/parsing'
+import { type ActiviteDbRow, parseTechnique, rowToActivity } from '../activities/rows'
+import { nextStatusTimestamp } from '../communications/parsing'
 import { readDatastore } from '../datastore-db'
-import { update_status } from '../delivery-status'
+import { updateStatus } from '../delivery-status'
 import { mailevaTarget, readProviders } from '../providers'
 import { asRecord, type MailevaAuth, MailevaError, mailevaRequest } from './http'
 import { mailevaAccount, remoteStatus } from './send'
@@ -36,7 +36,7 @@ async function reconcileMaileva(): Promise<void> {
 
   const items = rows
     .flatMap((dbRow) => {
-      const tracking = parse_technique(dbRow.technique).suivi_envoi
+      const tracking = parseTechnique(dbRow.technique).suivi_envoi
       if (
         !tracking ||
         tracking.step !== 'submitted' ||
@@ -47,7 +47,7 @@ async function reconcileMaileva(): Promise<void> {
       ) {
         return []
       }
-      const activity = row_to_activity(dbRow)
+      const activity = rowToActivity(dbRow)
       const base = activity.channel ? productPath(tracking.product) : null
       const medium = activity.channel ? mediumFor(activity.channel) : null
       return activity.channel && base && medium
@@ -86,11 +86,11 @@ async function reconcileMaileva(): Promise<void> {
               ? 'failed'
               : null)
           if (!statut || statut === 'sent') continue
-          update_status({
+          updateStatus({
             activity_id: activity.id,
             type: medium,
             statut,
-            occurred_at: next_status_timestamp(activity),
+            occurred_at: nextStatusTimestamp(activity),
             idempotency_key: `maileva:poll:${row.sending_id}:${statut}`
           })
         } catch (error) {

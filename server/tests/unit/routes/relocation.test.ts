@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'bun:test'
 
 import { createApp } from '../../../app'
 import { closeReadonlyDatastore, openDatastore } from '../../../utils/datastore-db'
-import { ensure_datastore_indexes } from '../../../utils/datastore-indexes'
+import { ensureDatastoreIndexes } from '../../../utils/datastore-indexes'
 import { deleteAllUsers } from '../../../utils/handle-user'
 import { writeSetup } from '../../../utils/setup-store'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
@@ -58,7 +58,7 @@ beforeEach(async () => {
     fin_juridique_bail_le TEXT,
     liberation_physique_le TEXT
   )`)
-  ensure_datastore_indexes(db)
+  ensureDatastoreIndexes(db)
 
   db.run(`INSERT INTO communes VALUES ('21231', 'Dijon')`)
   db.run(

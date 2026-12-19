@@ -2,21 +2,21 @@ import { type Activity, activityTimestamp, isMessageType } from '../../../shared
 import { constantTimeStringEqual } from '../../../shared/crypto'
 import {
   type ActiviteDbRow,
-  get_activity,
-  get_activity_with_db,
-  parse_technique,
-  row_to_activity
+  getActivity,
+  getActivityWithDb,
+  parseTechnique,
+  rowToActivity
 } from '../activities/rows'
 import { openDatastore } from '../datastore-db'
 import { readProviders } from '../providers'
 
-export const communication_from_reference = (reference: string): Activity | null => {
+export const communicationFromReference = (reference: string): Activity | null => {
   const value = reference.trim()
   if (!value) return null
   if (/^[1-9]\d*$/.test(value)) {
     const id = Number(value)
     if (Number.isSafeInteger(id)) {
-      const activity = get_activity(id)
+      const activity = getActivity(id)
       if (activity && isMessageType(activity.type)) return activity
     }
   }
@@ -30,15 +30,15 @@ export const communication_from_reference = (reference: string): Activity | null
          ORDER BY id_activite DESC LIMIT 1`
       )
       .get(value)
-    return row ? get_activity_with_db(db, row.id_activite) : null
+    return row ? getActivityWithDb(db, row.id_activite) : null
   } finally {
     db.close()
   }
 }
 
-export const communication_reference = (activityId: number): string => String(activityId)
+export const communicationReference = (activityId: number): string => String(activityId)
 
-export const next_status_timestamp = (
+export const nextStatusTimestamp = (
   activity: { occurredAt: string },
   now: Date = new Date()
 ): string => {
@@ -46,7 +46,7 @@ export const next_status_timestamp = (
   return activityTimestamp(new Date(Math.max(now.getTime(), current)))
 }
 
-export const find_recent_thread = (
+export const findRecentThread = (
   type: 'rcs' | 'sms' | 'email' | 'mobile',
   sender: string,
   now: Date = new Date()
@@ -74,9 +74,9 @@ export const find_recent_thread = (
       )
       .all(...channels, cutoff)
     for (const row of rows) {
-      const technique = parse_technique(row.technique)
+      const technique = parseTechnique(row.technique)
       if (technique.coordonnee_destinataire !== sender) continue
-      const activity = row_to_activity(row)
+      const activity = rowToActivity(row)
       return {
         module: activity.module,
         targetRef: activity.targetRef,
@@ -91,7 +91,7 @@ export const find_recent_thread = (
 }
 
 /** Header CM.com `Webhook-Secret` — obligatoire (secret vide ou mismatch → rejet). */
-export const cm_webhook_authorized = (header: string | undefined): boolean => {
+export const cmWebhookAuthorized = (header: string | undefined): boolean => {
   const expected = readProviders().rcsSecret
   return Boolean(expected && header && constantTimeStringEqual(header, expected))
 }

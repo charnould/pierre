@@ -1,26 +1,26 @@
 import type { Context } from 'hono'
 
 import type { OutboundMessageActivity } from '../../../shared/activities'
-import { handle_rich_rcs_reply } from '../../utils/bulk/rich-rcs'
+import { handleRichRcsReply } from '../../utils/bulk/rich-rcs'
 import {
-  cm_webhook_authorized,
-  communication_from_reference,
-  communication_reference,
-  find_recent_thread,
-  next_status_timestamp
+  cmWebhookAuthorized,
+  communicationFromReference,
+  communicationReference,
+  findRecentThread,
+  nextStatusTimestamp
 } from '../../utils/communications/parsing'
-import { settle_definitive_rcs_failure } from '../../utils/communications/rcs-sms-fallback'
+import { settleDefinitiveRcsFailure } from '../../utils/communications/rcs-sms-fallback'
 import {
-  claim_outbound_dispatch,
+  claimOutboundDispatch,
   CommunicationsError,
-  create_inbound,
-  create_unmatched_inbound,
-  release_outbound_dispatch
+  createInbound,
+  createUnmatchedInbound,
+  releaseOutboundDispatch
 } from '../../utils/communications/storage'
-import { normalize_telephone } from '../../utils/contacts'
-import { settle_delivery } from '../../utils/delivery-status'
-import { RcsSendError, send_sms_message } from '../../utils/rcs/send'
-import { to_cm_number } from '../../utils/rcs/wrap'
+import { normalizeTelephone } from '../../utils/contacts'
+import { settleDelivery } from '../../utils/delivery-status'
+import { RcsSendError, sendSmsMessage } from '../../utils/rcs/send'
+import { toCmNumber } from '../../utils/rcs/wrap'
 
 class WebhookValidationError extends Error {}
 
@@ -103,14 +103,14 @@ const status_from_cm = (code: number): 'sent' | 'delivered' | 'read' | 'failed' 
   return null
 }
 
-const mobile_channel = (payload: Record<string, unknown>): 'rcs' | 'sms' =>
+const mobileChannel = (payload: Record<string, unknown>): 'rcs' | 'sms' =>
   string_at(payload, 'channel')?.toLowerCase() === 'sms' ? 'sms' : 'rcs'
 
 const handle_status = async (payload: Record<string, unknown>): Promise<void> => {
   const reference = string_at(payload, 'reference')
   const code = number_at(payload, 'status', 'code')
   if (!reference || code == null) throw new WebhookValidationError('Statut webhook incomplet')
-  const activity = communication_from_reference(reference)
+  const activity = communicationFromReference(reference)
   const statut = status_from_cm(code)
   if (!statut) throw new WebhookValidationError('Statut webhook inconnu')
   if (!activity || (activity.channel !== 'rcs' && activity.channel !== 'sms')) {
@@ -121,11 +121,11 @@ const handle_status = async (payload: Record<string, unknown>): Promise<void> =>
     throw new WebhookValidationError('Horodatage webhook invalide')
   }
   if (activity.channel === 'rcs' && statut === 'failed') {
-    const { smsFallback } = settle_definitive_rcs_failure(activity.id, occurredAt)
+    const { smsFallback } = settleDefinitiveRcsFailure(activity.id, occurredAt)
     if (smsFallback) await dispatch_sms_fallback(smsFallback)
     return
   }
-  settle_delivery({
+  settleDelivery({
     activity_id: activity.id,
     type: activity.channel,
     statut,
@@ -135,35 +135,35 @@ const handle_status = async (payload: Record<string, unknown>): Promise<void> =>
 
 const dispatch_sms_fallback = async (sms: OutboundMessageActivity): Promise<void> => {
   if (!sms.recipient || !sms.content) return
-  const phone = to_cm_number(sms.recipient)
+  const phone = toCmNumber(sms.recipient)
   if (!phone) return
-  const dispatch = claim_outbound_dispatch(sms.id)
+  const dispatch = claimOutboundDispatch(sms.id)
   if (dispatch === 'pending') throw new Error('SMS fallback dispatch pending')
   if (dispatch === 'not_queued') return
   try {
-    await send_sms_message({
+    await sendSmsMessage({
       phone,
       body: sms.content,
-      reference: communication_reference(sms.id)
+      reference: communicationReference(sms.id)
     })
   } catch (error) {
     if (!(error instanceof RcsSendError) || error.retryable) {
-      release_outbound_dispatch(sms.id)
+      releaseOutboundDispatch(sms.id)
       throw error
     }
-    settle_delivery({
+    settleDelivery({
       activity_id: sms.id,
       type: 'sms',
       statut: 'failed',
-      occurred_at: next_status_timestamp(sms)
+      occurred_at: nextStatusTimestamp(sms)
     })
     return
   }
-  settle_delivery({
+  settleDelivery({
     activity_id: sms.id,
     type: 'sms',
     statut: 'sent',
-    occurred_at: next_status_timestamp(sms)
+    occurred_at: nextStatusTimestamp(sms)
   })
 }
 
@@ -178,16 +178,16 @@ const cm_instant = (value: string): string | null => {
 const handle_inbound = (payload: Record<string, unknown>): void => {
   const rawPhone = string_at(payload, 'from', 'number')
   if (!rawPhone) throw new WebhookValidationError('Expéditeur manquant')
-  const phone = normalize_telephone(rawPhone)
+  const phone = normalizeTelephone(rawPhone)
   if (phone.status === 'invalid') throw new WebhookValidationError('Expéditeur invalide')
   const rawTime = string_at(payload, 'timeUtc')
   const occurredAt = rawTime ? cm_instant(rawTime) : null
   if (!occurredAt) throw new WebhookValidationError('Horodatage webhook invalide')
-  const channel = mobile_channel(payload)
+  const channel = mobileChannel(payload)
   const contextReference =
     string_at(payload, 'messageContext') ??
     (channel === 'sms' ? string_at(payload, 'reference') : null)
-  const source = contextReference ? communication_from_reference(contextReference) : null
+  const source = contextReference ? communicationFromReference(contextReference) : null
   const content = content_from(payload)
   if (!content) throw new WebhookValidationError('Contenu webhook manquant')
   const idempotencyKey = inbound_idempotency_key(
@@ -205,7 +205,7 @@ const handle_inbound = (payload: Record<string, unknown>): void => {
       : null
 
   if (exact) {
-    const inbound = create_inbound({
+    const inbound = createInbound({
       module: exact.module,
       targetRef: exact.targetRef,
       channel,
@@ -217,12 +217,12 @@ const handle_inbound = (payload: Record<string, unknown>): void => {
       idempotencyKey,
       externalId: provider_event_id(payload)
     })
-    handle_rich_rcs_reply(exact, inbound, payload)
+    handleRichRcsReply(exact, inbound, payload)
     return
   }
 
   if (contextReference) {
-    create_unmatched_inbound({
+    createUnmatchedInbound({
       channel,
       senderRole: 'tiers',
       senderAddress: phone.value,
@@ -234,9 +234,9 @@ const handle_inbound = (payload: Record<string, unknown>): void => {
     return
   }
 
-  const recent = find_recent_thread('mobile', phone.value, new Date(occurredAt))
+  const recent = findRecentThread('mobile', phone.value, new Date(occurredAt))
   if (recent) {
-    create_inbound({
+    createInbound({
       module: recent.module,
       targetRef: recent.targetRef,
       channel,
@@ -251,7 +251,7 @@ const handle_inbound = (payload: Record<string, unknown>): void => {
     return
   }
 
-  create_unmatched_inbound({
+  createUnmatchedInbound({
     channel,
     senderRole: 'tiers',
     senderAddress: phone.value,
@@ -264,7 +264,7 @@ const handle_inbound = (payload: Record<string, unknown>): void => {
 
 export const receiveRcsWebhook = async (c: Context) => {
   const secret = c.req.header('Webhook-Secret')
-  if (!cm_webhook_authorized(secret)) {
+  if (!cmWebhookAuthorized(secret)) {
     return c.json({ error: { code: 'unauthorized', message: 'Webhook key invalide' } }, 401)
   }
   const declaredLength = Number(c.req.header('content-length') ?? '0')

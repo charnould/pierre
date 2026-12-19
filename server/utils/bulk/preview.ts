@@ -9,21 +9,21 @@ import type {
 } from '../../../shared/bulk-operations'
 import { firstListLine } from '../../../shared/core-data'
 import { resolveRepaymentPhase } from '../../../shared/repayment-phases'
-import { latest_repayment_states, repayment_action_history } from '../activities/repayment'
+import { latestRepaymentStates, repaymentActionHistory } from '../activities/repayment'
 import { readDatastore } from '../datastore-db'
 import { repaymentPhases } from '../setup-store'
-import { render_docx_pdf } from './docx'
+import { renderBulkDocxPdf } from './docx'
 import {
   BulkPlaceholderError,
-  collect_placeholders,
-  render_content,
-  resolve_binding_values,
-  step_placeholders,
-  stringify_placeholder_value,
-  validate_bindings
+  collectPlaceholders,
+  renderContent,
+  resolveBindingValues,
+  stepPlaceholders,
+  stringifyPlaceholderValue,
+  validateBindings
 } from './placeholders'
-import { BulkQueryError, compile_for_db } from './query'
-import { contact_issues, select_fallback_route } from './route-policy'
+import { BulkQueryError, compileForDb } from './query'
+import { contactIssues, selectFallbackRoute } from './route-policy'
 
 const BULK_PREVIEW_LIMIT = 100
 const AUDIENCE_CHUNK = 200
@@ -31,7 +31,7 @@ const AUDIENCE_CHUNK = 200
 const text_from_row = (row: Record<string, unknown>, keys: string[]): string | null => {
   for (const key of keys) {
     if (!(key in row)) continue
-    const text = stringify_placeholder_value(row[key])
+    const text = stringifyPlaceholderValue(row[key])
     if (text) return text
   }
   return null
@@ -44,7 +44,7 @@ const statut_from_row = (row: Record<string, unknown>, key: string): string | nu
 
 const in_audience = (
   id: string,
-  states: ReturnType<typeof latest_repayment_states>,
+  states: ReturnType<typeof latestRepaymentStates>,
   actions: Map<string, Set<string>>,
   definition: BulkOperationDefinition,
   phases: readonly string[]
@@ -59,7 +59,7 @@ const in_audience = (
 
 const preview_row = (
   sqlRow: Record<string, unknown>,
-  states: ReturnType<typeof latest_repayment_states>,
+  states: ReturnType<typeof latestRepaymentStates>,
   definition: BulkOperationDefinition
 ): PreviewRow => {
   const idBail = String(sqlRow['id_bail'])
@@ -82,13 +82,13 @@ const preview_row = (
     skippedSteps: []
   }
   if (definition.delivery.kind === 'rich_rcs') {
-    const reasons = contact_issues('rcs', row)
+    const reasons = contactIssues('rcs', row)
     try {
       const placeholders = new Set<string>()
       for (const node of definition.delivery.nodes) {
-        collect_placeholders([node.body, node.richContent], placeholders)
+        collectPlaceholders([node.body, node.richContent], placeholders)
       }
-      validate_bindings(
+      validateBindings(
         placeholders,
         definition.delivery.placeholderBindings,
         new Set(Object.keys(row.values))
@@ -96,14 +96,14 @@ const preview_row = (
     } catch {
       reasons.push({
         code: 'missing_placeholders',
-        placeholders: [...collect_placeholders(definition.delivery.nodes)].sort()
+        placeholders: [...collectPlaceholders(definition.delivery.nodes)].sort()
       })
     }
     if (reasons.length === 0) row.route = { kind: 'rich_rcs', medium: 'rcs' }
     else row.status = 'no_usable_route'
     return row
   }
-  const selection = select_fallback_route(row, definition.delivery.steps)
+  const selection = selectFallbackRoute(row, definition.delivery.steps)
   row.route = selection.route
   row.skippedSteps = selection.skippedSteps
   if (!row.route) row.status = 'no_usable_route'
@@ -120,7 +120,7 @@ const walk_audience = (
     idBail?: string
   } = {}
 ): PreviewQueryResult => {
-  const compiled = compile_for_db(db, definition)
+  const compiled = compileForDb(db, definition)
   const sql = options.idBail
     ? `SELECT * FROM (${compiled.sql}) matched WHERE id_bail = ?`
     : compiled.sql
@@ -139,10 +139,8 @@ const walk_audience = (
     if (batch.length === 0) return
     const ids = batch.map((row) => String(row['id_bail']))
     const needsActions = definition.requiredActions.length > 0
-    const states = latest_repayment_states(db, ids)
-    const actions = needsActions
-      ? repayment_action_history(db, ids)
-      : new Map<string, Set<string>>()
+    const states = latestRepaymentStates(db, ids)
+    const actions = needsActions ? repaymentActionHistory(db, ids) : new Map<string, Set<string>>()
     for (const sqlRow of batch) {
       const id = String(sqlRow['id_bail'])
       if (!in_audience(id, states, actions, definition, phases)) continue
@@ -175,17 +173,17 @@ const walk_audience = (
   return { sql: compiled.sql, rows, totals, limit, offset }
 }
 
-export const preview_query = (input: {
+export const previewQuery = (input: {
   definition: BulkOperationDefinition
   bulkOperationId?: string
   confirmedAt?: Date
   offset?: number
 }): PreviewQueryResult => {
   const { db } = readDatastore()
-  return preview_query_with_db(db, input)
+  return previewQueryWithDb(db, input)
 }
 
-export const preview_query_with_db = (
+export const previewQueryWithDb = (
   db: Database,
   input: {
     definition: BulkOperationDefinition
@@ -205,7 +203,7 @@ export const preview_query_with_db = (
 const pdf_filename = (filename: string): string =>
   `Aperçu - ${filename.replace(/\.docx$/i, '')}.pdf`
 
-export const preview_message = async (input: {
+export const previewMessage = async (input: {
   definition: BulkOperationDefinition
   id_bail: string
   bulkOperationId?: string
@@ -227,14 +225,14 @@ export const preview_message = async (input: {
         : input.definition.delivery.nodes[0]
       if (!node) throw new BulkQueryError('Nœud RCS introuvable')
       const bindings = input.definition.delivery.placeholderBindings
-      const rendered = render_content(
+      const rendered = renderContent(
         { body: node.body, richContent: node.richContent },
         bindings,
         row.values,
         now
       ) as { body: string; richContent: Record<string, unknown> }
-      const keys = collect_placeholders([node.body, node.richContent])
-      const values = resolve_binding_values(bindings, row.values, now)
+      const keys = collectPlaceholders([node.body, node.richContent])
+      const values = resolveBindingValues(bindings, row.values, now)
       return {
         kind: 'rich_rcs',
         medium: 'rcs',
@@ -248,13 +246,13 @@ export const preview_message = async (input: {
     const step = input.definition.delivery.steps[row.route.stepIndex]
     if (!step) throw new BulkQueryError('Cran de fallback introuvable')
     if ('fileBase64' in step) {
-      validate_bindings(
+      validateBindings(
         step.placeholders,
         step.placeholderBindings,
         new Set(Object.keys(row.values))
       )
-      const values = resolve_binding_values(step.placeholderBindings, row.values, now)
-      const pdf = await render_docx_pdf(step.fileBase64, values)
+      const values = resolveBindingValues(step.placeholderBindings, row.values, now)
+      const pdf = await renderBulkDocxPdf(step.fileBase64, values)
       return {
         kind: 'pdf',
         medium: step.medium,
@@ -265,18 +263,18 @@ export const preview_message = async (input: {
     }
     const content =
       'subject' in step ? { subject: step.subject, body: step.body } : { body: step.body }
-    const rendered = render_content(content, step.placeholderBindings, row.values, now) as {
+    const rendered = renderContent(content, step.placeholderBindings, row.values, now) as {
       subject?: string
       body: string
     }
-    const values = resolve_binding_values(step.placeholderBindings, row.values, now)
+    const values = resolveBindingValues(step.placeholderBindings, row.values, now)
     return {
       kind: 'text',
       medium: step.medium,
       rendered: rendered.body,
       ...(rendered.subject === undefined ? {} : { subject: rendered.subject }),
       placeholders: Object.fromEntries(
-        [...step_placeholders(step)].map((key) => [key, values[key] ?? ''])
+        [...stepPlaceholders(step)].map((key) => [key, values[key] ?? ''])
       )
     }
   } catch (error) {

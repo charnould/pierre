@@ -1,5 +1,5 @@
 import { emailReady, name, readSetupBytes } from '../setup-store'
-import { cm_email, CM_EMAIL_URL } from './cm'
+import { CM_EMAIL_URL, cmEmail } from './cm'
 import { EmailSendError } from './errors'
 
 export { EmailSendError }
@@ -15,14 +15,14 @@ const escape_html = (value: string): string =>
 const invalid_response = (): EmailSendError =>
   new EmailSendError(502, 'cm_invalid_response', 'Réponse CM.com invalide', true)
 
-export async function send_transactional_email(input: {
+export async function sendTransactionalEmail(input: {
   from: string
   to: string
   subject: string
   text: string
   reference?: string
 }): Promise<string> {
-  const read = cm_email()
+  const read = cmEmail()
   if (!read.ok) throw new EmailSendError(503, 'not_configured', read.message, true)
   const fromDomain = input.from.slice(input.from.lastIndexOf('@') + 1).toLowerCase()
   if (fromDomain !== read.domain) {

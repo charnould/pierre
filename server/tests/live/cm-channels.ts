@@ -12,7 +12,7 @@
  *
  * Le contact doit être `rcs_compatible` sur le serveur ciblé avant le test.
  */
-import { normalize_telephone } from '../../utils/contacts'
+import { normalizeTelephone } from '../../utils/contacts'
 
 const enabled = process.env['PIERRE_LIVE_CM'] === '1'
 if (!enabled) {
@@ -33,7 +33,7 @@ if (!host || !password || !emailAddress || !rawPhone || !webhookSecret) {
   )
 }
 
-const phone = normalize_telephone(rawPhone)
+const phone = normalizeTelephone(rawPhone)
 if (phone.status === 'invalid') throw new Error('CM_TEST_PHONE doit être un numéro mobile valide')
 
 const origin = `https://${host}`

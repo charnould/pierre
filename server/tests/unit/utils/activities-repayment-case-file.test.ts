@@ -15,13 +15,10 @@ import {
 } from '../../../../shared/repayment-case-file'
 import { createActivity as postActivity } from '../../../routes/activities'
 import type { User } from '../../../utils/_schema'
-import { list_activities } from '../../../utils/activities/query'
-import {
-  latest_repayment_states,
-  repayment_action_history
-} from '../../../utils/activities/repayment'
-import { create_activity, delete_activity, patch_activity } from '../../../utils/activities/write'
-import { import_rows } from '../../../utils/knowledge/sqlite-table-import'
+import { listActivities } from '../../../utils/activities/query'
+import { latestRepaymentStates, repaymentActionHistory } from '../../../utils/activities/repayment'
+import { createActivity, deleteActivity, patchActivity } from '../../../utils/activities/write'
+import { importRows } from '../../../utils/knowledge/sqlite-table-import'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const paths = withTestDatastore('dossier_impayes_activities', { scope: 'each' })
@@ -58,7 +55,7 @@ const case_file_fixture = (
 
 describe('repayment case file activity lifecycle', () => {
   it('updates a single row in place, separates 0-PII details from technique.formulaire, and tracks updatedBy', () => {
-    const created = create_activity(ALICE, {
+    const created = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-1',
       type: 'dossier_impayes',
@@ -68,7 +65,7 @@ describe('repayment case file activity lifecycle', () => {
     expect(created.status).toBe('brouillon')
     expect(created.author).toBe(actorToken(ALICE))
     expect(
-      list_activities(ALICE, { module: 'impayes', targetRef: 'LOC-1', type: 'dossier_impayes' })
+      listActivities(ALICE, { module: 'impayes', targetRef: 'LOC-1', type: 'dossier_impayes' })
     ).toHaveLength(1)
 
     // Verify zero PII in public `details` column
@@ -82,7 +79,7 @@ describe('repayment case file activity lifecycle', () => {
     expect(raw.details).not.toContain('Alice')
     expect(raw.technique).toContain('Martin')
 
-    const firstEdit = patch_activity(ALICE, created.id, {
+    const firstEdit = patchActivity(ALICE, created.id, {
       operation: 'saveRepaymentCaseFile',
       caseFile: case_file_fixture(2, { id_lot: 'LOT-1' })
     })
@@ -102,7 +99,7 @@ describe('repayment case file activity lifecycle', () => {
       })
     }
 
-    const secondEdit = patch_activity(BOB, created.id, {
+    const secondEdit = patchActivity(BOB, created.id, {
       operation: 'saveRepaymentCaseFile',
       caseFile: case_file_fixture(3, { id_lot: 'LOT-1' })
     })
@@ -116,7 +113,7 @@ describe('repayment case file activity lifecycle', () => {
   })
 
   it('rejects changing id_client or id_lot on save', () => {
-    const created = create_activity(ALICE, {
+    const created = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-1',
       type: 'dossier_impayes',
@@ -124,14 +121,14 @@ describe('repayment case file activity lifecycle', () => {
     })
 
     expect(() =>
-      patch_activity(ALICE, created.id, {
+      patchActivity(ALICE, created.id, {
         operation: 'saveRepaymentCaseFile',
         caseFile: case_file_fixture(1, { id_client: 'CLI-2', id_lot: 'LOT-1' })
       })
     ).toThrow(/identifiants du dossier/)
 
     expect(() =>
-      patch_activity(ALICE, created.id, {
+      patchActivity(ALICE, created.id, {
         operation: 'saveRepaymentCaseFile',
         caseFile: case_file_fixture(1, { id_client: 'CLI-1', id_lot: 'LOT-2' })
       })
@@ -139,7 +136,7 @@ describe('repayment case file activity lifecycle', () => {
   })
 
   it('enforces one active case file per lease in SQLite via partial unique index', () => {
-    create_activity(ALICE, {
+    createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-1',
       type: 'dossier_impayes',
@@ -156,13 +153,13 @@ describe('repayment case file activity lifecycle', () => {
   })
 
   it('transitions brouillon -> finalise -> cloture, forbids editing non-drafts, and unlocks new dossier after closure', () => {
-    const created = create_activity(ALICE, {
+    const created = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-1',
       type: 'dossier_impayes',
       caseFile: case_file_fixture()
     })
-    const finalized = patch_activity(ALICE, created.id, {
+    const finalized = patchActivity(ALICE, created.id, {
       operation: 'transitionRepaymentCaseFile',
       status: 'finalise'
     })
@@ -175,26 +172,26 @@ describe('repayment case file activity lifecycle', () => {
     }
 
     expect(() =>
-      patch_activity(ALICE, created.id, {
+      patchActivity(ALICE, created.id, {
         operation: 'saveRepaymentCaseFile',
         caseFile: case_file_fixture(2)
       })
     ).toThrow(/brouillon/)
 
-    const closed = patch_activity(BOB, created.id, {
+    const closed = patchActivity(BOB, created.id, {
       operation: 'transitionRepaymentCaseFile',
       status: 'cloture'
     })
     expect(closed.status).toBe('cloture')
     expect(() =>
-      patch_activity(ALICE, created.id, {
+      patchActivity(ALICE, created.id, {
         operation: 'transitionRepaymentCaseFile',
         status: 'finalise'
       })
     ).toThrow(/immuable/)
 
     // A new active dossier can now be created for the same lease
-    const replacement = create_activity(ALICE, {
+    const replacement = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-1',
       type: 'dossier_impayes',
@@ -202,14 +199,14 @@ describe('repayment case file activity lifecycle', () => {
     })
     expect(replacement.id).not.toBe(created.id)
     expect(replacement.status).toBe('brouillon')
-    expect(() => delete_activity(ALICE, replacement.id)).toThrow(/Forbidden/)
+    expect(() => deleteActivity(ALICE, replacement.id)).toThrow(/Forbidden/)
   })
 
   it('requires the client and lease identifiers and keeps them on the activity', () => {
     const missing = emptyRepaymentCaseFile()
     missing.donnees_communes.identification.id_bail = 'LOC-1'
     expect(() =>
-      create_activity(ALICE, {
+      createActivity(ALICE, {
         module: 'impayes',
         targetRef: 'LOC-1',
         type: 'dossier_impayes',
@@ -221,7 +218,7 @@ describe('repayment case file activity lifecycle', () => {
     mismatched.donnees_communes.identification.id_client = 'CLI-1'
     mismatched.donnees_communes.identification.id_bail = 'LOC-2'
     expect(() =>
-      create_activity(ALICE, {
+      createActivity(ALICE, {
         module: 'impayes',
         targetRef: 'LOC-1',
         type: 'dossier_impayes',
@@ -233,7 +230,7 @@ describe('repayment case file activity lifecycle', () => {
     forms.donnees_communes.identification.id_client = 'CLI-9'
     forms.donnees_communes.identification.id_bail = 'LOC-9'
     forms.donnees_communes.identification.id_lot = 'LOT-9'
-    const created = create_activity(ALICE, {
+    const created = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-9',
       type: 'dossier_impayes',
@@ -250,13 +247,13 @@ describe('repayment case file activity lifecycle', () => {
 
   it('keeps the typed client when the tenant is absent from the housing stock', async () => {
     const db = new Database(DATABASE)
-    await import_rows(db, 'baux', [{ id_client: 'OTHER', id_bail: 'OTHER', id_lot: 'LOT-OTHER' }])
+    await importRows(db, 'baux', [{ id_client: 'OTHER', id_bail: 'OTHER', id_lot: 'LOT-OTHER' }])
     db.close()
     const forms = emptyRepaymentCaseFile()
     forms.donnees_communes.identification.id_client = 'CLI-8'
     forms.donnees_communes.identification.id_bail = 'LOC-8'
     forms.donnees_communes.identification.id_lot = 'LOT-8'
-    const created = create_activity(ALICE, {
+    const created = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-8',
       type: 'dossier_impayes',
@@ -297,7 +294,7 @@ describe('repayment case file activity lifecycle', () => {
 
 describe('repayment case file chronology & historical stages', () => {
   it('stores chronology actions on the case file and projects them into repayment state & history', () => {
-    const created = create_activity(ALICE, {
+    const created = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-1',
       type: 'dossier_impayes',
@@ -312,7 +309,7 @@ describe('repayment case file chronology & historical stages', () => {
       })
     })
 
-    const updated = patch_activity(ALICE, created.id, {
+    const updated = patchActivity(ALICE, created.id, {
       operation: 'saveRepaymentCaseFile',
       caseFile: case_file_fixture(1, {
         chronologie: [
@@ -327,26 +324,26 @@ describe('repayment case file chronology & historical stages', () => {
     expect(updated.id).toBe(created.id)
 
     using db = new Database(DATABASE, { readonly: true })
-    expect(latest_repayment_states(db, ['LOC-1']).get('LOC-1')).toMatchObject({
+    expect(latestRepaymentStates(db, ['LOC-1']).get('LOC-1')).toMatchObject({
       derniere_action_realisee: 'Saisir la CTESI',
       date_derniere_action_realisee: '2024-05-02T00:00:00Z'
     })
-    expect([...(repayment_action_history(db, ['LOC-1']).get('LOC-1') ?? [])]).toEqual([
+    expect([...(repaymentActionHistory(db, ['LOC-1']).get('LOC-1') ?? [])]).toEqual([
       'Saisir la CTESI'
     ])
 
-    patch_activity(ALICE, updated.id, {
+    patchActivity(ALICE, updated.id, {
       operation: 'saveRepaymentCaseFile',
       caseFile: case_file_fixture(1, { chronologie: [] })
     })
     expect(
-      latest_repayment_states(db, ['LOC-1']).get('LOC-1')?.derniere_action_realisee ?? null
+      latestRepaymentStates(db, ['LOC-1']).get('LOC-1')?.derniere_action_realisee ?? null
     ).toBeNull()
-    expect(repayment_action_history(db, ['LOC-1']).get('LOC-1')).toBeUndefined()
+    expect(repaymentActionHistory(db, ['LOC-1']).get('LOC-1')).toBeUndefined()
   })
 
   it('records historicalStages as dated changement rows on create and save', () => {
-    const created = create_activity(ALICE, {
+    const created = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-1',
       type: 'dossier_impayes',
@@ -376,7 +373,7 @@ describe('repayment case file chronology & historical stages', () => {
       }
     ])
 
-    patch_activity(ALICE, created.id, {
+    patchActivity(ALICE, created.id, {
       operation: 'saveRepaymentCaseFile',
       caseFile: case_file_fixture(),
       historicalStages: [{ etape: 'Pré-contentieux', date: '2024-06-01' }]

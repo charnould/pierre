@@ -13,11 +13,11 @@ import {
 } from '../utils/intakes/rate-limit'
 import { hasValidIntakeSessionCookie, setIntakeSessionCookie } from '../utils/intakes/session'
 import {
-  get_active_intake_by_token,
-  get_active_intake_logo_by_token,
+  getActiveIntakeByToken,
+  getActiveIntakeLogoByToken,
   type PublicIntake
 } from '../utils/intakes/store'
-import { record_intake_submission } from '../utils/intakes/submissions'
+import { recordIntakeSubmission } from '../utils/intakes/submissions'
 import { validateIntakeSubmission } from '../utils/intakes/submit'
 import { ensureMasterKey } from '../utils/master-key'
 import { name } from '../utils/setup-store'
@@ -106,7 +106,7 @@ publicIntake.use('*', async (c, next) => {
 
 publicIntake.get('/:token', async (c) => {
   const token = c.req.param('token')
-  const intake = get_active_intake_by_token(token)
+  const intake = getActiveIntakeByToken(token)
   if (!intake) {
     return c.html(emptyPage(), 404)
   }
@@ -131,7 +131,7 @@ publicIntake.get('/:token', async (c) => {
 
 publicIntake.get('/:token/logo', (c) => {
   const token = c.req.param('token')
-  const logo = get_active_intake_logo_by_token(token)
+  const logo = getActiveIntakeLogoByToken(token)
   if (!logo) {
     return c.body(null, 404)
   }
@@ -153,7 +153,7 @@ publicIntake.post(
   }),
   async (c) => {
     const token = c.req.param('token')
-    const intake = get_active_intake_by_token(token)
+    const intake = getActiveIntakeByToken(token)
     if (!intake) {
       return c.json({ error: { code: 'not_found', message: 'Collecte introuvable.' } }, 404)
     }
@@ -198,7 +198,7 @@ publicIntake.post(
   }),
   async (c) => {
     const token = c.req.param('token')
-    const intake = get_active_intake_by_token(token)
+    const intake = getActiveIntakeByToken(token)
     if (!intake) {
       return c.json({ error: { code: 'not_found', message: 'Collecte introuvable.' } }, 404)
     }
@@ -259,7 +259,7 @@ publicIntake.post(
     }
 
     try {
-      const recorded = record_intake_submission(intake, {
+      const recorded = recordIntakeSubmission(intake, {
         submissionId: validated.submissionId,
         columnValues: validated.columnValues,
         files: validated.files
@@ -276,7 +276,7 @@ publicIntake.post(
 
 publicIntake.post('/:token/speech', speechBodyLimit, async (c) => {
   const token = c.req.param('token')
-  const intake = get_active_intake_by_token(token)
+  const intake = getActiveIntakeByToken(token)
   if (!intake) {
     return c.json({ error: { code: 'not_found', message: 'Collecte introuvable.' } }, 404)
   }

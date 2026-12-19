@@ -1,10 +1,10 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
-import { list_activities } from '../../../utils/activities/query'
-import { latest_repayment_states } from '../../../utils/activities/repayment'
-import { get_activity } from '../../../utils/activities/rows'
-import { create_activity, delete_activity, patch_activity } from '../../../utils/activities/write'
+import { listActivities } from '../../../utils/activities/query'
+import { latestRepaymentStates } from '../../../utils/activities/repayment'
+import { getActivity } from '../../../utils/activities/rows'
+import { createActivity, deleteActivity, patchActivity } from '../../../utils/activities/write'
 import {
   ALICE,
   BOB,
@@ -30,7 +30,7 @@ const openTask = (targetRef: string, assignee = BOB, dueOn = '2026-08-30') => ({
 describe('action lifecycle', () => {
   it('planifie, réalise, replanifie, ignore puis supprime une tâche in-place', async () => {
     await seed_users(ALICE, BOB, CLAIRE)
-    const created = create_activity(ALICE, openTask('LOC-ACTION'))
+    const created = createActivity(ALICE, openTask('LOC-ACTION'))
 
     expect(created).toMatchObject({
       type: 'tache',
@@ -40,7 +40,7 @@ describe('action lifecycle', () => {
       content: 'Premier contact.'
     })
     expect(
-      list_activities(ALICE, {
+      listActivities(ALICE, {
         module: 'impayes',
         targetRef: 'LOC-ACTION',
         type: 'tache',
@@ -49,7 +49,7 @@ describe('action lifecycle', () => {
     ).toEqual([created.id])
     expect(created.mentions).toContainEqual(mention(BOB, 'assignation'))
 
-    const completed = patch_activity(CLAIRE, created.id, {
+    const completed = patchActivity(CLAIRE, created.id, {
       operation: 'completeTask',
       result: 'Garant joint.'
     })
@@ -70,11 +70,11 @@ describe('action lifecycle', () => {
       ])
     }
     using completedDb = new Database(paths.database, { readonly: true })
-    expect(latest_repayment_states(completedDb, ['LOC-ACTION']).get('LOC-ACTION')).toMatchObject({
+    expect(latestRepaymentStates(completedDb, ['LOC-ACTION']).get('LOC-ACTION')).toMatchObject({
       derniere_action_realisee: 'Contacter le garant'
     })
 
-    const reopened = patch_activity(ALICE, completed.id, {
+    const reopened = patchActivity(ALICE, completed.id, {
       operation: 'reopenTask',
       assignees: [BOB],
       dueOn: '2026-09-02'
@@ -87,7 +87,7 @@ describe('action lifecycle', () => {
       details: { assignes: [user(BOB)] }
     })
 
-    const ignored = patch_activity(ALICE, reopened.id, {
+    const ignored = patchActivity(ALICE, reopened.id, {
       operation: 'ignoreTask',
       reason: 'Sans objet.'
     })
@@ -99,17 +99,17 @@ describe('action lifecycle', () => {
       details: { motif: 'Sans objet.' }
     })
     expect(
-      list_activities(ALICE, {
+      listActivities(ALICE, {
         module: 'impayes',
         targetRef: 'LOC-ACTION',
         type: 'tache'
       }).map((row) => row.id)
     ).toEqual([ignored.id])
 
-    delete_activity(ALICE, ignored.id)
-    expect(get_activity(created.id)).toBeNull()
+    deleteActivity(ALICE, ignored.id)
+    expect(getActivity(created.id)).toBeNull()
     expect(
-      list_activities(ALICE, {
+      listActivities(ALICE, {
         module: 'impayes',
         targetRef: 'LOC-ACTION',
         type: 'tache'
@@ -118,21 +118,21 @@ describe('action lifecycle', () => {
   })
 
   it('supprime une note par DELETE physique', () => {
-    const message = create_activity(ALICE, {
+    const message = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-MESSAGE',
       type: 'note',
       content: 'Message sensible'
     })
 
-    delete_activity(ALICE, message.id)
-    expect(get_activity(message.id)).toBeNull()
+    deleteActivity(ALICE, message.id)
+    expect(getActivity(message.id)).toBeNull()
   })
 
   it('refuse une tâche ouverte sans échéance', async () => {
     await seed_users(ALICE, BOB)
     expect(() =>
-      create_activity(ALICE, {
+      createActivity(ALICE, {
         module: 'impayes',
         targetRef: 'LOC-NO-DUE',
         type: 'tache',
@@ -144,7 +144,7 @@ describe('action lifecycle', () => {
 
   it('liste mes tâches et celles que j’ai assignées, triées par échéance', async () => {
     await seed_users(ALICE, BOB, CLAIRE)
-    const mineLater = create_activity(ALICE, {
+    const mineLater = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-MINE-LATER',
       type: 'tache',
@@ -152,7 +152,7 @@ describe('action lifecycle', () => {
       assignees: [ALICE],
       dueOn: '2026-09-10'
     })
-    const mineSooner = create_activity(ALICE, {
+    const mineSooner = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-MINE-SOONER',
       type: 'tache',
@@ -160,7 +160,7 @@ describe('action lifecycle', () => {
       assignees: [ALICE],
       dueOn: '2026-09-02'
     })
-    const delegated = create_activity(ALICE, {
+    const delegated = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-DELEGATED',
       type: 'tache',
@@ -168,7 +168,7 @@ describe('action lifecycle', () => {
       assignees: [BOB],
       dueOn: '2026-09-05'
     })
-    create_activity(BOB, {
+    createActivity(BOB, {
       module: 'impayes',
       targetRef: 'LOC-BOB-OWN',
       type: 'tache',
@@ -178,7 +178,7 @@ describe('action lifecycle', () => {
     })
 
     expect(
-      list_activities(ALICE, {
+      listActivities(ALICE, {
         type: 'tache',
         taskStatus: 'ouvert',
         assignee: 'me',
@@ -187,7 +187,7 @@ describe('action lifecycle', () => {
     ).toEqual([mineSooner.id, mineLater.id])
 
     expect(
-      list_activities(ALICE, {
+      listActivities(ALICE, {
         type: 'tache',
         taskStatus: 'ouvert',
         createdBy: 'me',
@@ -199,9 +199,9 @@ describe('action lifecycle', () => {
 
   it('autorise tout collaborateur à ignorer une tâche ouverte', async () => {
     await seed_users(ALICE, BOB, CLAIRE)
-    const created = create_activity(ALICE, openTask('LOC-IGNORE'))
+    const created = createActivity(ALICE, openTask('LOC-IGNORE'))
 
-    const ignored = patch_activity(CLAIRE, created.id, {
+    const ignored = patchActivity(CLAIRE, created.id, {
       operation: 'ignoreTask',
       reason: 'Plus nécessaire.'
     })
@@ -217,8 +217,8 @@ describe('action lifecycle', () => {
 
   it('stocke les colonnes métier 0-PII autosuffisantes pour un LLM', async () => {
     await seed_users(ALICE, BOB)
-    const created = create_activity(ALICE, openTask('LOC-LLM'))
-    const completed = patch_activity(BOB, created.id, {
+    const created = createActivity(ALICE, openTask('LOC-LLM'))
+    const completed = patchActivity(BOB, created.id, {
       operation: 'completeTask',
       result: 'Promesse confirmée.'
     })

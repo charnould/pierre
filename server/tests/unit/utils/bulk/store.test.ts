@@ -7,11 +7,11 @@ import {
 } from '../../../../../shared/bulk-operations'
 import {
   BulkOperationsError,
-  create_bulk_operation,
-  delete_bulk_operation,
-  get_bulk_operation,
-  list_bulk_operations,
-  update_bulk_operation
+  createBulkOperation,
+  deleteBulkOperation,
+  getBulkOperation,
+  listBulkOperations,
+  updateBulkOperation
 } from '../../../../utils/bulk/store'
 import { writeSetup } from '../../../../utils/setup-store'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
@@ -82,18 +82,18 @@ const body = {
 
 describe('bulk store', () => {
   it('crée, liste, met à jour et supprime', () => {
-    const created = create_bulk_operation('alice', body)
+    const created = createBulkOperation('alice', body)
     expect(created.name).toBe('Relance SMS')
     expect(created.definition.delivery.kind).toBe('fallback')
     expect(created.reportsToKeep).toBe(10)
     expect(created.edits).toHaveLength(1)
     expect(created.edits[0]?.by).toBe('alice')
     expect(created.lastRunAt).toBeNull()
-    expect(list_bulk_operations()).toEqual([
+    expect(listBulkOperations()).toEqual([
       expect.not.objectContaining({ definition: expect.anything() })
     ])
 
-    const updated = update_bulk_operation(created.id, 'bob', {
+    const updated = updateBulkOperation(created.id, 'bob', {
       name: 'Relance mise à jour',
       definition: { ...definition, amountRange: { from: '10' } },
       reportsToKeep: 3
@@ -103,19 +103,19 @@ describe('bulk store', () => {
     expect(updated.reportsToKeep).toBe(3)
     expect(updated.edits).toHaveLength(2)
     expect(updated.edits[1]?.by).toBe('bob')
-    expect(get_bulk_operation(created.id)?.name).toBe('Relance mise à jour')
+    expect(getBulkOperation(created.id)?.name).toBe('Relance mise à jour')
 
-    delete_bulk_operation(created.id)
-    expect(list_bulk_operations()).toHaveLength(0)
-    expect(get_bulk_operation(created.id)).toBeNull()
+    deleteBulkOperation(created.id)
+    expect(listBulkOperations()).toHaveLength(0)
+    expect(getBulkOperation(created.id)).toBeNull()
   })
 
   it('refuse reportsToKeep inférieur à un', () => {
-    expect(() => create_bulk_operation('alice', { ...body, reportsToKeep: 0 })).toThrow()
+    expect(() => createBulkOperation('alice', { ...body, reportsToKeep: 0 })).toThrow()
   })
 
   it('enregistre un courrier sans fichier', () => {
-    const created = create_bulk_operation('alice', {
+    const created = createBulkOperation('alice', {
       name: 'Relance courrier',
       definition: {
         ...emptyBulkOperationDefinition(),
@@ -152,12 +152,12 @@ describe('bulk store', () => {
   })
 
   it('verrouille seulement une modification réelle de définition pendant un run actif', () => {
-    const created = create_bulk_operation('alice', body)
+    const created = createBulkOperation('alice', body)
     insert_job(created.id)
 
     let conflict: unknown
     try {
-      update_bulk_operation(created.id, 'bob', {
+      updateBulkOperation(created.id, 'bob', {
         definition: { ...definition, amountRange: { from: '10' } }
       })
     } catch (error) {
@@ -166,15 +166,13 @@ describe('bulk store', () => {
     expect(conflict).toBeInstanceOf(BulkOperationsError)
     expect((conflict as BulkOperationsError).code).toBe('conflict')
 
-    expect(update_bulk_operation(created.id, 'bob', { name: 'Nouveau nom' }).name).toBe(
-      'Nouveau nom'
-    )
-    expect(update_bulk_operation(created.id, 'bob', { definition }).definition).toEqual(definition)
+    expect(updateBulkOperation(created.id, 'bob', { name: 'Nouveau nom' }).name).toBe('Nouveau nom')
+    expect(updateBulkOperation(created.id, 'bob', { definition }).definition).toEqual(definition)
 
     using db = new Database(paths.database)
     db.run("UPDATE bulk_jobs SET report_status = 'ok' WHERE bulk_operation_id = ?", [created.id])
     expect(
-      update_bulk_operation(created.id, 'bob', {
+      updateBulkOperation(created.id, 'bob', {
         definition: { ...definition, amountRange: { from: '10' } }
       }).definition.amountRange
     ).toEqual({ from: '10' })
@@ -182,7 +180,7 @@ describe('bulk store', () => {
 
   it('relit une définition valide après une évolution du catalogue', async () => {
     const taggedDefinition = { ...definition, requiredTags: ['décès'] }
-    const created = create_bulk_operation('alice', {
+    const created = createBulkOperation('alice', {
       ...body,
       definition: taggedDefinition
     })
@@ -202,9 +200,9 @@ describe('bulk store', () => {
       )
     )
 
-    expect(get_bulk_operation(created.id)?.definition.requiredTags).toEqual(['décès'])
+    expect(getBulkOperation(created.id)?.definition.requiredTags).toEqual(['décès'])
     expect(() =>
-      update_bulk_operation(created.id, 'bob', {
+      updateBulkOperation(created.id, 'bob', {
         definition: { ...taggedDefinition, requiredTags: ['tag_inconnu'] }
       })
     ).toThrow()

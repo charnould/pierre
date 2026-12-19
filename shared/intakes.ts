@@ -1,5 +1,5 @@
 import { DATASTORE_TABLES } from './core-data'
-import { normalize_knowledge_name } from './knowledge'
+import { normalizeKnowledgeName } from './knowledge'
 import { validateTransparentPng as validatePngBytes } from './png'
 import type { IntakeNotificationSchedule } from './schedule'
 
@@ -246,13 +246,13 @@ export function isIntakeInputField(field: IntakeField): field is IntakeInputFiel
 }
 
 export function intakeFieldColumnName(label: string): string {
-  return normalize_knowledge_name(label)
+  return normalizeKnowledgeName(label)
 }
 
 const RESERVED_INTAKE_TABLE_NAMES = new Set<string>(['documents', 'communes', ...DATASTORE_TABLES])
 
 export function validateIntakeTableName(raw: string): string | null {
-  const normalized = normalize_knowledge_name(raw)
+  const normalized = normalizeKnowledgeName(raw)
   if (
     !normalized ||
     normalized.startsWith('sqlite_') ||

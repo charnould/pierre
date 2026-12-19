@@ -17,7 +17,7 @@ import { zonedDateParts } from '../../../shared/zoned-date'
 import { formatMarkdown } from '../format-markdown'
 import {
   KnowledgeCsvError,
-  normalize_sheet_value,
+  normalizeSheetValue,
   type ParsedTable,
   parseKnowledgeCsv
 } from './ingest-files'
@@ -330,7 +330,7 @@ export const parseStoredSheetGrid = (
       Object.fromEntries(
         validation.columns.map((column, index) => [
           column.name,
-          normalize_sheet_value(values[index], column.name)
+          normalizeSheetValue(values[index], column.name)
         ])
       )
     )

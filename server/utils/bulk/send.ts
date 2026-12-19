@@ -1,15 +1,15 @@
 import { activityTimestamp, actorToken } from '../../../shared/activities'
 import { bulkDeliveryError, type BulkOperationExecuteResult } from '../../../shared/bulk-operations'
-import { insert_activite_row, parse_details } from '../activities/rows'
+import { insertActiviteRow, parseDetails } from '../activities/rows'
 import { openDatastore } from '../datastore-db'
-import { bulk_medium_to_channel, record_bulk_no_route } from './activities'
+import { bulkMediumToChannel, recordBulkNoRoute } from './activities'
 import type { BulkItemPayload } from './jobs'
-import { record_applied_outbound_with_db } from './outbound'
-import { preview_query_with_db } from './preview'
+import { recordAppliedOutboundWithDb } from './outbound'
+import { previewQueryWithDb } from './preview'
 import { BulkOperationDefinitionSchema } from './query'
-import { aggregate_bulk_run_with_db, finalize_bulk_item_with_db } from './reports'
-import { arm_bulk_scheduler } from './scheduler/queue'
-import { get_bulk_operation_with_db } from './store'
+import { aggregateBulkRunWithDb, finalizeBulkItemWithDb } from './reports'
+import { armBulkScheduler } from './scheduler/queue'
+import { getBulkOperationWithDb } from './store'
 import { parseStoredPayload, stringifyStoredPayload } from './stored-job'
 
 export type ExecuteResult = BulkOperationExecuteResult
@@ -24,7 +24,7 @@ export class BulkExecutionError extends Error {
   }
 }
 
-export const execute_bulk_operation = (
+export const executeBulkOperation = (
   actor: string,
   bulkOperationId: string,
   options: { mode: 'send' | 'apply_without_send'; clientCommandId: string }
@@ -46,7 +46,7 @@ export const execute_bulk_operation = (
         )
         .get(runKey)
       if (replay?.details) {
-        const details = parse_details('campagne', replay.details)
+        const details = parseDetails('campagne', replay.details)
         db.run('COMMIT')
         return {
           executionId: replay.reference_fournisseur ?? '',
@@ -59,7 +59,7 @@ export const execute_bulk_operation = (
         }
       }
 
-      const bulkOperation = get_bulk_operation_with_db(db, bulkOperationId)
+      const bulkOperation = getBulkOperationWithDb(db, bulkOperationId)
       if (!bulkOperation) throw new BulkExecutionError('Bulk operation not found', 'not_found')
       if (bulkOperation.definition.source !== 'ecritures_locataires') {
         throw new BulkExecutionError(
@@ -79,7 +79,7 @@ export const execute_bulk_operation = (
 
       confirmedAt = activityTimestamp()
       const now = confirmedAt
-      const preview = preview_query_with_db(db, {
+      const preview = previewQueryWithDb(db, {
         definition: bulkOperation.definition,
         limit: 0
       })
@@ -92,7 +92,7 @@ export const execute_bulk_operation = (
       queued = options.mode === 'send' && preview.totals.eligible > 0
       result = { executionId: execution_id, totals }
 
-      insert_activite_row(db, {
+      insertActiviteRow(db, {
         module: 'campagnes',
         type: 'campagne',
         id_dossier: bulkOperation.id,
@@ -116,7 +116,7 @@ export const execute_bulk_operation = (
         cle_idempotence: runKey
       })
 
-      preview_query_with_db(db, {
+      previewQueryWithDb(db, {
         definition: bulkOperation.definition,
         onRow(row) {
           const jobId = Bun.randomUUIDv7()
@@ -166,7 +166,7 @@ export const execute_bulk_operation = (
         if (!item) break
         const row = parseStoredPayload(JSON.parse(item.payload)).row
         if (options.mode !== 'send' && row.status === 'eligible' && row.route != null) {
-          record_applied_outbound_with_db(db, {
+          recordAppliedOutboundWithDb(db, {
             actor,
             operation: bulkOperation,
             executionId: execution_id,
@@ -176,15 +176,15 @@ export const execute_bulk_operation = (
           })
           continue
         }
-        const noRouteActivityId = record_bulk_no_route(db, {
+        const noRouteActivityId = recordBulkNoRoute(db, {
           actor,
           executionId: execution_id,
           row,
-          canauxTentes: row.skippedSteps.map((step) => bulk_medium_to_channel(step.medium)),
+          canauxTentes: row.skippedSteps.map((step) => bulkMediumToChannel(step.medium)),
           notifyManager: bulkOperation.definition.notifyManager,
           idempotencyKey: `bulk:${execution_id}:recipient:${row.id_bail}:no-route`
         })
-        finalize_bulk_item_with_db(db, {
+        finalizeBulkItemWithDb(db, {
           jobId: item.id,
           status: 'ko',
           outcome: {
@@ -196,7 +196,7 @@ export const execute_bulk_operation = (
         })
       }
 
-      aggregate_bulk_run_with_db(db, execution_id, now)
+      aggregateBulkRunWithDb(db, execution_id, now)
       db.run('COMMIT')
       committed = true
     } catch (error) {
@@ -205,6 +205,6 @@ export const execute_bulk_operation = (
     } finally {
       db.close()
     }
-    if (queued) queueMicrotask(arm_bulk_scheduler)
+    if (queued) queueMicrotask(armBulkScheduler)
     return result!
   })

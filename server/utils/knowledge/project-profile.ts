@@ -5,7 +5,7 @@ import { basename, join } from 'node:path'
 import { type ActivityModule } from '../../../shared/activities'
 import { coreDataContractForTable } from '../../../shared/core-data'
 import { HIERARCHY_CONVENTION, isHierarchyColumn } from '../../../shared/hierarchy'
-import { normalize_knowledge_name } from '../../../shared/knowledge'
+import { normalizeKnowledgeName } from '../../../shared/knowledge'
 import {
   ACTIVITES_PUBLIC_COLUMNS,
   isActivitesInternalColumn,
@@ -56,7 +56,7 @@ export const communityDocuments = (): Promise<ProfileDocument[]> => {
     const root = COMMUNITY_KNOWLEDGE_DIR
     const documents: ProfileDocument[] = []
     for await (const path of new Bun.Glob('**/*.md').scan({ cwd: root, onlyFiles: true })) {
-      const filename = normalize_knowledge_name(basename(path, '.md'))
+      const filename = normalizeKnowledgeName(basename(path, '.md'))
       if (!filename) continue
       documents.push({
         filename,

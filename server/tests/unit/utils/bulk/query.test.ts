@@ -7,11 +7,11 @@ import {
 } from '../../../../../shared/bulk-operations'
 import {
   BulkOperationQueryDefinitionSchema,
-  compile_query,
-  execute_query
+  compileQuery,
+  executeQuery
 } from '../../../../utils/bulk/query'
 import type { LedgerColumnMeta } from '../../../../utils/ledger/schema'
-import { build_ledger_view_sql } from '../../../../utils/ledger/view'
+import { buildLedgerViewSql } from '../../../../utils/ledger/view'
 import baselineSql from '../../../../utils/migrations/000.sql' with { type: 'text' }
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
@@ -66,9 +66,9 @@ const database = (): Database => {
 }
 
 const run = (db: Database, definition: BulkOperationQueryDefinition) =>
-  execute_query(
+  executeQuery(
     db,
-    compile_query(definition, movementColumnSet, true, bauxColumnSet, patrimoineColumnSet, true)
+    compileQuery(definition, movementColumnSet, true, bauxColumnSet, patrimoineColumnSet, true)
   )
 
 describe('BulkOperationQueryDefinitionSchema', () => {
@@ -108,8 +108,8 @@ describe('BulkOperationQueryDefinitionSchema', () => {
 
 describe('compile_query', () => {
   it('encapsule exactement le builder SQL de la vue Impayés', () => {
-    const ledger = build_ledger_view_sql(toMeta(bauxColumns), toMeta(patrimoineColumns), true)
-    const compiled = compile_query(
+    const ledger = buildLedgerViewSql(toMeta(bauxColumns), toMeta(patrimoineColumns), true)
+    const compiled = compileQuery(
       base(),
       movementColumnSet,
       true,

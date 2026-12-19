@@ -16,18 +16,18 @@ import { parseRelocationTargetRef } from '../../../shared/relocation'
 import {
   type ActiviteDbRow,
   type ActivityFacets,
-  build_interactions,
-  current_case_referents,
-  get_activite_row_with_db,
-  get_activity_with_db,
-  insert_activite_row,
-  normalize_occurred_at,
-  parse_technique,
-  resolve_activity_facets,
-  row_to_activity,
-  serialize_technique
+  buildInteractions,
+  currentCaseReferents,
+  getActiviteRowWithDb,
+  getActivityWithDb,
+  insertActiviteRow,
+  normalizeOccurredAt,
+  parseTechnique,
+  resolveActivityFacets,
+  rowToActivity,
+  serializeTechnique
 } from '../activities/rows'
-import { normalize_email, normalize_telephone } from '../contacts'
+import { normalizeEmail, normalizeTelephone } from '../contacts'
 import { openDatastore } from '../datastore-db'
 
 export class CommunicationsError extends Error {
@@ -63,7 +63,7 @@ const resolve_communication_facets = (
       'targetRef relocation invalide : format attendu "<id_lot>::<id_bail|initial>"'
     )
   }
-  const facets = resolve_activity_facets(db, module, targetRef)
+  const facets = resolveActivityFacets(db, module, targetRef)
   const leaseId = explicitLeaseId?.trim()
   if (!leaseId || !facets.id_lot) return facets
   if (
@@ -119,7 +119,7 @@ export type CreateOutboundInput = {
   idempotencyKey: string
 }
 
-export const create_outbound_with_db = (
+export const createOutboundWithDb = (
   db: Database,
   input: CreateOutboundInput
 ): { activity: OutboundMessageActivity; replayed: boolean } => {
@@ -129,11 +129,11 @@ export const create_outbound_with_db = (
     status === 'importe' || status === 'hors_envoi' || status === 'impossible' || !input.channel
       ? { value: rawRecipient.trim(), status: 'ok' as const }
       : input.channel === 'rcs' || input.channel === 'sms'
-        ? normalize_telephone(rawRecipient)
+        ? normalizeTelephone(rawRecipient)
         : input.channel === 'email' ||
             input.channel === 'lettre_recommandee_electronique' ||
             input.channel === 'envoi_recommande_electronique'
-          ? normalize_email(rawRecipient)
+          ? normalizeEmail(rawRecipient)
           : { value: rawRecipient.trim(), status: 'ok' as const }
 
   if (
@@ -169,7 +169,7 @@ export const create_outbound_with_db = (
     .query<ActiviteDbRow, [string]>('SELECT * FROM activites WHERE cle_idempotence = ? LIMIT 1')
     .get(input.idempotencyKey)
   if (existing) {
-    const existingTech = parse_technique(existing.technique)
+    const existingTech = parseTechnique(existing.technique)
     if (
       existing.type !== 'message_sortant' ||
       existing.module !== input.module ||
@@ -185,12 +185,12 @@ export const create_outbound_with_db = (
         'conflict'
       )
     }
-    return { activity: row_to_activity(existing) as OutboundMessageActivity, replayed: true }
+    return { activity: rowToActivity(existing) as OutboundMessageActivity, replayed: true }
   }
 
   const facets = resolve_communication_facets(db, input.module, targetRef, input.id_bail)
   const now = activityTimestamp()
-  const occurredAt = input.occurredAt ? normalize_occurred_at(input.occurredAt) : now
+  const occurredAt = input.occurredAt ? normalizeOccurredAt(input.occurredAt) : now
   if (occurredAt > now) {
     throw new CommunicationsError('La date d’une communication ne peut pas être dans le futur')
   }
@@ -209,7 +209,7 @@ export const create_outbound_with_db = (
       .get(facets.id_bail)
     const phones = (participant?.telephones_titulaires ?? '')
       .split('\n')
-      .map((entry) => normalize_telephone(entry))
+      .map((entry) => normalizeTelephone(entry))
       .filter((entry) => entry.status !== 'invalid')
       .map((entry) => entry.value)
     if (phones.length > 0 && (!destinationValue || !phones.includes(destinationValue))) {
@@ -221,13 +221,13 @@ export const create_outbound_with_db = (
   }
 
   const managers = input.notifyCurrentManagers
-    ? current_case_referents(db, input.module, targetRef)
+    ? currentCaseReferents(db, input.module, targetRef)
     : []
-  const interactions = build_interactions(db, '', [...(input.recipients ?? []), ...managers])
+  const interactions = buildInteractions(db, '', [...(input.recipients ?? []), ...managers])
 
   let rootThreadId: number | null = null
   if (input.threadId != null) {
-    const parent = get_activite_row_with_db(db, input.threadId)
+    const parent = getActiviteRowWithDb(db, input.threadId)
     rootThreadId = parent ? (parent.id_fil ?? parent.id_activite) : input.threadId
   }
 
@@ -249,7 +249,7 @@ export const create_outbound_with_db = (
     ...(input.smsFallback?.trim() ? { secours_sms: input.smsFallback.trim() } : {})
   }
 
-  const row = insert_activite_row(db, {
+  const row = insertActiviteRow(db, {
     id_fil: rootThreadId,
     module: input.module,
     type: 'message_sortant',
@@ -266,16 +266,16 @@ export const create_outbound_with_db = (
     technique
   })
 
-  return { activity: row_to_activity(row) as OutboundMessageActivity, replayed: false }
+  return { activity: rowToActivity(row) as OutboundMessageActivity, replayed: false }
 }
 
-export const create_outbound = (
+export const createOutbound = (
   input: CreateOutboundInput
 ): { activity: OutboundMessageActivity; replayed: boolean } => {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
-    const result = create_outbound_with_db(db, input)
+    const result = createOutboundWithDb(db, input)
     db.run('COMMIT')
     return result
   } catch (error) {
@@ -291,10 +291,10 @@ export type DispatchClaim = 'claimed' | 'pending' | 'not_queued'
 export const DISPATCH_RETRY_AFTER_SECONDS = 30
 const DISPATCH_LEASE_MS = DISPATCH_RETRY_AFTER_SECONDS * 1000
 
-export const complete_outbound_dispatch_with_db = (db: Database, activityId: number): void => {
-  const row = get_activite_row_with_db(db, activityId)
+export const completeOutboundDispatchWithDb = (db: Database, activityId: number): void => {
+  const row = getActiviteRowWithDb(db, activityId)
   if (!row?.technique) return
-  const technique = parse_technique(row.technique)
+  const technique = parseTechnique(row.technique)
   if (!technique.suivi_envoi) return
   const { claimed_at: _cleared, ...restTracking } = technique.suivi_envoi
   const nextTechnique: TechniquePayload = {
@@ -304,16 +304,16 @@ export const complete_outbound_dispatch_with_db = (db: Database, activityId: num
       : undefined
   }
   db.run('UPDATE activites SET technique = ? WHERE id_activite = ?', [
-    serialize_technique(nextTechnique),
+    serializeTechnique(nextTechnique),
     activityId
   ])
 }
 
-export const release_outbound_dispatch = (activityId: number): void => {
+export const releaseOutboundDispatch = (activityId: number): void => {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
-    complete_outbound_dispatch_with_db(db, activityId)
+    completeOutboundDispatchWithDb(db, activityId)
     db.run('COMMIT')
   } catch (error) {
     db.run('ROLLBACK')
@@ -323,17 +323,17 @@ export const release_outbound_dispatch = (activityId: number): void => {
   }
 }
 
-export const claim_outbound_dispatch = (activityId: number): DispatchClaim => {
+export const claimOutboundDispatch = (activityId: number): DispatchClaim => {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
-    const row = get_activite_row_with_db(db, activityId)
+    const row = getActiviteRowWithDb(db, activityId)
     if (!row || row.type !== 'message_sortant' || row.statut !== 'soumis') {
-      if (row) complete_outbound_dispatch_with_db(db, activityId)
+      if (row) completeOutboundDispatchWithDb(db, activityId)
       db.run('COMMIT')
       return 'not_queued'
     }
-    const technique = parse_technique(row.technique)
+    const technique = parseTechnique(row.technique)
     const now = new Date()
     const nowIso = activityTimestamp(now)
     const expiredIso = activityTimestamp(new Date(now.getTime() - DISPATCH_LEASE_MS))
@@ -351,7 +351,7 @@ export const claim_outbound_dispatch = (activityId: number): DispatchClaim => {
       }
     }
     db.run('UPDATE activites SET technique = ? WHERE id_activite = ?', [
-      serialize_technique(nextTechnique),
+      serializeTechnique(nextTechnique),
       activityId
     ])
     db.run('COMMIT')
@@ -381,8 +381,8 @@ export type CreateInboundInput = {
   externalId?: string | null
 }
 
-export const create_inbound = (input: CreateInboundInput): InboundMessageActivity => {
-  const occurredAt = normalize_occurred_at(input.occurredAt)
+export const createInbound = (input: CreateInboundInput): InboundMessageActivity => {
+  const occurredAt = normalizeOccurredAt(input.occurredAt)
   const db = openDatastore()
   db.run('BEGIN IMMEDIATE')
   try {
@@ -393,7 +393,7 @@ export const create_inbound = (input: CreateInboundInput): InboundMessageActivit
         )
         .get(input.idempotencyKey)
       if (existing) {
-        const activity = get_activity_with_db(db, existing.id_activite) as InboundMessageActivity
+        const activity = getActivityWithDb(db, existing.id_activite) as InboundMessageActivity
         db.run('COMMIT')
         return activity
       }
@@ -401,12 +401,12 @@ export const create_inbound = (input: CreateInboundInput): InboundMessageActivit
 
     const targetRef = input.targetRef.trim()
     const facets = resolve_communication_facets(db, input.module, targetRef, input.id_bail)
-    const referents = current_case_referents(db, input.module, targetRef)
-    const interactions = build_interactions(db, '', referents)
+    const referents = currentCaseReferents(db, input.module, targetRef)
+    const interactions = buildInteractions(db, '', referents)
 
     let rootThreadId: number | null = null
     if (input.threadId != null) {
-      const parent = get_activite_row_with_db(db, input.threadId)
+      const parent = getActiviteRowWithDb(db, input.threadId)
       rootThreadId = parent ? (parent.id_fil ?? parent.id_activite) : input.threadId
     }
 
@@ -422,7 +422,7 @@ export const create_inbound = (input: CreateInboundInput): InboundMessageActivit
       ...(input.senderAddress?.trim() ? { coordonnee_expediteur: input.senderAddress.trim() } : {})
     }
 
-    const row = insert_activite_row(db, {
+    const row = insertActiviteRow(db, {
       id_fil: rootThreadId,
       module: input.module,
       type: 'message_entrant',
@@ -439,7 +439,7 @@ export const create_inbound = (input: CreateInboundInput): InboundMessageActivit
       technique
     })
     db.run('COMMIT')
-    return row_to_activity(row) as InboundMessageActivity
+    return rowToActivity(row) as InboundMessageActivity
   } catch (error) {
     db.run('ROLLBACK')
     throw error
@@ -448,10 +448,10 @@ export const create_inbound = (input: CreateInboundInput): InboundMessageActivit
   }
 }
 
-export const create_unmatched_inbound = (
+export const createUnmatchedInbound = (
   input: Omit<CreateInboundInput, 'module' | 'targetRef' | 'threadId'>
 ): InboundMessageActivity =>
-  create_inbound({
+  createInbound({
     ...input,
     module: 'a_qualifier',
     targetRef: Bun.randomUUIDv7(),

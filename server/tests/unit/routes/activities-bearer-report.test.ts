@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createApp } from '../../../app'
-import { create_activity } from '../../../utils/activities/write'
+import { createActivity } from '../../../utils/activities/write'
 import { closeReadonlyDatastore, openDatastore } from '../../../utils/datastore-db'
-import { ensure_datastore_indexes } from '../../../utils/datastore-indexes'
-import { get_conversation, init_mention_conversation } from '../../../utils/handle-conversation'
+import { ensureDatastoreIndexes } from '../../../utils/datastore-indexes'
+import { getConversation, initMentionConversation } from '../../../utils/handle-conversation'
 import { deleteAllUsers } from '../../../utils/handle-user'
 import { buildProfileDatabase } from '../../../utils/knowledge/project-profile'
 import { getTimeline } from '../../../utils/timeline'
@@ -92,7 +92,7 @@ beforeEach(async () => {
   db.run(
     'CREATE TABLE reclamations (id_reclamation TEXT PRIMARY KEY, id_bail TEXT, id_lot TEXT, date_heure_creation TEXT)'
   )
-  ensure_datastore_indexes(db)
+  ensureDatastoreIndexes(db)
   db.run("INSERT INTO baux VALUES ('BAIL-10', 'CLI-10', 'LOT-10')")
   db.run("INSERT INTO reclamations VALUES ('REC-10', 'BAIL-10', 'LOT-10', '2026-01-10T09:00:00Z')")
 
@@ -346,13 +346,13 @@ describe('POST /activities VM Bearer mode', () => {
 describe('AI note reporting, admin unreport/delete, and LLM quarantine', () => {
   it('atomically reports an @agent note, flags conversation review, quarantines from timeline & knowledge DB, and restricts unreport/delete to admins', async () => {
     const convId = '0198f1a0-7b6c-7000-8000-000000000301'
-    init_mention_conversation({
+    initMentionConversation({
       convId,
       userEmail: 'alice@example.org',
       userMessage: 'Question sur REC-10'
     })
 
-    const aiNote = create_activity(
+    const aiNote = createActivity(
       '@agent',
       {
         module: 'reclamations',
@@ -362,7 +362,7 @@ describe('AI note reporting, admin unreport/delete, and LLM quarantine', () => {
       },
       { conversationId: convId }
     )
-    const humanNote = create_activity('alice@example.org', {
+    const humanNote = createActivity('alice@example.org', {
       module: 'reclamations',
       targetRef: 'REC-10',
       type: 'note',
@@ -407,7 +407,7 @@ describe('AI note reporting, admin unreport/delete, and LLM quarantine', () => {
     expect(reportAgain.status).toBe(409)
 
     // Linked conversation flagged action_required with comment
-    const conv = get_conversation(convId)
+    const conv = getConversation(convId)
     expect(conv?.configId).toBe('mention')
     expect(conv?.review?.status).toBe('action_required')
     expect(conv?.review?.comments).toHaveLength(1)

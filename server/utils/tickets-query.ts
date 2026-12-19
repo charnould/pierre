@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite'
 import { z } from 'zod'
 
 import { firstListLine } from '../../shared/core-data'
-import { case_states_cte } from './activities/rows'
+import { caseStatesCte } from './activities/rows'
 import { FIELDS as CARL_FIELDS } from './carl'
 import { readDatastore } from './datastore-db'
 import { qualificationOutputKeys } from './qualify-model'
@@ -330,23 +330,23 @@ const assert_core_columns = (columns: TicketsColumnMeta[]): void => {
 const column_names = (columns: TicketsColumnMeta[]): Set<string> =>
   new Set(columns.map((c) => c.name))
 
-const parse_sort = (sort: string): { column: string; direction: 'ASC' | 'DESC' } => {
+const parseSort = (sort: string): { column: string; direction: 'ASC' | 'DESC' } => {
   const desc = sort.startsWith('-')
   const column = desc ? sort.slice(1) : sort
   if (!column) throw new TicketsQueryError('invalid sort column')
   return { column, direction: desc ? 'DESC' : 'ASC' }
 }
 
-const resolve_sort = (sort: string | undefined, names: Set<string>): string => {
+const resolveSort = (sort: string | undefined, names: Set<string>): string => {
   const resolved = sort ?? DEFAULT_TICKETS_SORT
-  const { column } = parse_sort(resolved)
+  const { column } = parseSort(resolved)
   if (!names.has(column)) {
     throw new TicketsQueryError('invalid sort column')
   }
   return resolved
 }
 
-const validate_filters = (filters: Record<string, string[]>, names: Set<string>): void => {
+const validateFilters = (filters: Record<string, string[]>, names: Set<string>): void => {
   for (const key of Object.keys(filters)) {
     if (!names.has(key)) {
       throw new TicketsQueryError('invalid filter column')
@@ -357,7 +357,7 @@ const validate_filters = (filters: Record<string, string[]>, names: Set<string>)
   }
 }
 
-const build_filters = (
+const buildFilters = (
   filters: Record<string, string[]>,
   joinedCarlFields: ReadonlySet<string>
 ): { where: string; params: string[] } => {
@@ -394,7 +394,7 @@ const merge_conditions = (
   }
 }
 
-const normalize_facet_value = (value: unknown): string => {
+const normalizeFacetValue = (value: unknown): string => {
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
     return String(value)
@@ -403,7 +403,7 @@ const normalize_facet_value = (value: unknown): string => {
 }
 
 /** Parse repeated query params into multi-value filters. */
-export const parse_tickets_filters = (
+export const parseTicketsFilters = (
   params: URLSearchParams,
   reserved = new Set<string>(RESERVED_TICKETS_QUERY_PARAMS)
 ): Record<string, string[]> => {
@@ -484,7 +484,7 @@ const compute_bucket_counts = (
 
   const rows = db
     .query<{ bucket_id: string; n: number }, (string | number)[]>(
-      `WITH ${case_states_cte('reclamations')}
+      `WITH ${caseStatesCte('reclamations')}
        SELECT
          CASE
            WHEN c.etape IS NOT NULL AND c.etape IN (${buckets.sql}) THEN c.etape
@@ -507,7 +507,7 @@ const compute_bucket_counts = (
 /**
  * Lists tickets from `datastore.sqlite` with optional filters, CARL join, and pagination.
  */
-export const list_tickets = (input: TicketsListInput): TicketsListResult => {
+export const listTickets = (input: TicketsListInput): TicketsListResult => {
   const { db, version } = readDatastore()
   const cache = currentTicketsCache(version)
   const cacheKey = JSON.stringify(input)
@@ -526,9 +526,9 @@ export const list_tickets = (input: TicketsListInput): TicketsListResult => {
     throw new TicketsQueryError('invalid ticket bucket')
   }
 
-  validate_filters(input.filters, names)
-  const sort = resolve_sort(input.sort, names)
-  const filtersWhere = build_filters(input.filters, joinedCarlFields)
+  validateFilters(input.filters, names)
+  const sort = resolveSort(input.sort, names)
+  const filtersWhere = buildFilters(input.filters, joinedCarlFields)
   const rulesWhere =
     input.filter_rules && input.filter_rules.length > 0
       ? buildTicketFiltersWhere(input.filter_rules, names, (col) =>
@@ -536,7 +536,7 @@ export const list_tickets = (input: TicketsListInput): TicketsListResult => {
         )
       : { where: '', params: [] as string[] }
   const merged = merge_conditions(filtersWhere, rulesWhere)
-  const { column, direction } = parse_sort(sort)
+  const { column, direction } = parseSort(sort)
   const hasCases = sqlite_table_exists(db, 'activites')
   const carlJoin =
     joinedCarlFields.size > 0
@@ -556,7 +556,7 @@ export const list_tickets = (input: TicketsListInput): TicketsListResult => {
     merged.params
   )
 
-  const withPrefix = hasCases ? `WITH ${case_states_cte('reclamations')}\n` : ''
+  const withPrefix = hasCases ? `WITH ${caseStatesCte('reclamations')}\n` : ''
   let fromClause: string
   let selectCaseCols: string
   const conditions = [...merged.conditions]
@@ -631,7 +631,7 @@ export const list_tickets = (input: TicketsListInput): TicketsListResult => {
 /**
  * Returns distinct values for a tickets column (full table, not paginated).
  */
-export const get_ticket_column_facets = (input: TicketsFacetsInput): TicketsFacetsResult => {
+export const getTicketColumnFacets = (input: TicketsFacetsInput): TicketsFacetsResult => {
   const { db, version } = readDatastore()
   const cache = currentTicketsCache(version)
   const cacheKey = JSON.stringify(input)
@@ -689,7 +689,7 @@ export const get_ticket_column_facets = (input: TicketsFacetsInput): TicketsFace
     )
     .all(...params)
 
-  const values = rows.map(({ value }) => normalize_facet_value(value))
+  const values = rows.map(({ value }) => normalizeFacetValue(value))
   const result: TicketsFacetsResult = { column: input.column, values, total, filterable }
   setBoundedTickets(cache.facets, cacheKey, result)
   return result

@@ -9,12 +9,12 @@ import {
 } from '../../../shared/activities'
 import {
   type ActiviteDbRow,
-  append_status_history,
-  get_activite_row_with_db,
-  parse_details,
-  parse_technique,
-  row_to_activity,
-  serialize_technique
+  appendStatusHistory,
+  getActiviteRowWithDb,
+  parseDetails,
+  parseTechnique,
+  rowToActivity,
+  serializeTechnique
 } from '../activities/rows'
 import { CommunicationsError } from './storage'
 
@@ -74,7 +74,7 @@ export type UpdateStatusInput = {
   id_externe?: string
 }
 
-export const project_communication_status_with_db = (
+export const projectCommunicationStatusWithDb = (
   db: Database,
   input: UpdateStatusInput
 ): {
@@ -88,7 +88,7 @@ export const project_communication_status_with_db = (
   }
   const occurredAt = activityTimestamp(occurred)
 
-  const row = get_activite_row_with_db(db, input.activity_id)
+  const row = getActiviteRowWithDb(db, input.activity_id)
   if (!row) throw new CommunicationsError('Communication introuvable', 'not_found')
   if (row.type !== 'message_sortant') {
     throw new CommunicationsError('Une communication entrante est immuable', 'forbidden')
@@ -105,11 +105,11 @@ export const project_communication_status_with_db = (
         row.id_activite
       ])
     }
-    return { activity: row_to_activity(row), projected: false, transition: null }
+    return { activity: rowToActivity(row), projected: false, transition: null }
   }
 
-  const currentDetails = parse_details('message_sortant', row.details)
-  const technique = parse_technique(row.technique)
+  const currentDetails = parseDetails('message_sortant', row.details)
+  const technique = parseTechnique(row.technique)
   const prevMod = technique.date_heure_modification ?? row.date_heure
   const nextMod = occurredAt > prevMod ? occurredAt : prevMod
 
@@ -118,7 +118,7 @@ export const project_communication_status_with_db = (
     ...(nextStatus === 'echoue'
       ? { motif_echec: input.reason?.trim() || defaultReason || 'Échec d’acheminement' }
       : {}),
-    historique_statuts: append_status_history(
+    historique_statuts: appendStatusHistory(
       currentDetails.historique_statuts,
       currentStatus,
       row.date_heure,
@@ -153,12 +153,12 @@ export const project_communication_status_with_db = (
       nextStatus,
       JSON.stringify(nextDetails),
       input.id_externe ?? null,
-      serialize_technique(nextTechnique),
+      serializeTechnique(nextTechnique),
       row.id_activite
     )
   if (!updated) throw new CommunicationsError('Communication introuvable', 'not_found')
 
-  const activity = row_to_activity(updated) as OutboundMessageActivity
+  const activity = rowToActivity(updated) as OutboundMessageActivity
   return {
     activity,
     projected: true,

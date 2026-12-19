@@ -1,11 +1,11 @@
 import { readDatastore } from '../../datastore-db'
 import {
-  bulk_clock_overridden,
-  bulk_now,
+  bulkClockOverridden,
+  bulkNow,
   type Clock,
   type Job,
-  process_job,
-  set_transport_clock_for_tests
+  processJob,
+  setTransportClockForTests
 } from './transport'
 
 const RETRY_MS = 60_000
@@ -30,14 +30,14 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let drainPromise: Promise<void> | null = null
 let stopped = false
 
-export const set_bulk_clock_for_tests = (override: Clock | null): void => {
+export const setBulkClockForTests = (override: Clock | null): void => {
   if (timer) clearTimeout(timer)
   timer = null
   if (override) stopped = false
-  set_transport_clock_for_tests(override)
+  setTransportClockForTests(override)
 }
 
-export const drain_bulk_jobs = async (now?: Date): Promise<void> => {
+export const drainBulkJobs = async (now?: Date): Promise<void> => {
   if (drainPromise) return drainPromise
   const run = async (): Promise<void> => {
     while (true) {
@@ -55,13 +55,13 @@ export const drain_bulk_jobs = async (now?: Date): Promise<void> => {
              ORDER BY run_at, id
              LIMIT 100`
           )
-          .all((now ?? bulk_now()).toISOString())
+          .all((now ?? bulkNow()).toISOString())
       } catch (error) {
         console.error('[bulk] lecture impossible', error)
         return
       }
       if (jobs.length === 0) break
-      await runPool(jobs, BULK_CONCURRENCY, (job) => process_job(job))
+      await runPool(jobs, BULK_CONCURRENCY, (job) => processJob(job))
     }
   }
   drainPromise = run()
@@ -69,14 +69,14 @@ export const drain_bulk_jobs = async (now?: Date): Promise<void> => {
     await drainPromise
   } finally {
     drainPromise = null
-    arm_bulk_scheduler()
+    armBulkScheduler()
   }
 }
 
-export const arm_bulk_scheduler = (): void => {
+export const armBulkScheduler = (): void => {
   if (timer) clearTimeout(timer)
   timer = null
-  if (stopped || bulk_clock_overridden()) return
+  if (stopped || bulkClockOverridden()) return
   try {
     const { db } = readDatastore()
     const next =
@@ -90,27 +90,27 @@ export const arm_bulk_scheduler = (): void => {
     if (!next) return
     const delay = Math.min(
       2_147_483_647,
-      Math.max(0, new Date(next).getTime() - bulk_now().getTime())
+      Math.max(0, new Date(next).getTime() - bulkNow().getTime())
     )
     timer = setTimeout(() => {
       timer = null
-      void drain_bulk_jobs()
+      void drainBulkJobs()
     }, delay)
   } catch (error) {
     console.error('[bulk] réarmement impossible', error)
     timer = setTimeout(() => {
       timer = null
-      arm_bulk_scheduler()
+      armBulkScheduler()
     }, RETRY_MS)
   }
 }
 
-export const start_bulk_scheduler = (): void => {
+export const startBulkScheduler = (): void => {
   stopped = false
-  void drain_bulk_jobs()
+  void drainBulkJobs()
 }
 
-export const stop_bulk_scheduler = (): void => {
+export const stopBulkScheduler = (): void => {
   stopped = true
   if (timer) clearTimeout(timer)
   timer = null

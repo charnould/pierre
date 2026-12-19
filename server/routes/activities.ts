@@ -16,15 +16,19 @@ import {
   hasAgentMention,
   isMentionRunning
 } from '../utils/activities/mention-runner'
-import { list_activities } from '../utils/activities/query'
-import { get_activity } from '../utils/activities/rows'
+import { listActivities as queryActivities } from '../utils/activities/query'
+import { getActivity } from '../utils/activities/rows'
 import {
   ActivitiesError,
   ActivityPatchInput,
   CreateActivityInput,
   VmCreateActivityInput
 } from '../utils/activities/schema'
-import { create_activity, delete_activity, patch_activity } from '../utils/activities/write'
+import {
+  createActivity as insertActivity,
+  deleteActivity as removeActivity,
+  patchActivity as updateActivity
+} from '../utils/activities/write'
 import { type AuthContext, authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { activityModulesForUser, userCanWriteActivityModule } from '../utils/authorize-role'
 import { readDatastore } from '../utils/datastore-db'
@@ -155,7 +159,7 @@ const syncActivityFeed = (c: AuthContext) => {
   }
 
   const data: ActivityFeedSyncData = {
-    notifications: list_activities(actor, {
+    notifications: queryActivities(actor, {
       modules,
       inbox: true,
       unreadOnly: parsed.data.unreadOnly,
@@ -165,7 +169,7 @@ const syncActivityFeed = (c: AuthContext) => {
     authored:
       parsed.data.authors.length === 0
         ? []
-        : list_activities(actor, {
+        : queryActivities(actor, {
             modules,
             authors: parsed.data.authors,
             limit: parsed.data.authoredLimit,
@@ -202,7 +206,7 @@ const listActivities = (c: AuthContext) => {
   if (module && !modules.includes(module)) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
-  const data = list_activities(actor, {
+  const data = queryActivities(actor, {
     ...options,
     module,
     targetRef,
@@ -272,7 +276,7 @@ const createVmActivity = async (c: Context) => {
   try {
     const created =
       body.type === 'note'
-        ? create_activity(
+        ? insertActivity(
             DESKTOP_AGENT_ACTOR,
             {
               module: grant.module,
@@ -283,7 +287,7 @@ const createVmActivity = async (c: Context) => {
             },
             { conversationId: grant.convId }
           )
-        : create_activity(
+        : insertActivity(
             DESKTOP_AGENT_ACTOR,
             {
               module: grant.module,
@@ -330,7 +334,7 @@ export const createActivity = async (c: AuthContext) => {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
   try {
-    const created = create_activity(actor, parsed.data)
+    const created = insertActivity(actor, parsed.data)
     if ((created.type === 'note' || created.type === 'tache') && hasAgentMention(created)) {
       void enqueueMentionReply(user, created).catch((error) => {
         console.error('[MENTION_RUNNER] Unexpected error:', error)
@@ -353,7 +357,7 @@ export const patchActivity = async (c: AuthContext) => {
   if (!id.success) {
     return c.json({ error: { code: 'invalid_body', message: 'Activity id required' } }, 400)
   }
-  const activity = get_activity(id.data)
+  const activity = getActivity(id.data)
   const allowedModules = activityModulesForUser(user)
   if (activity && !allowedModules.includes(activity.module)) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
@@ -376,7 +380,7 @@ export const patchActivity = async (c: AuthContext) => {
     activity && (activity.type === 'note' || activity.type === 'tache') && hasAgentMention(activity)
   )
   try {
-    const data = patch_activity(actor, id.data, parsed.data, {
+    const data = updateActivity(actor, id.data, parsed.data, {
       isAdministrator: user.isAdministrator
     })
     if (
@@ -402,13 +406,13 @@ export const deleteActivity = (c: AuthContext) => {
   if (!id.success) {
     return c.json({ error: { code: 'invalid_body', message: 'Activity id required' } }, 400)
   }
-  const activity = get_activity(id.data)
+  const activity = getActivity(id.data)
   const allowedModules = activityModulesForUser(user)
   if (activity && !allowedModules.includes(activity.module)) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
   try {
-    delete_activity(actor, id.data, { isAdministrator: user.isAdministrator })
+    removeActivity(actor, id.data, { isAdministrator: user.isAdministrator })
     return c.json({ data: { deleted: true } })
   } catch (error) {
     if (error instanceof ActivitiesError) return activityErrorResponse(c, error)

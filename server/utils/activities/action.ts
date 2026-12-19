@@ -10,24 +10,24 @@ import {
 import {
   type ActiviteDbRow,
   type ActivityFacets,
-  append_status_history,
-  build_interactions,
-  insert_activite_row,
-  org_login_index,
-  parse_details,
-  parse_technique,
-  resolve_actor_handle,
-  row_to_activity,
-  serialize_technique
+  appendStatusHistory,
+  buildInteractions,
+  insertActiviteRow,
+  orgLoginIndex,
+  parseDetails,
+  parseTechnique,
+  resolveActorHandle,
+  rowToActivity,
+  serializeTechnique
 } from './rows'
 import { ActivitiesError, type ActivityPatchInput } from './schema'
 
 const resolve_task_assignees = (db: Database, rawAssignees: readonly string[]): string[] => {
-  const index = org_login_index(db)
+  const index = orgLoginIndex(db)
   const seen = new Set<string>()
   const resolved: string[] = []
   for (const raw of rawAssignees) {
-    const handle = resolve_actor_handle(raw, index)
+    const handle = resolveActorHandle(raw, index)
     if (!handle || !isHumanActor(handle)) {
       throw new ActivitiesError(`Assigné inconnu : ${raw}`)
     }
@@ -39,7 +39,7 @@ const resolve_task_assignees = (db: Database, rawAssignees: readonly string[]): 
   return resolved
 }
 
-export const create_task_activity = (
+export const createTaskActivity = (
   db: Database,
   input: {
     module: ActivityModule
@@ -67,7 +67,7 @@ export const create_task_activity = (
         : []
   const content = input.content?.trim() || null
   const result = input.result?.trim() || undefined
-  const interactions = build_interactions(
+  const interactions = buildInteractions(
     db,
     `${input.subject} ${content ?? ''} ${result ?? ''}`,
     input.recipients ?? [],
@@ -77,7 +77,7 @@ export const create_task_activity = (
     ...(Object.keys(interactions).length > 0 ? { interactions } : {}),
     ...(input.conversationId ? { id_conversation: input.conversationId } : {})
   }
-  const row = insert_activite_row(db, {
+  const row = insertActiviteRow(db, {
     module: input.module,
     type: 'tache',
     id_dossier: input.targetRef,
@@ -95,10 +95,10 @@ export const create_task_activity = (
     cle_idempotence: input.idempotencyKey ?? null,
     technique: Object.keys(technique).length > 0 ? technique : undefined
   })
-  return row_to_activity(row) as TaskActivity
+  return rowToActivity(row) as TaskActivity
 }
 
-export const patch_task_activity = (
+export const patchTaskActivity = (
   db: Database,
   actorHandle: string,
   row: ActiviteDbRow,
@@ -116,8 +116,8 @@ export const patch_task_activity = (
     throw new ActivitiesError('Cette activité n’est pas une tâche', 'invalid_body')
   }
 
-  const currentDetails = parse_details('tache', row.details)
-  const technique = parse_technique(row.technique)
+  const currentDetails = parseDetails('tache', row.details)
+  const technique = parseTechnique(row.technique)
   const now = activityTimestamp()
 
   let nextStatus = row.statut as 'ouvert' | 'termine' | 'ignore'
@@ -140,7 +140,7 @@ export const patch_task_activity = (
     nextDueOn = patch.dueOn
     nextContent = patch.content?.trim() || null
     nextDetails = { ...currentDetails, assignes: nextAssignees }
-    nextInteractions = build_interactions(
+    nextInteractions = buildInteractions(
       db,
       `${nextSubject} ${nextContent ?? ''}`,
       [],
@@ -168,7 +168,7 @@ export const patch_task_activity = (
     nextDetails = {
       ...rest,
       ...(result ? { resultat: result } : {}),
-      historique_statuts: append_status_history(
+      historique_statuts: appendStatusHistory(
         currentDetails.historique_statuts,
         'ouvert',
         row.date_heure,
@@ -187,7 +187,7 @@ export const patch_task_activity = (
     nextDetails = {
       ...rest,
       ...(reason ? { motif: reason } : {}),
-      historique_statuts: append_status_history(
+      historique_statuts: appendStatusHistory(
         currentDetails.historique_statuts,
         'ouvert',
         row.date_heure,
@@ -213,7 +213,7 @@ export const patch_task_activity = (
     nextDetails = {
       ...rest,
       assignes: nextAssignees,
-      historique_statuts: append_status_history(
+      historique_statuts: appendStatusHistory(
         currentDetails.historique_statuts,
         row.statut,
         row.date_heure,
@@ -221,7 +221,7 @@ export const patch_task_activity = (
         now
       )
     }
-    nextInteractions = build_interactions(
+    nextInteractions = buildInteractions(
       db,
       `${nextSubject} ${nextContent ?? ''}`,
       [],
@@ -239,7 +239,7 @@ export const patch_task_activity = (
     }
   }
 
-  const nextTechniqueJson = serialize_technique({
+  const nextTechniqueJson = serializeTechnique({
     ...technique,
     interactions: nextInteractions,
     date_heure_modification: now,
@@ -264,5 +264,5 @@ export const patch_task_activity = (
       row.id_activite
     )
   if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
-  return row_to_activity(updated)
+  return rowToActivity(updated)
 }

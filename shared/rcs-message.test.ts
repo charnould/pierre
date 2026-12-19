@@ -1,89 +1,89 @@
 import { describe, expect, test } from 'bun:test'
 
 import {
-  empty_rcs_compose,
-  parse_choice,
-  parse_choices,
-  parse_rcs_contenu,
-  parse_stored_choices,
-  rcs_compose_payload,
-  rcs_compose_ready,
-  with_sms_fallback
+  emptyRcsCompose,
+  parseRcsChoice,
+  parseRcsChoices,
+  parseRcsContent,
+  parseStoredRcsChoices,
+  rcsComposePayload,
+  rcsComposeReady,
+  withSmsFallback
 } from './rcs-message'
 
-describe('parse_choice', () => {
+describe('parseRcsChoice', () => {
   test('accepte réponse, appel, lien https et rejette le reste', () => {
-    expect(parse_choice({ type: 'reply', label: 'Rappelez-moi' })).toEqual({
+    expect(parseRcsChoice({ type: 'reply', label: 'Rappelez-moi' })).toEqual({
       type: 'reply',
       label: 'Rappelez-moi'
     })
-    expect(parse_choice({ type: 'dial', label: 'Appeler', phone: '+33123456789' })).toEqual({
+    expect(parseRcsChoice({ type: 'dial', label: 'Appeler', phone: '+33123456789' })).toEqual({
       type: 'dial',
       label: 'Appeler',
       phone: '+33123456789'
     })
     expect(
-      parse_choice({ type: 'url', label: 'Espace client', url: 'https://bailleur.fr' })
+      parseRcsChoice({ type: 'url', label: 'Espace client', url: 'https://bailleur.fr' })
     ).toEqual({
       type: 'url',
       label: 'Espace client',
       url: 'https://bailleur.fr'
     })
-    expect(parse_choice({ type: 'reply', label: 'Trop long pour un bouton RCS !!' })).toBeNull()
-    expect(parse_choice({ id: 'rappeler', label: 'Être rappelé' })).toBeNull()
-    expect(parse_choice({ type: 'email', label: 'Écrire', email: 'a@b.fr' })).toBeNull()
-    expect(parse_choice({ type: 'location', label: 'Agence', query: '12 rue' })).toBeNull()
-    expect(parse_choice({ type: 'url', label: 'Lien', url: 'http://example.fr' })).toBeNull()
+    expect(parseRcsChoice({ type: 'reply', label: 'Trop long pour un bouton RCS !!' })).toBeNull()
+    expect(parseRcsChoice({ id: 'rappeler', label: 'Être rappelé' })).toBeNull()
+    expect(parseRcsChoice({ type: 'email', label: 'Écrire', email: 'a@b.fr' })).toBeNull()
+    expect(parseRcsChoice({ type: 'location', label: 'Agence', query: '12 rue' })).toBeNull()
+    expect(parseRcsChoice({ type: 'url', label: 'Lien', url: 'http://example.fr' })).toBeNull()
     expect(
-      parse_choice({ type: 'url', label: 'Mail', url: 'mailto:recouvrement@bailleur.fr' })
+      parseRcsChoice({ type: 'url', label: 'Mail', url: 'mailto:recouvrement@bailleur.fr' })
     ).toBeNull()
-    expect(parse_choice({ type: 'url', label: 'Lien', url: 'https:foo' })).toBeNull()
+    expect(parseRcsChoice({ type: 'url', label: 'Lien', url: 'https:foo' })).toBeNull()
   })
 })
 
-describe('parse_choices', () => {
+describe('parseRcsChoices', () => {
   test('undefined est une liste vide, null et doublons sont invalides', () => {
-    expect(parse_choices(undefined)).toEqual([])
-    expect(parse_choices(null)).toBeNull()
-    expect(parse_choices([{ type: 'reply', label: 'Oui' }])).toEqual([
+    expect(parseRcsChoices(undefined)).toEqual([])
+    expect(parseRcsChoices(null)).toBeNull()
+    expect(parseRcsChoices([{ type: 'reply', label: 'Oui' }])).toEqual([
       { type: 'reply', label: 'Oui' }
     ])
     expect(
-      parse_choices([
+      parseRcsChoices([
         { type: 'reply', label: 'Oui' },
         { type: 'reply', label: 'Oui' }
       ])
     ).toBeNull()
     expect(
-      parse_choices(
+      parseRcsChoices(
         Array.from({ length: 12 }, (_, index) => ({ type: 'reply', label: `B${index}` }))
       )
     ).toBeNull()
   })
 })
 
-describe('parse_stored_choices', () => {
+describe('parseStoredRcsChoices', () => {
   test('valide strictement les boutons typés sans shim legacy', () => {
-    expect(parse_stored_choices(undefined)).toEqual([])
-    expect(parse_stored_choices(null)).toBeNull()
-    expect(parse_stored_choices(['Être rappelé'])).toBeNull()
-    expect(parse_stored_choices([{ id: 'rappeler', label: 'Être rappelé' }])).toBeNull()
+    expect(parseStoredRcsChoices(undefined)).toEqual([])
+    expect(parseStoredRcsChoices(null)).toBeNull()
+    expect(parseStoredRcsChoices(['Être rappelé'])).toBeNull()
+    expect(parseStoredRcsChoices([{ id: 'rappeler', label: 'Être rappelé' }])).toBeNull()
     expect(
-      parse_stored_choices([{ type: 'reply', label: 'Être rappelé', id: 'legacy' }])
+      parseStoredRcsChoices([{ type: 'reply', label: 'Être rappelé', id: 'legacy' }])
     ).toBeNull()
-    expect(parse_stored_choices([{ type: 'reply', label: 'Transmettre le justificatif' }])).toEqual(
-      [{ type: 'reply', label: 'Transmettre le justificatif' }]
-    )
     expect(
-      parse_stored_choices([{ type: 'url', label: 'Lien', url: 'http://example.fr' }])
+      parseStoredRcsChoices([{ type: 'reply', label: 'Transmettre le justificatif' }])
+    ).toEqual([{ type: 'reply', label: 'Transmettre le justificatif' }])
+    expect(
+      parseStoredRcsChoices([{ type: 'url', label: 'Lien', url: 'http://example.fr' }])
     ).toEqual([{ type: 'url', label: 'Lien', url: 'http://example.fr' }])
   })
 })
 
-describe('parse_rcs_contenu', () => {
+describe('parseRcsContent', () => {
   test('exige un body et garde le SMS optionnel', () => {
     expect(
-      parse_rcs_contenu({
+      parseRcsContent({
         body: 'RCS',
         sms_fallback: 'SMS',
         choices: [
@@ -92,16 +92,16 @@ describe('parse_rcs_contenu', () => {
         ]
       })
     ).toBeNull()
-    expect(parse_rcs_contenu({ body: 'RCS' })).toEqual({
+    expect(parseRcsContent({ body: 'RCS' })).toEqual({
       body: 'RCS',
       choices: []
     })
-    expect(parse_rcs_contenu({ body: '', sms_fallback: 'SMS', choices: [] })).toBeNull()
+    expect(parseRcsContent({ body: '', sms_fallback: 'SMS', choices: [] })).toBeNull()
     expect(
-      parse_rcs_contenu({ body: 'RCS', choices: [{ id: 'rappeler', label: 'Être rappelé' }] })
+      parseRcsContent({ body: 'RCS', choices: [{ id: 'rappeler', label: 'Être rappelé' }] })
     ).toBeNull()
     expect(
-      parse_rcs_contenu({
+      parseRcsContent({
         action: 'Relancer',
         body: 'RCS',
         sms_fallback: 'SMS',
@@ -123,13 +123,13 @@ describe('parse_rcs_contenu', () => {
     })
   })
 
-  test('with_sms_fallback matérialise le SMS avec le body si besoin', () => {
-    expect(with_sms_fallback({ body: 'RCS', choices: [] })).toEqual({
+  test('withSmsFallback matérialise le SMS avec le body si besoin', () => {
+    expect(withSmsFallback({ body: 'RCS', choices: [] })).toEqual({
       body: 'RCS',
       sms_fallback: 'RCS',
       choices: []
     })
-    expect(with_sms_fallback({ body: 'RCS', sms_fallback: 'SMS', choices: [] })).toEqual({
+    expect(withSmsFallback({ body: 'RCS', sms_fallback: 'SMS', choices: [] })).toEqual({
       body: 'RCS',
       sms_fallback: 'SMS',
       choices: []
@@ -137,9 +137,9 @@ describe('parse_rcs_contenu', () => {
   })
 })
 
-describe('empty_rcs_compose', () => {
+describe('emptyRcsCompose', () => {
   test('préremplit le destinataire et laisse le reste vide', () => {
-    expect(empty_rcs_compose('0611223344')).toEqual({
+    expect(emptyRcsCompose('0611223344')).toEqual({
       destinataire: '0611223344',
       body: '',
       sms_fallback: '',
@@ -148,16 +148,16 @@ describe('empty_rcs_compose', () => {
   })
 })
 
-describe('rcs_compose_ready', () => {
+describe('rcsComposeReady', () => {
   test('demande un destinataire et un body, pas un SMS distinct', () => {
+    expect(rcsComposeReady({ destinataire: '', body: 'RCS', sms_fallback: '', choices: [] })).toBe(
+      false
+    )
     expect(
-      rcs_compose_ready({ destinataire: '', body: 'RCS', sms_fallback: '', choices: [] })
-    ).toBe(false)
-    expect(
-      rcs_compose_ready({ destinataire: '0611223344', body: 'RCS', sms_fallback: '', choices: [] })
+      rcsComposeReady({ destinataire: '0611223344', body: 'RCS', sms_fallback: '', choices: [] })
     ).toBe(true)
     expect(
-      rcs_compose_payload({
+      rcsComposePayload({
         destinataire: '0611223344',
         body: 'RCS',
         sms_fallback: '',
@@ -168,7 +168,7 @@ describe('rcs_compose_ready', () => {
       contenu: { body: 'RCS', sms_fallback: 'RCS', choices: [] }
     })
     expect(
-      rcs_compose_ready({
+      rcsComposeReady({
         destinataire: '0611223344',
         body: 'RCS',
         sms_fallback: 'SMS',

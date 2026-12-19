@@ -4,7 +4,7 @@ import { Readable } from 'node:stream'
 import * as XLSX from 'xlsx'
 import * as cpexcel from 'xlsx/dist/cpexcel.full.mjs'
 
-import { normalize_knowledge_name } from '../../../shared/knowledge'
+import { normalizeKnowledgeName } from '../../../shared/knowledge'
 import { zonedDateParts } from '../../../shared/zoned-date'
 import type { DataRow } from './sqlite-table-import'
 
@@ -23,8 +23,8 @@ const KEEP_AS_TEXT_COLUMNS = new Set([
   'numero_demande_sne'
 ])
 
-export const is_keep_as_text_column = (column_key: string): boolean => {
-  const normalized = normalize_knowledge_name(column_key)
+export const isKeepAsTextColumn = (column_key: string): boolean => {
+  const normalized = normalizeKnowledgeName(column_key)
   return (
     normalized.startsWith('id_') ||
     normalized.startsWith('ids_') ||
@@ -40,13 +40,13 @@ const cellText = (value: unknown): string => {
   return ''
 }
 
-export const stringify_identifier = (value: unknown): string | null => {
+export const stringifyIdentifier = (value: unknown): string | null => {
   if (value === null || value === undefined) return null
   const identifier = cellText(value).trim()
   return identifier === '' ? null : identifier
 }
 
-const normalize_sheet_key = (key: string): string => normalize_knowledge_name(key)
+const normalize_sheet_key = (key: string): string => normalizeKnowledgeName(key)
 
 /**
  * Minimal Excel/JS cell bridge for non-core UI spreadsheets:
@@ -55,9 +55,9 @@ const normalize_sheet_key = (key: string): string => normalize_knowledge_name(ke
  * - Blank strings become `null`
  * - All other values pass through verbatim.
  */
-export const normalize_sheet_value = (value: unknown, column_key?: string): unknown => {
-  if (column_key && is_keep_as_text_column(column_key)) {
-    return stringify_identifier(value)
+export const normalizeSheetValue = (value: unknown, column_key?: string): unknown => {
+  if (column_key && isKeepAsTextColumn(column_key)) {
+    return stringifyIdentifier(value)
   }
   if (value instanceof Date) {
     const { year, month, day } = zonedDateParts(value, TIMEZONE)
@@ -131,7 +131,7 @@ export const parseKnowledgeCsv = (text: string): ParsedTable => {
     if (cells.every((cell) => cell === null || cellText(cell).trim() === '')) return []
     return [
       Object.fromEntries(
-        columns.map((column, index) => [column, normalize_sheet_value(cells[index], column)])
+        columns.map((column, index) => [column, normalizeSheetValue(cells[index], column)])
       )
     ]
   })

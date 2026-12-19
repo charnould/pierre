@@ -1,4 +1,4 @@
-import { rich_rcs_graph_issues } from './bulk-rich-rcs'
+import { richRcsGraphIssues } from './bulk-rich-rcs'
 
 export const BULK_MEDIA = ['rcs', 'sms', 'email', 'courrier', 'lrar', 'lre'] as const
 export type BulkMedium = (typeof BULK_MEDIA)[number]
@@ -398,7 +398,7 @@ export function bulkDeliveryError(delivery: BulkDelivery): string | null {
     ) {
       return 'Le délai de réponse doit être un nombre entier entre 1 et 720 heures.'
     }
-    const firstIssue = rich_rcs_graph_issues(delivery.nodes)[0]
+    const firstIssue = richRcsGraphIssues(delivery.nodes)[0]
     if (firstIssue) return firstIssue
     const placeholders = collectBulkPlaceholders(
       delivery.nodes.flatMap((node) => [node.body, node.richContent])

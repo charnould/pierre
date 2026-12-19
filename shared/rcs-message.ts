@@ -27,7 +27,7 @@ export type RcsComposeValue = {
   choices: RcsChoice[]
 }
 
-export function empty_rcs_compose(destinataire = ''): RcsComposeValue {
+export function emptyRcsCompose(destinataire = ''): RcsComposeValue {
   return { destinataire, body: '', sms_fallback: '', choices: [] }
 }
 
@@ -58,7 +58,7 @@ function read_choice(raw: unknown): RcsChoice | null {
   }
 }
 
-export function parse_choice(raw: unknown): RcsChoice | null {
+export function parseRcsChoice(raw: unknown): RcsChoice | null {
   const choice = read_choice(raw)
   if (!choice) return null
   if (Array.from(choice.label).length > RCS_LABEL_MAX) return null
@@ -66,13 +66,13 @@ export function parse_choice(raw: unknown): RcsChoice | null {
   return choice
 }
 
-export function parse_choices(raw: unknown): RcsChoice[] | null {
+export function parseRcsChoices(raw: unknown): RcsChoice[] | null {
   if (raw === undefined) return []
   if (!Array.isArray(raw) || raw.length > RCS_CHOICES_MAX) return null
   const choices: RcsChoice[] = []
   const labels = new Set<string>()
   for (const entry of raw) {
-    const choice = parse_choice(entry)
+    const choice = parseRcsChoice(entry)
     if (!choice || labels.has(choice.label)) return null
     labels.add(choice.label)
     choices.push(choice)
@@ -80,7 +80,7 @@ export function parse_choices(raw: unknown): RcsChoice[] | null {
   return choices
 }
 
-export function parse_stored_choices(raw: unknown): RcsChoice[] | null {
+export function parseStoredRcsChoices(raw: unknown): RcsChoice[] | null {
   if (raw === undefined) return []
   if (!Array.isArray(raw)) return null
   const choices: RcsChoice[] = []
@@ -92,12 +92,12 @@ export function parse_stored_choices(raw: unknown): RcsChoice[] | null {
   return choices
 }
 
-export function parse_rcs_contenu(raw: unknown): RcsContenu | null {
+export function parseRcsContent(raw: unknown): RcsContenu | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const value = raw as Record<string, unknown>
   const body = trim_text(value['body'])
   if (!body) return null
-  const choices = parse_choices(value['choices'])
+  const choices = parseRcsChoices(value['choices'])
   if (!choices) return null
   const sms_fallback = trim_text(value['sms_fallback'])
   const action = trim_text(value['action'])
@@ -109,7 +109,7 @@ export function parse_rcs_contenu(raw: unknown): RcsContenu | null {
   }
 }
 
-export function with_sms_fallback(parsed: RcsContenu): RcsContenu & { sms_fallback: string } {
+export function withSmsFallback(parsed: RcsContenu): RcsContenu & { sms_fallback: string } {
   return {
     body: parsed.body,
     sms_fallback: parsed.sms_fallback ?? parsed.body,
@@ -118,16 +118,16 @@ export function with_sms_fallback(parsed: RcsContenu): RcsContenu & { sms_fallba
   }
 }
 
-export function rcs_compose_payload(value: RcsComposeValue): {
+export function rcsComposePayload(value: RcsComposeValue): {
   destinataire: string
   contenu: RcsContenu
 } | null {
   const destinataire = value.destinataire.trim()
-  const parsed = parse_rcs_contenu(value)
+  const parsed = parseRcsContent(value)
   if (!destinataire || !parsed) return null
-  return { destinataire, contenu: with_sms_fallback(parsed) }
+  return { destinataire, contenu: withSmsFallback(parsed) }
 }
 
-export function rcs_compose_ready(value: RcsComposeValue): boolean {
-  return rcs_compose_payload(value) !== null
+export function rcsComposeReady(value: RcsComposeValue): boolean {
+  return rcsComposePayload(value) !== null
 }

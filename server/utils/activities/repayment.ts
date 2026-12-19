@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 
-import { case_states_cte, parse_details } from './rows'
+import { caseStatesCte, parseDetails } from './rows'
 
 export type RepaymentActivityState = {
   bucket: string | null
@@ -32,7 +32,7 @@ const empty_state = (): RepaymentActivityState => ({
   tags: []
 })
 
-export const latest_repayment_states = (
+export const latestRepaymentStates = (
   db: Database,
   bailIds: string[]
 ): Map<string, RepaymentActivityState> => {
@@ -51,7 +51,7 @@ export const latest_repayment_states = (
       },
       string[]
     >(
-      `WITH ${case_states_cte('impayes')}
+      `WITH ${caseStatesCte('impayes')}
        SELECT id_dossier, etape, referents, etiquettes
        FROM case_states
        WHERE id_dossier IN (${placeholders})`
@@ -112,13 +112,13 @@ export const latest_repayment_states = (
       continue
     }
     if (row.type === 'message_sortant') {
-      const details = row.details ? parse_details('message_sortant', row.details) : null
+      const details = row.details ? parseDetails('message_sortant', row.details) : null
       const label = details?.action?.trim() || row.objet?.trim()
       if (label) recordAction(row.id_dossier, label, row.date_heure)
       continue
     }
     if (row.type === 'dossier_impayes' && row.details) {
-      const details = parse_details('dossier_impayes', row.details)
+      const details = parseDetails('dossier_impayes', row.details)
       for (const entry of details.chronologie ?? []) {
         recordAction(row.id_dossier, entry.libelle_action, `${entry.realisee_le}T00:00:00Z`)
       }
@@ -128,7 +128,7 @@ export const latest_repayment_states = (
   return result
 }
 
-export const repayment_action_history = (
+export const repaymentActionHistory = (
   db: Database,
   bailIds: string[]
 ): Map<string, Set<string>> => {
@@ -166,10 +166,10 @@ export const repayment_action_history = (
     if (row.type === 'tache') {
       add(row.id_dossier, row.objet)
     } else if (row.type === 'message_sortant') {
-      const details = row.details ? parse_details('message_sortant', row.details) : null
+      const details = row.details ? parseDetails('message_sortant', row.details) : null
       add(row.id_dossier, details?.action ?? row.objet)
     } else if (row.type === 'dossier_impayes' && row.details) {
-      const details = parse_details('dossier_impayes', row.details)
+      const details = parseDetails('dossier_impayes', row.details)
       for (const entry of details.chronologie ?? []) add(row.id_dossier, entry.libelle_action)
     }
   }

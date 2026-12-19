@@ -5,11 +5,11 @@ import { rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
 import { HIERARCHY_CONVENTION } from '../../../../shared/hierarchy'
-import { normalize_knowledge_name } from '../../../../shared/knowledge'
+import { normalizeKnowledgeName } from '../../../../shared/knowledge'
 import { importCoreDataSnapshot } from '../../../utils/knowledge/core-import'
 import { buildProfileDatabase, documentParts } from '../../../utils/knowledge/project-profile'
-import { import_rows } from '../../../utils/knowledge/sqlite-table-import'
-import { migrate_datastore } from '../../../utils/migrations'
+import { importRows } from '../../../utils/knowledge/sqlite-table-import'
+import { migrateDatastore } from '../../../utils/migrations'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const CONFIG_ID = 'cfg'
@@ -45,7 +45,7 @@ const open_db = () => new Database(DB_PATH)
 
 const build_profile_from_dir = async () => {
   mkdirSync(paths.root, { recursive: true })
-  await migrate_datastore(paths.database)
+  await migrateDatastore(paths.database)
   await rm(DB_PATH, { force: true })
   const db = new Database(paths.database)
   const sqlTables: Array<{ source: string; target: string }> = []
@@ -55,9 +55,9 @@ const build_profile_from_dir = async () => {
       rows?: unknown
     }
     if (!Array.isArray(payload.columns) || !Array.isArray(payload.rows)) continue
-    const target = normalize_knowledge_name(basename(path, '.json'))
+    const target = normalizeKnowledgeName(basename(path, '.json'))
     const source = `stage_${target}`
-    await import_rows(db, source, payload.rows, {
+    await importRows(db, source, payload.rows, {
       columns: payload.columns.filter((column): column is string => typeof column === 'string')
     })
     sqlTables.push({ source, target })
@@ -67,7 +67,7 @@ const build_profile_from_dir = async () => {
   const documents = []
   for await (const path of new Bun.Glob('**/*.md').scan({ cwd: SOURCE_DIR, onlyFiles: true })) {
     documents.push({
-      filename: normalize_knowledge_name(basename(path, '.md')),
+      filename: normalizeKnowledgeName(basename(path, '.md')),
       ...documentParts(await Bun.file(join(SOURCE_DIR, path)).text())
     })
   }
@@ -85,7 +85,7 @@ const seedCoreSnapshot = async (
   extra: Record<string, string> = {},
   stamp = '2026-12-02T06:00:00'
 ) => {
-  await migrate_datastore(paths.database)
+  await migrateDatastore(paths.database)
   const files: Record<string, string> = {
     'core.patrimoine.csv':
       'id_lot,id_bail_occupant,statut_patrimonial,nature_du_lot,adresse_voie,code_commune_insee,loyer_mensuel_hors_charges_en_euros\n' +

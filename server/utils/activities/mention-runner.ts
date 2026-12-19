@@ -7,7 +7,7 @@ import type { User } from '../_schema'
 import { activityModulesForUser, userCanAccessModule } from '../authorize-role'
 import { streamCopilot } from '../copilot-agent'
 import { readDatastore } from '../datastore-db'
-import { append_mention_reply, init_mention_conversation } from '../handle-conversation'
+import { appendMentionReply, initMentionConversation } from '../handle-conversation'
 import { datastorePaths } from '../paths'
 import { moduleActions, moduleInstructions } from '../setup-store'
 import { providerFingerprint } from '../smolvm'
@@ -17,9 +17,9 @@ import {
   vmActivityGrantCounts,
   type VmGrantSpec
 } from '../vm-registry'
-import { parse_technique } from './rows'
+import { parseTechnique } from './rows'
 import { ActivitiesError } from './schema'
-import { create_activity } from './write'
+import { createActivity } from './write'
 
 const MAX_CONCURRENT_MENTIONS = 4
 const MAX_NOTES_PER_MENTION = 1
@@ -242,7 +242,7 @@ const countMentionOutputs = (
   let tasks = 0
   for (const row of rows) {
     try {
-      if (parse_technique(row.technique).id_conversation !== convId) continue
+      if (parseTechnique(row.technique).id_conversation !== convId) continue
       if (row.type === 'note') notes += 1
       else if (row.type === 'tache') tasks += 1
     } catch {
@@ -265,7 +265,7 @@ const publishFallbackNote = (
   text: string
 ): void => {
   try {
-    create_activity(
+    createActivity(
       DESKTOP_AGENT_ACTOR,
       {
         module: activity.module,
@@ -358,7 +358,7 @@ export const enqueueMentionReply = (
         allowedTaskActions
       })
 
-      init_mention_conversation({
+      initMentionConversation({
         convId,
         userEmail: user.email,
         userMessage
@@ -415,7 +415,7 @@ export const enqueueMentionReply = (
         assistantSummary = 'Erreur lors du traitement de la mention.'
       } finally {
         try {
-          append_mention_reply({ convId, assistantMessage: assistantSummary })
+          appendMentionReply({ convId, assistantMessage: assistantSummary })
         } catch (error) {
           console.warn('[MENTION_RUNNER] Failed to append mention reply:', error)
         }

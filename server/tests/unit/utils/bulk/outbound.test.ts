@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 
 import type { PreviewRow, SimpleDeliveryStep } from '../../../../../shared/bulk-operations'
-import { bulk_step_destination, render_fallback_step } from '../../../../utils/bulk/outbound'
+import { bulkStepDestination, renderFallbackStep } from '../../../../utils/bulk/outbound'
 
 const row = (): PreviewRow => ({
   id_bail: 'LOC-1',
@@ -28,9 +28,9 @@ describe('bulk outbound rendering', () => {
       placeholderBindings: {},
       summary: 'Relance amiable du solde.'
     }
-    const rendered = render_fallback_step(row(), '2026-08-29T08:00:00.000Z', step)
+    const rendered = renderFallbackStep(row(), '2026-08-29T08:00:00.000Z', step)
     expect(rendered).toEqual({ rendered: 'R1.docx', body: '' })
-    expect(bulk_step_destination(row(), step)).toBe('1 rue A')
+    expect(bulkStepDestination(row(), step)).toBe('1 rue A')
   })
 
   it('keeps rendered subject and body for a message step', () => {
@@ -41,12 +41,12 @@ describe('bulk outbound rendering', () => {
       body: 'Bonjour',
       placeholderBindings: {}
     }
-    const rendered = render_fallback_step(row(), '2026-08-29T08:00:00.000Z', step)
+    const rendered = renderFallbackStep(row(), '2026-08-29T08:00:00.000Z', step)
     expect(rendered).toEqual({
       rendered: { subject: 'Relance', body: 'Bonjour' },
       subject: 'Relance',
       body: 'Bonjour'
     })
-    expect(bulk_step_destination(row(), step)).toBe('ada@example.org')
+    expect(bulkStepDestination(row(), step)).toBe('ada@example.org')
   })
 })

@@ -16,7 +16,7 @@ const instance_host = (): string => {
   }
 }
 
-export const persist_telemetry = (db: Database, host: string, event: string): void => {
+export const persistTelemetry = (db: Database, host: string, event: string): void => {
   db.run(`INSERT INTO telemetry_events (created_at, host, event) VALUES (?, ?, ?)`, [
     activityTimestamp(),
     host,
@@ -38,13 +38,13 @@ const forward_telemetry = (host: string, event: string): void => {
  * Records a local ping (HOST + event), then forwards it.
  * Pass `db` to persist on the caller's connection. Never throws.
  */
-export const send_telemetry = (event: string, db?: Database): void => {
+export const sendTelemetry = (event: string, db?: Database): void => {
   const host = instance_host()
   try {
-    if (db) persist_telemetry(db, host, event)
+    if (db) persistTelemetry(db, host, event)
     else {
       using opened = openDatastore()
-      persist_telemetry(opened, host, event)
+      persistTelemetry(opened, host, event)
     }
   } catch {
     // Local write is a projection and must not fail the caller.

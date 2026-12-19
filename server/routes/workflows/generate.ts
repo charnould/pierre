@@ -16,7 +16,7 @@ import { activityModulesForUser, userCanAccessModule } from '../../utils/authori
 import { streamCopilot } from '../../utils/copilot-agent'
 import { readDatastore } from '../../utils/datastore-db'
 import { findConversationOwner } from '../../utils/handle-conversation'
-import { send_telemetry } from '../../utils/send-telemetry'
+import { sendTelemetry } from '../../utils/send-telemetry'
 import { loadConfiguredSkill, SkillRequestError } from '../../utils/skill-config'
 import { getWorkspacesPath } from '../../utils/smolvm'
 import { copilotChunkToNdjson, ndjsonLine } from '../../utils/stream-to-ndjson'
@@ -30,12 +30,12 @@ import {
 
 type PostAnswerDependencies = {
   stream: typeof streamCopilot
-  telemetry: typeof send_telemetry
+  telemetry: typeof sendTelemetry
 }
 
 const defaultDependencies: PostAnswerDependencies = {
   stream: streamCopilot,
-  telemetry: send_telemetry
+  telemetry: sendTelemetry
 }
 
 function resolveClientLeaseIds(idClient: string): string[] {

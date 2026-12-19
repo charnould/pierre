@@ -5,23 +5,23 @@ import {
   RESERVED_LEDGER_QUERY_PARAMS
 } from './schema'
 
-export const build_output_column_set = (columns: LedgerColumnMeta[]): Set<string> =>
+export const buildOutputColumnSet = (columns: LedgerColumnMeta[]): Set<string> =>
   new Set(columns.map((column) => column.name))
 
-export const parse_sort = (sort: string): { column: string; direction: 'ASC' | 'DESC' } => {
+export const parseSort = (sort: string): { column: string; direction: 'ASC' | 'DESC' } => {
   const desc = sort.startsWith('-')
   const column = desc ? sort.slice(1) : sort
   if (!column) throw new LedgerQueryError('invalid sort column')
   return { column, direction: desc ? 'DESC' : 'ASC' }
 }
 
-export const resolve_sort = (sort: string | undefined, columns: Set<string>): string => {
+export const resolveSort = (sort: string | undefined, columns: Set<string>): string => {
   const resolved = sort ?? DEFAULT_LEDGER_SORT
-  if (!columns.has(parse_sort(resolved).column)) throw new LedgerQueryError('invalid sort column')
+  if (!columns.has(parseSort(resolved).column)) throw new LedgerQueryError('invalid sort column')
   return resolved
 }
 
-export const validate_filters = (filters: Record<string, string[]>, columns: Set<string>): void => {
+export const validateFilters = (filters: Record<string, string[]>, columns: Set<string>): void => {
   for (const key of Object.keys(filters)) {
     if (!columns.has(key)) throw new LedgerQueryError('invalid filter column')
     if (!Array.isArray(filters[key]) || filters[key].length === 0) {
@@ -30,7 +30,7 @@ export const validate_filters = (filters: Record<string, string[]>, columns: Set
   }
 }
 
-export const build_filters = (
+export const buildFilters = (
   filters: Record<string, string[]>
 ): { where: string; params: string[] } => {
   const conditions: string[] = []
@@ -46,7 +46,7 @@ export const build_filters = (
   return { where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '', params }
 }
 
-export const normalize_facet_value = (value: unknown): string => {
+export const normalizeFacetValue = (value: unknown): string => {
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
     return String(value)
@@ -54,7 +54,7 @@ export const normalize_facet_value = (value: unknown): string => {
   return ''
 }
 
-export const parse_ledger_filters = (
+export const parseLedgerFilters = (
   params: URLSearchParams,
   reserved = new Set<string>(RESERVED_LEDGER_QUERY_PARAMS)
 ): Record<string, string[]> => {

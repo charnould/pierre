@@ -7,9 +7,9 @@ import { sendTestEmail as postEmailTest } from '../../../../routes/admin/email-t
 import { postEmail } from '../../../../routes/communications/email'
 import { receiveEmailWebhook as emailWebhook } from '../../../../routes/webhooks/email'
 import type { User } from '../../../../utils/_schema'
-import { list_activities } from '../../../../utils/activities/query'
+import { listActivities } from '../../../../utils/activities/query'
 import { authorizeAdministrator } from '../../../../utils/authorize-role'
-import { claim_outbound_dispatch, create_outbound } from '../../../../utils/communications/storage'
+import { claimOutboundDispatch, createOutbound } from '../../../../utils/communications/storage'
 import { CM_EMAIL_URL } from '../../../../utils/email/cm'
 import { emptyProviders, writeProviders } from '../../../../utils/providers'
 import { writeSetup } from '../../../../utils/setup-store'
@@ -215,7 +215,7 @@ describe('email transactionnel', () => {
         new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]).toBase64()
       )
 
-      const messageId = list_activities('alice@example.org', {
+      const messageId = listActivities('alice@example.org', {
         module: 'impayes',
         targetRef: 'LOC-1',
         limit: 10
@@ -230,7 +230,7 @@ describe('email transactionnel', () => {
       )
       expect((await postWebhook(delivered, 'svix-delivered')).status).toBe(200)
       expect((await postWebhook(delivered, 'svix-delivered-again')).status).toBe(200)
-      const afterDelivered = list_activities('alice@example.org', {
+      const afterDelivered = listActivities('alice@example.org', {
         module: 'impayes',
         targetRef: 'LOC-1',
         limit: 10
@@ -246,7 +246,7 @@ describe('email transactionnel', () => {
           )
         ).status
       ).toBe(200)
-      const afterOpened = list_activities('alice@example.org', {
+      const afterOpened = listActivities('alice@example.org', {
         module: 'impayes',
         targetRef: 'LOC-1',
         limit: 10
@@ -269,7 +269,7 @@ describe('email transactionnel', () => {
 
   it('retourne une erreur rejouable quand le dispatch est déjà réservé', async () => {
     const idempotencyKey = Bun.randomUUIDv7()
-    const { activity } = create_outbound({
+    const { activity } = createOutbound({
       actor: 'alice@example.org',
       module: 'impayes',
       targetRef: 'LOC-PENDING',
@@ -279,7 +279,7 @@ describe('email transactionnel', () => {
       body: 'Bonjour',
       idempotencyKey
     })
-    expect(claim_outbound_dispatch(activity.id)).toBe('claimed')
+    expect(claimOutboundDispatch(activity.id)).toBe('claimed')
     const fetchSpy = spyOn(globalThis, 'fetch')
     try {
       const response = await app.request('/communications/email', {
@@ -320,7 +320,7 @@ describe('email transactionnel', () => {
       })
       const sent = (await response.json()) as { data: { id: number } }
       const reference = String(sent.data.id)
-      const messageId = list_activities('alice@example.org', {
+      const messageId = listActivities('alice@example.org', {
         module: 'impayes',
         targetRef: 'LOC-2',
         limit: 10
@@ -361,7 +361,7 @@ describe('email transactionnel', () => {
           )
         ).status
       ).toBe(200)
-      const rows = list_activities('alice@example.org', {
+      const rows = listActivities('alice@example.org', {
         module: 'impayes',
         targetRef: 'LOC-2',
         limit: 10
@@ -392,7 +392,7 @@ describe('email transactionnel', () => {
         })
       })
       const sent = (await response.json()) as { data: { id: number } }
-      const messageId = list_activities('alice@example.org', {
+      const messageId = listActivities('alice@example.org', {
         module: 'impayes',
         targetRef: 'LOC-3',
         limit: 10
@@ -411,7 +411,7 @@ describe('email transactionnel', () => {
       }
       expect((await postWebhook(inbound, 'svix-reply-1')).status).toBe(200)
       expect((await postWebhook(inbound, 'svix-reply-1')).status).toBe(200)
-      const received = list_activities('alice@example.org', {
+      const received = listActivities('alice@example.org', {
         module: 'impayes',
         targetRef: 'LOC-3',
         limit: 10
@@ -452,7 +452,7 @@ describe('email transactionnel', () => {
           )
         ).status
       ).toBe(200)
-      const both = list_activities('alice@example.org', {
+      const both = listActivities('alice@example.org', {
         module: 'impayes',
         targetRef: 'LOC-3',
         limit: 10
@@ -492,13 +492,13 @@ describe('email transactionnel', () => {
           )
         ).status
       ).toBe(200)
-      const onThread = list_activities('alice@example.org', {
+      const onThread = listActivities('alice@example.org', {
         module: 'impayes',
         targetRef: 'LOC-4',
         limit: 10
       }).filter((row) => row.type === 'message_entrant')
       expect(onThread).toHaveLength(0)
-      const received = list_activities('alice@example.org', {
+      const received = listActivities('alice@example.org', {
         modules: ['a_qualifier'],
         type: 'message_entrant',
         limit: 10
@@ -578,7 +578,7 @@ describe('email transactionnel', () => {
       expect(payload.customerReference).toBeUndefined()
       expect(payload.html).toContain('cid:logo.png')
       expect(payload.html).toContain('Ceci est un email de test.')
-      expect(list_activities('alice@example.org', { limit: 10 })).toHaveLength(0)
+      expect(listActivities('alice@example.org', { limit: 10 })).toHaveLength(0)
     } finally {
       fetchSpy.mockRestore()
     }
@@ -599,7 +599,7 @@ describe('email transactionnel', () => {
       ).status
     ).toBe(200)
     expect(
-      list_activities('alice@example.org', {
+      listActivities('alice@example.org', {
         modules: ['a_qualifier'],
         type: 'message_entrant',
         limit: 10
@@ -649,7 +649,7 @@ describe('email transactionnel', () => {
         error: { code: 'cm_invalid_response', message: 'Réponse CM.com invalide' },
         data: { type: 'message_sortant', status: 'soumis' }
       })
-      let rows = list_activities('alice@example.org', {
+      let rows = listActivities('alice@example.org', {
         module: 'impayes',
         targetRef: 'LOC-NO-ID',
         limit: 10
@@ -658,7 +658,7 @@ describe('email transactionnel', () => {
       expect(rows[0]?.status).toBe('soumis')
 
       expect((await request()).status).toBe(200)
-      rows = list_activities('alice@example.org', {
+      rows = listActivities('alice@example.org', {
         module: 'impayes',
         targetRef: 'LOC-NO-ID',
         limit: 10
@@ -698,7 +698,7 @@ describe('email transactionnel', () => {
         error: { code: 'cm_rejected', message: 'Recipient rejected' },
         data: { type: 'message_sortant', status: 'echoue' }
       })
-      const rows = list_activities('alice@example.org', {
+      const rows = listActivities('alice@example.org', {
         module: 'impayes',
         targetRef: 'LOC-REJECTED',
         limit: 10

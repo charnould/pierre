@@ -17,7 +17,7 @@ export class RcsSendError extends Error {
   }
 }
 
-export async function send_rcs_message(input: {
+export async function sendRcsMessage(input: {
   phone: string
   richContent: object
   body?: { content: string }
@@ -32,7 +32,7 @@ export async function send_rcs_message(input: {
   })
 }
 
-export async function send_sms_message(input: {
+export async function sendSmsMessage(input: {
   phone: string
   body: string
   reference: string

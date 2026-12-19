@@ -9,7 +9,7 @@ import {
   PATRIMOINE_TABLE
 } from './schema'
 
-export const non_empty_bail = `"id_bail" IS NOT NULL AND TRIM("id_bail") != ''`
+export const nonEmptyBail = `"id_bail" IS NOT NULL AND TRIM("id_bail") != ''`
 
 const plan_dossiers_cte = (): string => `
 plan_dossiers AS (
@@ -51,7 +51,7 @@ const plan_ratio = `CASE
     ELSE NULL
   END`
 
-export const plan_only_ledger_sql = (): string => `
+export const planOnlyLedgerSql = (): string => `
 WITH ${plan_dossiers_cte()}
 SELECT
   id_bail AS id_bail,
@@ -86,7 +86,7 @@ const plan_column_value = (name: string): string => {
   }
 }
 
-export const build_ledger_view_sql = (
+export const buildLedgerViewSql = (
   baux_column_list: LedgerColumnMeta[],
   patrimoine_column_list: LedgerColumnMeta[],
   has_contacts: boolean,

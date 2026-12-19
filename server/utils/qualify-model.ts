@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { type Mention } from './carl'
 import { openDatastore } from './datastore-db'
 import { type MarioResult } from './mario'
-import { migrate_datastore } from './migrations'
+import { migrateDatastore } from './migrations'
 import { datastorePaths, modelDir } from './paths'
 
 const BATCH = 100
@@ -187,7 +187,7 @@ async function qualifyModelRows<T extends Record<string, unknown>>(
   classifyText?: ClassifyFn<T>,
   versionOverride?: string
 ): Promise<number> {
-  await migrate_datastore(datastorePaths().database)
+  await migrateDatastore(datastorePaths().database)
   const db = openDatastore()
   try {
     if (!tableExists(db, spec.table)) return 0

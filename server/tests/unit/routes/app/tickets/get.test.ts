@@ -4,7 +4,7 @@ import { describe, expect, it } from 'bun:test'
 import { Hono } from 'hono'
 
 import { listTickets as get_app_tickets } from '../../../../../routes/tickets'
-import { import_rows } from '../../../../../utils/knowledge/sqlite-table-import'
+import { importRows } from '../../../../../utils/knowledge/sqlite-table-import'
 import { DEFAULT_TICKETS_SORT } from '../../../../../utils/tickets-query'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../../seed-setup'
@@ -53,7 +53,7 @@ app.get('/tickets/meta', get_app_tickets)
 const seed_tickets = async (): Promise<void> => {
   const db = new Database(DATASTORE_SQLITE)
   try {
-    await import_rows(db, 'reclamations', FIXTURE_ROWS)
+    await importRows(db, 'reclamations', FIXTURE_ROWS)
   } finally {
     db.close()
   }

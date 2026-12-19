@@ -8,7 +8,7 @@ import {
   isIntakeInputField
 } from '../../../shared/intakes'
 import { isRecurrenceSchedule } from '../../../shared/schedule'
-import { create_trusted_activity } from '../activities/write'
+import { createTrustedActivity } from '../activities/write'
 import { notificationRecipients, parseMentionsJson } from '../collaborator-access'
 import { openDatastore } from '../datastore-db'
 import { computeNextOccurrence, nextMinuteBoundary } from '../schedule'
@@ -96,7 +96,7 @@ function emitIntakeActivity(
 ): void {
   const recipients = notificationRecipients(intake.owner, intake.mentions)
   if (recipients.length === 0) return
-  create_trusted_activity(
+  createTrustedActivity(
     {
       module: 'collectes',
       targetRef: intake.id,
@@ -175,7 +175,7 @@ type DigestIntakeRow = {
  * Uses persisted `next_notify_at` (same recurrence engine as automations) and advances
  * strictly to `nextMinuteBoundary(now)` so a slot never fires twice.
  */
-export function run_due_intake_digests(now: Date = new Date()): number {
+export function runDueIntakeDigests(now: Date = new Date()): number {
   const zone = timezone()
   const nowIso = now.toISOString()
   using db = openDatastore()

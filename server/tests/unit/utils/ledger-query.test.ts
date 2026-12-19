@@ -3,13 +3,13 @@ import { describe, expect, it } from 'bun:test'
 
 import { toCsv } from '../../../../shared/csv'
 import { emptyRepaymentCaseFile } from '../../../../shared/repayment-case-file'
-import { insert_activite_row } from '../../../utils/activities/rows'
-import { create_activity, create_trusted_activity } from '../../../utils/activities/write'
+import { insertActiviteRow } from '../../../utils/activities/rows'
+import { createActivity, createTrustedActivity } from '../../../utils/activities/write'
 import { importCoreDataSnapshot } from '../../../utils/knowledge/core-import'
 import {
-  get_ledger_column_facets,
-  list_ledger_balances,
-  list_ledger_movements
+  getLedgerColumnFacets,
+  listLedgerBalances,
+  listLedgerMovements
 } from '../../../utils/ledger/query'
 import { LedgerPaginationQuery, LedgerQueryError } from '../../../utils/ledger/schema'
 import { datastorePaths } from '../../../utils/paths'
@@ -151,7 +151,7 @@ describe('ledger SQL queries', () => {
       ]
     )
 
-    const result = list_ledger_balances({
+    const result = listLedgerBalances({
       ...LedgerPaginationQuery.parse({}),
       filters: {}
     })
@@ -177,7 +177,7 @@ describe('ledger SQL queries', () => {
       movement('BAIL-1', 1000.91, '2030-01-02')
     ])
 
-    const result = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} })
+    const result = listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} })
     expect(result.data[0]?.['solde_locataire']).toBe(1_200)
   })
 
@@ -193,7 +193,7 @@ describe('ledger SQL queries', () => {
       '2030-01-31'
     )
 
-    const result = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} })
+    const result = listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} })
     expect(result.data).toEqual([
       expect.objectContaining({
         id_bail: 'BAIL-1',
@@ -219,7 +219,7 @@ describe('ledger SQL queries', () => {
       '2030-02-28'
     )
 
-    const movements = list_ledger_movements('BAIL-1').data
+    const movements = listLedgerMovements('BAIL-1').data
     expect(movements.map((row) => row['categorie_ecriture'])).toEqual([
       'provisions_charges',
       'loyer_principal',
@@ -260,11 +260,11 @@ describe('ledger SQL queries', () => {
       ]
     )
 
-    const firstPage = list_ledger_balances({
+    const firstPage = listLedgerBalances({
       ...LedgerPaginationQuery.parse({ limit: 1 }),
       filters: {}
     })
-    const full = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} })
+    const full = listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} })
     expect(firstPage.data).toHaveLength(1)
     expect(firstPage.meta.total).toBe(2)
     expect(full.data).toHaveLength(2)
@@ -276,7 +276,7 @@ describe('ledger SQL queries', () => {
         fin_juridique_bail_le: '2024-12-31'
       })
     )
-    expect(get_ledger_column_facets({ column: 'statut' })).toMatchObject({
+    expect(getLedgerColumnFacets({ column: 'statut' })).toMatchObject({
       values: ['ex-client'],
       total: 1
     })
@@ -290,7 +290,7 @@ describe('ledger SQL queries', () => {
     ])
 
     const page = (offset: number) =>
-      list_ledger_balances({
+      listLedgerBalances({
         ...LedgerPaginationQuery.parse({ limit: 1, offset, sort: '-solde_locataire' }),
         filters: {}
       }).data[0]?.['id_bail']
@@ -300,14 +300,14 @@ describe('ledger SQL queries', () => {
   it('keeps sibling lease dossiers isolated', async () => {
     await seed([movement('BAIL-A', 120, '2030-01-01'), movement('BAIL-B', 240, '2030-01-02')])
 
-    const movements = list_ledger_movements('BAIL-A')
+    const movements = listLedgerMovements('BAIL-A')
     expect(movements.data).toHaveLength(1)
     expect(movements.data[0]?.['id_bail']).toBe('BAIL-A')
   })
 
   it('overlays repayment phase, assignment and last completed action', async () => {
     await seed([movement('BAIL-1', 300, '2030-01-01')])
-    create_trusted_activity({
+    createTrustedActivity({
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'changement',
@@ -315,7 +315,7 @@ describe('ledger SQL queries', () => {
       after: 'amiable',
       author: 'systeme'
     })
-    create_trusted_activity({
+    createTrustedActivity({
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'changement',
@@ -323,14 +323,14 @@ describe('ledger SQL queries', () => {
       after: ['@alice'],
       author: 'systeme'
     })
-    create_activity('alice@example.org', {
+    createActivity('alice@example.org', {
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'tache',
       status: 'termine',
       subject: 'Relancer'
     })
-    create_trusted_activity({
+    createTrustedActivity({
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'changement',
@@ -339,9 +339,7 @@ describe('ledger SQL queries', () => {
       author: 'systeme'
     })
 
-    expect(
-      list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} }).data[0]
-    ).toEqual(
+    expect(listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} }).data[0]).toEqual(
       expect.objectContaining({
         bucket: 'amiable',
         gestionnaire: '@alice',
@@ -354,7 +352,7 @@ describe('ledger SQL queries', () => {
   it('ignores ticket activities carrying the same id_bail', async () => {
     await seed([movement('BAIL-1', 300, '2030-01-01')])
     const db = new Database(datastorePaths().database)
-    insert_activite_row(db, {
+    insertActiviteRow(db, {
       date_heure: '2030-02-01T00:00:00Z',
       module: 'impayes',
       id_dossier: 'BAIL-1',
@@ -364,7 +362,7 @@ describe('ledger SQL queries', () => {
       objet: 'etape',
       details: { avant: null, apres: 'amiable' }
     })
-    insert_activite_row(db, {
+    insertActiviteRow(db, {
       date_heure: '2030-03-01T00:00:00Z',
       module: 'reclamations',
       id_dossier: 'TICKET-1',
@@ -377,7 +375,7 @@ describe('ledger SQL queries', () => {
     db.close()
 
     expect(
-      list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} }).data[0]?.['bucket']
+      listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} }).data[0]?.['bucket']
     ).toBe('amiable')
   })
 
@@ -390,13 +388,13 @@ describe('ledger SQL queries', () => {
     forms.donnees_communes.bail.debut_bail_le = '2024-01-01'
     forms.donnees_communes.foyer.adultes[0]!.prenom = 'Ada'
     forms.donnees_communes.foyer.adultes[0]!.nom = 'Lovelace'
-    create_activity('alice@example.org', {
+    createActivity('alice@example.org', {
       module: 'impayes',
       targetRef: 'BAIL-9',
       type: 'dossier_impayes',
       caseFile: forms
     })
-    create_trusted_activity({
+    createTrustedActivity({
       module: 'impayes',
       targetRef: 'BAIL-9',
       type: 'changement',
@@ -404,7 +402,7 @@ describe('ledger SQL queries', () => {
       after: 'amiable',
       author: 'systeme'
     })
-    create_trusted_activity({
+    createTrustedActivity({
       module: 'impayes',
       targetRef: 'BAIL-9',
       type: 'changement',
@@ -412,7 +410,7 @@ describe('ledger SQL queries', () => {
       after: ['@alice'],
       author: 'systeme'
     })
-    create_trusted_activity({
+    createTrustedActivity({
       module: 'impayes',
       targetRef: 'BAIL-9',
       type: 'changement',
@@ -421,7 +419,7 @@ describe('ledger SQL queries', () => {
       author: 'systeme'
     })
 
-    const result = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} })
+    const result = listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} })
     expect(result.data).toEqual([
       expect.objectContaining({
         id_bail: 'BAIL-9',
@@ -437,7 +435,7 @@ describe('ledger SQL queries', () => {
       })
     ])
     expect(result.meta.total).toBe(1)
-    expect(get_ledger_column_facets({ column: 'id_client' }).values).toEqual(['CLI-9'])
+    expect(getLedgerColumnFacets({ column: 'id_client' }).values).toEqual(['CLI-9'])
   })
 
   it('adds a repayment dossier that is absent from the ledger and does not duplicate one', async () => {
@@ -449,7 +447,7 @@ describe('ledger SQL queries', () => {
     accounted.donnees_communes.identification.id_client = 'CLI-1'
     accounted.donnees_communes.identification.id_bail = 'BAIL-1'
     accounted.donnees_communes.compte_locataire.solde_compte_en_euros = 1
-    create_activity('alice@example.org', {
+    createActivity('alice@example.org', {
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'dossier_impayes',
@@ -459,14 +457,14 @@ describe('ledger SQL queries', () => {
     manual.donnees_communes.identification.id_client = 'CLI-2'
     manual.donnees_communes.identification.id_bail = 'BAIL-2'
     manual.donnees_communes.compte_locataire.solde_compte_en_euros = 50
-    create_activity('alice@example.org', {
+    createActivity('alice@example.org', {
       module: 'impayes',
       targetRef: 'BAIL-2',
       type: 'dossier_impayes',
       caseFile: manual
     })
 
-    const rows = list_ledger_balances({ ...LedgerPaginationQuery.parse({}), filters: {} }).data
+    const rows = listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} }).data
     expect(
       rows
         .map((row) => (typeof row['id_bail'] === 'string' ? row['id_bail'] : ''))
@@ -489,14 +487,14 @@ describe('ledger SQL queries', () => {
       ]
     )
 
-    const result = list_ledger_balances({
+    const result = listLedgerBalances({
       ...LedgerPaginationQuery.parse({ sort: 'solde_locataire' }),
       filters: { extra_agence: ['Nord'] }
     })
     expect(result.data.map((row) => row['id_bail'])).toEqual(['BAIL-A'])
-    expect(get_ledger_column_facets({ column: 'extra_agence' }).values).toEqual(['Nord', 'Sud'])
+    expect(getLedgerColumnFacets({ column: 'extra_agence' }).values).toEqual(['Nord', 'Sud'])
     expect(() =>
-      list_ledger_balances({
+      listLedgerBalances({
         ...LedgerPaginationQuery.parse({}),
         filters: { 'extra_agence" OR 1=1 --': ['nord'] }
       })

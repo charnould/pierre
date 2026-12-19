@@ -6,7 +6,7 @@ import {
   APP_MIGRATIONS,
   type DatastoreMigration,
   DatastoreVersionError,
-  migrate_datastore
+  migrateDatastore
 } from '../../../utils/migrations'
 
 const ROOT = 'datastores/_test_migrations'
@@ -38,7 +38,7 @@ afterEach(async () => {
 
 describe('datastore migrations', () => {
   it('bootstraps the squashed baseline and Better Auth tables', async () => {
-    await migrate_datastore(PATH)
+    await migrateDatastore(PATH)
 
     using db = open()
     expect(
@@ -194,19 +194,19 @@ describe('datastore migrations', () => {
     obsolete.run("INSERT INTO obsolete_data VALUES ('kept')")
     obsolete.close()
 
-    await expect(migrate_datastore(PATH)).rejects.toThrow(/schema_migrations/)
+    await expect(migrateDatastore(PATH)).rejects.toThrow(/schema_migrations/)
 
     using db = open()
     expect(db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM obsolete_data').get()?.n).toBe(1)
   })
 
   it('does not rebuild a hand-dropped optional application index', async () => {
-    await migrate_datastore(PATH)
+    await migrateDatastore(PATH)
     const damaged = open()
     damaged.run('DROP INDEX idx_conversations_updated_at')
     damaged.close()
 
-    await migrate_datastore(PATH)
+    await migrateDatastore(PATH)
 
     using db = open()
     expect(
@@ -223,12 +223,12 @@ describe('datastore migrations', () => {
   it('fails without rewriting a file that is not SQLite', async () => {
     await Bun.write(PATH, 'not a sqlite database')
 
-    await expect(migrate_datastore(PATH)).rejects.toThrow()
+    await expect(migrateDatastore(PATH)).rejects.toThrow()
     expect(await Bun.file(PATH).text()).toBe('not a sqlite database')
   })
 
   it('preserves Better Auth users and declared mirror tables when idempotent', async () => {
-    await migrate_datastore(PATH)
+    await migrateDatastore(PATH)
     const seeded = open()
     seeded.run(
       `INSERT INTO users
@@ -240,7 +240,7 @@ describe('datastore migrations', () => {
     seeded.run("INSERT INTO reclamations VALUES ('REQ-1', 'LOC-1')")
     seeded.close()
 
-    await migrate_datastore(PATH)
+    await migrateDatastore(PATH)
 
     using db = open()
     expect(db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM users').get()?.n).toBe(1)
@@ -256,8 +256,8 @@ describe('datastore migrations', () => {
   })
 
   it('applies ordered pending migrations to the baseline database', async () => {
-    await migrate_datastore(PATH)
-    await migrate_datastore(PATH, [...APP_MIGRATIONS, future_migration])
+    await migrateDatastore(PATH)
+    await migrateDatastore(PATH, [...APP_MIGRATIONS, future_migration])
 
     using db = open()
     expect(versions(db)).toEqual([...APP_VERSIONS, future_migration.version])
@@ -265,7 +265,7 @@ describe('datastore migrations', () => {
   })
 
   it('rolls back both schema and ledger writes when a migration fails', async () => {
-    await migrate_datastore(PATH)
+    await migrateDatastore(PATH)
     const failing: DatastoreMigration = {
       version: APP_MIGRATIONS.length + 1,
       name: 'failing-example',
@@ -275,7 +275,7 @@ describe('datastore migrations', () => {
       `
     }
 
-    await expect(migrate_datastore(PATH, [...APP_MIGRATIONS, failing])).rejects.toThrow()
+    await expect(migrateDatastore(PATH, [...APP_MIGRATIONS, failing])).rejects.toThrow()
 
     using db = open()
     expect(versions(db)).toEqual(APP_VERSIONS)
@@ -289,9 +289,9 @@ describe('datastore migrations', () => {
   })
 
   it('fails without resetting when the database version is ahead', async () => {
-    await migrate_datastore(PATH, [...APP_MIGRATIONS, future_migration])
+    await migrateDatastore(PATH, [...APP_MIGRATIONS, future_migration])
 
-    await expect(migrate_datastore(PATH)).rejects.toBeInstanceOf(DatastoreVersionError)
+    await expect(migrateDatastore(PATH)).rejects.toBeInstanceOf(DatastoreVersionError)
 
     using db = open()
     expect(versions(db)).toEqual([...APP_VERSIONS, future_migration.version])
@@ -311,7 +311,7 @@ describe('datastore migrations', () => {
       sql: 'ALTER TABLE conversations ADD COLUMN tag TEXT'
     }
     const migrations = [...APP_MIGRATIONS, withColumn]
-    await migrate_datastore(PATH, migrations)
+    await migrateDatastore(PATH, migrations)
 
     const seeded = open()
     seeded.run(
@@ -326,7 +326,7 @@ describe('datastore migrations', () => {
     seeded.run('DROP TABLE llm_runs')
     seeded.close()
 
-    await migrate_datastore(PATH, migrations)
+    await migrateDatastore(PATH, migrations)
 
     using db = open()
     expect(db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM users').get()?.n).toBe(1)
@@ -388,7 +388,7 @@ describe('datastore migrations', () => {
     legacy.run('CREATE TABLE telemetry (id INTEGER PRIMARY KEY)')
     legacy.close()
 
-    await expect(migrate_datastore(PATH)).rejects.toThrow(/datastore\.sqlite/)
+    await expect(migrateDatastore(PATH)).rejects.toThrow(/datastore\.sqlite/)
 
     using db = open()
     const tables = db
@@ -400,11 +400,11 @@ describe('datastore migrations', () => {
   })
 
   it('fails fast on startup when a required baseline index is missing', async () => {
-    await migrate_datastore(PATH)
+    await migrateDatastore(PATH)
     const outdated = open()
     outdated.run('DROP INDEX idx_activites_ouvertes')
     outdated.close()
 
-    await expect(migrate_datastore(PATH)).rejects.toThrow(/datastore\.sqlite/)
+    await expect(migrateDatastore(PATH)).rejects.toThrow(/datastore\.sqlite/)
   })
 })

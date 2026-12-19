@@ -5,7 +5,7 @@ import { mkdir, readdir } from 'node:fs/promises'
 import * as XLSX from 'xlsx'
 
 import { FIELDS } from '../../../utils/carl'
-import { create_intake, publish_intake } from '../../../utils/intakes/store'
+import { createIntake, publishIntake } from '../../../utils/intakes/store'
 import { importKnowledgeFiles } from '../../../utils/knowledge/import-files'
 import {
   getKnowledgeCatalogSnapshot,
@@ -459,7 +459,7 @@ describe('knowledge pipeline', () => {
       profileIds: [TEST_PROFILE],
       title: 'interventions'
     })
-    const draft = create_intake('alice@example.org', {
+    const draft = createIntake('alice@example.org', {
       name: 'Collecte interventions',
       description: 'Description privée de la collecte',
       tableName: 'interventions',
@@ -473,7 +473,7 @@ describe('knowledge pipeline', () => {
         notifications: { frequency: 'none' }
       }
     })
-    publish_intake(draft.id, { email: 'alice@example.org', isAdministrator: true })
+    publishIntake(draft.id, { email: 'alice@example.org', isAdministrator: true })
 
     await runKnowledgePipeline(Bun.randomUUIDv7())
 

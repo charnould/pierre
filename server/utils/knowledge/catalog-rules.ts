@@ -3,7 +3,7 @@ import { intakeTableNameFromOriginalName } from '../../../shared/intakes'
 import {
   isKnowledgeSourceAssigned,
   isKnowledgeSourceConfigured,
-  normalize_knowledge_name
+  normalizeKnowledgeName
 } from '../../../shared/knowledge'
 import { version } from '../../package.json' with { type: 'json' }
 import {
@@ -19,9 +19,8 @@ const knowledgeOutputName = (
   source: Pick<KnowledgeSource, 'fileType' | 'originalName' | 'title'>
 ): string =>
   source.fileType === 'intake'
-    ? (intakeTableNameFromOriginalName(source.originalName) ??
-      normalize_knowledge_name(source.title))
-    : normalize_knowledge_name(source.title)
+    ? (intakeTableNameFromOriginalName(source.originalName) ?? normalizeKnowledgeName(source.title))
+    : normalizeKnowledgeName(source.title)
 
 export const assertNoOutputCollisions = (
   sources: readonly KnowledgeSource[],
@@ -39,7 +38,7 @@ export const assertNoOutputCollisions = (
     const coreContract = coreDataContractForFilename(source.originalName)
     if (
       coreContract &&
-      (source.fileType !== 'csv' || normalize_knowledge_name(source.title) !== coreContract.table)
+      (source.fileType !== 'csv' || normalizeKnowledgeName(source.title) !== coreContract.table)
     ) {
       throw new Error(`Invalid Core Data source: ${source.originalName}`)
     }

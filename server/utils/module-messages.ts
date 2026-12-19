@@ -7,7 +7,7 @@ import {
   type RelocationRcsRecipient,
   type RepaymentMessage
 } from '../../shared/module-messages'
-import { parse_choices } from '../../shared/rcs-message'
+import { parseRcsChoices } from '../../shared/rcs-message'
 
 export class ModuleMessageError extends Error {
   constructor(message: string) {
@@ -76,7 +76,7 @@ function parseRcs(raw: string, module: MessageModule): ModuleMessage {
   const action = text(record['action'], 'action')
   const label = text(record['label'], 'label')
   const body = text(record['body'], 'body')
-  const choices = parse_choices(record['choices'])
+  const choices = parseRcsChoices(record['choices'])
   if (!choices) fail('choices', 'invalides.')
   const fallback = record['sms_fallback']
   if (fallback != null && (typeof fallback !== 'string' || !fallback.trim())) {

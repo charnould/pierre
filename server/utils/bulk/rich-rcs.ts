@@ -4,8 +4,8 @@ import type { Activity } from '../../../shared/activities'
 import type { BulkRichRcsNode, BulkRichRcsResponse } from '../../../shared/bulk-operations'
 import { openDatastore } from '../datastore-db'
 import type { DeliveryStatus } from './jobs'
-import { type BulkItemPayload, load_bulk_run_context_with_db } from './jobs'
-import { finalize_bulk_item_with_db } from './reports'
+import { type BulkItemPayload, loadBulkRunContextWithDb } from './jobs'
+import { finalizeBulkItemWithDb } from './reports'
 import { parseStoredPayload, stringifyStoredPayload } from './stored-job'
 
 const string_at = (value: unknown, ...path: string[]): string | null => {
@@ -24,7 +24,7 @@ type JobRow = {
   payload: string
 }
 
-export const handle_rich_rcs_status_with_db = (
+export const handleRichRcsStatusWithDb = (
   db: Database,
   activity: Activity,
   status: DeliveryStatus,
@@ -38,7 +38,7 @@ export const handle_rich_rcs_status_with_db = (
     )
     .get(activity.id)
   if (!item) return false
-  const context = load_bulk_run_context_with_db(db, item.execution_id, item.bulk_operation_id)
+  const context = loadBulkRunContextWithDb(db, item.execution_id, item.bulk_operation_id)
   const payload = parseStoredPayload(JSON.parse(item.payload))
   if (
     !context ||
@@ -49,7 +49,7 @@ export const handle_rich_rcs_status_with_db = (
   }
   if (!['sent', 'delivered', 'read', 'failed'].includes(status)) return true
   if (status === 'failed') {
-    finalize_bulk_item_with_db(db, {
+    finalizeBulkItemWithDb(db, {
       jobId: item.id,
       status: 'ko',
       outcome: {
@@ -65,7 +65,7 @@ export const handle_rich_rcs_status_with_db = (
     (status === 'delivered' || status === 'read') &&
     payload.stage === 'rich_wait_delivery'
   ) {
-    finalize_bulk_item_with_db(db, {
+    finalizeBulkItemWithDb(db, {
       jobId: item.id,
       status: 'ok',
       outcome: {
@@ -85,7 +85,7 @@ export const handle_rich_rcs_status_with_db = (
 const node_for = (nodes: readonly BulkRichRcsNode[], nodeId: string): BulkRichRcsNode | null =>
   nodes.find((node) => node.id === nodeId) ?? null
 
-export const handle_rich_rcs_reply = (
+export const handleRichRcsReply = (
   source: Activity,
   inbound: Activity,
   rawPayload: Record<string, unknown>
@@ -105,7 +105,7 @@ export const handle_rich_rcs_reply = (
       db.run('COMMIT')
       return false
     }
-    const context = load_bulk_run_context_with_db(db, item.execution_id, item.bulk_operation_id)
+    const context = loadBulkRunContextWithDb(db, item.execution_id, item.bulk_operation_id)
     if (!context || context.operation.definition.delivery.kind !== 'rich_rcs') {
       db.run('COMMIT')
       return false
@@ -146,7 +146,7 @@ export const handle_rich_rcs_reply = (
     }
     const target = node.transitions[postback]
     if (target === null) {
-      finalize_bulk_item_with_db(db, {
+      finalizeBulkItemWithDb(db, {
         jobId: item.id,
         status: 'ok',
         outcome: {
@@ -185,7 +185,7 @@ export const handle_rich_rcs_reply = (
   }
   if (advanced) {
     queueMicrotask(() => {
-      void import('./scheduler/queue').then(({ arm_bulk_scheduler }) => arm_bulk_scheduler())
+      void import('./scheduler/queue').then(({ armBulkScheduler }) => armBulkScheduler())
     })
   }
   return true

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import { cm_signature_valid } from '../../../utils/email/cm'
+import { cmSignatureValid } from '../../../utils/email/cm'
 import { emptyProviders, writeProviders } from '../../../utils/providers'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
@@ -33,10 +33,8 @@ describe('signature email CM.com', () => {
     const body = encoder.encode('{"type":"sent"}')
     const timestamp = String(Date.now())
     const signature = await sign('evt-1', timestamp, body)
-    expect(await cm_signature_valid('evt-1', timestamp, signature, body)).toBe(true)
-    expect(await cm_signature_valid('evt-1', timestamp, signature, encoder.encode('{}'))).toBe(
-      false
-    )
-    expect(await cm_signature_valid('evt-1', '1000000000000', signature, body)).toBe(false)
+    expect(await cmSignatureValid('evt-1', timestamp, signature, body)).toBe(true)
+    expect(await cmSignatureValid('evt-1', timestamp, signature, encoder.encode('{}'))).toBe(false)
+    expect(await cmSignatureValid('evt-1', '1000000000000', signature, body)).toBe(false)
   })
 })

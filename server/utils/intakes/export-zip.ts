@@ -62,7 +62,7 @@ function formatCellForCsv(
  * - `{table_name}.csv` (UTF-8 BOM, `;`, CRLF, anti-injection `'`, no `_files`)
  * - `fichiers/{id}/{filename}` for every attachment in `_files BLOB`
  */
-export async function export_intake_zip(
+export async function exportIntakeZip(
   id: string,
   actor: CollaboratorActor
 ): Promise<{ filename: string; bytes: Uint8Array }> {

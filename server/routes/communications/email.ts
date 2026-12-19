@@ -3,11 +3,11 @@ import { z } from 'zod'
 import { EXTERNAL_ROLES, OUTBOUND_COMMUNICATION_MODULES } from '../../../shared/activities'
 import { businessModuleForActivityModule } from '../../../shared/modules'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { communication_reference, next_status_timestamp } from '../../utils/communications/parsing'
-import { create_outbound } from '../../utils/communications/storage'
-import { normalize_email } from '../../utils/contacts'
-import { settle_delivery } from '../../utils/delivery-status'
-import { EmailSendError, send_transactional_email } from '../../utils/email/send'
+import { communicationReference, nextStatusTimestamp } from '../../utils/communications/parsing'
+import { createOutbound } from '../../utils/communications/storage'
+import { normalizeEmail } from '../../utils/contacts'
+import { settleDelivery } from '../../utils/delivery-status'
+import { EmailSendError, sendTransactionalEmail } from '../../utils/email/send'
 import { moduleEmailFrom } from '../../utils/setup-store'
 import {
   assertModuleAccess,
@@ -43,7 +43,7 @@ export const postEmail = async (c: AuthContext) => {
   const denied = assertModuleAccess(c, data.module)
   if (denied) return denied
 
-  const recipient = normalize_email(data.recipient)
+  const recipient = normalizeEmail(data.recipient)
   if (recipient.status === 'invalid') {
     return c.json({ error: { code: 'invalid_body', message: 'Email invalide' } }, 400)
   }
@@ -64,7 +64,7 @@ export const postEmail = async (c: AuthContext) => {
   }
 
   try {
-    const { activity, replayed } = create_outbound({
+    const { activity, replayed } = createOutbound({
       actor: c.get('user').email,
       module: data.module,
       targetRef: data.targetRef,
@@ -82,12 +82,12 @@ export const postEmail = async (c: AuthContext) => {
 
     let messageId: string
     try {
-      messageId = await send_transactional_email({
+      messageId = await sendTransactionalEmail({
         from,
         to: recipient.value,
         subject: data.content.subject,
         text: data.content.body,
-        reference: communication_reference(activity.id)
+        reference: communicationReference(activity.id)
       })
     } catch (error) {
       return respondDispatchFailure(c, {
@@ -99,11 +99,11 @@ export const postEmail = async (c: AuthContext) => {
         logUnexpected: () => console.error('[post.email]', error)
       })
     }
-    const settled = settle_delivery({
+    const settled = settleDelivery({
       activity_id: activity.id,
       type: 'email',
       statut: 'sent',
-      occurred_at: next_status_timestamp(activity),
+      occurred_at: nextStatusTimestamp(activity),
       idempotency_key: `cm:email:${messageId}:sent`,
       id_externe: messageId.toLowerCase()
     }).activity

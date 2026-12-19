@@ -5,7 +5,7 @@ import { Hono } from 'hono'
 
 import { listDatastoreTables as get_app_datastore_tables } from '../../../../../routes/datastore'
 import { DATASTORE_TABLES, type DatastoreTablesResult } from '../../../../../utils/datastore-tables'
-import { import_rows } from '../../../../../utils/knowledge/sqlite-table-import'
+import { importRows } from '../../../../../utils/knowledge/sqlite-table-import'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 
 const paths = withTestDatastore('datastore_tables_api', { scope: 'each' })
@@ -34,7 +34,7 @@ describe('GET /datastore', () => {
   it('returns 200 with imported tables marked present', async () => {
     const db = new Database(DATASTORE_SQLITE)
     try {
-      await import_rows(db, 'bons_travaux', [{ id_bon_travaux: 'TRV-1' }])
+      await importRows(db, 'bons_travaux', [{ id_bon_travaux: 'TRV-1' }])
     } finally {
       db.close()
     }

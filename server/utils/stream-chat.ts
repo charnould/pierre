@@ -7,8 +7,8 @@ export function modelPrompt(context: AIContext): string {
 }
 import type { PiImageContent, ProcessedPiAttachments } from './ai-attachments'
 import { streamCopilot } from './copilot-agent'
-import { save_reply } from './handle-conversation'
-import { send_telemetry } from './send-telemetry'
+import { saveReply } from './handle-conversation'
+import { sendTelemetry } from './send-telemetry'
 import { copilotChunkToNdjson, ndjsonLine } from './stream-to-ndjson'
 import { CHAT_TELEMETRY_EVENT } from './telemetry-event'
 
@@ -22,13 +22,13 @@ export function streamChatAnswer(
   attachmentLifecycle?: Pick<ProcessedPiAttachments, 'claim' | 'rollback' | 'usage'>,
   dependencies: {
     streamCopilot?: typeof streamCopilot
-    saveReply?: typeof save_reply
-    sendTelemetry?: typeof send_telemetry
+    saveReply?: typeof saveReply
+    sendTelemetry?: typeof sendTelemetry
   } = {}
 ) {
   const stream = dependencies.streamCopilot ?? streamCopilot
-  const saveReply = dependencies.saveReply ?? save_reply
-  const telemetry = dependencies.sendTelemetry ?? send_telemetry
+  const persistReply = dependencies.saveReply ?? saveReply
+  const telemetry = dependencies.sendTelemetry ?? sendTelemetry
   async function* run() {
     let attachmentsReady = false
     let attachmentsReadyEmitted = false
@@ -81,7 +81,7 @@ export function streamChatAnswer(
 
       context.role = 'assistant'
       context.content = fullContent
-      await saveReply(context)
+      await persistReply(context)
       telemetry(CHAT_TELEMETRY_EVENT)
     } catch (err) {
       const attachmentEvent = readyEvent()

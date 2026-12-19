@@ -7,7 +7,7 @@ export type AvatarMeta = {
   version: number
 }
 
-export function list_avatar_meta(): Map<string, AvatarMeta> {
+export function listAvatarMeta(): Map<string, AvatarMeta> {
   const db = openDatastore({ readonly: true })
   try {
     const rows = db
@@ -25,7 +25,7 @@ export function list_avatar_meta(): Map<string, AvatarMeta> {
   }
 }
 
-export function user_has_avatar(email: string): boolean {
+export function userHasAvatar(email: string): boolean {
   const db = openDatastore({ readonly: true })
   try {
     const row = db
@@ -39,7 +39,7 @@ export function user_has_avatar(email: string): boolean {
   }
 }
 
-export function get_user_avatar(email: string): Uint8Array | null {
+export function getUserAvatar(email: string): Uint8Array | null {
   const db = openDatastore({ readonly: true })
   try {
     const row = db
@@ -53,7 +53,7 @@ export function get_user_avatar(email: string): Uint8Array | null {
   }
 }
 
-export function set_user_avatar(email: string, bytes: Uint8Array): number {
+export function setUserAvatar(email: string, bytes: Uint8Array): number {
   const db = openDatastore()
   try {
     const row = db
@@ -70,7 +70,7 @@ export function set_user_avatar(email: string, bytes: Uint8Array): number {
   }
 }
 
-export function clear_user_avatar(email: string): number {
+export function clearUserAvatar(email: string): number {
   const db = openDatastore()
   try {
     const row = db
@@ -96,7 +96,7 @@ export type UserIdentity = {
   displayName: string
 }
 
-export function list_user_identities(): UserIdentity[] {
+export function listUserIdentities(): UserIdentity[] {
   const db = openDatastore({ readonly: true })
   try {
     return db

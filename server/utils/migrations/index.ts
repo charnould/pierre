@@ -308,7 +308,7 @@ const repair_baseline_constraints = (db: Database): void => {
   }
 }
 
-export const migrate_datastore = async (
+export const migrateDatastore = async (
   path: string,
   migrations: readonly DatastoreMigration[] = APP_MIGRATIONS
 ): Promise<readonly number[]> => {

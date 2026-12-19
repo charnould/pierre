@@ -1,14 +1,14 @@
 import { z } from 'zod'
 
 import { EXTERNAL_ROLES, OUTBOUND_COMMUNICATION_MODULES } from '../../../shared/activities'
-import { parse_rcs_contenu } from '../../../shared/rcs-message'
+import { parseRcsContent } from '../../../shared/rcs-message'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { communication_reference, next_status_timestamp } from '../../utils/communications/parsing'
-import { create_outbound } from '../../utils/communications/storage'
-import { mobile_channel, normalize_telephone } from '../../utils/contacts'
-import { settle_delivery } from '../../utils/delivery-status'
-import { RcsSendError, send_rcs_message, send_sms_message } from '../../utils/rcs/send'
-import { to_cm_number, to_cm_suggestions } from '../../utils/rcs/wrap'
+import { communicationReference, nextStatusTimestamp } from '../../utils/communications/parsing'
+import { createOutbound } from '../../utils/communications/storage'
+import { mobileChannel, normalizeTelephone } from '../../utils/contacts'
+import { settleDelivery } from '../../utils/delivery-status'
+import { RcsSendError, sendRcsMessage, sendSmsMessage } from '../../utils/rcs/send'
+import { toCmNumber, toCmSuggestions } from '../../utils/rcs/wrap'
 import {
   assertModuleAccess,
   claimOrRespondDispatch,
@@ -36,11 +36,11 @@ export const postRcs = async (c: AuthContext) => {
   const denied = assertModuleAccess(c, data.module)
   if (denied) return denied
 
-  const normalized = normalize_telephone(data.recipient)
+  const normalized = normalizeTelephone(data.recipient)
   if (normalized.status === 'invalid') {
     return c.json({ error: { code: 'invalid_body', message: 'Numéro mobile invalide' } }, 400)
   }
-  const content = parse_rcs_contenu(data.content)
+  const content = parseRcsContent(data.content)
   if (!content) {
     return c.json({ error: { code: 'invalid_body', message: 'Contenu RCS invalide' } }, 400)
   }
@@ -51,10 +51,10 @@ export const postRcs = async (c: AuthContext) => {
       ? (rawDestinataire as (typeof EXTERNAL_ROLES)[number])
       : 'locataire'
 
-  const channel = mobile_channel(normalized.value)
+  const channel = mobileChannel(normalized.value)
   const smsBody = content.sms_fallback ?? content.body
   try {
-    const { activity, replayed } = create_outbound({
+    const { activity, replayed } = createOutbound({
       actor: c.get('user').email,
       module: data.module,
       targetRef: data.targetRef,
@@ -73,21 +73,21 @@ export const postRcs = async (c: AuthContext) => {
 
     try {
       if (channel === 'sms') {
-        await send_sms_message({
-          phone: to_cm_number(normalized.value),
+        await sendSmsMessage({
+          phone: toCmNumber(normalized.value),
           body: smsBody,
-          reference: communication_reference(activity.id)
+          reference: communicationReference(activity.id)
         })
       } else {
-        const suggestions = to_cm_suggestions(content.choices)
-        await send_rcs_message({
-          phone: to_cm_number(normalized.value),
+        const suggestions = toCmSuggestions(content.choices)
+        await sendRcsMessage({
+          phone: toCmNumber(normalized.value),
           richContent: {
             conversation: [{ text: content.body }],
             ...(suggestions.length ? { suggestions } : {})
           },
           body: { content: smsBody },
-          reference: communication_reference(activity.id)
+          reference: communicationReference(activity.id)
         })
       }
     } catch (error) {
@@ -100,11 +100,11 @@ export const postRcs = async (c: AuthContext) => {
         logUnexpected: () => console.error('[post.rcs]', error)
       })
     }
-    const settled = settle_delivery({
+    const settled = settleDelivery({
       activity_id: activity.id,
       type: channel,
       statut: 'sent',
-      occurred_at: next_status_timestamp(activity)
+      occurred_at: nextStatusTimestamp(activity)
     }).activity
     return c.json({ data: settled }, replayed ? 200 : 201)
   } catch (error) {

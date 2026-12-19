@@ -6,8 +6,8 @@ import type {
   BulkJobPayload,
   BulkOperationRecord
 } from '../../../shared/bulk-operations'
-import { apply_bucket_effect } from './activities'
-import { finalize_bulk_item_with_db } from './reports'
+import { applyBucketEffect } from './activities'
+import { finalizeBulkItemWithDb } from './reports'
 import { parseStoredDefinition } from './stored-definition'
 import { parseStoredPayload, stringifyStoredPayload } from './stored-job'
 
@@ -23,7 +23,7 @@ export type BulkRunContext = {
   confirmedAt: string
 }
 
-export const load_bulk_run_context_with_db = (
+export const loadBulkRunContextWithDb = (
   db: Database,
   executionId: string,
   bulkOperationId?: string
@@ -65,7 +65,7 @@ export const load_bulk_run_context_with_db = (
   }
 }
 
-export const enrich_final_failure = (
+export const enrichFinalFailure = (
   _db: Database,
   _activityId: number,
   _reason: Record<string, unknown>
@@ -90,14 +90,14 @@ const find_open_job_for_activity = (db: Database, activityId: number): BulkJobLi
     )
     .get(activityId) ?? null
 
-export const schedule_bulk_fallback_with_db = (
+export const scheduleBulkFallbackWithDb = (
   db: Database,
   activity: Activity,
   occurredAt: string
 ): boolean => {
   const item = find_open_job_for_activity(db, activity.id)
   if (!item) return false
-  const context = load_bulk_run_context_with_db(db, item.execution_id, item.bulk_operation_id)
+  const context = loadBulkRunContextWithDb(db, item.execution_id, item.bulk_operation_id)
   if (!context || context.operation.definition.delivery.kind !== 'fallback') return false
   const payload = parseStoredPayload(JSON.parse(item.payload))
   if (payload.kind !== 'fallback') return false
@@ -108,7 +108,7 @@ export const schedule_bulk_fallback_with_db = (
       status: 'failed',
       occurredAt
     }
-    finalize_bulk_item_with_db(db, {
+    finalizeBulkItemWithDb(db, {
       jobId: item.id,
       status: 'ko',
       outcome: finalFailure,
@@ -134,7 +134,7 @@ export const schedule_bulk_fallback_with_db = (
   return true
 }
 
-export const apply_sent_bucket_effect_with_db = (db: Database, activity: Activity): void => {
+export const applySentBucketEffectWithDb = (db: Database, activity: Activity): void => {
   const item = db
     .query<BulkJobLink, [number]>(
       `SELECT id, bulk_operation_id, execution_id, payload
@@ -144,11 +144,11 @@ export const apply_sent_bucket_effect_with_db = (db: Database, activity: Activit
     )
     .get(activity.id)
   if (!item) return
-  const context = load_bulk_run_context_with_db(db, item.execution_id, item.bulk_operation_id)
+  const context = loadBulkRunContextWithDb(db, item.execution_id, item.bulk_operation_id)
   if (!context) return
   const payload = parseStoredPayload(JSON.parse(item.payload))
   if (payload.effectsAppliedAt) return
-  apply_bucket_effect(db, {
+  applyBucketEffect(db, {
     actor: context.actor,
     executionId: item.execution_id,
     row: payload.row,
@@ -162,7 +162,7 @@ export const apply_sent_bucket_effect_with_db = (db: Database, activity: Activit
   ])
 }
 
-export const settle_bulk_item_for_status_with_db = (
+export const settleBulkItemForStatusWithDb = (
   db: Database,
   activity: Activity,
   status: DeliveryStatus,
@@ -173,7 +173,7 @@ export const settle_bulk_item_for_status_with_db = (
   if (!item) return
   const payload = parseStoredPayload(JSON.parse(item.payload))
   if (payload.kind !== 'fallback') return
-  finalize_bulk_item_with_db(db, {
+  finalizeBulkItemWithDb(db, {
     jobId: item.id,
     status: 'ok',
     outcome: { code: status, medium: activity.channel ?? activity.type, activityId: activity.id },

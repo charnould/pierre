@@ -2,21 +2,21 @@ import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
 import type { CommunicationChannel } from '../../../../shared/activities'
-import { create_activity, delete_activity, patch_activity } from '../../../utils/activities/write'
+import { createActivity, deleteActivity, patchActivity } from '../../../utils/activities/write'
 import {
-  cm_webhook_authorized,
-  communication_reference,
-  find_recent_thread
+  cmWebhookAuthorized,
+  communicationReference,
+  findRecentThread
 } from '../../../utils/communications/parsing'
-import { settle_definitive_rcs_failure } from '../../../utils/communications/rcs-sms-fallback'
+import { settleDefinitiveRcsFailure } from '../../../utils/communications/rcs-sms-fallback'
 import {
-  claim_outbound_dispatch,
+  claimOutboundDispatch,
   CommunicationsError,
-  create_inbound,
-  create_outbound,
-  create_unmatched_inbound
+  createInbound,
+  createOutbound,
+  createUnmatchedInbound
 } from '../../../utils/communications/storage'
-import { update_status } from '../../../utils/delivery-status'
+import { updateStatus } from '../../../utils/delivery-status'
 import { emptyProviders, writeProviders } from '../../../utils/providers'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
@@ -24,7 +24,7 @@ const paths = withTestDatastore('communications')
 
 describe('communications', () => {
   it('crée une activité racine distincte pour chaque communication', () => {
-    const first = create_outbound({
+    const first = createOutbound({
       actor: 'alice@example.org',
       module: 'automatisations',
       targetRef: 'A-1',
@@ -33,7 +33,7 @@ describe('communications', () => {
       body: 'Premier',
       idempotencyKey: Bun.randomUUIDv7()
     }).activity
-    const second = create_outbound({
+    const second = createOutbound({
       actor: 'alice@example.org',
       module: 'automatisations',
       targetRef: 'A-1',
@@ -42,7 +42,7 @@ describe('communications', () => {
       body: 'Second',
       idempotencyKey: Bun.randomUUIDv7()
     }).activity
-    const rcs = create_outbound({
+    const rcs = createOutbound({
       actor: 'alice@example.org',
       module: 'automatisations',
       targetRef: 'A-1',
@@ -56,7 +56,7 @@ describe('communications', () => {
     expect(rcs.id).not.toBe(first.id)
     expect(first.threadId).toBeNull()
     expect(rcs.recipient).toBe('+33612345678')
-    expect(communication_reference(first.id)).toBe(String(first.id))
+    expect(communicationReference(first.id)).toBe(String(first.id))
   })
 
   it('rend un retry identique sans doublon et refuse un conflit', () => {
@@ -70,13 +70,13 @@ describe('communications', () => {
       body: 'Identique',
       idempotencyKey: key
     }
-    const first = create_outbound(base)
+    const first = createOutbound(base)
     expect(first.replayed).toBe(false)
-    const replay = create_outbound(base)
+    const replay = createOutbound(base)
     expect(replay.replayed).toBe(true)
     expect(replay.activity.id).toBe(first.activity.id)
     expect(() =>
-      create_outbound({
+      createOutbound({
         ...base,
         body: 'Autre'
       })
@@ -93,7 +93,7 @@ describe('communications', () => {
   })
 
   it('réserve le dispatch jusqu’à un événement terminal', () => {
-    const { activity } = create_outbound({
+    const { activity } = createOutbound({
       actor: 'alice@example.org',
       module: 'reclamations',
       targetRef: 'DISPATCH-1',
@@ -102,19 +102,19 @@ describe('communications', () => {
       body: 'Bonjour',
       idempotencyKey: Bun.randomUUIDv7()
     })
-    expect(claim_outbound_dispatch(activity.id)).toBe('claimed')
-    expect(claim_outbound_dispatch(activity.id)).toBe('pending')
-    update_status({
+    expect(claimOutboundDispatch(activity.id)).toBe('claimed')
+    expect(claimOutboundDispatch(activity.id)).toBe('pending')
+    updateStatus({
       activity_id: activity.id,
       type: 'rcs',
       statut: 'delivered',
       occurred_at: '2030-08-26T20:00:00Z'
     })
-    expect(claim_outbound_dispatch(activity.id)).toBe('not_queued')
+    expect(claimOutboundDispatch(activity.id)).toBe('not_queued')
   })
 
   it('retrouve le SMS de fallback après une interruption', () => {
-    const { activity: rcs } = create_outbound({
+    const { activity: rcs } = createOutbound({
       actor: 'alice@example.org',
       module: 'reclamations',
       targetRef: 'DISPATCH-FALLBACK',
@@ -124,15 +124,15 @@ describe('communications', () => {
       smsFallback: 'SMS',
       idempotencyKey: Bun.randomUUIDv7()
     })
-    const first = settle_definitive_rcs_failure(rcs.id, '2030-08-26T20:00:00Z').smsFallback
-    const replay = settle_definitive_rcs_failure(rcs.id, '2030-08-26T20:00:00Z').smsFallback
+    const first = settleDefinitiveRcsFailure(rcs.id, '2030-08-26T20:00:00Z').smsFallback
+    const replay = settleDefinitiveRcsFailure(rcs.id, '2030-08-26T20:00:00Z').smsFallback
 
     expect(first?.channel).toBe('sms')
     expect(first?.threadId).toBe(rcs.id)
     expect(first?.details.bascule_depuis).toBe('rcs')
     expect(replay?.id).toBe(first?.id)
-    expect(claim_outbound_dispatch(first!.id)).toBe('claimed')
-    update_status({
+    expect(claimOutboundDispatch(first!.id)).toBe('claimed')
+    updateStatus({
       activity_id: first!.id,
       type: 'sms',
       statut: 'sent',
@@ -141,7 +141,7 @@ describe('communications', () => {
   })
 
   it('ignore un échec RCS tardif après livraison', () => {
-    const { activity: rcs } = create_outbound({
+    const { activity: rcs } = createOutbound({
       actor: 'alice@example.org',
       module: 'reclamations',
       targetRef: 'RCS-LATE-FAILURE',
@@ -151,14 +151,14 @@ describe('communications', () => {
       smsFallback: 'SMS',
       idempotencyKey: Bun.randomUUIDv7()
     })
-    update_status({
+    updateStatus({
       activity_id: rcs.id,
       type: 'rcs',
       statut: 'delivered',
       occurred_at: '2030-08-26T20:00:00Z'
     })
 
-    const late = settle_definitive_rcs_failure(rcs.id, '2030-08-26T20:01:00Z')
+    const late = settleDefinitiveRcsFailure(rcs.id, '2030-08-26T20:01:00Z')
     expect(late.smsFallback).toBeNull()
     const db = new Database(paths.database, { readonly: true })
     const contact = db
@@ -169,7 +169,7 @@ describe('communications', () => {
   })
 
   it('mute le statut in-place, ignore un statut retardé et bloque les écritures génériques', () => {
-    const { activity } = create_outbound({
+    const { activity } = createOutbound({
       actor: 'alice@example.org',
       module: 'automatisations',
       targetRef: 'A-3',
@@ -178,13 +178,13 @@ describe('communications', () => {
       body: 'Statut',
       idempotencyKey: Bun.randomUUIDv7()
     })
-    const delivered = update_status({
+    const delivered = updateStatus({
       activity_id: activity.id,
       type: 'email',
       statut: 'delivered',
       occurred_at: '2030-08-26T20:00:00Z'
     })
-    const delayed = update_status({
+    const delayed = updateStatus({
       activity_id: activity.id,
       type: 'email',
       statut: 'sent',
@@ -202,7 +202,7 @@ describe('communications', () => {
     expect(delayed.id).toBe(activity.id)
     expect(delayed.status).toBe('distribue')
 
-    const laterFailure = update_status({
+    const laterFailure = updateStatus({
       activity_id: activity.id,
       type: 'email',
       statut: 'failed',
@@ -210,7 +210,7 @@ describe('communications', () => {
     })
     expect(laterFailure.id).toBe(activity.id)
     expect(laterFailure.status).toBe('echoue')
-    const duplicate = update_status({
+    const duplicate = updateStatus({
       activity_id: activity.id,
       type: 'email',
       statut: 'sent',
@@ -219,14 +219,14 @@ describe('communications', () => {
     expect(duplicate.id).toBe(activity.id)
     expect(duplicate.status).toBe('echoue')
     expect(() =>
-      patch_activity('alice@example.org', activity.id, {
+      patchActivity('alice@example.org', activity.id, {
         operation: 'editNote',
         content: 'x'
       })
     ).toThrow()
-    expect(() => delete_activity('alice@example.org', activity.id)).toThrow()
+    expect(() => deleteActivity('alice@example.org', activity.id)).toThrow()
     expect(() =>
-      create_activity('alice@example.org', {
+      createActivity('alice@example.org', {
         module: 'automatisations',
         targetRef: 'A-3',
         type: 'message_sortant' as 'note',
@@ -249,7 +249,7 @@ describe('communications', () => {
       [CommunicationChannel, string[]]
     >) {
       for (const status of statuses) {
-        const { activity } = create_outbound({
+        const { activity } = createOutbound({
           actor: 'alice@example.org',
           module: 'automatisations',
           targetRef: `${channel}-${status}`,
@@ -265,7 +265,7 @@ describe('communications', () => {
           body: 'Test',
           idempotencyKey: Bun.randomUUIDv7()
         })
-        const failed = update_status({
+        const failed = updateStatus({
           activity_id: activity.id,
           type: channel,
           statut: status,
@@ -281,7 +281,7 @@ describe('communications', () => {
   })
 
   it('crée les entrants dans le thread et conserve les messages non qualifiés', () => {
-    const { activity: outbound } = create_outbound({
+    const { activity: outbound } = createOutbound({
       actor: 'alice@example.org',
       module: 'automatisations',
       targetRef: 'A-4',
@@ -290,7 +290,7 @@ describe('communications', () => {
       body: 'Question',
       idempotencyKey: Bun.randomUUIDv7()
     })
-    const inbound = create_inbound({
+    const inbound = createInbound({
       module: 'automatisations',
       targetRef: 'A-4',
       channel: 'email',
@@ -300,7 +300,7 @@ describe('communications', () => {
       occurredAt: '2026-08-26T20:00:00Z',
       threadId: outbound.id
     })
-    const unmatched = create_unmatched_inbound({
+    const unmatched = createUnmatchedInbound({
       channel: 'email',
       senderRole: 'tiers',
       senderAddress: 'unknown@example.org',
@@ -317,7 +317,7 @@ describe('communications', () => {
   })
 
   it('rattache une réponse au fil le plus récent du correspondant', () => {
-    create_outbound({
+    createOutbound({
       actor: 'alice@example.org',
       module: 'automatisations',
       targetRef: 'HEURISTIC-1',
@@ -326,10 +326,10 @@ describe('communications', () => {
       body: 'Unique',
       idempotencyKey: Bun.randomUUIDv7()
     })
-    expect(find_recent_thread('email', 'unique@example.org')?.targetRef).toBe('HEURISTIC-1')
+    expect(findRecentThread('email', 'unique@example.org')?.targetRef).toBe('HEURISTIC-1')
 
     for (const targetRef of ['AMBIGUOUS-1', 'AMBIGUOUS-2']) {
-      create_outbound({
+      createOutbound({
         actor: 'alice@example.org',
         module: 'automatisations',
         targetRef,
@@ -339,11 +339,11 @@ describe('communications', () => {
         idempotencyKey: Bun.randomUUIDv7()
       })
     }
-    expect(find_recent_thread('email', 'shared@example.org')?.targetRef).toBe('AMBIGUOUS-2')
+    expect(findRecentThread('email', 'shared@example.org')?.targetRef).toBe('AMBIGUOUS-2')
   })
 
   it('expose une ligne autosuffisante et sans payload prestataire pour le LLM', () => {
-    const { activity } = create_outbound({
+    const { activity } = createOutbound({
       actor: 'alice@example.org',
       module: 'automatisations',
       targetRef: 'LLM-1',
@@ -372,10 +372,10 @@ describe('communications', () => {
 describe('cm_webhook_authorized', () => {
   it('exige un secret non vide et identique au header', async () => {
     await writeProviders(emptyProviders())
-    expect(cm_webhook_authorized('anything')).toBe(false)
+    expect(cmWebhookAuthorized('anything')).toBe(false)
     await writeProviders({ ...emptyProviders(), rcsSecret: 'secret' })
-    expect(cm_webhook_authorized(undefined)).toBe(false)
-    expect(cm_webhook_authorized('wrong')).toBe(false)
-    expect(cm_webhook_authorized('secret')).toBe(true)
+    expect(cmWebhookAuthorized(undefined)).toBe(false)
+    expect(cmWebhookAuthorized('wrong')).toBe(false)
+    expect(cmWebhookAuthorized('secret')).toBe(true)
   })
 })

@@ -12,7 +12,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { create_outbound } from '../../utils/communications/storage'
+import { createOutbound } from '../../utils/communications/storage'
 import { MAILEVA_PRODUCTS, type MailevaProduct } from '../../utils/maileva/endpoints'
 import {
   asRecord,
@@ -120,7 +120,7 @@ try {
           company: 'BECKREL'
         }
     try {
-      const { activity } = create_outbound({
+      const { activity } = createOutbound({
         actor: 'live@pierre-ia.org',
         module: 'reclamations',
         targetRef: crypto.randomUUID(),

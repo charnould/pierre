@@ -1,25 +1,25 @@
 import { type Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import type { z } from 'zod/v4'
 
 import { authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { authorizeModule } from '../utils/authorize-role'
+import { jsonDomainError, parseJsonBody } from '../utils/http-body'
 import { IntakesError } from '../utils/intakes/errors'
-import { export_intake_zip } from '../utils/intakes/export-zip'
+import { exportIntakeZip } from '../utils/intakes/export-zip'
 import { CreateIntakeBodySchema, PatchIntakeBodySchema } from '../utils/intakes/schemas'
 import {
-  close_intake,
-  create_intake,
-  delete_intake,
-  get_intake_logo,
-  list_intakes,
-  publish_intake,
-  purge_intake,
-  reopen_intake,
-  revoke_intake,
-  update_intake
+  closeIntake,
+  createIntake,
+  deleteIntake,
+  getIntakeLogo,
+  listIntakes,
+  publishIntake,
+  purgeIntake,
+  reopenIntake,
+  revokeIntake,
+  updateIntake
 } from '../utils/intakes/store'
-import { get_intake_submission_file } from '../utils/intakes/submissions'
+import { getIntakeSubmissionFile } from '../utils/intakes/submissions'
 
 async function runIntake(
   c: Context<AuthEnv>,
@@ -29,51 +29,10 @@ async function runIntake(
   try {
     return await fn()
   } catch (error) {
-    if (error instanceof IntakesError) {
-      const status =
-        error.code === 'not_found'
-          ? 404
-          : error.code === 'forbidden'
-            ? 403
-            : error.code === 'conflict'
-              ? 409
-              : 400
-      return c.json({ error: { code: error.code, message: error.message } }, status)
-    }
+    if (error instanceof IntakesError) return jsonDomainError(c, error)
     console.error(`[intakes.${context}]`, error)
     return c.json({ error: { code: 'internal_error', message: 'Erreur interne Collectes' } }, 500)
   }
-}
-
-async function parseJsonBody<T>(
-  c: Context<AuthEnv>,
-  schema: z.ZodType<T>
-): Promise<{ ok: true; data: T } | { ok: false; response: Response }> {
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
-    return {
-      ok: false,
-      response: c.json({ error: { code: 'invalid_body', message: 'JSON invalide' } }, 400)
-    }
-  }
-  const parsed = schema.safeParse(body)
-  if (!parsed.success) {
-    return {
-      ok: false,
-      response: c.json(
-        {
-          error: {
-            code: 'invalid_body',
-            message: parsed.error.issues.map((issue) => issue.message).join(' ; ')
-          }
-        },
-        400
-      )
-    }
-  }
-  return { ok: true, data: parsed.data }
 }
 
 function contentDispositionFilename(filename: string): string {
@@ -105,13 +64,13 @@ export const intakes = new Hono<AuthEnv>()
 
 intakes.use('*', authenticate, authorizeModule('intake'))
 
-intakes.get('/', (c) => runIntake(c, 'list', () => c.json({ data: list_intakes(c.get('user')) })))
+intakes.get('/', (c) => runIntake(c, 'list', () => c.json({ data: listIntakes(c.get('user')) })))
 
 intakes.post('/', intakeBodyLimit, (c) =>
   runIntake(c, 'create', async () => {
     const parsed = await parseJsonBody(c, CreateIntakeBodySchema)
     if (!parsed.ok) return parsed.response
-    return c.json({ data: create_intake(c.get('user').email, parsed.data) }, 201)
+    return c.json({ data: createIntake(c.get('user').email, parsed.data) }, 201)
   })
 )
 
@@ -119,40 +78,40 @@ intakes.patch('/:id', intakeBodyLimit, (c) =>
   runIntake(c, 'patch', async () => {
     const parsed = await parseJsonBody(c, PatchIntakeBodySchema)
     if (!parsed.ok) return parsed.response
-    return c.json({ data: update_intake(c.req.param('id'), c.get('user'), parsed.data) })
+    return c.json({ data: updateIntake(c.req.param('id'), c.get('user'), parsed.data) })
   })
 )
 
 intakes.delete('/:id', (c) =>
   runIntake(c, 'delete', () => {
-    delete_intake(c.req.param('id'), c.get('user'))
+    deleteIntake(c.req.param('id'), c.get('user'))
     return c.json({ data: { deleted: true } })
   })
 )
 
 intakes.post('/:id/publish', (c) =>
-  runIntake(c, 'publish', () => c.json({ data: publish_intake(c.req.param('id'), c.get('user')) }))
+  runIntake(c, 'publish', () => c.json({ data: publishIntake(c.req.param('id'), c.get('user')) }))
 )
 
 intakes.post('/:id/revoke', (c) =>
-  runIntake(c, 'revoke', () => c.json({ data: revoke_intake(c.req.param('id'), c.get('user')) }))
+  runIntake(c, 'revoke', () => c.json({ data: revokeIntake(c.req.param('id'), c.get('user')) }))
 )
 
 intakes.post('/:id/close', (c) =>
-  runIntake(c, 'close', () => c.json({ data: close_intake(c.req.param('id'), c.get('user')) }))
+  runIntake(c, 'close', () => c.json({ data: closeIntake(c.req.param('id'), c.get('user')) }))
 )
 
 intakes.post('/:id/reopen', (c) =>
-  runIntake(c, 'reopen', () => c.json({ data: reopen_intake(c.req.param('id'), c.get('user')) }))
+  runIntake(c, 'reopen', () => c.json({ data: reopenIntake(c.req.param('id'), c.get('user')) }))
 )
 
 intakes.post('/:id/purge', (c) =>
-  runIntake(c, 'purge', () => c.json({ data: purge_intake(c.req.param('id'), c.get('user')) }))
+  runIntake(c, 'purge', () => c.json({ data: purgeIntake(c.req.param('id'), c.get('user')) }))
 )
 
 intakes.get('/:id/logo', (c) =>
   runIntake(c, 'logo', () => {
-    const logo = get_intake_logo(c.req.param('id'), c.get('user'))
+    const logo = getIntakeLogo(c.req.param('id'), c.get('user'))
     if (!logo) {
       return c.json({ error: { code: 'not_found', message: 'Logo introuvable' } }, 404)
     }
@@ -166,7 +125,7 @@ intakes.get('/:id/logo', (c) =>
 
 intakes.get('/:id/export.zip', (c) =>
   runIntake(c, 'export', async () => {
-    const exported = await export_intake_zip(c.req.param('id'), c.get('user'))
+    const exported = await exportIntakeZip(c.req.param('id'), c.get('user'))
     return sendBinary(c, exported.bytes, {
       'content-type': 'application/zip',
       'content-disposition': contentDispositionFilename(exported.filename),
@@ -177,7 +136,7 @@ intakes.get('/:id/export.zip', (c) =>
 
 intakes.get('/:id/submissions/:submissionId/files/:filename', (c) =>
   runIntake(c, 'file', () => {
-    const file = get_intake_submission_file(
+    const file = getIntakeSubmissionFile(
       c.req.param('id'),
       c.req.param('submissionId'),
       c.req.param('filename'),

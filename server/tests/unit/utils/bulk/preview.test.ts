@@ -5,9 +5,9 @@ import {
   type BulkOperationDefinition,
   emptyBulkOperationDefinition
 } from '../../../../../shared/bulk-operations'
-import { preview_message, preview_query } from '../../../../utils/bulk/preview'
-import { select_fallback_route } from '../../../../utils/bulk/route-policy'
-import { insert_contact_if_absent } from '../../../../utils/contacts'
+import { previewMessage, previewQuery } from '../../../../utils/bulk/preview'
+import { selectFallbackRoute } from '../../../../utils/bulk/route-policy'
+import { insertContactIfAbsent } from '../../../../utils/contacts'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 
 withTestDatastore('bulk_operations_preview', {
@@ -55,9 +55,9 @@ withTestDatastore('bulk_operations_preview', {
         ('L2', 'EMAIL', '2 rue B', 80, 20),
         ('L3', 'NONE', NULL, 80, 20)`
     )
-    insert_contact_if_absent(db, '+33611111111', 'rcs_compatible')
-    insert_contact_if_absent(db, 'ada@example.org', 'ok')
-    insert_contact_if_absent(db, 'bob@example.org', 'ok')
+    insertContactIfAbsent(db, '+33611111111', 'rcs_compatible')
+    insertContactIfAbsent(db, 'ada@example.org', 'ok')
+    insertContactIfAbsent(db, 'bob@example.org', 'ok')
     db.close()
   }
 })
@@ -86,7 +86,7 @@ const fallback = (): BulkOperationDefinition => ({
 
 describe('bulk preview', () => {
   it('resolves fallback routes without copying content into rows', () => {
-    const preview = preview_query({ definition: fallback() })
+    const preview = previewQuery({ definition: fallback() })
     expect(preview.rows.find((row) => row.id_bail === 'RCS')?.route).toEqual({
       kind: 'fallback',
       medium: 'rcs',
@@ -107,17 +107,17 @@ describe('bulk preview', () => {
 
   it('uses the same route policy for preview and execution', () => {
     const definition = fallback()
-    const preview = preview_query({ definition })
+    const preview = previewQuery({ definition })
     if (definition.delivery.kind !== 'fallback') throw new Error('fallback attendu')
     for (const row of preview.rows) {
-      const executionSelection = select_fallback_route(row, definition.delivery.steps)
+      const executionSelection = selectFallbackRoute(row, definition.delivery.steps)
       expect(row.route).toEqual(executionSelection.route)
       expect(executionSelection.skippedSteps).toEqual(row.skippedSteps)
     }
   })
 
   it('renders inline text through explicit bindings', async () => {
-    const result = await preview_message({ definition: fallback(), id_bail: 'EMAIL' })
+    const result = await previewMessage({ definition: fallback(), id_bail: 'EMAIL' })
     expect(result).toMatchObject({
       kind: 'text',
       medium: 'email',
@@ -157,17 +157,17 @@ describe('bulk preview', () => {
         ]
       }
     }
-    expect(preview_query({ definition }).totals).toEqual({
+    expect(previewQuery({ definition }).totals).toEqual({
       total: 3,
       eligible: 1,
       noUsableRoute: 2,
       channels: { rcs: 1 }
     })
-    const page = preview_query({ definition, offset: 2 })
+    const page = previewQuery({ definition, offset: 2 })
     expect(page.rows).toHaveLength(1)
     expect(page.totals.total).toBe(3)
     expect(page.offset).toBe(2)
-    const result = await preview_message({
+    const result = await previewMessage({
       definition,
       id_bail: 'RCS',
       nodeId: 'message_2'

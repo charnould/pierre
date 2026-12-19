@@ -12,8 +12,8 @@ import {
   listBulkOperationReports as getReports,
   previewBulkQuery as postPreview
 } from '../../../../../routes/bulk'
-import { execute_bulk_operation } from '../../../../../utils/bulk/send'
-import { create_bulk_operation } from '../../../../../utils/bulk/store'
+import { executeBulkOperation } from '../../../../../utils/bulk/send'
+import { createBulkOperation } from '../../../../../utils/bulk/store'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../../seed-setup'
 
@@ -52,7 +52,7 @@ withTestDatastore('bulk_report_controllers', {
 
 describe('bulk report controllers', () => {
   it('retourne la liste et le détail, y compris pour un run vide', async () => {
-    const bulk = create_bulk_operation('alice', {
+    const bulk = createBulkOperation('alice', {
       name: 'Rapport vide',
       definition: {
         ...emptyBulkOperationDefinition(),
@@ -70,7 +70,7 @@ describe('bulk report controllers', () => {
         }
       }
     })
-    const execution = await execute_bulk_operation('alice@example.org', bulk.id, {
+    const execution = await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'send',
       clientCommandId: 'route-empty'
     })
@@ -104,7 +104,7 @@ describe('bulk report controllers', () => {
         ]
       }
     }
-    const bulk = create_bulk_operation('alice', { name: 'Réclamations', definition })
+    const bulk = createBulkOperation('alice', { name: 'Réclamations', definition })
     const preview = await app.request('/bulk/preview/query', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

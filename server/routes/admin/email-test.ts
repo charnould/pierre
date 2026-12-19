@@ -1,11 +1,11 @@
 import type { AuthContext } from '../../utils/authenticate-user'
-import { normalize_email } from '../../utils/contacts'
-import { EmailSendError, send_transactional_email } from '../../utils/email/send'
+import { normalizeEmail } from '../../utils/contacts'
+import { EmailSendError, sendTransactionalEmail } from '../../utils/email/send'
 import { moduleEmailFrom } from '../../utils/setup-store'
 
 export const sendTestEmail = async (c: AuthContext) => {
   const user = c.get('user')
-  const destinataire = normalize_email(user.email)
+  const destinataire = normalizeEmail(user.email)
   if (destinataire.status === 'invalid') {
     return c.json({ error: { code: 'invalid_body', message: 'Email invalide' } }, 400)
   }
@@ -17,7 +17,7 @@ export const sendTestEmail = async (c: AuthContext) => {
     )
   }
   try {
-    await send_transactional_email({
+    await sendTransactionalEmail({
       from,
       to: destinataire.value,
       subject: 'Email de test',

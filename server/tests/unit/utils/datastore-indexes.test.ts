@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
-import { ensure_datastore_indexes } from '../../../utils/datastore-indexes'
+import { ensureDatastoreIndexes } from '../../../utils/datastore-indexes'
 
 const listIndexes = (db: Database) =>
   db
@@ -35,7 +35,7 @@ describe('ensure_datastore_indexes', () => {
     using db = new Database(':memory:')
     createAllCoreTables(db)
 
-    ensure_datastore_indexes(db)
+    ensureDatastoreIndexes(db)
 
     const indexes = listIndexes(db)
     expect(indexes.map((row) => row.name)).toEqual([
@@ -64,10 +64,10 @@ describe('ensure_datastore_indexes', () => {
     createAllCoreTables(db)
     db.run('CREATE TABLE _src_custom (id_bail TEXT)')
 
-    ensure_datastore_indexes(db, '_src_custom')
+    ensureDatastoreIndexes(db, '_src_custom')
     expect(listIndexes(db)).toEqual([])
 
-    ensure_datastore_indexes(db, 'ecritures_locataires')
+    ensureDatastoreIndexes(db, 'ecritures_locataires')
     expect(listIndexes(db).map((row) => row.name)).toEqual(['idx_ecritures_locataires_bail_date'])
   })
 
@@ -76,7 +76,7 @@ describe('ensure_datastore_indexes', () => {
     db.run('CREATE TABLE ecritures_locataires (id_ecriture TEXT PRIMARY KEY, id_bail TEXT)')
     db.run('CREATE TABLE patrimoine (id_lot TEXT PRIMARY KEY, batiment TEXT)')
 
-    ensure_datastore_indexes(db)
+    ensureDatastoreIndexes(db)
 
     const names = listIndexes(db).map((row) => row.name)
     expect(names).toEqual(['idx_patrimoine_batiment'])

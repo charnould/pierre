@@ -9,9 +9,9 @@ import * as XLSX from 'xlsx'
 
 import { knowledge } from '../../../../routes/knowledge'
 import { otto } from '../../../../routes/otto'
-import { preview_query } from '../../../../utils/bulk/preview'
+import { previewQuery } from '../../../../utils/bulk/preview'
 import { formatSessionBlock } from '../../../../utils/copilot-agent'
-import { get_datastore_tables } from '../../../../utils/datastore-tables'
+import { getDatastoreTables } from '../../../../utils/datastore-tables'
 import * as buildCoordinator from '../../../../utils/knowledge/build-coordinator'
 import {
   getKnowledgeCatalogSnapshot,
@@ -19,11 +19,11 @@ import {
   updateKnowledgeSourceMetadata
 } from '../../../../utils/knowledge/knowledge-sources'
 import { runKnowledgePipeline } from '../../../../utils/knowledge/run-pipeline'
-import { list_ledger_balances, list_ledger_movements } from '../../../../utils/ledger/query'
+import { listLedgerBalances, listLedgerMovements } from '../../../../utils/ledger/query'
 import { createOttoToken } from '../../../../utils/otto-tokens'
 import { datastorePaths } from '../../../../utils/paths'
 import * as qualifyModel from '../../../../utils/qualify-model'
-import { list_tickets, TicketsPaginationQuery } from '../../../../utils/tickets-query'
+import { listTickets, TicketsPaginationQuery } from '../../../../utils/tickets-query'
 import { getTimeline } from '../../../../utils/timeline'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
@@ -494,10 +494,10 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
         )
         .all()
       expect(dupTables).toEqual([])
-      expect(get_datastore_tables().tables.every((t) => t.exists)).toBe(true)
+      expect(getDatastoreTables().tables.every((t) => t.exists)).toBe(true)
 
       // 4. Operational APIs: ledger, movements, tickets, timeline, bulk preview
-      const ledger = list_ledger_balances({ limit: 5, offset: 0, filters: {} })
+      const ledger = listLedgerBalances({ limit: 5, offset: 0, filters: {} })
       expect(ledger.meta.total).toBeGreaterThan(0)
       const debtor = ledger.data[0]!
       const idBail = String(debtor['id_bail'])
@@ -505,11 +505,11 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       expect(Number(debtor['solde_locataire'])).toBeGreaterThan(0)
       expect(debtor['nom_commune']).toBeTruthy()
 
-      const movements = list_ledger_movements(idBail)
+      const movements = listLedgerMovements(idBail)
       expect(movements.meta.total).toBeGreaterThan(0)
       expect(movements.data[0]).toHaveProperty('variation_dette_ttc_en_euros')
 
-      const tickets = list_tickets({ ...TicketsPaginationQuery.parse({ limit: 5 }), filters: {} })
+      const tickets = listTickets({ ...TicketsPaginationQuery.parse({ limit: 5 }), filters: {} })
       expect(tickets.meta.total).toBeGreaterThan(0)
       expect(tickets.data[0]).toHaveProperty('pierre_adresse')
       expect(tickets.data[0]).toHaveProperty('pierre_ville')
@@ -520,7 +520,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       expect(tl?.evenements.length).toBeGreaterThan(0)
       db.close()
 
-      const bulkPreview = preview_query({
+      const bulkPreview = previewQuery({
         definition: {
           source: 'ecritures_locataires',
           bucketId: 'Non traités',

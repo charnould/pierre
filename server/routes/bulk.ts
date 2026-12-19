@@ -5,21 +5,21 @@ import { loginFromEmail } from '../../shared/activities'
 import { type AuthContext, authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { authorizeAdministrator, authorizeModule } from '../utils/authorize-role'
 import { BulkDocxError } from '../utils/bulk/docx'
-import { preview_message, preview_query } from '../utils/bulk/preview'
+import { previewMessage, previewQuery } from '../utils/bulk/preview'
 import { BulkOperationDefinitionSchema, BulkQueryError } from '../utils/bulk/query'
-import { list_bulk_reports } from '../utils/bulk/reports'
-import { BulkExecutionError, execute_bulk_operation } from '../utils/bulk/send'
+import { listBulkReports } from '../utils/bulk/reports'
+import { BulkExecutionError, executeBulkOperation as runBulkOperation } from '../utils/bulk/send'
 import {
   BulkOperationsError,
-  create_bulk_operation,
+  createBulkOperation as insertBulkOperation,
   CreateBulkOperationBodySchema,
-  delete_bulk_operation,
-  get_bulk_operation,
-  list_bulk_operations,
+  deleteBulkOperation as removeBulkOperation,
+  getBulkOperation as readBulkOperation,
+  listBulkOperations as queryBulkOperations,
   PatchBulkOperationBodySchema,
-  update_bulk_operation
+  updateBulkOperation
 } from '../utils/bulk/store'
-import { readJsonBody } from '../utils/http-body'
+import { jsonDomainError, parseJsonBody } from '../utils/http-body'
 
 const PreviewQueryBodySchema = z.object({
   definition: BulkOperationDefinitionSchema,
@@ -42,33 +42,18 @@ const ExecuteBodySchema = z
   .strict()
 
 export const previewBulkQuery = async (c: AuthContext) => {
-  const raw = await readJsonBody(c, 'Invalid JSON body')
-  if (!raw.ok) return raw.response
-  const body = raw.data
-  const parsed = PreviewQueryBodySchema.safeParse(body)
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: {
-          code: 'invalid_body',
-          message: parsed.error.issues.map((issue) => issue.message).join('; ')
-        }
-      },
-      400
-    )
-  }
+  const parsed = await parseJsonBody(c, PreviewQueryBodySchema, 'Invalid JSON body')
+  if (!parsed.ok) return parsed.response
   try {
     return c.json({
-      data: preview_query({
+      data: previewQuery({
         definition: parsed.data.definition,
         bulkOperationId: parsed.data.bulkOperationId,
         offset: parsed.data.offset
       })
     })
   } catch (error) {
-    if (error instanceof BulkQueryError) {
-      return c.json({ error: { code: error.code, message: error.message } }, 400)
-    }
+    if (error instanceof BulkQueryError) return jsonDomainError(c, error)
     console.error('[bulk.preview.query]', error)
     return c.json(
       { error: { code: 'internal_error', message: 'Prévisualisation impossible' } },
@@ -78,24 +63,11 @@ export const previewBulkQuery = async (c: AuthContext) => {
 }
 
 export const previewBulkMessage = async (c: AuthContext) => {
-  const raw = await readJsonBody(c, 'Invalid JSON body')
-  if (!raw.ok) return raw.response
-  const body = raw.data
-  const parsed = PreviewMessageBodySchema.safeParse(body)
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: {
-          code: 'invalid_body',
-          message: parsed.error.issues.map((issue) => issue.message).join('; ')
-        }
-      },
-      400
-    )
-  }
+  const parsed = await parseJsonBody(c, PreviewMessageBodySchema, 'Invalid JSON body')
+  if (!parsed.ok) return parsed.response
   try {
     return c.json({
-      data: await preview_message({
+      data: await previewMessage({
         definition: parsed.data.definition,
         id_bail: parsed.data.id_bail,
         bulkOperationId: parsed.data.bulkOperationId,
@@ -103,9 +75,7 @@ export const previewBulkMessage = async (c: AuthContext) => {
       })
     })
   } catch (error) {
-    if (error instanceof BulkQueryError) {
-      return c.json({ error: { code: error.code, message: error.message } }, 400)
-    }
+    if (error instanceof BulkQueryError) return jsonDomainError(c, error)
     if (error instanceof BulkDocxError) {
       return c.json({ error: { code: 'preview_failed', message: error.message } }, 400)
     }
@@ -118,32 +88,17 @@ export const previewBulkMessage = async (c: AuthContext) => {
 }
 
 export const listBulkOperations = (c: AuthContext) => {
-  return c.json({ data: list_bulk_operations() })
+  return c.json({ data: queryBulkOperations() })
 }
 
 export const createBulkOperation = async (c: AuthContext) => {
   const user = c.get('user')
-  const raw = await readJsonBody(c, 'Invalid JSON body')
-  if (!raw.ok) return raw.response
-  const body = raw.data
-  const parsed = CreateBulkOperationBodySchema.safeParse(body)
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: {
-          code: 'invalid_body',
-          message: parsed.error.issues.map((issue) => issue.message).join('; ')
-        }
-      },
-      400
-    )
-  }
+  const parsed = await parseJsonBody(c, CreateBulkOperationBodySchema, 'Invalid JSON body')
+  if (!parsed.ok) return parsed.response
   try {
-    return c.json({ data: create_bulk_operation(loginFromEmail(user.email), parsed.data) }, 201)
+    return c.json({ data: insertBulkOperation(loginFromEmail(user.email), parsed.data) }, 201)
   } catch (error) {
-    if (error instanceof BulkOperationsError) {
-      return c.json({ error: { code: error.code, message: error.message } }, 400)
-    }
+    if (error instanceof BulkOperationsError) return jsonDomainError(c, error)
     console.error('[bulk.create]', error)
     return c.json({ error: { code: 'internal_error', message: 'Création impossible' } }, 500)
   }
@@ -151,14 +106,14 @@ export const createBulkOperation = async (c: AuthContext) => {
 
 export const listBulkOperationReports = (c: AuthContext) => {
   const id = c.req.param('id')!
-  if (!get_bulk_operation(id)) {
+  if (!readBulkOperation(id)) {
     return c.json({ error: { code: 'not_found', message: 'Bulk operation not found' } }, 404)
   }
-  return c.json({ data: list_bulk_reports(id) })
+  return c.json({ data: listBulkReports(id) })
 }
 
 export const getBulkOperation = (c: AuthContext) => {
-  const bulkOperation = get_bulk_operation(c.req.param('id')!)
+  const bulkOperation = readBulkOperation(c.req.param('id')!)
   if (!bulkOperation) {
     return c.json({ error: { code: 'not_found', message: 'Bulk operation not found' } }, 404)
   }
@@ -167,37 +122,14 @@ export const getBulkOperation = (c: AuthContext) => {
 
 export const patchBulkOperation = async (c: AuthContext) => {
   const user = c.get('user')
-  const raw = await readJsonBody(c, 'Invalid JSON body')
-  if (!raw.ok) return raw.response
-  const body = raw.data
-  const parsed = PatchBulkOperationBodySchema.safeParse(body)
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: {
-          code: 'invalid_body',
-          message: parsed.error.issues.map((issue) => issue.message).join('; ')
-        }
-      },
-      400
-    )
-  }
+  const parsed = await parseJsonBody(c, PatchBulkOperationBodySchema, 'Invalid JSON body')
+  if (!parsed.ok) return parsed.response
   try {
     return c.json({
-      data: update_bulk_operation(c.req.param('id')!, loginFromEmail(user.email), parsed.data)
+      data: updateBulkOperation(c.req.param('id')!, loginFromEmail(user.email), parsed.data)
     })
   } catch (error) {
-    if (error instanceof BulkOperationsError) {
-      const status =
-        error.code === 'not_found'
-          ? 404
-          : error.code === 'forbidden'
-            ? 403
-            : error.code === 'conflict'
-              ? 409
-              : 400
-      return c.json({ error: { code: error.code, message: error.message } }, status)
-    }
+    if (error instanceof BulkOperationsError) return jsonDomainError(c, error)
     console.error('[bulk.patch]', error)
     return c.json({ error: { code: 'internal_error', message: 'Enregistrement impossible' } }, 500)
   }
@@ -206,20 +138,10 @@ export const patchBulkOperation = async (c: AuthContext) => {
 export const deleteBulkOperation = (c: AuthContext) => {
   try {
     return c.json({
-      data: delete_bulk_operation(c.req.param('id')!)
+      data: removeBulkOperation(c.req.param('id')!)
     })
   } catch (error) {
-    if (error instanceof BulkOperationsError) {
-      const status =
-        error.code === 'not_found'
-          ? 404
-          : error.code === 'forbidden'
-            ? 403
-            : error.code === 'conflict'
-              ? 409
-              : 400
-      return c.json({ error: { code: error.code, message: error.message } }, status)
-    }
+    if (error instanceof BulkOperationsError) return jsonDomainError(c, error)
     console.error('[bulk.delete]', error)
     return c.json({ error: { code: 'internal_error', message: 'Suppression impossible' } }, 500)
   }
@@ -227,30 +149,14 @@ export const deleteBulkOperation = (c: AuthContext) => {
 
 export const executeBulkOperation = async (c: AuthContext) => {
   const user = c.get('user')
-  const raw = await readJsonBody(c, 'Invalid JSON body')
-  if (!raw.ok) return raw.response
-  const body = raw.data
-  const parsed = ExecuteBodySchema.safeParse(body)
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: {
-          code: 'invalid_body',
-          message: parsed.error.issues.map((issue) => issue.message).join('; ')
-        }
-      },
-      400
-    )
-  }
+  const parsed = await parseJsonBody(c, ExecuteBodySchema, 'Invalid JSON body')
+  if (!parsed.ok) return parsed.response
   try {
     return c.json({
-      data: await execute_bulk_operation(user.email, c.req.param('id')!, parsed.data)
+      data: await runBulkOperation(user.email, c.req.param('id')!, parsed.data)
     })
   } catch (error) {
-    if (error instanceof BulkExecutionError) {
-      const status = error.code === 'not_found' ? 404 : 400
-      return c.json({ error: { code: error.code, message: error.message } }, status)
-    }
+    if (error instanceof BulkExecutionError) return jsonDomainError(c, error)
     console.error('[bulk.execute]', error)
     return c.json({ error: { code: 'internal_error', message: 'Envoi impossible' } }, 500)
   }

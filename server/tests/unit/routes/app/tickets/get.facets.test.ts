@@ -4,7 +4,7 @@ import { describe, expect, it } from 'bun:test'
 import { Hono } from 'hono'
 
 import { listTicketFacets as get_app_tickets_facets } from '../../../../../routes/tickets'
-import { import_rows } from '../../../../../utils/knowledge/sqlite-table-import'
+import { importRows } from '../../../../../utils/knowledge/sqlite-table-import'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 
 const FIXTURE_ROWS = [
@@ -33,7 +33,7 @@ app.get('/tickets/facets', get_app_tickets_facets)
 const seed_tickets = async (): Promise<void> => {
   const db = new Database(DATASTORE_SQLITE)
   try {
-    await import_rows(db, 'reclamations', FIXTURE_ROWS)
+    await importRows(db, 'reclamations', FIXTURE_ROWS)
   } finally {
     db.close()
   }
@@ -65,7 +65,7 @@ describe('GET /tickets/facets', () => {
     }))
     const db = new Database(DATASTORE_SQLITE)
     try {
-      await import_rows(db, 'reclamations', rows)
+      await importRows(db, 'reclamations', rows)
     } finally {
       db.close()
     }
@@ -91,7 +91,7 @@ describe('GET /tickets/facets', () => {
     }))
     const db = new Database(DATASTORE_SQLITE)
     try {
-      await import_rows(db, 'reclamations', rows)
+      await importRows(db, 'reclamations', rows)
     } finally {
       db.close()
     }

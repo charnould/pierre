@@ -14,7 +14,7 @@ import {
 } from '../../../shared/activities'
 import { DESKTOP_AGENT_ACTOR } from '../../../shared/agent-identity'
 import { openDatastore } from '../datastore-db'
-import { flag_conversation_action_required } from '../handle-conversation'
+import { flagConversationActionRequired } from '../handle-conversation'
 import {
   currentCivilDate,
   isRelocationOnlyChangeField,
@@ -22,26 +22,26 @@ import {
   validateRelocationTargetRef
 } from '../relocation/change-policy'
 import { relocationConfig, timezone } from '../setup-store'
-import { create_task_activity, patch_task_activity } from './action'
+import { createTaskActivity, patchTaskActivity } from './action'
 import {
-  create_repayment_case_file,
-  save_repayment_case_file,
-  transition_repayment_case_file
+  createRepaymentCaseFile,
+  saveRepaymentCaseFile,
+  transitionRepaymentCaseFile
 } from './repayment-case-file-write'
 import {
   type ActiviteDbRow,
-  build_interactions,
-  current_case_field_value,
-  get_activite_row_with_db,
-  insert_activite_row,
-  normalize_occurred_at,
-  org_login_index,
-  parse_details,
-  parse_technique,
-  resolve_activity_facets,
-  resolve_actor_handle,
-  row_to_activity,
-  serialize_technique
+  buildInteractions,
+  currentCaseFieldValue,
+  getActiviteRowWithDb,
+  insertActiviteRow,
+  normalizeOccurredAt,
+  orgLoginIndex,
+  parseDetails,
+  parseTechnique,
+  resolveActivityFacets,
+  resolveActorHandle,
+  rowToActivity,
+  serializeTechnique
 } from './rows'
 import {
   ActivitiesError,
@@ -55,10 +55,10 @@ const to_actor_handle = (actor: string): string =>
 
 const insert_or_conflict = (
   db: Database,
-  values: Parameters<typeof insert_activite_row>[1]
+  values: Parameters<typeof insertActiviteRow>[1]
 ): ActiviteDbRow => {
   try {
-    return insert_activite_row(db, values)
+    return insertActiviteRow(db, values)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     if (message.includes('UNIQUE') && values.cle_idempotence) {
@@ -68,7 +68,7 @@ const insert_or_conflict = (
   }
 }
 
-export const create_activity = (
+export const createActivity = (
   actor: string,
   input: CreateActivityInput,
   options?: { existingDb?: Database; conversationId?: string }
@@ -83,15 +83,15 @@ export const create_activity = (
     const perform = (): Activity => {
       const targetRef = parsed.targetRef.trim()
       if (parsed.module === 'relocation') validateRelocationTargetRef(targetRef)
-      const facets = resolve_activity_facets(db, parsed.module, targetRef)
+      const facets = resolveActivityFacets(db, parsed.module, targetRef)
       const now = activityTimestamp()
 
       if (parsed.type === 'note') {
-        const occurredAt = parsed.occurredAt ? normalize_occurred_at(parsed.occurredAt) : now
+        const occurredAt = parsed.occurredAt ? normalizeOccurredAt(parsed.occurredAt) : now
         if (occurredAt > now) {
           throw new ActivitiesError('La date d’une note ne peut pas être dans le futur')
         }
-        const interactions = build_interactions(db, parsed.content, parsed.recipients ?? [])
+        const interactions = buildInteractions(db, parsed.content, parsed.recipients ?? [])
         const technique = {
           ...(Object.keys(interactions).length > 0 ? { interactions } : {}),
           ...(conversationId ? { id_conversation: conversationId } : {})
@@ -108,11 +108,11 @@ export const create_activity = (
           cle_idempotence: parsed.idempotencyKey ?? null,
           technique: Object.keys(technique).length > 0 ? technique : undefined
         })
-        return row_to_activity(row)
+        return rowToActivity(row)
       }
 
       if (parsed.type === 'tache') {
-        return create_task_activity(db, {
+        return createTaskActivity(db, {
           module: parsed.module,
           targetRef,
           author: actorHandle,
@@ -131,7 +131,7 @@ export const create_activity = (
       }
 
       if (parsed.type === 'dossier_impayes') {
-        return create_repayment_case_file(db, {
+        return createRepaymentCaseFile(db, {
           createdAt: now,
           targetRef,
           author: actorHandle,
@@ -161,18 +161,18 @@ export const create_activity = (
           },
           cle_idempotence: parsed.idempotencyKey ?? null
         })
-        return row_to_activity(row)
+        return rowToActivity(row)
       }
 
       // type === 'changement'
-      const occurredAt = parsed.occurredAt ? normalize_occurred_at(parsed.occurredAt) : now
+      const occurredAt = parsed.occurredAt ? normalizeOccurredAt(parsed.occurredAt) : now
       if (occurredAt > now) {
         throw new ActivitiesError('La date d’un changement ne peut pas être dans le futur')
       }
       if (parsed.module !== 'relocation' && isRelocationOnlyChangeField(parsed.field)) {
         throw new ActivitiesError(`Le champ ${parsed.field} est réservé au module relocation`)
       }
-      const avant = current_case_field_value(db, parsed.module, targetRef, parsed.field, occurredAt)
+      const avant = currentCaseFieldValue(db, parsed.module, targetRef, parsed.field, occurredAt)
       let apres: string | string[] | null = parsed.after
       let effectiveFacets = facets
       const newAssignees: string[] = []
@@ -181,10 +181,10 @@ export const create_activity = (
         if (!Array.isArray(apres)) {
           throw new ActivitiesError('Les référents doivent être un tableau')
         }
-        const index = org_login_index(db)
+        const index = orgLoginIndex(db)
         const resolved: string[] = []
         for (const entry of apres) {
-          const handle = resolve_actor_handle(entry, index)
+          const handle = resolveActorHandle(entry, index)
           if (!handle || !isHumanActor(handle)) {
             throw new ActivitiesError(`Référent inconnu : ${entry}`)
           }
@@ -224,7 +224,7 @@ export const create_activity = (
       }
 
       const content = parsed.content?.trim() || null
-      const interactions = build_interactions(db, content ?? '', [], newAssignees)
+      const interactions = buildInteractions(db, content ?? '', [], newAssignees)
       const row = insert_or_conflict(db, {
         module: parsed.module,
         type: 'changement',
@@ -238,7 +238,7 @@ export const create_activity = (
         cle_idempotence: parsed.idempotencyKey ?? null,
         technique: Object.keys(interactions).length > 0 ? { interactions } : undefined
       })
-      return row_to_activity(row)
+      return rowToActivity(row)
     }
 
     return existingDb ? perform() : db.transaction(perform).immediate()
@@ -305,7 +305,7 @@ export type TrustedActivityInput =
       idempotencyKey?: string | null
     }
 
-export const create_trusted_activity = (
+export const createTrustedActivity = (
   input: TrustedActivityInput,
   existingDb?: Database
 ): Activity => {
@@ -314,13 +314,13 @@ export const create_trusted_activity = (
     const perform = (): Activity => {
       const targetRef = input.targetRef.trim()
       if (input.module === 'relocation') validateRelocationTargetRef(targetRef)
-      const facets = resolve_activity_facets(db, input.module, targetRef)
+      const facets = resolveActivityFacets(db, input.module, targetRef)
       const now = activityTimestamp()
-      const occurredAt = input.occurredAt ? normalize_occurred_at(input.occurredAt) : now
+      const occurredAt = input.occurredAt ? normalizeOccurredAt(input.occurredAt) : now
 
       if (input.type === 'automatisation') {
         const author = TrustedAuthorSchema.parse(input.author ?? 'automatisation')
-        const interactions = build_interactions(db, input.content, input.recipients ?? [])
+        const interactions = buildInteractions(db, input.content, input.recipients ?? [])
         const row = insert_or_conflict(db, {
           module: input.module,
           type: 'automatisation',
@@ -334,12 +334,12 @@ export const create_trusted_activity = (
           cle_idempotence: input.idempotencyKey ?? null,
           technique: Object.keys(interactions).length > 0 ? { interactions } : undefined
         })
-        return row_to_activity(row)
+        return rowToActivity(row)
       }
 
       if (input.type === 'collecte') {
         const author = TrustedAuthorSchema.parse(input.author ?? 'systeme')
-        const interactions = build_interactions(db, input.content ?? '', input.recipients ?? [])
+        const interactions = buildInteractions(db, input.content ?? '', input.recipients ?? [])
         const row = insert_or_conflict(db, {
           module: input.module,
           type: 'collecte',
@@ -353,7 +353,7 @@ export const create_trusted_activity = (
           cle_idempotence: input.idempotencyKey ?? null,
           technique: Object.keys(interactions).length > 0 ? { interactions } : undefined
         })
-        return row_to_activity(row)
+        return rowToActivity(row)
       }
 
       if (input.type === 'brouillon_ia') {
@@ -375,7 +375,7 @@ export const create_trusted_activity = (
           },
           cle_idempotence: input.idempotencyKey ?? null
         })
-        return row_to_activity(row)
+        return rowToActivity(row)
       }
 
       // trusted changement (e.g. bulk stage change or relocation update)
@@ -383,7 +383,7 @@ export const create_trusted_activity = (
       if (input.module !== 'relocation' && isRelocationOnlyChangeField(input.field)) {
         throw new ActivitiesError(`Le champ ${input.field} est réservé au module relocation`)
       }
-      const avant = current_case_field_value(db, input.module, targetRef, input.field, occurredAt)
+      const avant = currentCaseFieldValue(db, input.module, targetRef, input.field, occurredAt)
       let apres: string | string[] | null = input.after
       let effectiveFacets = facets
       if (
@@ -415,7 +415,7 @@ export const create_trusted_activity = (
         details: { avant, apres },
         cle_idempotence: input.idempotencyKey ?? null
       })
-      return row_to_activity(row)
+      return rowToActivity(row)
     }
 
     return existingDb ? perform() : db.transaction(perform).immediate()
@@ -427,18 +427,18 @@ export const create_trusted_activity = (
 const save_technique_only = (
   db: Database,
   id: number,
-  technique: ReturnType<typeof parse_technique>
+  technique: ReturnType<typeof parseTechnique>
 ): ActiviteDbRow => {
   const updated = db
     .query<ActiviteDbRow, [string | null, number]>(
       'UPDATE activites SET technique = ? WHERE id_activite = ? RETURNING *'
     )
-    .get(serialize_technique(technique), id)
+    .get(serializeTechnique(technique), id)
   if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
   return updated
 }
 
-export const patch_activity = (
+export const patchActivity = (
   actor: string,
   id: number,
   patch: ActivityPatch,
@@ -450,10 +450,10 @@ export const patch_activity = (
 
   try {
     const apply = (): Activity => {
-      const row = get_activite_row_with_db(db, id)
+      const row = getActiviteRowWithDb(db, id)
       if (!row) throw new ActivitiesError('Activity not found', 'not_found')
 
-      const technique = parse_technique(row.technique)
+      const technique = parseTechnique(row.technique)
       const interactions: TeamInteractions = { ...technique.interactions }
 
       if (parsed.operation === 'setBoost') {
@@ -488,7 +488,7 @@ export const patch_activity = (
             delete interactions[actorHandle]
           }
         }
-        return row_to_activity(
+        return rowToActivity(
           save_technique_only(db, row.id_activite, { ...technique, interactions })
         )
       }
@@ -505,7 +505,7 @@ export const patch_activity = (
           ...prev,
           date_heure_lecture_reaction: parsed.read ? activityTimestamp() : null
         }
-        return row_to_activity(
+        return rowToActivity(
           save_technique_only(db, row.id_activite, { ...technique, interactions })
         )
       }
@@ -519,7 +519,7 @@ export const patch_activity = (
           ...prev,
           date_heure_lecture: parsed.read ? activityTimestamp() : null
         }
-        return row_to_activity(
+        return rowToActivity(
           save_technique_only(db, row.id_activite, { ...technique, interactions })
         )
       }
@@ -528,12 +528,12 @@ export const patch_activity = (
         throw new ActivitiesError('Communications are immutable', 'forbidden')
       }
 
-      const taskResult = patch_task_activity(db, actorHandle, row, parsed)
+      const taskResult = patchTaskActivity(db, actorHandle, row, parsed)
       if (taskResult) return taskResult
 
       if (row.type === 'dossier_impayes') {
         if (parsed.operation === 'saveRepaymentCaseFile') {
-          return save_repayment_case_file(db, {
+          return saveRepaymentCaseFile(db, {
             row,
             actorHandle,
             caseFile: parsed.caseFile,
@@ -541,7 +541,7 @@ export const patch_activity = (
           })
         }
         if (parsed.operation === 'transitionRepaymentCaseFile') {
-          return transition_repayment_case_file(db, {
+          return transitionRepaymentCaseFile(db, {
             row,
             actorHandle,
             status: parsed.status
@@ -553,14 +553,14 @@ export const patch_activity = (
       if (row.type === 'note' && parsed.operation === 'editNote') {
         if (row.auteur !== actorHandle) throw new ActivitiesError('Forbidden', 'forbidden')
         const now = activityTimestamp()
-        const nextInteractions = build_interactions(
+        const nextInteractions = buildInteractions(
           db,
           parsed.content,
           [],
           [],
           technique.interactions
         )
-        const nextTechniqueJson = serialize_technique({
+        const nextTechniqueJson = serializeTechnique({
           ...technique,
           interactions: nextInteractions,
           date_heure_modification: now,
@@ -572,7 +572,7 @@ export const patch_activity = (
           )
           .get(parsed.content.trim(), nextTechniqueJson, row.id_activite)
         if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
-        return row_to_activity(updated)
+        return rowToActivity(updated)
       }
 
       if (row.type === 'note' && parsed.operation === 'reportAiNote') {
@@ -584,7 +584,7 @@ export const patch_activity = (
         }
         const now = activityTimestamp()
         const motif = parsed.reason?.trim() || undefined
-        const nextTechniqueJson = serialize_technique({
+        const nextTechniqueJson = serializeTechnique({
           ...technique,
           signalement: {
             par: actorHandle,
@@ -599,9 +599,9 @@ export const patch_activity = (
           .get(nextTechniqueJson, row.id_activite)
         if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
         if (technique.id_conversation) {
-          flag_conversation_action_required(db, technique.id_conversation, actorHandle, motif)
+          flagConversationActionRequired(db, technique.id_conversation, actorHandle, motif)
         }
-        return row_to_activity(updated)
+        return rowToActivity(updated)
       }
 
       if (row.type === 'note' && parsed.operation === 'unreportAiNote') {
@@ -612,18 +612,18 @@ export const patch_activity = (
           throw new ActivitiesError('Seule une note de l’assistant peut être rétablie', 'forbidden')
         }
         const { signalement: _, ...restTechnique } = technique
-        const nextTechniqueJson = serialize_technique(restTechnique)
+        const nextTechniqueJson = serializeTechnique(restTechnique)
         const updated = db
           .query<ActiviteDbRow, [string | null, number]>(
             `UPDATE activites SET statut = NULL, technique = ? WHERE id_activite = ? RETURNING *`
           )
           .get(nextTechniqueJson, row.id_activite)
         if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
-        return row_to_activity(updated)
+        return rowToActivity(updated)
       }
 
       if (row.type === 'brouillon_ia') {
-        const currentDetails = parse_details('brouillon_ia', row.details)
+        const currentDetails = parseDetails('brouillon_ia', row.details)
         const now = activityTimestamp()
         if (parsed.operation === 'updateAiDraft') {
           if (row.statut === 'finalise') {
@@ -639,7 +639,7 @@ export const patch_activity = (
             ...currentDetails,
             ...(contenuOriginal !== undefined ? { contenu_original: contenuOriginal } : {})
           }
-          const nextTechniqueJson = serialize_technique({
+          const nextTechniqueJson = serializeTechnique({
             ...technique,
             date_heure_modification: now,
             modifie_par: actorHandle
@@ -659,7 +659,7 @@ export const patch_activity = (
               row.id_activite
             )
           if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
-          return row_to_activity(updated)
+          return rowToActivity(updated)
         }
         if (parsed.operation === 'evaluateAiDraft') {
           const nextDetails = {
@@ -671,7 +671,7 @@ export const patch_activity = (
               le: now
             }
           }
-          const nextTechniqueJson = serialize_technique({
+          const nextTechniqueJson = serializeTechnique({
             ...technique,
             date_heure_modification: now,
             modifie_par: actorHandle
@@ -682,7 +682,7 @@ export const patch_activity = (
             )
             .get(JSON.stringify(nextDetails), nextTechniqueJson, row.id_activite)
           if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
-          return row_to_activity(updated)
+          return rowToActivity(updated)
         }
       }
 
@@ -695,7 +695,7 @@ export const patch_activity = (
   }
 }
 
-export const delete_activity = (
+export const deleteActivity = (
   actor: string,
   id: number,
   options?: { isAdministrator?: boolean }
@@ -704,7 +704,7 @@ export const delete_activity = (
   const db = openDatastore()
   try {
     const remove = () => {
-      const row = get_activite_row_with_db(db, id)
+      const row = getActiviteRowWithDb(db, id)
       if (!row) throw new ActivitiesError('Activity not found', 'not_found')
       if (row.type === 'note' && row.auteur === DESKTOP_AGENT_ACTOR) {
         if (!options?.isAdministrator) throw new ActivitiesError('Forbidden', 'forbidden')

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach } from 'bun:test'
 import { mkdir, rm } from 'node:fs/promises'
 
-import { migrate_datastore } from '../../utils/migrations'
+import { migrateDatastore } from '../../utils/migrations'
 import { setDatastoreRoot, testDatastorePaths } from '../../utils/paths'
 import { setup } from '../../utils/setup'
 
@@ -30,7 +30,7 @@ export function withTestDatastore(
     await rm(paths.root, { recursive: true, force: true })
     await mkdir(paths.root, { recursive: true })
     if (init === 'setup') await setup()
-    else if (init === 'migrate') await migrate_datastore(paths.database)
+    else if (init === 'migrate') await migrateDatastore(paths.database)
     await afterInit?.(paths)
   }
 

@@ -91,7 +91,7 @@ export const findConversationOwner = (convId: string): string | null | undefined
   return row ? row.user_email : undefined
 }
 
-export const save_reply = (context: AIContext): Promise<void> =>
+export const saveReply = (context: AIContext): Promise<void> =>
   Promise.try(() => {
     if (typeof context.config === 'string') return
     const now = new Date().toISOString()
@@ -124,7 +124,7 @@ export const save_reply = (context: AIContext): Promise<void> =>
     )
   })
 
-export const init_mention_conversation = (input: {
+export const initMentionConversation = (input: {
   convId: string
   userEmail: string
   userMessage: string
@@ -146,7 +146,7 @@ export const init_mention_conversation = (input: {
   )
 }
 
-export const append_mention_reply = (input: { convId: string; assistantMessage: string }): void => {
+export const appendMentionReply = (input: { convId: string; assistantMessage: string }): void => {
   const now = new Date().toISOString()
   const message = JSON.stringify({
     id: Bun.randomUUIDv7(),
@@ -164,7 +164,7 @@ export const append_mention_reply = (input: { convId: string; assistantMessage: 
   )
 }
 
-export const flag_conversation_action_required = (
+export const flagConversationActionRequired = (
   db: Database,
   convId: string,
   actorHandle: string,
@@ -223,7 +223,7 @@ const filters = (query: ConversationListQuery) => {
   return { clause: where.length ? `WHERE ${where.join(' AND ')}` : '', values }
 }
 
-export const list_conversations = (
+export const listConversations = (
   query: ConversationListQuery
 ): { conversations: ConversationSummary[]; total: number; chatbots: string[] } => {
   using db = openDatastore()
@@ -275,7 +275,7 @@ export const list_conversations = (
   }
 }
 
-export const get_conversation = (convId: string): ConversationDetail | null => {
+export const getConversation = (convId: string): ConversationDetail | null => {
   using db = openDatastore()
   const row = db
     .query<ConversationRow, [string]>(
@@ -286,12 +286,12 @@ export const get_conversation = (convId: string): ConversationDetail | null => {
   return row ? detail(row) : null
 }
 
-export const save_conversation_review = (
+export const saveConversationReview = (
   convId: string,
   author: string,
   input: SaveConversationReview
 ): 'missing' | 'conflict' | ConversationDetail => {
-  const current = get_conversation(convId)
+  const current = getConversation(convId)
   if (!current) return 'missing'
   if ((current.review?.updatedAt ?? null) !== input.expectedUpdatedAt) return 'conflict'
   const now = new Date().toISOString()
@@ -319,5 +319,5 @@ export const save_conversation_review = (
     [JSON.stringify(review), convId, input.expectedUpdatedAt, input.expectedUpdatedAt]
   )
   if (saved.changes === 0) return 'conflict'
-  return get_conversation(convId) ?? 'missing'
+  return getConversation(convId) ?? 'missing'
 }

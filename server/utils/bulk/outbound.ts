@@ -6,28 +6,28 @@ import type {
   PreviewRow,
   SimpleDeliveryStep
 } from '../../../shared/bulk-operations'
-import { create_outbound_with_db } from '../communications/storage'
-import { bulk_medium_to_channel } from './activities'
-import { apply_sent_bucket_effect_with_db } from './jobs'
-import { render_content, step_placeholders, validate_bindings } from './placeholders'
-import { finalize_bulk_item_with_db } from './reports'
+import { createOutboundWithDb } from '../communications/storage'
+import { bulkMediumToChannel } from './activities'
+import { applySentBucketEffectWithDb } from './jobs'
+import { renderContent, stepPlaceholders, validateBindings } from './placeholders'
+import { finalizeBulkItemWithDb } from './reports'
 import { parseStoredPayload } from './stored-job'
 
-export const bulk_step_destination = (row: PreviewRow, step: SimpleDeliveryStep): string =>
+export const bulkStepDestination = (row: PreviewRow, step: SimpleDeliveryStep): string =>
   step.medium === 'email' || step.medium === 'lre'
     ? (row.email ?? '')
     : step.medium === 'rcs' || step.medium === 'sms'
       ? (row.telephone ?? '')
       : (row.adresse ?? '')
 
-export const render_fallback_step = (
+export const renderFallbackStep = (
   row: PreviewRow,
   confirmedAt: string,
   step: SimpleDeliveryStep
 ): { rendered: unknown; subject?: string; body: string } => {
   const now = new Date(confirmedAt)
-  validate_bindings(
-    step_placeholders(step),
+  validateBindings(
+    stepPlaceholders(step),
     step.placeholderBindings,
     new Set(Object.keys(row.values))
   )
@@ -36,7 +36,7 @@ export const render_fallback_step = (
   }
   const source =
     'subject' in step ? { subject: step.subject, body: step.body } : { body: step.body }
-  const rendered = render_content(source, step.placeholderBindings, row.values, now) as {
+  const rendered = renderContent(source, step.placeholderBindings, row.values, now) as {
     subject?: string
     body: string
   }
@@ -47,7 +47,7 @@ export const render_fallback_step = (
   }
 }
 
-export const record_applied_outbound_with_db = (
+export const recordAppliedOutboundWithDb = (
   db: Database,
   input: {
     actor: string
@@ -75,13 +75,13 @@ export const record_applied_outbound_with_db = (
   let activity: Activity
   if (delivery.kind === 'rich_rcs') {
     const node = delivery.nodes[0]
-    const rendered = render_content(
+    const rendered = renderContent(
       { body: node.body, richContent: node.richContent },
       delivery.placeholderBindings,
       input.row.values,
       new Date(input.confirmedAt)
     ) as { body: string; richContent: Record<string, unknown> }
-    activity = create_outbound_with_db(db, {
+    activity = createOutboundWithDb(db, {
       ...common,
       channel: 'rcs',
       recipient: input.row.telephone ?? '',
@@ -93,11 +93,11 @@ export const record_applied_outbound_with_db = (
   } else {
     const stepIndex = input.row.route?.kind === 'fallback' ? input.row.route.stepIndex : 0
     const step = delivery.steps[stepIndex]!
-    const rendered = render_fallback_step(input.row, input.confirmedAt, step)
-    activity = create_outbound_with_db(db, {
+    const rendered = renderFallbackStep(input.row, input.confirmedAt, step)
+    activity = createOutboundWithDb(db, {
       ...common,
-      channel: bulk_medium_to_channel(step.medium),
-      recipient: bulk_step_destination(input.row, step),
+      channel: bulkMediumToChannel(step.medium),
+      recipient: bulkStepDestination(input.row, step),
       allowMissingRecipient: true,
       subject: rendered.subject ?? null,
       body: 'fileBase64' in step ? step.summary : rendered.body,
@@ -111,11 +111,11 @@ export const record_applied_outbound_with_db = (
      WHERE id = ? AND report_status = 'in_progress'`,
     [activity.id, input.jobId]
   )
-  apply_sent_bucket_effect_with_db(db, activity)
+  applySentBucketEffectWithDb(db, activity)
   const item = db
     .query<{ payload: string }, [string]>('SELECT payload FROM bulk_jobs WHERE id = ?')
     .get(input.jobId)!
-  finalize_bulk_item_with_db(db, {
+  finalizeBulkItemWithDb(db, {
     jobId: input.jobId,
     status: 'ok',
     outcome: { code: 'applied', activityId: activity.id, created: true },

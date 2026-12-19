@@ -15,8 +15,8 @@ import {
 } from '../../../../../routes/automations'
 import type { User } from '../../../../../utils/_schema'
 import {
-  reset_automation_executor,
-  set_automation_executor
+  resetAutomationExecutor,
+  setAutomationExecutor
 } from '../../../../../utils/automations/run'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../../seed-setup'
@@ -78,8 +78,8 @@ const paths = withTestDatastore('automation_routes', {
   scope: 'each',
   afterInit: async () => {
     await seedInstanceSetup()
-    reset_automation_executor()
-    set_automation_executor(async () => ({ kind: 'report', contenu: '<p>Rapport de test</p>' }))
+    resetAutomationExecutor()
+    setAutomationExecutor(async () => ({ kind: 'report', contenu: '<p>Rapport de test</p>' }))
     await seedUsers()
   }
 })
@@ -196,7 +196,7 @@ describe('automation route classes', () => {
 
   it('refuses to run when no real executor is configured', async () => {
     const created = await create()
-    reset_automation_executor()
+    resetAutomationExecutor()
     const response = await app.request(`/automations/${created.data.id}/run`, request('POST'))
     expect(response.status).toBe(503)
     expect(await response.json()).toMatchObject({ error: { code: 'unavailable' } })
@@ -209,7 +209,7 @@ describe('automation route classes', () => {
       started = resolve
     })
     let aborted = false
-    set_automation_executor(async (_automation, { signal }) => {
+    setAutomationExecutor(async (_automation, { signal }) => {
       started()
       return await new Promise((_resolve, reject) => {
         signal.addEventListener(
@@ -243,7 +243,7 @@ describe('automation route classes', () => {
       started = resolve
     })
     let aborted = false
-    set_automation_executor(async (_automation, { signal }) => {
+    setAutomationExecutor(async (_automation, { signal }) => {
       started()
       return await new Promise((_resolve, reject) => {
         signal.addEventListener(

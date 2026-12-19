@@ -55,7 +55,7 @@ const ensure_table_indexes = (db: Database, table: DatastoreTable): void => {
 }
 
 /** Operational secondary indexes on Core Data HLM tables in `datastore.sqlite`. */
-export const ensure_datastore_indexes = (db: Database, table?: string): void => {
+export const ensureDatastoreIndexes = (db: Database, table?: string): void => {
   if (table !== undefined) {
     if (!CORE_TABLE_SET.has(table)) return
     ensure_table_indexes(db, table as DatastoreTable)

@@ -9,7 +9,7 @@ import { createApp } from '../../../app'
 import { parseTimelineQuery } from '../../../routes/timeline'
 import { resolveWorkflowTimelineGrant } from '../../../routes/workflows/generate'
 import { closeReadonlyDatastore, openDatastore } from '../../../utils/datastore-db'
-import { ensure_datastore_indexes } from '../../../utils/datastore-indexes'
+import { ensureDatastoreIndexes } from '../../../utils/datastore-indexes'
 import { deleteAllUsers } from '../../../utils/handle-user'
 import {
   acquireVm,
@@ -92,7 +92,7 @@ beforeEach(async () => {
     variation_dette_ttc_en_euros REAL,
     categorie_ecriture TEXT
   )`)
-  ensure_datastore_indexes(db)
+  ensureDatastoreIndexes(db)
 
   db.run(
     `INSERT INTO patrimoine (id_lot, id_bail_occupant, nature_du_lot, statut_patrimonial, loyer_mensuel_hors_charges_en_euros, charges_mensuelles_en_euros)

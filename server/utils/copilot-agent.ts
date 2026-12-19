@@ -40,7 +40,7 @@ import { datastorePaths } from './paths'
 import { readAi } from './providers'
 import { builtinPrompt, moduleInstructions, timezone } from './setup-store'
 import { getConversationWorkspacePath } from './smolvm'
-import { today_is } from './today-is'
+import { todayIs } from './today-is'
 import {
   acquireVm,
   cancelPendingUiRequest,
@@ -166,7 +166,7 @@ export function formatSessionBlock(
       return `<session>\n${currentLine}\nDate et heure d’extraction des tables :\n${lines.join('\n')}\n</session>`
     }
   }
-  return `<session>Current date and time (${timezone()}): ${today_is(now)}</session>.`
+  return `<session>Current date and time (${timezone()}): ${todayIs(now)}</session>.`
 }
 
 function resolveDefaultModuleInstructions(configId: string): string | null {

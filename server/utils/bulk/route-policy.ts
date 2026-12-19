@@ -5,10 +5,10 @@ import type {
   SimpleDeliveryStep,
   SkippedDeliveryStep
 } from '../../../shared/bulk-operations'
-import { normalize_email } from '../contacts'
-import { step_placeholders, validate_bindings } from './placeholders'
+import { normalizeEmail } from '../contacts'
+import { stepPlaceholders, validateBindings } from './placeholders'
 
-export const contact_issues = (medium: BulkMedium, row: PreviewRow): PreviewStepReason[] => {
+export const contactIssues = (medium: BulkMedium, row: PreviewRow): PreviewStepReason[] => {
   if (medium === 'rcs' || medium === 'sms') {
     if (!row.telephone) return [{ code: 'missing_destination' }]
     const status = row.values['telephone_status']
@@ -29,7 +29,7 @@ export const contact_issues = (medium: BulkMedium, row: PreviewRow): PreviewStep
   }
   if (medium === 'email' || medium === 'lre') {
     if (!row.email) return [{ code: 'missing_destination' }]
-    if (normalize_email(row.email).status === 'invalid') return [{ code: 'invalid_contact' }]
+    if (normalizeEmail(row.email).status === 'invalid') return [{ code: 'invalid_contact' }]
     const status = row.values['email_status']
     if (status == null || status === '') return [{ code: 'unverified_contact' }]
     return status === 'ok' || status === 'soft_bounce' ? [] : [{ code: 'invalid_contact' }]
@@ -38,7 +38,7 @@ export const contact_issues = (medium: BulkMedium, row: PreviewRow): PreviewStep
 }
 
 const fallback_step_issues = (step: SimpleDeliveryStep, row: PreviewRow): PreviewStepReason[] => {
-  const reasons = contact_issues(step.medium, row)
+  const reasons = contactIssues(step.medium, row)
   if ((step.medium === 'rcs' || step.medium === 'sms') && step.body.trim() === '') {
     reasons.push({ code: 'missing_content' })
   } else if (
@@ -53,15 +53,15 @@ const fallback_step_issues = (step: SimpleDeliveryStep, row: PreviewRow): Previe
     reasons.push({ code: 'missing_file' })
   }
   try {
-    validate_bindings(
-      step_placeholders(step),
+    validateBindings(
+      stepPlaceholders(step),
       step.placeholderBindings,
       new Set(Object.keys(row.values))
     )
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     const placeholders = [
-      ...step_placeholders(step),
+      ...stepPlaceholders(step),
       ...Object.keys(step.placeholderBindings)
     ].filter(
       (key, index, all) =>
@@ -80,7 +80,7 @@ const fallback_step_issues = (step: SimpleDeliveryStep, row: PreviewRow): Previe
   return reasons
 }
 
-export const select_fallback_route = (
+export const selectFallbackRoute = (
   row: PreviewRow,
   steps: readonly SimpleDeliveryStep[],
   startIndex = 0

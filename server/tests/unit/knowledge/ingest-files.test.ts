@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import { normalize_sheet_value, parseKnowledgeCsv } from '../../../utils/knowledge/ingest-files'
+import { normalizeSheetValue, parseKnowledgeCsv } from '../../../utils/knowledge/ingest-files'
 
 describe('normalize_sheet_value', () => {
   it.each<[string, unknown, string | undefined, unknown]>([
@@ -36,7 +36,7 @@ describe('normalize_sheet_value', () => {
     ['integer as-is', 42, undefined, 42],
     ['float as-is', 3.14, undefined, 3.14]
   ])('handles %s', (_label, input, column, expected) => {
-    const result = normalize_sheet_value(input, column)
+    const result = normalizeSheetValue(input, column)
     expect(result).toBe(expected)
     if (column === 'code_commune_insee') expect(typeof result).toBe('string')
   })

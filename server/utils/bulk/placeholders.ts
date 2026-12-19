@@ -6,7 +6,7 @@ import type {
 
 const PLACEHOLDER_RE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g
 
-export const collect_placeholders = (input: unknown, acc = new Set<string>()): Set<string> => {
+export const collectPlaceholders = (input: unknown, acc = new Set<string>()): Set<string> => {
   if (typeof input === 'string') {
     for (const match of input.matchAll(PLACEHOLDER_RE)) {
       const key = match[1]
@@ -15,37 +15,37 @@ export const collect_placeholders = (input: unknown, acc = new Set<string>()): S
     return acc
   }
   if (Array.isArray(input)) {
-    for (const item of input) collect_placeholders(item, acc)
+    for (const item of input) collectPlaceholders(item, acc)
     return acc
   }
   if (input && typeof input === 'object') {
     for (const value of Object.values(input as Record<string, unknown>)) {
-      collect_placeholders(value, acc)
+      collectPlaceholders(value, acc)
     }
   }
   return acc
 }
 
-export const apply_placeholders = (input: unknown, values: Record<string, string>): unknown => {
+export const applyPlaceholders = (input: unknown, values: Record<string, string>): unknown => {
   if (typeof input === 'string') {
     return input.replace(PLACEHOLDER_RE, (_, key: string) => values[key] ?? `{{${key}}}`)
   }
-  if (Array.isArray(input)) return input.map((item) => apply_placeholders(item, values))
+  if (Array.isArray(input)) return input.map((item) => applyPlaceholders(item, values))
   if (input && typeof input === 'object') {
     const next: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
-      next[key] = apply_placeholders(value, values)
+      next[key] = applyPlaceholders(value, values)
     }
     return next
   }
   return input
 }
 
-export const unresolved_placeholders = (rendered: unknown): string[] => [
-  ...collect_placeholders(rendered)
+export const unresolvedPlaceholders = (rendered: unknown): string[] => [
+  ...collectPlaceholders(rendered)
 ]
 
-export const stringify_placeholder_value = (value: unknown): string => {
+export const stringifyPlaceholderValue = (value: unknown): string => {
   if (value === null || value === undefined) return ''
   if (typeof value === 'boolean') return value ? 'oui' : 'non'
   if (typeof value === 'string' || typeof value === 'number') return String(value).trim()
@@ -59,24 +59,24 @@ export class BulkPlaceholderError extends Error {
   }
 }
 
-export const step_placeholders = (step: SimpleDeliveryStep): Set<string> => {
+export const stepPlaceholders = (step: SimpleDeliveryStep): Set<string> => {
   if ('placeholders' in step) {
     return new Set(step.placeholders)
   }
-  return collect_placeholders(
+  return collectPlaceholders(
     step.medium === 'email' || step.medium === 'lre' ? [step.subject, step.body] : step.body
   )
 }
 
-export const delivery_placeholders = (delivery: BulkDelivery): Set<string> => {
+export const deliveryPlaceholders = (delivery: BulkDelivery): Set<string> => {
   const placeholders = new Set<string>()
   if (delivery.kind === 'fallback') {
     for (const step of delivery.steps) {
-      for (const key of step_placeholders(step)) placeholders.add(key)
+      for (const key of stepPlaceholders(step)) placeholders.add(key)
     }
   } else {
     for (const node of delivery.nodes) {
-      collect_placeholders([node.body, node.richContent], placeholders)
+      collectPlaceholders([node.body, node.richContent], placeholders)
     }
   }
   return placeholders
@@ -89,7 +89,7 @@ const today = (now: Date): string => {
   return `${dd}/${mm}/${yyyy}`
 }
 
-export const validate_bindings = (
+export const validateBindings = (
   placeholders: Iterable<string>,
   bindings: PlaceholderBindings,
   columns: ReadonlySet<string>
@@ -115,18 +115,18 @@ export const validate_bindings = (
   }
 }
 
-export const render_content = (
+export const renderContent = (
   content: unknown,
   bindings: PlaceholderBindings,
   rowValues: Record<string, unknown>,
   now: Date
 ): unknown => {
-  const placeholders = collect_placeholders(content)
-  validate_bindings(placeholders, bindings, new Set(Object.keys(rowValues)))
-  return apply_placeholders(content, resolve_binding_values(bindings, rowValues, now))
+  const placeholders = collectPlaceholders(content)
+  validateBindings(placeholders, bindings, new Set(Object.keys(rowValues)))
+  return applyPlaceholders(content, resolveBindingValues(bindings, rowValues, now))
 }
 
-export const resolve_binding_values = (
+export const resolveBindingValues = (
   bindings: PlaceholderBindings,
   rowValues: Record<string, unknown>,
   now: Date
@@ -134,7 +134,7 @@ export const resolve_binding_values = (
   const values: Record<string, string> = {}
   for (const [key, column] of Object.entries(bindings)) {
     values[key] =
-      column === 'date_du_jour' ? today(now) : stringify_placeholder_value(rowValues[column])
+      column === 'date_du_jour' ? today(now) : stringifyPlaceholderValue(rowValues[column])
   }
   return values
 }

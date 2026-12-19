@@ -11,10 +11,10 @@ import {
   lastBulkOperationEdit,
   type PatchBulkOperationBody
 } from '../../../shared/bulk-operations'
-import { project_communication_status_with_db } from '../communications/status'
+import { projectCommunicationStatusWithDb } from '../communications/status'
 import { openDatastore } from '../datastore-db'
 import { BulkOperationDefinitionSchema, BulkQueryError } from './query'
-import { purge_completed_runs_with_db } from './reports'
+import { purgeCompletedRunsWithDb } from './reports'
 import { parseStoredDefinition, stringifyStoredDefinition } from './stored-definition'
 
 export class BulkOperationsError extends Error {
@@ -106,10 +106,7 @@ const row_to_summary = (row: SummaryDbRow, lastRunAt: string | null): BulkOperat
   lastRunAt
 })
 
-export const get_bulk_operation_with_db = (
-  db: Database,
-  id: string
-): BulkOperationRecord | null => {
+export const getBulkOperationWithDb = (db: Database, id: string): BulkOperationRecord | null => {
   const row = db
     .query<DbRow, [string]>('SELECT * FROM bulk_operations WHERE id = ? LIMIT 1')
     .get(id)
@@ -117,7 +114,7 @@ export const get_bulk_operation_with_db = (
   return row_to_record(row, last_run_by_id(db, [id]).get(id) ?? null)
 }
 
-export const list_bulk_operations = (): BulkOperationSummary[] => {
+export const listBulkOperations = (): BulkOperationSummary[] => {
   const db = openDatastore({ readonly: true })
   try {
     const rows = db
@@ -142,16 +139,16 @@ export const list_bulk_operations = (): BulkOperationSummary[] => {
   }
 }
 
-export const get_bulk_operation = (id: string): BulkOperationRecord | null => {
+export const getBulkOperation = (id: string): BulkOperationRecord | null => {
   const db = openDatastore({ readonly: true })
   try {
-    return get_bulk_operation_with_db(db, id)
+    return getBulkOperationWithDb(db, id)
   } finally {
     db.close()
   }
 }
 
-export const create_bulk_operation = (
+export const createBulkOperation = (
   actor: string,
   body: CreateBulkOperationBody
 ): BulkOperationRecord => {
@@ -172,7 +169,7 @@ export const create_bulk_operation = (
         JSON.stringify(append_edit([], actor))
       ]
     )
-    return get_bulk_operation_with_db(db, id)!
+    return getBulkOperationWithDb(db, id)!
   } catch (error) {
     if (error instanceof BulkQueryError) {
       throw new BulkOperationsError(error.message, 'invalid')
@@ -183,7 +180,7 @@ export const create_bulk_operation = (
   }
 }
 
-export const update_bulk_operation = (
+export const updateBulkOperation = (
   id: string,
   actor: string,
   patch: PatchBulkOperationBody
@@ -192,7 +189,7 @@ export const update_bulk_operation = (
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
-    const existing = get_bulk_operation_with_db(db, id)
+    const existing = getBulkOperationWithDb(db, id)
     if (!existing) throw new BulkOperationsError('Bulk operation not found', 'not_found')
     const definition = parsed.definition ?? existing.definition
     const storedDefinition = stringifyStoredDefinition(definition)
@@ -229,9 +226,9 @@ export const update_bulk_operation = (
       ]
     )
     if (parsed.reportsToKeep != null && parsed.reportsToKeep < existing.reportsToKeep) {
-      purge_completed_runs_with_db(db, id, parsed.reportsToKeep)
+      purgeCompletedRunsWithDb(db, id, parsed.reportsToKeep)
     }
-    const updated = get_bulk_operation_with_db(db, id)!
+    const updated = getBulkOperationWithDb(db, id)!
     db.run('COMMIT')
     return updated
   } catch (error) {
@@ -245,11 +242,11 @@ export const update_bulk_operation = (
   }
 }
 
-export const delete_bulk_operation = (id: string): BulkOperationRecord => {
+export const deleteBulkOperation = (id: string): BulkOperationRecord => {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
-    const existing = get_bulk_operation_with_db(db, id)
+    const existing = getBulkOperationWithDb(db, id)
     if (!existing) throw new BulkOperationsError('Bulk operation not found', 'not_found')
     const now = activityTimestamp()
     const pendingCommunications = db
@@ -263,7 +260,7 @@ export const delete_bulk_operation = (id: string): BulkOperationRecord => {
       )
       .all(id)
     for (const activity of pendingCommunications) {
-      project_communication_status_with_db(db, {
+      projectCommunicationStatusWithDb(db, {
         activity_id: activity.id_activite,
         statut: 'failed',
         reason: 'Opération bulk supprimée',

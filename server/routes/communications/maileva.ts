@@ -6,10 +6,10 @@ import {
   OUTBOUND_COMMUNICATION_MODULES
 } from '../../../shared/activities'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { communication_reference, next_status_timestamp } from '../../utils/communications/parsing'
-import { create_outbound } from '../../utils/communications/storage'
-import { normalize_email } from '../../utils/contacts'
-import { settle_delivery } from '../../utils/delivery-status'
+import { communicationReference, nextStatusTimestamp } from '../../utils/communications/parsing'
+import { createOutbound } from '../../utils/communications/storage'
+import { normalizeEmail } from '../../utils/contacts'
+import { settleDelivery } from '../../utils/delivery-status'
 import { type MailevaProduct } from '../../utils/maileva/endpoints'
 import { MailevaError, singleflight } from '../../utils/maileva/http'
 import { dispatchMaileva, type MailevaDelivery } from '../../utils/maileva/send'
@@ -161,7 +161,7 @@ export const postMaileva = (product: MailevaProduct) => async (c: AuthContext) =
     }
     const bytes = decodeDocument(data.document)
     if (bytes instanceof Response) return bytes
-    const email = identity ? normalize_email(identity.email) : null
+    const email = identity ? normalizeEmail(identity.email) : null
     if (email?.status === 'invalid') {
       return c.json({ error: { code: 'invalid_body', message: 'Email invalide' } }, 400)
     }
@@ -183,7 +183,7 @@ export const postMaileva = (product: MailevaProduct) => async (c: AuthContext) =
     const recipientText = address ? deliveryLines(address).join(', ') : (email?.value ?? '')
     const sha256 = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
     try {
-      const { activity, replayed } = create_outbound({
+      const { activity, replayed } = createOutbound({
         actor: c.get('user').email,
         module: data.module,
         targetRef: data.targetRef,
@@ -211,7 +211,7 @@ export const postMaileva = (product: MailevaProduct) => async (c: AuthContext) =
       try {
         const sendingId = await dispatchMaileva({
           activityId: activity.id,
-          threadId: communication_reference(activity.threadId ?? activity.id),
+          threadId: communicationReference(activity.threadId ?? activity.id),
           product,
           name: (data.content.subject ?? data.document.name).slice(0, 256),
           message: data.content.body,
@@ -222,11 +222,11 @@ export const postMaileva = (product: MailevaProduct) => async (c: AuthContext) =
           },
           delivery
         })
-        const settled = settle_delivery({
+        const settled = settleDelivery({
           activity_id: activity.id,
           type: product,
           statut: 'sent',
-          occurred_at: next_status_timestamp(activity),
+          occurred_at: nextStatusTimestamp(activity),
           idempotency_key: `maileva:${sendingId}:sent`,
           id_externe: sendingId
         }).activity

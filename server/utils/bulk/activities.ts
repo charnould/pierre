@@ -7,17 +7,15 @@ import {
 } from '../../../shared/activities'
 import type { PreviewRow, SimpleDeliveryStep } from '../../../shared/bulk-operations'
 import {
-  build_interactions,
-  current_case_field_value,
-  current_case_referents,
-  insert_activite_row
+  buildInteractions,
+  currentCaseFieldValue,
+  currentCaseReferents,
+  insertActiviteRow
 } from '../activities/rows'
-import { create_outbound_with_db } from '../communications/storage'
+import { createOutboundWithDb } from '../communications/storage'
 import { resolveStoredRepaymentPhase } from '../setup-store'
 
-export const bulk_medium_to_channel = (
-  medium: SimpleDeliveryStep['medium']
-): CommunicationChannel => {
+export const bulkMediumToChannel = (medium: SimpleDeliveryStep['medium']): CommunicationChannel => {
   switch (medium) {
     case 'rcs':
     case 'sms':
@@ -34,7 +32,7 @@ export const bulk_medium_to_channel = (
 
 const to_actor = (actor: string): string => (actor.startsWith('@') ? actor : actorToken(actor))
 
-export const record_bulk_no_route = (
+export const recordBulkNoRoute = (
   db: Database,
   input: {
     actor: string
@@ -47,7 +45,7 @@ export const record_bulk_no_route = (
   }
 ): number | null => {
   try {
-    const { activity } = create_outbound_with_db(db, {
+    const { activity } = createOutboundWithDb(db, {
       actor: to_actor(input.actor),
       module: 'impayes',
       targetRef: input.row.id_bail,
@@ -76,7 +74,7 @@ export const record_bulk_no_route = (
   }
 }
 
-export const apply_bucket_effect = (
+export const applyBucketEffect = (
   db: Database,
   input: {
     actor: string
@@ -86,15 +84,15 @@ export const apply_bucket_effect = (
     notifyManager: boolean
   }
 ): boolean => {
-  const prevRaw = current_case_field_value(db, 'impayes', input.row.id_bail, 'etape')
+  const prevRaw = currentCaseFieldValue(db, 'impayes', input.row.id_bail, 'etape')
   const previous = resolveStoredRepaymentPhase(typeof prevRaw === 'string' ? prevRaw : null)
   const referents = input.notifyManager
-    ? current_case_referents(db, 'impayes', input.row.id_bail)
+    ? currentCaseReferents(db, 'impayes', input.row.id_bail)
     : []
-  const interactions = build_interactions(db, '', referents)
+  const interactions = buildInteractions(db, '', referents)
   const now = activityTimestamp()
   try {
-    insert_activite_row(db, {
+    insertActiviteRow(db, {
       module: 'impayes',
       type: 'changement',
       id_dossier: input.row.id_bail,

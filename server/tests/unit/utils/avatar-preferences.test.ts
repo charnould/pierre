@@ -5,13 +5,13 @@ import {
   normalizeDisplayName,
   normalizePreferredName
 } from '../../../../shared/user-preferences'
-import { get_user_preferences } from '../../../utils/automations/store'
+import { getUserPreferences } from '../../../utils/automations/store'
 import {
-  patch_me_preferences,
-  resolve_display_name,
-  set_display_name
+  patchMePreferences,
+  resolveDisplayName,
+  setDisplayName
 } from '../../../utils/avatar-preferences'
-import { user_has_avatar } from '../../../utils/user-avatars'
+import { userHasAvatar } from '../../../utils/user-avatars'
 import { parseStoredUserPreferences } from '../../../utils/user-preferences-stored'
 import { createTestUser } from '../../test-user'
 import { use_identity_test_env } from './identity-test-env'
@@ -73,19 +73,19 @@ describe('display_name', () => {
       chatbotIds: ['default']
     })
 
-    expect(resolve_display_name('alice.martin@exemple.fr')).toBe('alice.martin')
-    expect(user_has_avatar('alice.martin@exemple.fr')).toBe(false)
+    expect(resolveDisplayName('alice.martin@exemple.fr')).toBe('alice.martin')
+    expect(userHasAvatar('alice.martin@exemple.fr')).toBe(false)
 
-    expect(set_display_name('alice.martin@exemple.fr', 'Alice Martin')).toBe('Alice Martin')
-    expect(get_user_preferences('alice.martin@exemple.fr').displayName).toBe('Alice Martin')
-    expect(resolve_display_name('alice.martin@exemple.fr')).toBe('Alice Martin')
+    expect(setDisplayName('alice.martin@exemple.fr', 'Alice Martin')).toBe('Alice Martin')
+    expect(getUserPreferences('alice.martin@exemple.fr').displayName).toBe('Alice Martin')
+    expect(resolveDisplayName('alice.martin@exemple.fr')).toBe('Alice Martin')
 
-    expect(set_display_name('alice.martin@exemple.fr', 'alice.martin')).toBe('alice.martin')
-    expect(get_user_preferences('alice.martin@exemple.fr').displayName).toBeNull()
+    expect(setDisplayName('alice.martin@exemple.fr', 'alice.martin')).toBe('alice.martin')
+    expect(getUserPreferences('alice.martin@exemple.fr').displayName).toBeNull()
 
-    expect(set_display_name('alice.martin@exemple.fr', 'Bob')).toBe('Bob')
-    expect(set_display_name('alice.martin@exemple.fr', null)).toBe('alice.martin')
-    expect(get_user_preferences('alice.martin@exemple.fr').displayName).toBeNull()
+    expect(setDisplayName('alice.martin@exemple.fr', 'Bob')).toBe('Bob')
+    expect(setDisplayName('alice.martin@exemple.fr', null)).toBe('alice.martin')
+    expect(getUserPreferences('alice.martin@exemple.fr').displayName).toBeNull()
 
     await createTestUser({
       email: 'pierre@exemple.fr',
@@ -93,11 +93,11 @@ describe('display_name', () => {
       moduleIds: [],
       chatbotIds: ['default']
     })
-    expect(patch_me_preferences('pierre@exemple.fr', { display_name: 'PIERRE' })).toEqual({
+    expect(patchMePreferences('pierre@exemple.fr', { display_name: 'PIERRE' })).toEqual({
       hasAvatar: false,
       displayName: 'pierre',
       preferredName: null
     })
-    expect(get_user_preferences('pierre@exemple.fr').displayName).toBeNull()
+    expect(getUserPreferences('pierre@exemple.fr').displayName).toBeNull()
   })
 })

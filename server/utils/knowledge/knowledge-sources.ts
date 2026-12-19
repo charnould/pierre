@@ -22,7 +22,7 @@ import {
 } from './catalog-store'
 import { KnowledgeUploadError, parseStoredSheetGrid } from './parse-upload'
 import { dropSourceTable, sourceTableName } from './source-tables'
-import { import_rows } from './sqlite-table-import'
+import { importRows } from './sqlite-table-import'
 import { stringifyStoredSourceDocument } from './stored'
 
 export class KnowledgeSourceError extends Error {
@@ -263,7 +263,7 @@ export const updateKnowledgeSourceMetadata = (
           try {
             const parsed = parseStoredSheetGrid(row.content, patch.headerRow, current.originalName)
             dropSourceTable(db, id)
-            void import_rows(db, sourceTableName(id), parsed.rows, {
+            void importRows(db, sourceTableName(id), parsed.rows, {
               columns: parsed.columns,
               transaction: false
             })

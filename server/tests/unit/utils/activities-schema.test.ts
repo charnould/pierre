@@ -6,8 +6,8 @@ import {
   emptyRepaymentCaseFile,
   type RepaymentCaseFile
 } from '../../../../shared/repayment-case-file'
-import { insert_activite_row } from '../../../utils/activities/rows'
-import { create_activity, delete_activity, patch_activity } from '../../../utils/activities/write'
+import { insertActiviteRow } from '../../../utils/activities/rows'
+import { createActivity, deleteActivity, patchActivity } from '../../../utils/activities/write'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const paths = withTestDatastore('activities_schema', { scope: 'each' })
@@ -24,7 +24,7 @@ const caseFileFixture = (): RepaymentCaseFile => {
 
 describe('activites schema', () => {
   it('crée un id entier autoincrement et un timestamp ISO sans millisecondes', () => {
-    const created = create_activity(ALICE, {
+    const created = createActivity(ALICE, {
       module: 'reclamations',
       targetRef: 'REQ-1',
       type: 'note',
@@ -42,7 +42,7 @@ describe('activites schema', () => {
 
   it('interdit l’édition et la suppression d’une communication côté serveur', () => {
     const db = new Database(DATASTORE_PATH)
-    const inserted = insert_activite_row(db, {
+    const inserted = insertActiviteRow(db, {
       date_heure: '2026-01-01T00:00:00Z',
       module: 'impayes',
       id_dossier: 'LOC-1',
@@ -57,30 +57,30 @@ describe('activites schema', () => {
     db.close()
 
     expect(() =>
-      patch_activity(ALICE, inserted.id_activite, {
+      patchActivity(ALICE, inserted.id_activite, {
         operation: 'editNote',
         content: 'Modifié'
       })
     ).toThrow(/immutable/)
-    expect(() => delete_activity(ALICE, inserted.id_activite)).toThrow(/Forbidden/)
+    expect(() => deleteActivity(ALICE, inserted.id_activite)).toThrow(/Forbidden/)
   })
 
   it('impose l’unicité d’un dossier d’impayés actif par bail et interdit sa suppression', () => {
-    const created = create_activity(ALICE, {
+    const created = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-1',
       type: 'dossier_impayes',
       caseFile: caseFileFixture()
     })
     expect(() =>
-      create_activity(ALICE, {
+      createActivity(ALICE, {
         module: 'impayes',
         targetRef: 'LOC-1',
         type: 'dossier_impayes',
         caseFile: caseFileFixture()
       })
     ).toThrow(/existe déjà/)
-    expect(() => delete_activity(ALICE, created.id)).toThrow(/Forbidden/)
+    expect(() => deleteActivity(ALICE, created.id)).toThrow(/Forbidden/)
   })
 
   it('indexe les 8 parcours chauds de la table activites et le login unique users', () => {

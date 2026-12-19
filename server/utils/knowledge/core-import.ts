@@ -12,10 +12,10 @@ import {
   sqlTypeForCoreColumn
 } from '../../../shared/core-data'
 import { CsvSyntaxError, parseCsvStream } from '../../../shared/csv'
-import { insert_activite_row } from '../activities/rows'
-import { insert_core_contacts } from '../contacts'
+import { insertActiviteRow } from '../activities/rows'
+import { insertCoreContacts } from '../contacts'
 import { openDatastore } from '../datastore-db'
-import { ensure_datastore_indexes } from '../datastore-indexes'
+import { ensureDatastoreIndexes } from '../datastore-indexes'
 import type { KnowledgeSource } from './catalog-schema'
 import { KnowledgeCsvError } from './ingest-files'
 import {
@@ -147,7 +147,7 @@ const emitReclamationDiff = (db: Database, stagingTable: string): void => {
       if (Object.is(before, after)) continue
       // First closure is already carried by reclamations.date_heure_cloture (reclamation.cloturee)
       if (field === 'date_heure_cloture' && before === null) continue
-      insert_activite_row(db, {
+      insertActiviteRow(db, {
         module: 'reclamations',
         type: 'changement',
         id_dossier: id,
@@ -361,7 +361,7 @@ const streamCoreCsvToTable = async (
 
   db.run(`DROP TABLE IF EXISTS ${quotedTable}`)
   db.run(`ALTER TABLE ${quotedStaging} RENAME TO ${quotedTable}`)
-  ensure_datastore_indexes(db, contract.table)
+  ensureDatastoreIndexes(db, contract.table)
   if (contract.table === 'reclamations' || contract.table === 'baux') {
     backfillActiviteFacets(db, contract.table)
   }
@@ -485,7 +485,7 @@ export const importCoreDataSnapshot = async (options: {
         'path' in input ? Bun.file(input.path).stream() : input.bytes
       const { emails, phones } = await streamCoreCsvToTable(db, contract, streamSource)
       if (hasContacts && (emails.size > 0 || phones.size > 0)) {
-        insert_core_contacts(db, emails, phones)
+        insertCoreContacts(db, emails, phones)
       }
       if (contract.table === 'ecritures_locataires') ecrituresImported = true
 

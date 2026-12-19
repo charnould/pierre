@@ -7,12 +7,12 @@ import {
   isMentionRunning,
   type MentionRunnerDeps
 } from '../../../utils/activities/mention-runner'
-import { list_activities } from '../../../utils/activities/query'
-import { create_activity, patch_activity } from '../../../utils/activities/write'
+import { listActivities } from '../../../utils/activities/query'
+import { createActivity, patchActivity } from '../../../utils/activities/write'
 import type { CopilotChunk } from '../../../utils/copilot-agent'
 import { closeReadonlyDatastore, openDatastore } from '../../../utils/datastore-db'
-import { ensure_datastore_indexes } from '../../../utils/datastore-indexes'
-import { get_conversation } from '../../../utils/handle-conversation'
+import { ensureDatastoreIndexes } from '../../../utils/datastore-indexes'
+import { getConversation } from '../../../utils/handle-conversation'
 import { deleteAllUsers } from '../../../utils/handle-user'
 import { listKnowledgeProfiles } from '../../../utils/knowledge/profiles'
 import { listLlmRuns, recordLlmRun } from '../../../utils/llm-runs'
@@ -60,7 +60,7 @@ beforeEach(async () => {
   db.run(
     'CREATE TABLE reclamations (id_reclamation TEXT PRIMARY KEY, id_bail TEXT, id_lot TEXT, date_heure_creation TEXT)'
   )
-  ensure_datastore_indexes(db)
+  ensureDatastoreIndexes(db)
   db.run("INSERT INTO baux VALUES ('BAIL-1', 'CLI-1', 'LOT-1'), ('BAIL-2', 'CLI-1', 'LOT-2')")
   db.run(
     "INSERT INTO reclamations VALUES ('REC-1', 'BAIL-1', 'LOT-1', '2026-01-10T09:00:00Z'), ('REC-COMMUN', NULL, NULL, '2026-01-11T09:00:00Z')"
@@ -150,7 +150,7 @@ describe('mention runner', () => {
     }
 
     // 1. Private reclamation with repayment+tickets user -> includes client leases + allowLedger=true
-    const recAct = create_activity('alice@example.org', {
+    const recAct = createActivity('alice@example.org', {
       module: 'reclamations',
       targetRef: 'REC-1',
       type: 'note',
@@ -159,7 +159,7 @@ describe('mention runner', () => {
     await enqueueMentionReply(repUser, recAct, deps)
 
     // 2. Common-area reclamation with tickets-only user -> no lease, allowLedger=false
-    const commonAct = create_activity('bob@example.org', {
+    const commonAct = createActivity('bob@example.org', {
       module: 'reclamations',
       targetRef: 'REC-COMMUN',
       type: 'note',
@@ -168,13 +168,13 @@ describe('mention runner', () => {
     await enqueueMentionReply(ticketsOnlyUser, commonAct, deps)
 
     // 3. Non-HLM module (automatisations) -> no timeline grant, recent notes included in prompt, empty task actions
-    create_activity('alice@example.org', {
+    createActivity('alice@example.org', {
       module: 'automatisations',
       targetRef: 'AUTO-9',
       type: 'note',
       content: 'Note précédente sur l’automatisation.'
     })
-    const autoAct = create_activity('alice@example.org', {
+    const autoAct = createActivity('alice@example.org', {
       module: 'automatisations',
       targetRef: 'AUTO-9',
       type: 'note',
@@ -216,7 +216,7 @@ describe('mention runner', () => {
 
     // Conversations persisted with config_id='mention', user + assistant messages
     for (const call of calls) {
-      const conv = get_conversation(call.convId)
+      const conv = getConversation(call.convId)
       expect(conv?.configId).toBe('mention')
       expect(conv?.messages).toHaveLength(2)
       expect(conv?.messages[0]?.role).toBe('user')
@@ -229,7 +229,7 @@ describe('mention runner', () => {
     let streamCount = 0
 
     // Skips when providerFingerprint is null
-    const skipped = create_activity('alice@example.org', {
+    const skipped = createActivity('alice@example.org', {
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'note',
@@ -245,7 +245,7 @@ describe('mention runner', () => {
     expect(streamCount).toBe(0)
 
     // Skips @agent author (anti-loop)
-    const agentAct = create_activity('@agent', {
+    const agentAct = createActivity('@agent', {
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'note',
@@ -261,7 +261,7 @@ describe('mention runner', () => {
     expect(streamCount).toBe(0)
 
     // Fallback when VM produces 0 notes/tasks but returns finalText
-    const fallbackTrigger = create_activity('alice@example.org', {
+    const fallbackTrigger = createActivity('alice@example.org', {
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'note',
@@ -279,7 +279,7 @@ describe('mention runner', () => {
     })
 
     // Error -> publishes neutral note mentioning @alice and still destroys VM
-    const errorTrigger = create_activity('alice@example.org', {
+    const errorTrigger = createActivity('alice@example.org', {
       module: 'impayes',
       targetRef: 'BAIL-2',
       type: 'note',
@@ -298,7 +298,7 @@ describe('mention runner', () => {
 
     expect(destroyed).toHaveLength(2)
 
-    const bail1Notes = list_activities('alice@example.org', {
+    const bail1Notes = listActivities('alice@example.org', {
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'note'
@@ -308,7 +308,7 @@ describe('mention runner', () => {
     )
     expect(fallbackNote?.content).toBe('@alice Le dossier est en phase amiable.')
 
-    const bail2Notes = list_activities('alice@example.org', {
+    const bail2Notes = listActivities('alice@example.org', {
       module: 'impayes',
       targetRef: 'BAIL-2',
       type: 'note'
@@ -327,13 +327,13 @@ describe('mention runner', () => {
       releaseFirst = resolve
     })
 
-    const a1 = create_activity('alice@example.org', {
+    const a1 = createActivity('alice@example.org', {
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'note',
       content: '@pierre Premier'
     })
-    const a2 = create_activity('alice@example.org', {
+    const a2 = createActivity('alice@example.org', {
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'note',
@@ -418,7 +418,7 @@ describe('mention runner', () => {
   })
 
   it('triggers on editNote only when @pierre is newly added (not when already present)', () => {
-    const note = create_activity('alice@example.org', {
+    const note = createActivity('alice@example.org', {
       module: 'reclamations',
       targetRef: 'REC-1',
       type: 'note',
@@ -426,7 +426,7 @@ describe('mention runner', () => {
     })
     expect(note.mentions.some((m) => m.actor === '@agent')).toBe(false)
 
-    const editedWithMention = patch_activity('alice@example.org', note.id, {
+    const editedWithMention = patchActivity('alice@example.org', note.id, {
       operation: 'editNote',
       content: 'Note éditée @pierre merci'
     })
@@ -444,7 +444,7 @@ describe('mention runner', () => {
       moduleIds: ['relocation'],
       chatbotIds: []
     }
-    const activity = create_activity('alice@example.org', {
+    const activity = createActivity('alice@example.org', {
       module: 'relocation',
       targetRef: 'LOT-1::BAIL-1',
       type: 'note',

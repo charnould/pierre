@@ -1,20 +1,20 @@
 import { Database } from 'bun:sqlite'
 
 import { resolveRepaymentPhase } from '../../../shared/repayment-phases'
-import { latest_repayment_states } from '../activities/repayment'
+import { latestRepaymentStates } from '../activities/repayment'
 import { readDatastore } from '../datastore-db'
 import { repaymentPhases } from '../setup-store'
 import {
-  build_filters,
-  build_output_column_set,
-  normalize_facet_value,
-  parse_sort,
-  resolve_sort,
-  validate_filters
+  buildFilters,
+  buildOutputColumnSet,
+  normalizeFacetValue,
+  parseSort,
+  resolveSort,
+  validateFilters
 } from './filters'
 import {
   BAUX_TABLE,
-  build_ledger_output_column_meta,
+  buildLedgerOutputColumnMeta,
   COMMUNES_TABLE,
   CONTACTS_TABLE,
   CORE_ECRITURES_COLUMNS,
@@ -33,7 +33,7 @@ import {
   MAX_LEDGER_FACET_SEARCH_RESULTS,
   PATRIMOINE_TABLE
 } from './schema'
-import { build_ledger_view_sql, non_empty_bail, plan_only_ledger_sql } from './view'
+import { buildLedgerViewSql, nonEmptyBail, planOnlyLedgerSql } from './view'
 
 const MAX_CACHE_ENTRIES = 32
 
@@ -118,7 +118,7 @@ const strip_internal_columns = (rows: Record<string, unknown>[]): Record<string,
  * Lists tenant balances from `lease_balances` (solde exigible),
  * enriched with `baux`, `patrimoine`, `communes`, and `contacts`.
  */
-export const list_ledger_balances = (input: LedgerListInput): LedgerListResult => {
+export const listLedgerBalances = (input: LedgerListInput): LedgerListResult => {
   const { db, version } = readDatastore()
   const cache = currentLedgerCache(version)
   const cacheKey = JSON.stringify(input)
@@ -138,30 +138,27 @@ export const list_ledger_balances = (input: LedgerListInput): LedgerListResult =
       : []
   const gestionnaire_assignable = is_gestionnaire_assignable(db)
 
-  const output_column_meta = build_ledger_output_column_meta(
-    baux_column_list,
-    patrimoine_column_list
-  )
-  const output_columns = build_output_column_set(output_column_meta)
+  const output_column_meta = buildLedgerOutputColumnMeta(baux_column_list, patrimoine_column_list)
+  const output_columns = buildOutputColumnSet(output_column_meta)
 
-  validate_filters(input.filters, output_columns)
-  const sort = resolve_sort(input.sort, output_columns)
-  const { where, params } = build_filters(input.filters)
-  const { column, direction } = parse_sort(sort)
+  validateFilters(input.filters, output_columns)
+  const sort = resolveSort(input.sort, output_columns)
+  const { where, params } = buildFilters(input.filters)
+  const { column, direction } = parseSort(sort)
 
   const has_contacts = ecritures_present && table_exists(db, CONTACTS_TABLE)
   const has_communes = ecritures_present && table_exists(db, COMMUNES_TABLE)
   const fast_default_page =
     ecritures_present && params.length === 0 && column === 'solde_locataire' && direction === 'DESC'
   const view_sql = ecritures_present
-    ? build_ledger_view_sql(
+    ? buildLedgerViewSql(
         baux_column_list,
         patrimoine_column_list,
         has_contacts,
         has_communes,
         fast_default_page ? input.limit + input.offset : undefined
       )
-    : plan_only_ledger_sql()
+    : planOnlyLedgerSql()
 
   const rows = fast_default_page
     ? db
@@ -210,7 +207,7 @@ export const list_ledger_balances = (input: LedgerListInput): LedgerListResult =
     return typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : ''
   }
   const leaseIds = stripped.map(leaseIdOf).filter(Boolean)
-  const activityStates = latest_repayment_states(db, leaseIds)
+  const activityStates = latestRepaymentStates(db, leaseIds)
   const phases = repaymentPhases()
   const data = stripped.map((row) => {
     const leaseId = leaseIdOf(row)
@@ -255,7 +252,7 @@ export const list_ledger_balances = (input: LedgerListInput): LedgerListResult =
 /**
  * Returns distinct values for a ledger view column (full dataset, not paginated).
  */
-export const get_ledger_column_facets = (input: LedgerFacetsInput): LedgerFacetsResult => {
+export const getLedgerColumnFacets = (input: LedgerFacetsInput): LedgerFacetsResult => {
   const { db, version } = readDatastore()
   const cache = currentLedgerCache(version)
   const cacheKey = JSON.stringify(input)
@@ -274,11 +271,8 @@ export const get_ledger_column_facets = (input: LedgerFacetsInput): LedgerFacets
       ? get_table_columns(db, PATRIMOINE_TABLE)
       : []
 
-  const output_column_meta = build_ledger_output_column_meta(
-    baux_column_list,
-    patrimoine_column_list
-  )
-  const filterable_columns = build_output_column_set(output_column_meta)
+  const output_column_meta = buildLedgerOutputColumnMeta(baux_column_list, patrimoine_column_list)
+  const filterable_columns = buildOutputColumnSet(output_column_meta)
 
   if (!filterable_columns.has(input.column)) {
     throw new LedgerQueryError('invalid filter column')
@@ -287,8 +281,8 @@ export const get_ledger_column_facets = (input: LedgerFacetsInput): LedgerFacets
   const has_contacts = ecritures_present && table_exists(db, CONTACTS_TABLE)
   const has_communes = ecritures_present && table_exists(db, COMMUNES_TABLE)
   const view_sql = ecritures_present
-    ? build_ledger_view_sql(baux_column_list, patrimoine_column_list, has_contacts, has_communes)
-    : plan_only_ledger_sql()
+    ? buildLedgerViewSql(baux_column_list, patrimoine_column_list, has_contacts, has_communes)
+    : planOnlyLedgerSql()
 
   const q = input.q?.trim()
   if (!q) {
@@ -301,7 +295,7 @@ export const get_ledger_column_facets = (input: LedgerFacetsInput): LedgerFacets
     if (nonNullCount <= MAX_LEDGER_FACET_DISTINCT_VALUES) {
       const result: LedgerFacetsResult = {
         column: input.column,
-        values: probe.map(({ value }) => normalize_facet_value(value)),
+        values: probe.map(({ value }) => normalizeFacetValue(value)),
         total: nonNullCount,
         filterable: true
       }
@@ -340,7 +334,7 @@ export const get_ledger_column_facets = (input: LedgerFacetsInput): LedgerFacets
 
   const result: LedgerFacetsResult = {
     column: input.column,
-    values: rows.map(({ value }) => normalize_facet_value(value)),
+    values: rows.map(({ value }) => normalizeFacetValue(value)),
     total,
     filterable
   }
@@ -351,7 +345,7 @@ export const get_ledger_column_facets = (input: LedgerFacetsInput): LedgerFacets
 /**
  * Lists all financial movements for a single `id_bail`, newest first.
  */
-export const list_ledger_movements = (id_bail: string): LedgerMovementsResult => {
+export const listLedgerMovements = (id_bail: string): LedgerMovementsResult => {
   const { db } = readDatastore()
 
   if (!table_exists(db, ECRITURES_TABLE)) {
@@ -365,7 +359,7 @@ export const list_ledger_movements = (id_bail: string): LedgerMovementsResult =>
     .query<Record<string, unknown>, [string]>(
       `SELECT *
        FROM "${ECRITURES_TABLE}"
-       WHERE ${non_empty_bail} AND "id_bail" = ?
+       WHERE ${nonEmptyBail} AND "id_bail" = ?
        ORDER BY "exigible_le" DESC, rowid DESC`
     )
     .all(id_bail)

@@ -1,12 +1,12 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
 
-import { import_rows } from '../../../utils/knowledge/sqlite-table-import'
+import { importRows } from '../../../utils/knowledge/sqlite-table-import'
 
 describe('sqlite-table-import (non-core tables)', () => {
   test('stores values verbatim without mutating casing, accents, hierarchies, or dates', async () => {
     const db = new Database(':memory:')
-    await import_rows(db, 'tableau_annexe', [
+    await importRows(db, 'tableau_annexe', [
       {
         date_export: '2026-06-15T14:30:00',
         id_lot: 'LOT-01A',
@@ -44,7 +44,7 @@ describe('sqlite-table-import (non-core tables)', () => {
 
   test('forces TEXT type on an all-null *_le column', async () => {
     const db = new Database(':memory:')
-    await import_rows(db, 'suivi', [
+    await importRows(db, 'suivi', [
       { id_bail: 'B-1', conge_recu_le: null },
       { id_bail: 'B-2', conge_recu_le: null }
     ])

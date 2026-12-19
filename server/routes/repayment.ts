@@ -6,10 +6,10 @@ import type { ActivityListItem } from '../../shared/activities'
 import { readRepaymentCaseFile } from '../../shared/repayment-case-file'
 import { defaultPhase } from '../../shared/repayment-phases'
 import { isMentionRunning } from '../utils/activities/mention-runner'
-import { list_activities } from '../utils/activities/query'
+import { listActivities } from '../utils/activities/query'
 import { authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { authorizeModule } from '../utils/authorize-role'
-import { list_ledger_movements } from '../utils/ledger/query'
+import { listLedgerMovements } from '../utils/ledger/query'
 import {
   renderRepaymentDocument,
   RepaymentDocumentError,
@@ -62,12 +62,12 @@ export const listRepayment = (c: Context<AuthEnv>) => {
   }
 
   try {
-    movements = list_ledger_movements(id_bail).data
+    movements = listLedgerMovements(id_bail).data
   } catch {
     errors.movements = true
   }
   try {
-    notifications = list_activities(user.email, {
+    notifications = listActivities(user.email, {
       module: 'impayes',
       targetRef: id_bail,
       all: true

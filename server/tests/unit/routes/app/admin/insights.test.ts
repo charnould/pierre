@@ -10,7 +10,7 @@ import {
 import { getLlmUsage, getRun, listRuns } from '../../../../../routes/admin/llm-runs'
 import { AIContext, type ChatbotConfig, type User } from '../../../../../utils/_schema'
 import { authorizeAdministrator } from '../../../../../utils/authorize-role'
-import { save_reply } from '../../../../../utils/handle-conversation'
+import { saveReply } from '../../../../../utils/handle-conversation'
 import { recordLlmRun } from '../../../../../utils/llm-runs'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 
@@ -58,7 +58,7 @@ withTestDatastore('admin_insights', {
       user_email: 'ada@example.org',
       custom_data: { raw: [] }
     })
-    await save_reply(context)
+    await saveReply(context)
     recordLlmRun({
       operation: 'chat',
       status: 'success',

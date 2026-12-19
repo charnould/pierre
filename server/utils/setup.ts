@@ -1,7 +1,7 @@
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { migrate_datastore } from './migrations'
+import { migrateDatastore } from './migrations'
 import { datastorePaths } from './paths'
 
 /**
@@ -11,7 +11,7 @@ import { datastorePaths } from './paths'
 export const setup = async () => {
   const paths = datastorePaths()
   await mkdir(paths.root, { recursive: true })
-  const applied = await migrate_datastore(paths.database)
+  const applied = await migrateDatastore(paths.database)
   if (applied.includes(1)) {
     await Promise.all([
       rm(join(paths.root, 'files'), { recursive: true, force: true }),

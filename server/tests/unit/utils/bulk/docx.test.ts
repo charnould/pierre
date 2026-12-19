@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 
 import PizZip from 'pizzip'
 
-import { BulkDocxError, docx_to_pdf, render_docx } from '../../../../utils/bulk/docx'
+import { BulkDocxError, convertBulkDocxToPdf, renderBulkDocx } from '../../../../utils/bulk/docx'
 
 const source_docx = (): string => {
   const zip = new PizZip()
@@ -27,15 +27,15 @@ const source_docx = (): string => {
 
 describe('bulk DOCX rendering', () => {
   it('renders double-brace placeholders and converts to a bounded PDF', async () => {
-    const rendered = render_docx(source_docx(), { nom: 'Ada' })
+    const rendered = renderBulkDocx(source_docx(), { nom: 'Ada' })
     const xml = new PizZip(rendered).file('word/document.xml')!.asText()
     expect(xml).toContain('Bonjour Ada')
     expect(xml).not.toContain('{{nom}}')
-    const pdf = await docx_to_pdf(rendered)
+    const pdf = await convertBulkDocxToPdf(rendered)
     expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe('%PDF-')
   })
 
   it('rejects malformed sources', () => {
-    expect(() => render_docx('bm90LWFkb2N4', {})).toThrow(BulkDocxError)
+    expect(() => renderBulkDocx('bm90LWFkb2N4', {})).toThrow(BulkDocxError)
   })
 })

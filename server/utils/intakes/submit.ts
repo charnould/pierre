@@ -13,7 +13,7 @@ import {
   type IntakeTextField,
   isIntakeInputField
 } from '../../../shared/intakes'
-import { normalize_french_national_phone } from '../contacts'
+import { normalizeFrenchNationalPhone } from '../contacts'
 import { deduplicateFilename, type IntakeUploadFile, sniffAllowedMime } from './files'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -162,7 +162,7 @@ function validateScalarField(
         : { ok: false, error: 'Veuillez saisir une adresse courriel valide.' }
     }
     case 'phone': {
-      const normalized = normalize_french_national_phone(text)
+      const normalized = normalizeFrenchNationalPhone(text)
       return normalized
         ? { ok: true, value: normalized }
         : {

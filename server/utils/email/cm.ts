@@ -6,7 +6,7 @@ const encoder = new TextEncoder()
 
 export const CM_EMAIL_URL = 'https://api.cm.com/email/gateway/v1/transactional?priority=low'
 
-export const cm_email = ():
+export const cmEmail = ():
   { ok: true; token: string; domain: string } | { ok: false; message: string } => {
   const providers = readProviders()
   const token = providers.emailToken
@@ -25,7 +25,7 @@ const bytes_equal = (left: Uint8Array, right: Uint8Array): boolean => {
 }
 
 /** HMAC-SHA512(svix-id.svix-timestamp.corps), clé UTF-8 brute. */
-export async function cm_signature_valid(
+export async function cmSignatureValid(
   id: string,
   timestamp: string,
   signature: string,

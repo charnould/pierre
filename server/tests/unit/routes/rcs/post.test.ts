@@ -5,9 +5,9 @@ import { Hono } from 'hono'
 
 import { postRcs as controller } from '../../../../routes/communications/rcs'
 import type { User } from '../../../../utils/_schema'
-import { list_activities } from '../../../../utils/activities/query'
-import { claim_outbound_dispatch, create_outbound } from '../../../../utils/communications/storage'
-import { insert_contact_if_absent } from '../../../../utils/contacts'
+import { listActivities } from '../../../../utils/activities/query'
+import { claimOutboundDispatch, createOutbound } from '../../../../utils/communications/storage'
+import { insertContactIfAbsent } from '../../../../utils/contacts'
 import { emptyProviders, writeProviders } from '../../../../utils/providers'
 import { TELEMETRY_URL } from '../../../../utils/send-telemetry'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
@@ -115,7 +115,7 @@ describe('POST /communications/rcs provider boundary', () => {
         content: { body: 'Votre dossier est prêt.' }
       })
       expect(response.status).toBe(201)
-      const rows = list_activities('alice@example.org', {
+      const rows = listActivities('alice@example.org', {
         module: 'reclamations',
         targetRef: 'REQ-RCS',
         limit: 10
@@ -176,7 +176,7 @@ describe('POST /communications/rcs provider boundary', () => {
           ]
         }
       })
-      const rows = list_activities('alice@example.org', {
+      const rows = listActivities('alice@example.org', {
         module: 'reclamations',
         targetRef: 'REQ-RCS',
         limit: 10
@@ -195,7 +195,7 @@ describe('POST /communications/rcs provider boundary', () => {
 
   it('retourne une erreur rejouable quand le dispatch est déjà réservé', async () => {
     const idempotencyKey = Bun.randomUUIDv7()
-    const { activity } = create_outbound({
+    const { activity } = createOutbound({
       actor: 'alice@example.org',
       module: 'reclamations',
       targetRef: validBody.targetRef,
@@ -207,7 +207,7 @@ describe('POST /communications/rcs provider boundary', () => {
       smsFallback: validBody.content.sms_fallback,
       idempotencyKey
     })
-    expect(claim_outbound_dispatch(activity.id)).toBe('claimed')
+    expect(claimOutboundDispatch(activity.id)).toBe('claimed')
     const fetchSpy = spyOn(globalThis, 'fetch')
     try {
       const response = await postRcs(idempotencyKey)
@@ -238,7 +238,7 @@ describe('POST /communications/rcs provider boundary', () => {
         error: { code: 'cm_rejected' },
         data: { type: 'message_sortant', status: 'echoue', channel: 'rcs' }
       })
-      const rows = list_activities('alice@example.org', {
+      const rows = listActivities('alice@example.org', {
         module: 'reclamations',
         targetRef: 'REQ-RCS',
         limit: 10
@@ -280,7 +280,7 @@ describe('POST /communications/rcs provider boundary', () => {
         data: { type: 'message_sortant', status: 'soumis', channel: 'rcs' }
       })
       expect(
-        list_activities('alice@example.org', {
+        listActivities('alice@example.org', {
           module: 'reclamations',
           targetRef: 'REQ-RCS',
           limit: 10
@@ -296,7 +296,7 @@ describe('POST /communications/rcs provider boundary', () => {
 
   it('envoie un SMS quand le numéro est déjà sms_compatible', async () => {
     const db = new Database(paths.database)
-    insert_contact_if_absent(db, '+33611563959', 'sms_compatible')
+    insertContactIfAbsent(db, '+33611563959', 'sms_compatible')
     db.close()
     const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(acceptProviderRequest)
     try {
@@ -312,7 +312,7 @@ describe('POST /communications/rcs provider boundary', () => {
       expect(message.allowedChannels).toEqual(['SMS'])
       expect(message.body).toEqual({ type: 'auto', content: 'Texte SMS' })
       expect(message.richContent).toBeUndefined()
-      const rows = list_activities('alice@example.org', {
+      const rows = listActivities('alice@example.org', {
         module: 'reclamations',
         targetRef: 'REQ-RCS',
         limit: 10

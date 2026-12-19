@@ -5,7 +5,7 @@ import { Hono } from 'hono'
 
 import { listLedger as getLedger } from '../../../../../routes/ledger'
 import { authenticate } from '../../../../../utils/authenticate-user'
-import { import_rows } from '../../../../../utils/knowledge/sqlite-table-import'
+import { importRows } from '../../../../../utils/knowledge/sqlite-table-import'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 
 const route = new Hono()
@@ -19,7 +19,7 @@ withTestDatastore('ledger_controller', {
   scope: 'each',
   afterInit: async (p) => {
     const db = new Database(p.database)
-    await import_rows(db, 'ecritures_locataires', [
+    await importRows(db, 'ecritures_locataires', [
       {
         id_ecriture: 'EC-1',
         id_bail: 'BAIL-1',

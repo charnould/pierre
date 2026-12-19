@@ -3,11 +3,11 @@ import { join } from 'node:path'
 
 import { version } from './package.json' with { type: 'json' }
 import { BOOTSTRAP_ADMIN_EMAIL, bootstrapAdmin, purgeExpiredSessions } from './utils/auth'
-import { run_due_automations } from './utils/automations/run'
-import { start_bulk_scheduler } from './utils/bulk/scheduler/queue'
-import { refresh_stale_sms_contacts } from './utils/contacts'
+import { runDueAutomations } from './utils/automations/run'
+import { startBulkScheduler } from './utils/bulk/scheduler/queue'
+import { refreshStaleSmsContacts } from './utils/contacts'
 import { openDatastore } from './utils/datastore-db'
-import { run_due_intake_digests } from './utils/intakes/notify'
+import { runDueIntakeDigests } from './utils/intakes/notify'
 import { initializeKnowledgeBuildCoordinator } from './utils/knowledge/build-coordinator'
 import { startMailevaReconciliation } from './utils/maileva/track'
 import { initMasterKey } from './utils/master-key'
@@ -89,20 +89,20 @@ if (command) {
       console.log(`[PIERRE] Compte initial créé : ${BOOTSTRAP_ADMIN_EMAIL} / ${devPassword}`)
     }
   }
-  start_bulk_scheduler()
+  startBulkScheduler()
   startMailevaReconciliation()
   await initializeKnowledgeBuildCoordinator()
   Bun.cron('0 4 * * *', () => {
-    refresh_stale_sms_contacts()
+    refreshStaleSmsContacts()
   })
   Bun.cron('15 4 * * *', () => {
     purgeExpiredSessions()
   })
   Bun.cron('* * * * *', async () => {
-    await run_due_automations()
+    await runDueAutomations()
   })
   Bun.cron('* * * * *', () => {
-    run_due_intake_digests()
+    runDueIntakeDigests()
   })
   const { createApp } = await import('./app')
   const application = createApp()

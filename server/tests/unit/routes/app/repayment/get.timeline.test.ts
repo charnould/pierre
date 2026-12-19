@@ -6,8 +6,8 @@ import { Hono } from 'hono'
 import { activityTimestamp } from '../../../../../../shared/activities'
 import { listRepayment as controller } from '../../../../../routes/repayment'
 import type { User } from '../../../../../utils/_schema'
-import { create_activity, create_trusted_activity } from '../../../../../utils/activities/write'
-import { import_rows } from '../../../../../utils/knowledge/sqlite-table-import'
+import { createActivity, createTrustedActivity } from '../../../../../utils/activities/write'
+import { importRows } from '../../../../../utils/knowledge/sqlite-table-import'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { createTestUser } from '../../../../test-user'
 
@@ -30,7 +30,7 @@ const paths = withTestDatastore('repayment_timeline', {
   afterInit: async (p) => {
     await createTestUser(user)
     const db = new Database(p.database)
-    await import_rows(db, 'ecritures_locataires', [
+    await importRows(db, 'ecritures_locataires', [
       {
         id_ecriture: 'EC-1',
         id_bail: 'BAIL-1',
@@ -70,7 +70,7 @@ describe('GET /repayment', () => {
   })
 
   it('combines movements, repayment activities and current open actions', async () => {
-    create_trusted_activity({
+    createTrustedActivity({
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'changement',
@@ -78,7 +78,7 @@ describe('GET /repayment', () => {
       after: 'amiable',
       author: 'systeme'
     })
-    create_activity(user.email, {
+    createActivity(user.email, {
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'tache',
@@ -110,7 +110,7 @@ describe('GET /repayment', () => {
   })
 
   it('does not leak a sibling lease and repeated reads are idempotent', async () => {
-    create_trusted_activity({
+    createTrustedActivity({
       module: 'impayes',
       targetRef: 'BAIL-2',
       type: 'changement',
@@ -136,7 +136,7 @@ describe('GET /repayment', () => {
     const db = new Database(paths.database)
     db.run('DROP TABLE ecritures_locataires')
     db.close()
-    create_trusted_activity({
+    createTrustedActivity({
       module: 'impayes',
       targetRef: 'BAIL-1',
       type: 'changement',
@@ -154,7 +154,7 @@ describe('GET /repayment', () => {
 
   it('returns more than 2,000 activities and 500 actions/movements without truncation', async () => {
     const db = new Database(paths.database)
-    await import_rows(
+    await importRows(
       db,
       'ecritures_locataires',
       Array.from({ length: 501 }, (_, index) => ({
