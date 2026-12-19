@@ -113,7 +113,7 @@ bun server/tests/live/cm-channels.ts
 
 ## Nommage et données métier
 
-La table `activites` (colonnes, `module`, `type`, `statut`, `canal`, clés `details`, `*_le` / `date_heure`, jetons d’identité sans préfixe), la sortie `GET /timeline`, **toutes les lignes métier des endpoints de Board (`GET /ledger`, `GET /tickets`, `GET /relocation` et futurs modules — colonnes Core Data HLM natives, colonnes métier dérivées et clés de facettes comprises)** et tout contenu métier humain suivent la grammaire Core Data HLM v1.0 en **français `snake_case` sans accent** : chaque clé JSON de ligne est directement le `columnId` du Board (zéro table de mapping). La frontière PII/interne est centralisée dans `shared/pii.ts` (`CORE_PII_COLUMNS` et `ACTIVITES_INTERNAL_COLUMNS`). L’enveloppe technique HTTP (`data`, `meta`, `today`, `erpUpdatedAt`, `missingTables`…), les contrats `shared/` / Desktop et l’API HTTP opérationnelle (`/activities`, `/communications/*`, `/setup`) utilisent l’**anglais `camelCase`** (hors clés Core Data HLM `id_client`, `id_bail`, `id_lot`, `id_reclamation` et valeurs métier françaises). Les fonctions internes serveur (`server/utils/*`) et les autres tables techniques SQLite utilisent l’anglais `snake_case` (hors frontière Better Auth). Un renommage interne est atomique : aucun ancien chemin, réexport, alias ou fallback de compatibilité ne subsiste.
+La table `activites` (colonnes, `module`, `type`, `statut`, `canal`, clés `details`, `*_le` / `date_heure`, jetons d’identité sans préfixe), la sortie `GET /timeline`, **toutes les lignes métier des endpoints de Board (`GET /ledger`, `GET /tickets`, `GET /relocation` et futurs modules — colonnes Core Data HLM natives, colonnes métier dérivées et clés de facettes comprises)** et tout contenu métier humain suivent la grammaire Core Data HLM v1.0 en **français `snake_case` sans accent** : chaque clé JSON de ligne est directement le `columnId` du Board (zéro table de mapping). La frontière PII/interne est centralisée dans `shared/pii.ts` (`CORE_PII_COLUMNS` et `ACTIVITES_INTERNAL_COLUMNS`). L’enveloppe technique HTTP (`data`, `meta`, `today`, `erpUpdatedAt`, `missingTables`…), l’API HTTP opérationnelle (`/activities`, `/communications/*`, `/setup`) et **toutes les fonctions et variables TypeScript du monorepo** (`shared/`, `server/`, `desktop/`, `cli/`, `etl/`, `config/`, `marketing/`) utilisent l’**anglais `camelCase`** (hors clés filaires Core Data HLM `id_client`, `id_bail`, `id_lot`, `id_reclamation` et valeurs métier françaises). Les tables et colonnes techniques SQLite utilisent l’anglais `snake_case` (hors frontière Better Auth). Les fichiers TypeScript et CSS suivent le `kebab-case` (vérifié par `config/checks/repo-conventions.test.ts`). Un renommage interne est atomique : aucun ancien chemin, réexport, alias ou fallback de compatibilité ne subsiste.
 
 ## Design system
 
@@ -136,6 +136,10 @@ bunx --bun skills add meodai/skill.color-expert
 `shadcn/ui` fixe la composition. `shadcn/improve` ramène une interface existante vers ces règles. Les deux s’appliquent. Les primitives déjà du dépôt vivent dans `desktop/src/shared/components/ui`. Le CLI qui les ajoute est `bunx --bun shadcn@latest`.
 
 Si un skill et `desktop/DESIGN.md` divergent, le design system gagne. La divergence est l’exception documentée plus haut.
+
+## Desktop
+
+Les conventions fichiers (`kebab-case`), placement des hooks, nommage TypeScript / React 19 et vérifications automatiques (`config/checks/repo-conventions.test.ts`) sont dans `desktop/AGENTS.md`.
 
 ## Serveur
 

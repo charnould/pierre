@@ -2,6 +2,12 @@
 
 API de référence : <https://bun.com/docs>. Les prendre avant toute API Node familière.
 
+## Conventions
+
+- **100 % `kebab-case` filenames** and **100 % English `camelCase` TypeScript functions and variables** across `server/` and `shared/` (SQLite table/column names remain English `snake_case`; Core Data HLM / `activites` wire JSON keys remain French `snake_case`). Enforced by `config/checks/repo-conventions.test.ts`.
+- **Shared HTTP helpers**: validate JSON request bodies with `parseJsonBody(c, schema)` and map domain error codes with `domainErrorStatus` / `jsonDomainError` from `server/utils/http-body.ts`.
+- **Rate limiting**: compose `createSlidingWindow` or `createFixedWindow` from `server/utils/rate-limit.ts`.
+
 ## Bun-first runtime
 
 This server runs on Bun. Prefer Bun-native and Web-standard APIs when they make the code
@@ -18,7 +24,8 @@ smaller or remove a dependency:
   absent from the high-level API, such as file inputs and `HttpOnly` cookies.
 
 Keep a Node-compatible API when Bun has no equivalent that preserves behavior or makes the
-code simpler. Current examples are `node:path`, filesystem streams required by `xlsx`, and
+code simpler. Current exceptions are `node:path`, filesystem streams required by `xlsx`,
+`Buffer.from(bytes)` required by `mammoth` (`server/utils/knowledge/parse-upload.ts`), and
 ImageMagick/Ghostscript for rasterizing and joining multi-page PDFs.
 
 `Bun.WebView` requires Chrome, Chromium, Edge, or Brave. Set `BUN_CHROME_PATH` when Bun
@@ -26,6 +33,7 @@ cannot find the executable automatically.
 
 ## Verification
 
-Run commands from the repository root. Use targeted tests while iterating, then run `bun check`, `bun run test:server`, `bun fmt --check`,
-`bun lint`, `bun knip`,
-and `bun run test:e2e` for browser flows. `bun test` does not start the server or seed the datastore; `server/tests/e2e/run.ts` does, then runs `bun test tests/e2e`.
+Run commands from the repository root. Use targeted tests while iterating, then run `bun check`,
+`bun run test:core`, `bun run test:server`, `bun fmt --check`, `bun lint --max-warnings 0`,
+`bun knip`, and `bun run test:e2e` for browser flows. `bun test` does not start the server or seed
+the datastore; `server/tests/e2e/run.ts` does, then runs `bun test tests/e2e`.

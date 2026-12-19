@@ -57,32 +57,32 @@ files = ["**/src/mascot/**"]
 
 # Measured runtime geometry. The property list is the whole exemption.
 [[lint.overrides]]
-files = ["**/src/features/chat/ChatPanel.tsx"]
+files = ["**/src/features/chat/chat-panel.tsx"]
 [lint.overrides.rules]
 "shadcn/no-inline-styles" = ["error", { allow = ["padding-bottom"] }]
 
 [[lint.overrides]]
-files = ["**/src/features/chat/ChatWindow.tsx"]
+files = ["**/src/features/chat/chat-window.tsx"]
 [lint.overrides.rules]
 "shadcn/no-inline-styles" = ["error", { allow = ["left", "top", "width", "height"] }]
 
 [[lint.overrides]]
-files = ["**/src/features/bulk/components/BulkReports.tsx"]
+files = ["**/src/features/bulk/components/bulk-reports.tsx"]
 [lint.overrides.rules]
 "shadcn/no-inline-styles" = ["error", { allow = ["top"] }]
 
 [[lint.overrides]]
-files = ["**/src/features/settings/components/IdentityField.tsx"]
+files = ["**/src/features/settings/components/identity-field.tsx"]
 [lint.overrides.rules]
 "shadcn/no-inline-styles" = ["error", { allow = ["width", "height", "transform"] }]
 
 [[lint.overrides]]
-files = ["**/src/shared/components/table/BoardTableSkeleton.tsx"]
+files = ["**/src/shared/components/table/board-table-skeleton.tsx"]
 [lint.overrides.rules]
 "shadcn/no-inline-styles" = ["error", { allow = ["width"] }]
 
 [[lint.overrides]]
-files = ["**/src/shared/components/table/VirtualizedTableBody.tsx"]
+files = ["**/src/shared/components/table/virtualized-table-body.tsx"]
 [lint.overrides.rules]
 "shadcn/no-inline-styles" = ["error", { allow = ["height"] }]
 
@@ -95,7 +95,7 @@ files = [
 "shadcn/no-inline-styles" = ["error", { allow = ["top", "left", "width"] }]
 
 [[lint.overrides]]
-files = ["**/src/shared/components/table/TableCellValue.tsx"]
+files = ["**/src/shared/components/table/table-cell-value.tsx"]
 [lint.overrides.rules]
 "shadcn/no-inline-styles" = ["error", { allow = ["--cell-bg", "--cell-fg"] }]
 "shadcn/no-restyle" = [
@@ -105,8 +105,8 @@ files = ["**/src/shared/components/table/TableCellValue.tsx"]
 
 [[lint.overrides]]
 files = [
-  "**/src/shared/components/table/ColumnHeaderPopover.tsx",
-  "**/src/shared/components/table/ColumnVisibilityPopover.tsx"
+  "**/src/shared/components/table/column-header-popover.tsx",
+  "**/src/shared/components/table/column-visibility-popover.tsx"
 ]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
@@ -157,7 +157,7 @@ files = ["**/src/shared/components/inspector/inspector-timeline-skeleton.tsx"]
 "shadcn/require-static-classes" = "off"
 
 [[lint.overrides]]
-files = ["**/src/features/activity/ActivityPanel.tsx", "**/src/features/home/TasksPanel.tsx"]
+files = ["**/src/features/activity/activity-panel.tsx", "**/src/features/home/tasks-panel.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -165,7 +165,7 @@ files = ["**/src/features/activity/ActivityPanel.tsx", "**/src/features/home/Tas
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/home/HomeView.tsx"]
+files = ["**/src/features/home/home-view.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -177,7 +177,7 @@ files = ["**/src/features/home/HomeView.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/automations/components/AutomationRunsMenu.tsx"]
+files = ["**/src/features/automations/components/automation-runs-menu.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -194,7 +194,7 @@ files = ["**/src/features/automations/components/AutomationRunsMenu.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/automations/components/AutomationsList.tsx"]
+files = ["**/src/features/automations/components/automations-list.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -229,7 +229,7 @@ files = ["**/src/shared/components/inspector/collaborator-chip.tsx"]
 
 [[lint.overrides]]
 files = [
-  "**/src/features/repayment/components/RepaymentComposeBlock.tsx",
+  "**/src/features/repayment/components/repayment-compose-block.tsx",
   "**/src/shared/components/timeline/timeline-action-row.tsx"
 ]
 [lint.overrides.rules]
@@ -250,7 +250,7 @@ files = [
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/chat/components/ChatMessages.tsx"]
+files = ["**/src/features/chat/components/chat-messages.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -262,7 +262,7 @@ files = ["**/src/features/chat/components/ChatMessages.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/activity/components/ActivityBoostControl.tsx"]
+files = ["**/src/features/activity/components/activity-boost-control.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -278,7 +278,7 @@ files = ["**/src/features/activity/components/ActivityBoostControl.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/settings/components/LoginPanel.tsx"]
+files = ["**/src/features/settings/components/login-panel.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = ["error", { allow = ["[font-size:12px]"] }]
 "shadcn/no-restyle" = [
@@ -289,7 +289,7 @@ files = ["**/src/features/settings/components/LoginPanel.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/shared/components/IntakeFormFields.tsx"]
+files = ["**/src/shared/components/intake-form-fields.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = ["error", { allow = ["[font-size:12px]"] }]
 "shadcn/no-restyle" = [
@@ -300,7 +300,7 @@ files = ["**/src/shared/components/IntakeFormFields.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/bulk/components/BulkEditor.tsx"]
+files = ["**/src/features/bulk/components/bulk-editor.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -311,10 +311,10 @@ files = ["**/src/features/bulk/components/BulkEditor.tsx"]
 
 [[lint.overrides]]
 files = [
-  "**/src/features/activity/components/ActivityNotificationsTrigger.tsx",
-  "**/src/features/activity/components/ActivityTasksTrigger.tsx",
+  "**/src/features/activity/components/activity-notifications-trigger.tsx",
+  "**/src/features/activity/components/activity-tasks-trigger.tsx",
   "**/src/shared/components/inspector/copy-id-button.tsx",
-  "**/src/shared/components/layout/TitleBar.tsx"
+  "**/src/shared/components/layout/title-bar.tsx"
 ]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
@@ -323,7 +323,7 @@ files = [
 ]
 
 [[lint.overrides]]
-files = ["**/src/shared/components/CollaboratorPopoverPicker.tsx"]
+files = ["**/src/shared/components/collaborator-popover-picker.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -341,7 +341,7 @@ files = ["**/src/shared/components/CollaboratorPopoverPicker.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/administration/components/KnowledgeRow.tsx"]
+files = ["**/src/features/administration/components/knowledge-row.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -360,17 +360,7 @@ files = ["**/src/features/administration/components/KnowledgeRow.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/automations/components/AutomationAccessAvatars.tsx"]
-[lint.overrides.rules]
-"shadcn/no-restyle" = [
-  "error",
-  { allow = ["layout"], contracts = [
-    { pattern = "^AvatarGroup$", allow = ["layout", "-space-x-1"] }
-  ] }
-]
-
-[[lint.overrides]]
-files = ["**/src/shared/components/find-in-page/FindInPageBar.tsx"]
+files = ["**/src/shared/components/find-in-page/find-in-page-bar.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -380,7 +370,7 @@ files = ["**/src/shared/components/find-in-page/FindInPageBar.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/chat/ChatPanel.tsx"]
+files = ["**/src/features/chat/chat-panel.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -398,7 +388,7 @@ files = ["**/src/features/chat/ChatPanel.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/shared/components/table/VirtualizedTableBody.tsx"]
+files = ["**/src/shared/components/table/virtualized-table-body.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -406,7 +396,7 @@ files = ["**/src/shared/components/table/VirtualizedTableBody.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/shared/components/AttachmentItems.tsx"]
+files = ["**/src/shared/components/attachment-items.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -417,7 +407,7 @@ files = ["**/src/shared/components/AttachmentItems.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/chat/components/ChatComposer.tsx"]
+files = ["**/src/features/chat/components/chat-composer.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -454,7 +444,7 @@ files = ["**/src/features/chat/components/ChatComposer.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/chat/components/ProfileSelector.tsx"]
+files = ["**/src/features/chat/components/profile-selector.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -464,7 +454,7 @@ files = ["**/src/features/chat/components/ProfileSelector.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/shared/components/ChoiceTile.tsx"]
+files = ["**/src/shared/components/choice-tile.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
@@ -483,7 +473,7 @@ files = ["**/src/features/repayment/case-file/form-controls.tsx"]
 
 # Measured local geometry. Each file may use only the classes named here.
 [[lint.overrides]]
-files = ["**/src/features/activity/components/ActivityNotificationRow.tsx"]
+files = ["**/src/features/activity/components/activity-notification-row.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = [
   "error",
@@ -491,12 +481,12 @@ files = ["**/src/features/activity/components/ActivityNotificationRow.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/activity/components/ActivityNotificationsTrigger.tsx"]
+files = ["**/src/features/activity/components/activity-notifications-trigger.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = ["error", { allow = ["origin-[50%_10%]"] }]
 
 [[lint.overrides]]
-files = ["**/src/features/administration/components/UsersPanel.tsx"]
+files = ["**/src/features/administration/components/users-panel.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = [
   "error",
@@ -508,14 +498,14 @@ files = ["**/src/features/administration/components/UsersPanel.tsx"]
 
 [[lint.overrides]]
 files = [
-  "**/src/features/automations/components/AutomationsList.tsx",
-  "**/src/features/intakes/components/IntakesList.tsx"
+  "**/src/features/automations/components/automations-list.tsx",
+  "**/src/features/intakes/components/intakes-list.tsx"
 ]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = ["error", { allow = ["max-h-[2lh]"] }]
 
 [[lint.overrides]]
-files = ["**/src/features/chat/ChatPanel.tsx"]
+files = ["**/src/features/chat/chat-panel.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = [
   "error",
@@ -523,7 +513,7 @@ files = ["**/src/features/chat/ChatPanel.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/chat/ChatWindow.tsx"]
+files = ["**/src/features/chat/chat-window.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = [
   "error",
@@ -535,27 +525,27 @@ files = ["**/src/features/chat/ChatWindow.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/chat/components/ChatMessages.tsx"]
+files = ["**/src/features/chat/components/chat-messages.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = ["error", { allow = ["max-w-[80%]"] }]
 
 [[lint.overrides]]
-files = ["**/src/features/home/HomeDoor.tsx"]
+files = ["**/src/features/home/home-door.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = ["error", { allow = ["aspect-[1.618]", "font-[350]"] }]
 
 [[lint.overrides]]
-files = ["**/src/features/home/HomeView.tsx"]
+files = ["**/src/features/home/home-view.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = ["error", { allow = ["aspect-[1.618]"] }]
 
 [[lint.overrides]]
-files = ["**/src/features/bulk/components/BulkMessagePreview.tsx"]
+files = ["**/src/features/bulk/components/bulk-message-preview.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = ["error", { allow = ["h-[60vh]"] }]
 
 [[lint.overrides]]
-files = ["**/src/features/bulk/components/BulkOperationsList.tsx"]
+files = ["**/src/features/bulk/components/bulk-operations-list.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = [
   "error",
@@ -563,7 +553,7 @@ files = ["**/src/features/bulk/components/BulkOperationsList.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/features/updates/components/UpdateArticleBody.tsx"]
+files = ["**/src/features/updates/components/update-article-body.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = [
   "error",
@@ -577,7 +567,7 @@ files = ["**/src/features/updates/components/UpdateArticleBody.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/shared/components/DirectoryList.tsx"]
+files = ["**/src/shared/components/directory-list.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = [
   "error",
@@ -585,7 +575,7 @@ files = ["**/src/shared/components/DirectoryList.tsx"]
 ]
 
 [[lint.overrides]]
-files = ["**/src/shared/components/UserAvatar.tsx"]
+files = ["**/src/shared/components/user-avatar.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = ["error", { allow = ["[container-type:size]"] }]
 
