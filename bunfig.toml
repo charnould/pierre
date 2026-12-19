@@ -6,7 +6,7 @@ printWidth = 100
 sortPackageJson = true
 sortImports = true
 sortTailwindcss = true
-ignorePatterns = ["**/*.js", "**/dist/**", "docs/assets/**", "**/plans/**"]
+ignorePatterns = ["**/*.js", "**/dist/**", "docs/.astro/**", "docs/public/**", "**/plans/**"]
 
 [test]
 root = "config"

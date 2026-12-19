@@ -47,13 +47,14 @@ jobs:
       - run: bun knip
 
   typecheck:
-    name: Typecheck (bun check)
+    name: Typecheck (bun check + astro check)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
       - run: bun check
+      - run: bun run --cwd docs typecheck
 
   test-core:
     name: Tests · Core
@@ -115,3 +116,14 @@ jobs:
           bun build --compile --target=bun-linux-x64 --no-compile-autoload-dotenv \
             cli/src/main.ts --outfile "$RUNNER_TEMP/pierre-cli"
           test "$("$RUNNER_TEMP/pierre-cli" --version)" = "cli-$(jq -r .version cli/package.json)"
+      - name: Build & smoke otto
+        run: |
+          rm -rf node_modules */node_modules
+          bun install --frozen-lockfile --filter @pierre/etl
+          bun build --compile --target=bun-linux-x64 --no-compile-autoload-dotenv \
+            etl/cli.ts --outfile "$RUNNER_TEMP/otto"
+          test "$("$RUNNER_TEMP/otto" --version)" = "otto-$(jq -r .version etl/package.json)"
+          "$RUNNER_TEMP/otto" demo "$RUNNER_TEMP/core-data-hlm.zip"
+          "$RUNNER_TEMP/otto" demo "$RUNNER_TEMP/core-data-hlm.sqlite"
+          "$RUNNER_TEMP/otto" audit "$RUNNER_TEMP/core-data-hlm.zip" --strict
+          "$RUNNER_TEMP/otto" audit "$RUNNER_TEMP/core-data-hlm.sqlite" --strict

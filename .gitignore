@@ -11,11 +11,15 @@ server/microvm/.tools/
 server/microvm/build/
 
 docs/node_modules/
+docs/dist/
+docs/.astro/
+docs/.nimbus/
 
 cli/dist/
 
 .env
 
+.wip/
 .cursor/
 .agents/
 skills-lock.json
@@ -34,4 +38,6 @@ server/models/speech/
 
 prototypes/
 
-tools/zipcodes/sources/
+etl/core-data-hlm.zip
+etl/dist/
+etl/node_modules/

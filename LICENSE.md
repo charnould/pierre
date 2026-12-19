@@ -1,6 +1,6 @@
 # Licence
 
-> Dernière mise à jour : 30/10/2026
+> Dernière mise à jour : 13/12/2026
 
 Copyright © 2024–aujourd’hui Charles-Henri Arnould/BECKREL SAS et les contributeurs.
 
@@ -33,9 +33,9 @@ Le seuil s'apprécie par cumul sur l'année civile, chaque revenu étant pris en
 
 Vous devez conserver cette licence et les mentions de propriété intellectuelle, signaler vos modifications, et redistribuer sous cette licence (chaque destinataire reçoit sa licence directement du Concédant). Tout service donnant accès à PIERRE doit créditer « PIERRE © Charles-Henri ARNOULD / BECKREL SAS et les contributeurs », avec un lien vers [www.pierre-ia.org](https://www.pierre-ia.org).
 
-## 4. Éléments sous CC BY-SA 4.0
+## 4. Éléments sous CC BY 4.0
 
-Core Data HLM, Core Intelligence HLM, la taxonomie de CARL et la documentation. Les composants tiers restent sous leurs licences.
+Core Data HLM, Core Intelligence HLM, la taxonomie de CARL et la documentation. Les composants et ressources tiers (notamment les articles importés de Wikipédia, sous CC BY-SA 4.0) restent sous leurs licences propres.
 
 ## 5. Vérification
 

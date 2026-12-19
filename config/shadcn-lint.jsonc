@@ -1,18 +1,21 @@
 {
-  "rules": {
-    "shadcn/no-arbitrary-values": "error",
-    "shadcn/no-inline-styles": "error",
-    "shadcn/no-raw-colors": ["error", { "deny": ["*-white", "*-black"] }],
-    "shadcn/no-restyle": [
-      "error",
-      {
-        "allow": ["layout"]
-      }
-    ],
-    "shadcn/no-unknown-classes": "error",
-    "shadcn/require-static-classes": "error"
-  },
   "overrides": [
+    {
+      "files": ["desktop/**"],
+      "rules": {
+        "shadcn/no-arbitrary-values": "error",
+        "shadcn/no-inline-styles": "error",
+        "shadcn/no-raw-colors": ["error", { "deny": ["*-white", "*-black"] }],
+        "shadcn/no-restyle": [
+          "error",
+          {
+            "allow": ["layout"]
+          }
+        ],
+        "shadcn/no-unknown-classes": "error",
+        "shadcn/require-static-classes": "error"
+      }
+    },
     {
       "files": ["**/shared/components/ui/**"],
       "rules": {
@@ -54,7 +57,7 @@
       }
     },
     {
-      "files": ["**/src/features/tickets/components/TicketsTableSkeleton.tsx"],
+      "files": ["**/src/shared/components/table/BoardTableSkeleton.tsx"],
       "rules": {
         "shadcn/no-inline-styles": ["error", { "allow": ["width"] }]
       }
@@ -66,9 +69,72 @@
       }
     },
     {
-      "files": ["**/src/shared/components/table/board-dual-table.tsx"],
+      "files": [
+        "**/src/shared/components/table/board-dual-table.tsx",
+        "**/src/shared/components/table/board-table-data-row.tsx"
+      ],
       "rules": {
-        "shadcn/no-inline-styles": ["error", { "allow": ["top", "width"] }]
+        "shadcn/no-inline-styles": ["error", { "allow": ["top", "left", "width"] }]
+      }
+    },
+    {
+      "files": ["**/src/shared/components/table/TableCellValue.tsx"],
+      "rules": {
+        "shadcn/no-inline-styles": ["error", { "allow": ["--cell-bg", "--cell-fg"] }],
+        "shadcn/no-restyle": [
+          "error",
+          {
+            "allow": ["layout"],
+            "contracts": [{ "pattern": "^Badge$", "allow": ["layout", "tabular-nums"] }]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/src/shared/components/table/ColumnHeaderPopover.tsx",
+        "**/src/shared/components/table/ColumnVisibilityPopover.tsx"
+      ],
+      "rules": {
+        "shadcn/no-restyle": [
+          "error",
+          {
+            "allow": ["layout"],
+            "contracts": [
+              {
+                "pattern": "^PopoverContent$",
+                "allow": ["layout", "gap-0", "rounded-lg", "p-0", "shadow-md"]
+              },
+              {
+                "pattern": "^Command$",
+                "allow": ["layout", "rounded-none!", "bg-transparent", "p-0", "shadow-none"]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/src/shared/components/board/board-surface.tsx"],
+      "rules": {
+        "shadcn/no-restyle": [
+          "error",
+          {
+            "allow": ["layout"],
+            "contracts": [
+              {
+                "pattern": "^Button$",
+                "allow": [
+                  "layout",
+                  "text-background",
+                  "text-background/70",
+                  "hover:bg-background/15",
+                  "hover:text-background"
+                ]
+              }
+            ]
+          }
+        ]
       }
     },
     {
@@ -167,18 +233,6 @@
                 ]
               }
             ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["**/src/shared/components/table/TableCellValue.tsx"],
-      "rules": {
-        "shadcn/no-restyle": [
-          "error",
-          {
-            "allow": ["layout"],
-            "contracts": [{ "pattern": "^Badge$", "allow": ["layout", "tabular-nums"] }]
           }
         ]
       }
@@ -330,7 +384,7 @@
       "files": [
         "**/src/features/activity/components/ActivityNotificationsTrigger.tsx",
         "**/src/features/activity/components/ActivityTasksTrigger.tsx",
-        "**/src/shared/components/inspector/inspector-drawer-shell.tsx",
+        "**/src/shared/components/inspector/copy-id-button.tsx",
         "**/src/shared/components/layout/TitleBar.tsx"
       ],
       "rules": {
@@ -654,12 +708,6 @@
       }
     },
     {
-      "files": ["**/src/features/tickets/components/TicketsTableSkeleton.tsx"],
-      "rules": {
-        "shadcn/no-arbitrary-values": ["error", { "allow": ["w-[8.75rem]"] }]
-      }
-    },
-    {
       "files": ["**/src/features/updates/components/UpdateArticleBody.tsx"],
       "rules": {
         "shadcn/no-arbitrary-values": [
@@ -692,10 +740,7 @@
       }
     },
     {
-      "files": [
-        "**/src/shared/components/inspector/inspector-snapshot-card.tsx",
-        "**/src/shared/components/inspector/open-actions-card.tsx"
-      ],
+      "files": ["**/src/shared/components/inspector/open-actions-card.tsx"],
       "rules": {
         "shadcn/no-arbitrary-values": [
           "error",

@@ -1,9 +1,13 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  // Static/emitted assets not imported as TS modules (docs/assets also holds legacy HTML assets).
+  // Static/emitted assets not imported as TS modules.
   "ignore": [
+    "desktop/out/**/*",
     "desktop/src/assets/report/**/*",
-    "docs/assets/**/*",
+    "docs/.astro/**/*",
+    "docs/.nimbus/**/*",
+    "docs/dist/**/*",
+    "docs/public/**/*",
     "server/assets/dist/**/*",
     "server/assets/embed/*.css"
   ],
@@ -13,7 +17,6 @@
     ".": {
       "entry": [
         "config/build-server.ts!",
-        "config/build-updates.ts!",
         "config/release.ts!",
         "config/release.test.ts",
         "config/test.ts!",
@@ -70,7 +73,16 @@
       }
     },
     "docs": {
-      "entry": ["scripts/build.ts!", "scripts/**/*.test.ts"]
+      "ignoreDependencies": ["@astrojs/language-server", "@iconify-json/ph", "pagefind"],
+      "entry": [
+        "astro.config.ts!",
+        "src/components.ts!",
+        "src/content.config.ts!",
+        "src/layouts/**/*.astro!",
+        "src/pages/**/*.{astro,ts}!",
+        "src/components/**/*.{astro,ts}!",
+        "**/*.test.ts"
+      ]
     },
     "marketing": {
       "entry": ["scripts/render-poster.ts!"]
@@ -79,8 +91,8 @@
       "entry": ["src/main.ts!", "tests/**/*.test.ts"],
       "project": ["src/**/*.ts!", "tests/**/*.ts"]
     },
-    "tools": {
-      "entry": ["wikipedia/build.ts!", "zipcodes/build.ts!", "**/*.test.ts"],
+    "etl": {
+      "entry": ["cli.ts!", "communes-sync.ts", "bench-campaign.ts", "**/*.test.ts"],
       "project": ["**/*.ts!", "!**/*.test.ts!"]
     },
     "server": {
@@ -94,6 +106,7 @@
         "assets/embed/pierre-embed.ts!",
         "assets/host/pierre.ts!",
         "microvm/update.ts!",
+        "scripts/wikipedia.ts",
         "utils/ensure-carl.ts!",
         "utils/ensure-speech.ts!",
         "tests/e2e/run.ts",

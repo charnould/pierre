@@ -1,5 +1,12 @@
 {
-  "ignorePatterns": ["**/*.js", "**/dist/**", "docs/assets/**", "**/plans/**"],
+  "ignorePatterns": [
+    "**/*.js",
+    "**/dist/**",
+    "docs/.astro/**",
+    "docs/.nimbus/**",
+    "docs/public/**",
+    "**/plans/**"
+  ],
   "extends": ["./config/shadcn-lint.jsonc"],
   "jsPlugins": ["@shadcn/lint"],
   "plugins": ["typescript", "unicorn", "oxc", "react"],
