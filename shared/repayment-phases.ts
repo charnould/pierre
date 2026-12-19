@@ -29,7 +29,8 @@ export function resolveRepaymentPhase(
 ): string {
   const known = configuredPhases(phases)
   const value = typeof stored === 'string' ? stored.trim() : ''
-  if (known.length === 0) return value || RECLASSIFY_PHASE
-  if (!value) return known[0]!
+  const firstKnown = known[0]
+  if (!firstKnown) return value || RECLASSIFY_PHASE
+  if (!value) return firstKnown
   return known.includes(value) ? value : RECLASSIFY_PHASE
 }

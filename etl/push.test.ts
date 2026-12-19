@@ -332,7 +332,7 @@ describe('protocole ouvert PLAN -> PUT (zstd/gzip) -> COMMIT', () => {
       })
       expect(formatPushReport(fourth)).toContain('POUSSÉ (zstd)')
     } finally {
-      receiver.stop()
+      await receiver.stop()
       await rm(dir, { recursive: true, force: true })
     }
   })
@@ -354,7 +354,7 @@ describe('protocole ouvert PLAN -> PUT (zstd/gzip) -> COMMIT', () => {
         receiver.log.some((entry) => entry.method === 'PUT' && entry.encoding === 'gzip')
       ).toBe(true)
     } finally {
-      receiver.stop()
+      await receiver.stop()
       await rm(dir, { recursive: true, force: true })
     }
   })
@@ -484,7 +484,7 @@ describe('protocole ouvert PLAN -> PUT (zstd/gzip) -> COMMIT', () => {
         expect(crlfPush.unchanged).toBe(true)
         expect(crlfPush.filesSent).toBe(0)
       } finally {
-        receiver.stop()
+        await receiver.stop()
       }
     } finally {
       await rm(dir, { recursive: true, force: true })
@@ -650,7 +650,7 @@ describe('protocole ouvert PLAN -> PUT (zstd/gzip) -> COMMIT', () => {
         pushBundle(mdPath, receiver.url, { noPii: true, env: { OTTO_TOKEN: 'tok-annex' } })
       ).rejects.toThrow(/--no-pii/)
     } finally {
-      receiver.stop()
+      await receiver.stop()
       await rm(dir, { recursive: true, force: true })
     }
   })

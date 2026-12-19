@@ -320,7 +320,7 @@ describe('OTTO (7 verbes)', () => {
         expect(pushJson.pushed).toBe(true)
         expect(pushJson.unchanged).toBe(true)
       } finally {
-        server.stop(true)
+        await server.stop(true)
       }
     } finally {
       await rm(dir, { recursive: true, force: true })

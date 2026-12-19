@@ -285,8 +285,7 @@ export function createRuntime(overrides: RuntimeOverrides = {}): Runtime {
   const tty = overrides.tty ?? process.stdout.isTTY === true
   const columns = overrides.columns ?? Number(env['COLUMNS'] || process.stdout.columns || 80)
   let interrupted = false
-  let runtime: Runtime
-  runtime = {
+  const runtime: Runtime = {
     env,
     paths,
     palette: paletteFor(tty && !env['NO_COLOR']),
@@ -327,20 +326,20 @@ export function createRuntime(overrides: RuntimeOverrides = {}): Runtime {
     sleep: overrides.sleep ?? ((ms) => Bun.sleep(ms)),
     readLine:
       overrides.readLine ??
-      (async () => {
-        if (!existsSync('/dev/tty')) return null
+      (() => {
+        if (!existsSync('/dev/tty')) return Promise.resolve(null)
         const fd = openSync('/dev/tty', 'r')
         const chunks: Buffer[] = []
         const buffer = Buffer.alloc(256)
         try {
           for (;;) {
             const count = readSync(fd, buffer, 0, buffer.length, null)
-            if (count <= 0) return null
+            if (count <= 0) return Promise.resolve(null)
             chunks.push(Buffer.from(buffer.subarray(0, count)))
             const text = Buffer.concat(chunks).toString('utf8')
             const end = text.indexOf('\n')
             if (end === -1) continue
-            return text.slice(0, end).replace(/\r$/, '')
+            return Promise.resolve(text.slice(0, end).replace(/\r$/, ''))
           }
         } finally {
           closeSync(fd)
@@ -352,7 +351,9 @@ export function createRuntime(overrides: RuntimeOverrides = {}): Runtime {
       interrupted = true
       try {
         runtime.onInterrupt?.()
-      } catch {}
+      } catch {
+        // Interrupt handler errors must not abort signal teardown.
+      }
     },
     consumeInterrupt: () => {
       const value = interrupted

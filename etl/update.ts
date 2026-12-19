@@ -87,7 +87,9 @@ export const cleanupOldBinary = (execPath: string = process.execPath): void => {
   if (!isCompiledBinary(execPath)) return
   try {
     rmSync(`${execPath}.old`, { force: true })
-  } catch {}
+  } catch {
+    // Best-effort cleanup of previous Windows binary backup.
+  }
 }
 
 const defaultLoadReleasePage = async (
@@ -142,7 +144,9 @@ const writeCache = (path: string, cache: UpdateCache): void => {
   try {
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, `${JSON.stringify(cache)}\n`, 'utf8')
-  } catch {}
+  } catch {
+    // Passive update check must never fail the CLI when cache dir is unwritable.
+  }
 }
 
 export const checkPassiveUpdate = async (options: {
@@ -164,7 +168,7 @@ export const checkPassiveUpdate = async (options: {
   const now = deps.now ?? Date.now
   const loadPage = deps.loadReleasePage ?? defaultLoadReleasePage
 
-  let latestTag = ''
+  let latestTag: string
   const cached = readCache(cachePath)
   if (cached && now() - cached.checkedAt < CACHE_TTL_MS && now() >= cached.checkedAt) {
     latestTag = cached.latestTag
@@ -287,7 +291,9 @@ export const runUpdate = async (options: {
       } catch (error) {
         try {
           renameSync(backupPath, execPath)
-        } catch {}
+        } catch {
+          // Best-effort restore before rethrowing swap failure.
+        }
         throw error
       }
     } else {

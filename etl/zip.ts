@@ -345,7 +345,7 @@ export const readZip = (bytes: Uint8Array): ZipArchive => {
         raw = new Uint8Array(compressed.byteLength)
         raw.set(compressed)
       } else if (compressionMethod === METHOD_DEFLATE) {
-        raw = Bun.inflateSync(compressed as Uint8Array<ArrayBuffer>) as Uint8Array<ArrayBuffer>
+        raw = Bun.inflateSync(compressed as Uint8Array<ArrayBuffer>)
       } else {
         throw new Error(
           `Méthode de compression ZIP non prise en charge (${compressionMethod}) pour « ${name} ».`

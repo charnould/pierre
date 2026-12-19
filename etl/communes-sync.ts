@@ -499,8 +499,9 @@ const parseZone123 = (text: string): Map<string, NumericZone> => {
     if (!item || typeof item !== 'object') {
       throw new Error('Zone123.json item is missing codeInsee or zone')
     }
-    const codeInsee = 'codeInsee' in item ? item.codeInsee : undefined
-    const zone = 'zone' in item ? item.zone : undefined
+    const record = item as Record<string, unknown>
+    const codeInsee = record['codeInsee']
+    const zone = record['zone']
     if (typeof codeInsee !== 'string' || !codeInsee || typeof zone !== 'string') {
       throw new Error('Zone123.json item is missing codeInsee or zone')
     }

@@ -23,7 +23,7 @@ export async function backup(ctx: Context): Promise<number> {
     }
     return result.stdout.trim()
   }
-  let path = ''
+  let path: string
   try {
     path = ctx.runtime.tty ? await spin(ctx, 'Sauvegarde', run) : await run()
   } catch {

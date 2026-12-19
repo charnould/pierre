@@ -154,7 +154,9 @@ const writeSqliteBundle = async (outputPath: string, bundle: BundleData): Promis
     if (db) {
       try {
         db.close()
-      } catch {}
+      } catch {
+        // Best-effort close before rethrowing write failure.
+      }
     }
     await rm(tmpPath, { force: true }).catch(() => {})
     await rm(`${tmpPath}-wal`, { force: true }).catch(() => {})

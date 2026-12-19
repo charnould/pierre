@@ -415,7 +415,7 @@ export const generateCoreData = (today: string): CoreData => {
       const id = `LOT-${pad4(lotSeq++)}`
       const entree = b.def.entries[u % b.def.entries.length]!
       const etage = u % (b.def.floors + 1)
-      const spec = b.def.role === 'foyer' ? HOUSING_SPECS[0]! : rng.pick(HOUSING_SPECS)
+      const spec = b.def.role === 'foyer' ? HOUSING_SPECS[0] : rng.pick(HOUSING_SPECS)
       const area = spec.baseArea + rng.int(-2, spec.spread)
       const funding: FundingCode | '' = unbilled ? '' : rng.pick(b.def.funding)
       const rate = funding

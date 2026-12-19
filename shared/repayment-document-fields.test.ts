@@ -67,14 +67,18 @@ describe('balises du dossier', () => {
 
   test('n’exige pas d’employeur pour un adulte sans emploi ou retraité', () => {
     const caseFile = emptyRepaymentCaseFile()
-    caseFile.donnees_communes.foyer.adultes[0]!.type_emploi = 'Retraité'
+    const adult = caseFile.donnees_communes.foyer.adultes[0]
+    if (!adult) throw new Error('missing adult')
+    adult.type_emploi = 'Retraité'
     const fields = missingRepaymentDocumentFields(['ADULTES.EMPLOYEUR'], caseFile, [], stage)
     expect(fields).toEqual([])
   })
 
   test('signale un préavis partiellement renseigné dans le Popover adulte', () => {
     const caseFile = emptyRepaymentCaseFile()
-    caseFile.donnees_communes.foyer.adultes[0]!.date_reception_preavis = '2026-04-01'
+    const adult = caseFile.donnees_communes.foyer.adultes[0]
+    if (!adult) throw new Error('missing adult')
+    adult.date_reception_preavis = '2026-04-01'
     const fields = missingRepaymentDocumentFields(['ADULTES.DATE_EFFET_CONGE'], caseFile, [], stage)
     expect(fields).toEqual([
       {

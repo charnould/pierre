@@ -61,7 +61,7 @@ async function deleteMachines(ctx: Context) {
     XDG_DATA_HOME: smolvmData
   }
   const listed = await must(ctx.runtime, 'smolvm', ['machine', 'ls', '--json'], { env })
-  let names: string[] = []
+  let names: string[]
   try {
     const parsed = JSON.parse(listed.stdout || '[]') as unknown
     const rows = Array.isArray(parsed)

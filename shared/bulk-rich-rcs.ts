@@ -65,13 +65,14 @@ const rich_rcs_node_issues = (
 }
 
 export const rich_rcs_graph_issues = (nodes: readonly BulkRichRcsNode[]): string[] => {
-  if (nodes.length === 0) return ['At least one node is required']
+  const firstNode = nodes[0]
+  if (!firstNode) return ['At least one node is required']
   const issues: string[] = []
   const ids = nodes.map((node) => node.id)
   if (new Set(ids).size !== ids.length) issues.push('Node ids must be unique')
   nodes.forEach((node, index) => issues.push(...rich_rcs_node_issues(node, index, nodes)))
 
-  const reachable = new Set<string>([nodes[0]!.id])
+  const reachable = new Set<string>([firstNode.id])
   for (const node of nodes) {
     if (!reachable.has(node.id)) continue
     for (const target of Object.values(node.transitions)) {

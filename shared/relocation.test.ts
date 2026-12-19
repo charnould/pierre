@@ -131,8 +131,10 @@ describe('shared/relocation — indicators, native truth table, milestones & fac
       }
     ]
 
-    expect(workOrderTitle(works[0]!)).toBe('Peinture séjour')
-    expect(workOrderTitle(works[1]!)).toBe('Elec SA')
+    const [firstWork, secondWork] = works
+    if (!firstWork || !secondWork) throw new Error('missing works')
+    expect(workOrderTitle(firstWork)).toBe('Peinture séjour')
+    expect(workOrderTitle(secondWork)).toBe('Elec SA')
 
     const ind = computeRelocationIndicators({
       today,
@@ -228,9 +230,11 @@ describe('shared/relocation — indicators, native truth table, milestones & fac
       }
     ]
 
-    expect(classifyApplication(apps[0]!, today, null)).toBe('close')
-    expect(classifyApplication(apps[1]!, today, null)).toBe('active')
-    expect(classifyApplication(apps[2]!, today, null)).toBe('attribuee')
+    const [firstApp, secondApp, thirdApp] = apps
+    if (!firstApp || !secondApp || !thirdApp) throw new Error('missing apps')
+    expect(classifyApplication(firstApp, today, null)).toBe('close')
+    expect(classifyApplication(secondApp, today, null)).toBe('active')
+    expect(classifyApplication(thirdApp, today, null)).toBe('attribuee')
     expect(sortApplications(apps, today, null).map((a) => a.id_candidature)).toEqual([
       'C-ATT',
       'C-ACT',

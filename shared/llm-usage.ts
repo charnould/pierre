@@ -205,10 +205,11 @@ export function projectTokens(
       run.tokensTotal != null && started >= range.start.getTime() && started < range.end.getTime()
     )
   })
-  if (measured.length === 0) return { tokens: null, observedFrom: null }
+  const firstMeasured = measured[0]
+  if (!firstMeasured) return { tokens: null, observedFrom: null }
   const observedFrom = measured.reduce(
     (earliest, run) => (run.startedAt < earliest ? run.startedAt : earliest),
-    measured[0]!.startedAt
+    firstMeasured.startedAt
   )
   const tokens = measured.reduce((sum, run) => sum + (run.tokensTotal ?? 0), 0)
   const elapsed = Math.max(1, now.getTime() - new Date(observedFrom).getTime())

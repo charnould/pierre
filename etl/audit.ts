@@ -325,7 +325,7 @@ class LfSha256Hasher {
     const len = chunk.byteLength
     if (len === 0) return
 
-    let start = 0
+    const start = 0
     if (this.#pendingCr) {
       this.#pendingCr = false
       if (chunk[0] === 0x0a) {
@@ -415,7 +415,11 @@ const sqlCellToString = (value: unknown, isBool: boolean): string => {
     if (value === 1 || value === true) return 'true'
     if (value === 0 || value === false) return 'false'
   }
-  return String(value)
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value)
+  }
+  return ''
 }
 
 const formatCsvRowLine = (fields: readonly string[]): string => {
@@ -600,10 +604,10 @@ const resolveFromZip = async (zipPath: string, collector: Collector): Promise<Re
     meta,
     tables,
     allFilenames,
-    readCanonicalBytes: async (filename) => {
+    readCanonicalBytes: (filename) => {
       const entry = zipEntries.get(filename)
-      if (!entry) throw new Error(`Fichier absent du lot ZIP : ${filename}`)
-      return normalizeLfBytes(entry.bytes())
+      if (!entry) return Promise.reject(new Error(`Fichier absent du lot ZIP : ${filename}`))
+      return Promise.resolve(normalizeLfBytes(entry.bytes()))
     },
     close: () => {}
   }
@@ -648,7 +652,8 @@ const resolveFromSqlite = (sqlitePath: string): ResolvedBundle => {
   } catch (error) {
     db.close()
     throw new Error(
-      `Base SQLite illisible (${sqlitePath}) : ${error instanceof Error ? error.message : String(error)}`
+      `Base SQLite illisible (${sqlitePath}) : ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error }
     )
   }
 
@@ -665,14 +670,14 @@ const resolveFromSqlite = (sqlitePath: string): ResolvedBundle => {
     meta: metaText !== null ? { kind: 'string', text: metaText } : null,
     tables,
     allFilenames,
-    readCanonicalBytes: async (filename) => {
+    readCanonicalBytes: (filename) => {
       if (filename === MANIFEST_FILENAME) {
-        if (metaText === null) throw new Error(`Manifeste absent : ${sqlitePath}`)
-        return normalizeLfBytes(textEncoder.encode(metaText))
+        if (metaText === null) return Promise.reject(new Error(`Manifeste absent : ${sqlitePath}`))
+        return Promise.resolve(normalizeLfBytes(textEncoder.encode(metaText)))
       }
       const schema = SCHEMA_BY_FILENAME.get(filename)
-      if (!schema) throw new Error(`Table absente : ${filename}`)
-      return normalizeLfBytes(sqliteTableToCsvBytes(db, schema.table))
+      if (!schema) return Promise.reject(new Error(`Table absente : ${filename}`))
+      return Promise.resolve(normalizeLfBytes(sqliteTableToCsvBytes(db, schema.table)))
     },
     close
   }
@@ -1970,7 +1975,12 @@ const runAuditResolved = async (
               collector.error('ERR_INVALID_DATETIME', {
                 file: MANIFEST_FILENAME,
                 column: `extractions.${fichier}`,
-                value: String(rawStamp ?? ''),
+                value:
+                  typeof rawStamp === 'string'
+                    ? rawStamp
+                    : rawStamp == null
+                      ? ''
+                      : JSON.stringify(rawStamp),
                 message: `Horodatage d’extraction invalide pour « ${fichier} » (YYYY-MM-DDTHH:MM:SS ou YYYY-MM-DD attendu).`
               })
               continue
@@ -2991,9 +3001,7 @@ export const auditBundleForPush = async (
       return {
         report,
         digests: sorted,
-        readFileBytes: async () => {
-          throw new Error('Lot non conforme.')
-        },
+        readFileBytes: () => Promise.reject(new Error('Lot non conforme.')),
         close: () => {}
       }
     }

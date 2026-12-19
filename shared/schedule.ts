@@ -122,7 +122,7 @@ export function formatScheduleSummary(schedule: RecurrenceSchedule): string {
       if (sorted.length === WEEKDAYS.length) {
         return `Tous les jours à ${time}`
       }
-      const labels = sorted.map((d) => `${WEEKDAYS[d - 1]!.label}s`)
+      const labels = sorted.map((d) => `${WEEKDAYS[d - 1]?.label ?? ''}s`)
       return `Les ${joinFrenchList(labels)} à ${time}`
     }
     case 'monthly':
@@ -134,10 +134,11 @@ export function formatScheduleSummary(schedule: RecurrenceSchedule): string {
       if (sorted.length === MONTHS.length) {
         return `Le ${day} de chaque mois à ${time}`
       }
+      const firstMonth = sorted[0]
       const labels =
-        sorted.length === 1
-          ? [MONTHS[sorted[0]! - 1]!.label]
-          : sorted.map((m) => MONTHS[m - 1]!.shortLabel.toLowerCase())
+        sorted.length === 1 && firstMonth !== undefined
+          ? [MONTHS[firstMonth - 1]?.label ?? '']
+          : sorted.map((m) => MONTHS[m - 1]?.shortLabel.toLowerCase() ?? '')
       const list = joinFrenchList(labels)
       const preposition = /^[ao]/i.test(list) ? 'd’' : 'de '
       return `Le ${day} ${preposition}${list} à ${time}`

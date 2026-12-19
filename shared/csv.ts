@@ -291,8 +291,7 @@ export const toCsvTuples = (
 ): string => {
   const colCount = columns.length
   const lines: string[] = [columns.join(',')]
-  for (let r = 0; r < rows.length; r++) {
-    const row = rows[r]!
+  for (const row of rows) {
     if (colCount === 0) {
       lines.push('')
       continue
@@ -308,17 +307,16 @@ export const toCsvTuples = (
 
 /** Sérialise des objets ligne en CSV RFC 4180 (virgule `,`, UTF-8 sans BOM, LF). */
 export const toCsv = (columns: readonly string[], rows: readonly Row[]): string => {
-  const colCount = columns.length
+  const [firstColumn, ...restColumns] = columns
   const lines: string[] = [columns.join(',')]
-  for (let r = 0; r < rows.length; r++) {
-    const row = rows[r]!
-    if (colCount === 0) {
+  for (const row of rows) {
+    if (firstColumn === undefined) {
       lines.push('')
       continue
     }
-    let line = csvField(row[columns[0]!] ?? '')
-    for (let c = 1; c < colCount; c++) {
-      line += `,${csvField(row[columns[c]!] ?? '')}`
+    let line = csvField(row[firstColumn] ?? '')
+    for (const column of restColumns) {
+      line += `,${csvField(row[column] ?? '')}`
     }
     lines.push(line)
   }
@@ -337,8 +335,8 @@ export const parseCsvText = async (
     }
     if (record.blank) return
     const row: Row = {}
-    for (let i = 0; i < header.length; i++) {
-      row[header[i]!] = record.fields[i] ?? ''
+    for (const [i, column] of header.entries()) {
+      row[column] = record.fields[i] ?? ''
     }
     rows.push(row)
   })

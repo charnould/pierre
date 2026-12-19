@@ -1,15 +1,12 @@
 import type { RecurrenceSchedule } from './schedule'
 
 /** Lifecycle — does the scheduler pick this row up? */
-const AUTOMATION_LIFECYCLE_STATUSES = ['scheduled', 'paused', 'running'] as const
-export type AutomationLifecycleStatus = (typeof AUTOMATION_LIFECYCLE_STATUSES)[number]
+export type AutomationLifecycleStatus = 'scheduled' | 'paused' | 'running'
 
 /** Outcome of the last finished run. */
-const AUTOMATION_RUN_STATUSES = ['success', 'error'] as const
-export type AutomationRunStatus = (typeof AUTOMATION_RUN_STATUSES)[number]
+export type AutomationRunStatus = 'success' | 'error'
 
-const AUTOMATION_TYPES = ['report'] as const
-export type AutomationType = (typeof AUTOMATION_TYPES)[number]
+export type AutomationType = 'report'
 
 type ReportAutomationConfig = {
   prompt: string

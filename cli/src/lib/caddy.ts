@@ -69,7 +69,9 @@ export async function syncCaddy(ctx: Context): Promise<void> {
     try {
       writeCaddyFile(ctx, current)
       await reloadCaddy(ctx)
-    } catch {}
+    } catch {
+      // Original reload error takes precedence.
+    }
     throw error
   }
 }

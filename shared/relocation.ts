@@ -35,11 +35,8 @@ export type RelocationStatus = 'vacant' | 'en_preavis' | 'bail_signe'
 
 export const RELOCATION_TECH_MILESTONES = ['VCO', 'ELS'] as const
 export const RELOCATION_ATTR_MILESTONES = ['INS', 'CAL', 'SIG'] as const
-const RELOCATION_MILESTONE_CODES = [
-  ...RELOCATION_TECH_MILESTONES,
-  ...RELOCATION_ATTR_MILESTONES
-] as const
-export type RelocationMilestoneCode = (typeof RELOCATION_MILESTONE_CODES)[number]
+export type RelocationMilestoneCode =
+  (typeof RELOCATION_TECH_MILESTONES)[number] | (typeof RELOCATION_ATTR_MILESTONES)[number]
 
 export const RELOCATION_HIDEABLE_MILESTONES = ['VCO'] as const
 export type RelocationHideableMilestone = (typeof RELOCATION_HIDEABLE_MILESTONES)[number]

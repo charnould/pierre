@@ -75,17 +75,8 @@ export type ActivityType = (typeof ACTIVITY_TYPES)[number]
 export const TASK_STATUSES = ['ouvert', 'termine', 'ignore'] as const
 export type TaskStatus = (typeof TASK_STATUSES)[number]
 
-const OUTBOUND_STATUSES = [
-  'soumis',
-  'envoye',
-  'distribue',
-  'lu',
-  'echoue',
-  'impossible',
-  'importe',
-  'hors_envoi'
-] as const
-export type OutboundStatus = (typeof OUTBOUND_STATUSES)[number]
+export type OutboundStatus =
+  'soumis' | 'envoye' | 'distribue' | 'lu' | 'echoue' | 'impossible' | 'importe' | 'hors_envoi'
 
 export const TERMINAL_OUTBOUND_STATUSES: ReadonlySet<OutboundStatus> = new Set([
   'lu',
@@ -95,14 +86,11 @@ export const TERMINAL_OUTBOUND_STATUSES: ReadonlySet<OutboundStatus> = new Set([
   'hors_envoi'
 ])
 
-const CASE_FILE_STATUSES = ['brouillon', 'finalise', 'cloture'] as const
-export type CaseFileStatus = (typeof CASE_FILE_STATUSES)[number]
+export type CaseFileStatus = 'brouillon' | 'finalise' | 'cloture'
 
-const AI_DRAFT_STATUSES = ['brouillon', 'finalise'] as const
-export type AiDraftStatus = (typeof AI_DRAFT_STATUSES)[number]
+export type AiDraftStatus = 'brouillon' | 'finalise'
 
-const CAMPAIGN_STATUSES = ['en_cours', 'reussi', 'partiel', 'echoue'] as const
-export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number]
+export type CampaignStatus = 'en_cours' | 'reussi' | 'partiel' | 'echoue'
 
 export const EXTERNAL_ROLES = [
   'locataire',

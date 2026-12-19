@@ -197,7 +197,9 @@ export const parseCoreMeta = (
       }
     }
   }
-  const socleDays = new Set(REQUIRED_CORE_FILENAMES.map((name) => extractions[name]!.slice(0, 10)))
+  const socleDays = new Set(
+    REQUIRED_CORE_FILENAMES.map((name) => extractions[name]?.slice(0, 10) ?? '')
+  )
   if (socleDays.size > 1) {
     return {
       ok: false,
@@ -231,7 +233,7 @@ export const parseCoreMeta = (
 
 /** Retourne la ligne 1 (titulaire principal) d’une liste multi-lignes Core Data (`\n`). */
 export const firstListLine = (value: unknown): string | null => {
-  if (value == null) return null
+  if (typeof value !== 'string' && typeof value !== 'number') return null
   const text = String(value)
   if (!text) return null
   const nl = text.indexOf('\n')

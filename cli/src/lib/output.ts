@@ -32,14 +32,19 @@ export type StatusLine = {
 }
 
 const COLUMN = 12
+const GRAPHEME_SEGMENTER = new Intl.Segmenter('fr', { granularity: 'grapheme' })
+
+function graphemes(text: string): string[] {
+  return Array.from(GRAPHEME_SEGMENTER.segment(text), (entry) => entry.segment)
+}
 
 function pad(text: string, width: number): string {
-  const measured = [...text].length
+  const measured = graphemes(text).length
   return `${text}${' '.repeat(Math.max(0, width - measured))}`
 }
 
 function truncate(text: string, width: number): string {
-  const characters = [...text]
+  const characters = graphemes(text)
   if (characters.length <= width) return text
   if (width <= 1) return '…'
   return `${characters.slice(0, width - 1).join('')}…`
@@ -67,12 +72,13 @@ export function renderStatus(ctx: Context, lines: StatusLine[]): string {
   }
   const plain = (line: StatusLine) => (line.next ? `${line.value} → ${line.next}` : line.value)
   const room = Math.max(8, ctx.runtime.columns - (2 + COLUMN + 3))
-  const width = Math.min(room, Math.max(8, ...lines.map((line) => [...plain(line)].length)))
+  const width = Math.min(room, Math.max(8, ...lines.map((line) => graphemes(plain(line)).length)))
   const rendered = lines.flatMap((line) => {
     const next = line.next ? ` → ${line.next}` : ''
-    const valueRoom = Math.max(1, width - [...next].length)
+    const nextLen = graphemes(next).length
+    const valueRoom = Math.max(1, width - nextLen)
     const text = truncate(line.value, valueRoom)
-    const gap = Math.max(0, width - [...text].length - [...next].length)
+    const gap = Math.max(0, width - graphemes(text).length - nextLen)
     const value = line.next
       ? `${text}${dim} → ${reset}${yellow}${line.next}${reset}${' '.repeat(gap)}`
       : `${text}${' '.repeat(gap)}`

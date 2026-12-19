@@ -192,7 +192,8 @@ describe('formulaires', () => {
 
     const later = structuredClone(common)
     const [rent, energy] = later.budget.charges_mensuelles
-    later.budget.charges_mensuelles = [energy!, rent!]
+    if (!rent || !energy) throw new Error('missing charges')
+    later.budget.charges_mensuelles = [energy, rent]
     const moved = readCommonData(later)
     if (!moved.ok) throw new Error(moved.error)
     expect(moved.value.budget.charges_mensuelles.map((line) => line.type)).toEqual([

@@ -250,7 +250,8 @@ const normalizeCell = (value: unknown): CellValue => {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
   if (typeof value === 'bigint') return Number(value)
   if (typeof value === 'boolean') return value ? 1 : 0
-  return String(value)
+  if (typeof value === 'string') return value
+  return JSON.stringify(value)
 }
 
 const STRICT_TEXT_RE = /^(?:\d+|\d{4}-\d{2}(?:-\d{2})?)$/u
@@ -380,7 +381,7 @@ export const normalizeAnswerToRows = (value: unknown, comparison: OutputShape): 
   if (comparison === 'scalar_number' || comparison === 'scalar_text') {
     if (isCellScalar(value)) return [[normalizeCell(value)]]
     if (Array.isArray(value) && value.length === 1) {
-      const inner = value[0]
+      const inner: unknown = value[0]
       if (isCellScalar(inner)) return [[normalizeCell(inner)]]
       if (Array.isArray(inner) && inner.length === 1 && isCellScalar(inner[0])) {
         return [[normalizeCell(inner[0])]]
@@ -680,7 +681,7 @@ export const verifyBenchmarkSpec = (spec: BenchmarkSpec): string[] => {
     }
     if (entry.prompt_policy !== 'canonical') {
       errors.push(
-        `${entry.model} (${entry.dataset_format}) : prompt_policy invalide (${entry.prompt_policy}).`
+        `${entry.model} (${entry.dataset_format}) : prompt_policy invalide (${String(entry.prompt_policy)}).`
       )
     }
     if (entry.total !== spec.questions.length) {
@@ -1037,7 +1038,8 @@ const defaultDetectPiVersion = async (): Promise<string> => {
     const msg = error instanceof Error ? error.message : String(error)
     if (msg.includes('ENOENT') || msg.includes('Executable not found')) {
       throw new Error(
-        'Exécutable « pi » introuvable dans le PATH. Installer Pi (@mariozechner/pi-coding-agent) pour exécuter `otto bench`.'
+        'Exécutable « pi » introuvable dans le PATH. Installer Pi (@mariozechner/pi-coding-agent) pour exécuter `otto bench`.',
+        { cause: error }
       )
     }
     throw error

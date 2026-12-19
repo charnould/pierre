@@ -37,7 +37,7 @@ try {
 
     await view.navigate(sourceUrl.href)
 
-    const dimensions = (await view.evaluate(`
+    const dimensions = await view.evaluate<{ width: number; height: number }>(`
       (async () => {
         await document.fonts.ready
         await new Promise((resolve) =>
@@ -48,7 +48,7 @@ try {
           height: document.documentElement.scrollHeight
         }
       })()
-    `)) as { width: number; height: number }
+    `)
 
     if (dimensions.width !== SIZE || dimensions.height !== SIZE) {
       throw new Error(

@@ -13,8 +13,7 @@ export const BULK_SOURCES = [
 ] as const
 export type BulkSource = (typeof BULK_SOURCES)[number]
 
-const BULK_EXECUTION_MODES = ['send', 'apply_without_send'] as const
-export type BulkExecutionMode = (typeof BULK_EXECUTION_MODES)[number]
+export type BulkExecutionMode = 'send' | 'apply_without_send'
 
 type AmountRange = {
   from?: string
@@ -151,8 +150,7 @@ export type PatchBulkOperationBody = {
   reportsToKeep?: number
 }
 
-const PREVIEW_ROW_STATUSES = ['eligible', 'no_usable_route'] as const
-type PreviewRowStatus = (typeof PREVIEW_ROW_STATUSES)[number]
+type PreviewRowStatus = 'eligible' | 'no_usable_route'
 
 export type PreviewStepReason =
   | { code: 'missing_destination' }
@@ -209,11 +207,9 @@ export type BulkOperationExecuteResult = {
   }
 }
 
-const BULK_ITEM_REPORT_STATUSES = ['in_progress', 'ok', 'ko'] as const
-export type BulkItemReportStatus = (typeof BULK_ITEM_REPORT_STATUSES)[number]
+export type BulkItemReportStatus = 'in_progress' | 'ok' | 'ko'
 
-const BULK_RUN_REPORT_STATUSES = ['in_progress', 'ok', 'ko', 'partial'] as const
-export type BulkRunReportStatus = (typeof BULK_RUN_REPORT_STATUSES)[number]
+export type BulkRunReportStatus = 'in_progress' | 'ok' | 'ko' | 'partial'
 
 export type BulkReportCounts = {
   total: number
@@ -379,7 +375,10 @@ export function collectBulkPlaceholders(values: unknown[]): string[] {
   const placeholders = new Set<string>()
   for (const value of values) {
     const source = typeof value === 'string' ? value : JSON.stringify(value)
-    for (const match of source.matchAll(PLACEHOLDER_RE)) placeholders.add(match[1]!)
+    for (const match of source.matchAll(PLACEHOLDER_RE)) {
+      const key = match[1]
+      if (key) placeholders.add(key)
+    }
   }
   return [...placeholders].sort((left, right) => left.localeCompare(right))
 }
@@ -399,8 +398,8 @@ export function bulkDeliveryError(delivery: BulkDelivery): string | null {
     ) {
       return 'Le délai de réponse doit être un nombre entier entre 1 et 720 heures.'
     }
-    const graphIssues = rich_rcs_graph_issues(delivery.nodes)
-    if (graphIssues.length > 0) return graphIssues[0]!
+    const firstIssue = rich_rcs_graph_issues(delivery.nodes)[0]
+    if (firstIssue) return firstIssue
     const placeholders = collectBulkPlaceholders(
       delivery.nodes.flatMap((node) => [node.body, node.richContent])
     )

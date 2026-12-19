@@ -3,8 +3,7 @@
 
 import parsePhoneNumberFromString, { type CountryCode } from 'libphonenumber-js/min'
 
-const FRENCH_PHONE_REGIONS = ['FR', 'RE', 'GP', 'MQ', 'GF', 'YT'] as const
-export type FrenchPhoneRegion = (typeof FRENCH_PHONE_REGIONS)[number]
+export type FrenchPhoneRegion = 'FR' | 'RE' | 'GP' | 'MQ' | 'GF' | 'YT'
 
 const DEPARTMENT_PHONE_REGIONS: Readonly<Record<string, FrenchPhoneRegion>> = {
   '971': 'GP',

@@ -198,7 +198,8 @@ const parsePlanPayload = (
     id.includes('\\') ||
     id.includes('..')
   ) {
-    throw new Error(`Identifiant de session PLAN invalide : « ${String(id ?? '')} ».`)
+    const label = typeof id === 'string' ? id : id == null ? '' : JSON.stringify(id)
+    throw new Error(`Identifiant de session PLAN invalide : « ${label} ».`)
   }
 
   const rawMissing = obj['missing']
@@ -219,8 +220,9 @@ const parsePlanPayload = (
 
   const rawEncoding = obj['encoding'] ?? 'zstd'
   if (typeof rawEncoding !== 'string' || !VALID_ENCODINGS.has(rawEncoding as PushEncoding)) {
+    const label = typeof rawEncoding === 'string' ? rawEncoding : JSON.stringify(rawEncoding)
     throw new Error(
-      `Encodage non pris en charge dans PLAN.encoding : « ${String(rawEncoding)} » (attendu : zstd, gzip ou identity).`
+      `Encodage non pris en charge dans PLAN.encoding : « ${label} » (attendu : zstd, gzip ou identity).`
     )
   }
 
@@ -232,7 +234,7 @@ const compressPayload = (
   encoding: PushEncoding
 ): Uint8Array<ArrayBuffer> => {
   if (encoding === 'zstd') return Bun.zstdCompressSync(bytes) as Uint8Array<ArrayBuffer>
-  if (encoding === 'gzip') return Bun.gzipSync(bytes) as Uint8Array<ArrayBuffer>
+  if (encoding === 'gzip') return Bun.gzipSync(bytes)
   return bytes
 }
 

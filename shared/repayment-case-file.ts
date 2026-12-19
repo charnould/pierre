@@ -776,7 +776,7 @@ function blankAddress() {
 function withNetRent(lines: MonthlyLine[]): MonthlyLine[] {
   const index = lines.findIndex((line) => line.type === HOUSING_COST)
   if (index === 0) return lines
-  const housing = index < 0 ? { ...blankMonthlyLine(), type: HOUSING_COST } : lines[index]!
+  const housing = lines[index] ?? { ...blankMonthlyLine(), type: HOUSING_COST }
   return [housing, ...lines.filter((_, lineIndex) => lineIndex !== index)]
 }
 

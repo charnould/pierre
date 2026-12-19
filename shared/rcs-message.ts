@@ -61,7 +61,7 @@ function read_choice(raw: unknown): RcsChoice | null {
 export function parse_choice(raw: unknown): RcsChoice | null {
   const choice = read_choice(raw)
   if (!choice) return null
-  if ([...choice.label].length > RCS_LABEL_MAX) return null
+  if (Array.from(choice.label).length > RCS_LABEL_MAX) return null
   if (choice.type === 'url' && !choice.url.startsWith('https://')) return null
   return choice
 }
