@@ -293,6 +293,10 @@ done
   "$GUEST/PI_SYSTEM_APPEND.md" \
   "$BUILD_VM:/opt/pierre/PI_SYSTEM_APPEND.md"
 
+"$SMOLVM" machine cp \
+  "$GUEST/classify-model.mjs" \
+  "$BUILD_VM:/opt/pierre/classify-model.mjs"
+
 "$SMOLVM" machine exec --name "$BUILD_VM" -- bash -c '
 set -euo pipefail
 mkdir -p /root/.pi/agent
@@ -332,6 +336,7 @@ printf '%s\n' \"\$RPC_SMOKE\" | jq -s -e '
   and any(.[]; .type == \"response\" and .command == \"get_session_stats\" and .success == true)
   and any(.[]; .type == \"response\" and .command == \"get_commands\" and .success == true
     and any(.data.commands[]; .name == \"skill:carl\" and .source == \"skill\")
+    and any(.data.commands[]; .name == \"skill:mario\" and .source == \"skill\")
     and any(.data.commands[]; .name == \"skill:timeline\" and .source == \"skill\")
     and any(.data.commands[]; .name == \"skill:activite\" and .source == \"skill\"))
   and all(.[]; .type != \"extension_error\")
@@ -340,6 +345,9 @@ test -n \"\$(ls -A /opt/pierre/.node-cache)\"
 test -x /usr/local/bin/document-extract
 test -x /usr/local/bin/carl
 test -r /opt/pierre/skills/carl/SKILL.md
+test -x /usr/local/bin/mario
+test -r /opt/pierre/skills/mario/SKILL.md
+test -r /opt/pierre/classify-model.mjs
 test -x /usr/local/bin/timeline
 test -r /opt/pierre/skills/timeline/SKILL.md
 test -x /usr/local/bin/activite
@@ -384,12 +392,15 @@ rg --version
 fd --version
 test -x /usr/local/bin/document-extract
 test -x /usr/local/bin/carl
+test -x /usr/local/bin/mario
 test -x /usr/local/bin/timeline
 test -x /usr/local/bin/activite
 test -f /opt/pierre/extensions/ask-user.js
 test -f /opt/pierre/extensions/hot-runtime.js
 test -n \"\$(ls -A /opt/pierre/.node-cache)\"
 test -r /opt/pierre/skills/carl/SKILL.md
+test -r /opt/pierre/skills/mario/SKILL.md
+test -r /opt/pierre/classify-model.mjs
 test -r /opt/pierre/skills/timeline/SKILL.md
 test -r /opt/pierre/skills/activite/SKILL.md
 test -r /opt/pierre/PI_SYSTEM_APPEND.md
@@ -479,8 +490,12 @@ const server = http.createServer((req, res) => {
   const stats = await send({ type: 'get_session_stats' })
   if (!stats.success) throw new Error('get_session_stats failed')
   const cmds = await send({ type: 'get_commands' })
-  if (!cmds.success || !cmds.data?.commands?.some((c) => c.name === 'skill:carl' && c.source === 'skill')) {
-    throw new Error('skill:carl missing')
+  if (
+    !cmds.success ||
+    !cmds.data?.commands?.some((c) => c.name === 'skill:carl' && c.source === 'skill') ||
+    !cmds.data?.commands?.some((c) => c.name === 'skill:mario' && c.source === 'skill')
+  ) {
+    throw new Error('skill:carl or skill:mario missing')
   }
 
   fs.writeFileSync('/work/AGENTS.md', '\uFEFF' + MARKER + '\n')
