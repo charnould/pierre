@@ -25,12 +25,7 @@ import type {
   HttpRequestParams,
   HttpResponse
 } from '../src/shared/types/ipc'
-import type {
-  KnowledgeUploadResponse,
-  PickedKnowledgeFile,
-  WorkbookInspectResponse,
-  WorkbookSheetConfig
-} from '../src/shared/types/knowledge'
+import type { KnowledgeUploadResponse, PickedKnowledgeFile } from '../src/shared/types/knowledge'
 import type { Settings } from '../src/shared/types/settings'
 import type {
   ImportAdminUsersResponse,
@@ -47,7 +42,7 @@ const aiChunkSubscriptions = new Map<
 
 function nativeFiles(files: readonly File[] | undefined) {
   return (files ?? []).map((file) => {
-    let path = ''
+    let path: string
     try {
       path = webUtils.getPathForFile(file)
     } catch {
@@ -140,16 +135,7 @@ const desktopApi = {
     ) as Promise<UploadMyAvatarResponse | null>,
   pickKnowledgeFiles: () =>
     ipcRenderer.invoke(IpcChannel.knowledge.pick) as Promise<PickedKnowledgeFile[]>,
-  inspectKnowledgeWorkbook: (params: { url: string; filePath: string; maxRows?: number }) =>
-    ipcRenderer.invoke(
-      IpcChannel.knowledge.inspect,
-      params
-    ) as Promise<WorkbookInspectResponse | null>,
-  uploadKnowledgeFiles: (params: {
-    url: string
-    filePaths: string[]
-    sheet?: WorkbookSheetConfig
-  }) =>
+  uploadKnowledgeFiles: (params: { url: string; filePaths: string[] }) =>
     ipcRenderer.invoke(
       IpcChannel.knowledge.upload,
       params

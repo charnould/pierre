@@ -17,9 +17,9 @@ const rcs: RcsContenu = {
 }
 
 const tenant = {
-  email_locataire: 'loc@exemple.fr',
-  telephone_locataire: '+33600000000',
-  adresse: '1 rue Test'
+  emails_titulaires: 'loc@exemple.fr\ncotitulaire@exemple.fr',
+  telephones_titulaires: '+33600000000\n+33611111111',
+  adresse_voie: '1 rue Test'
 }
 
 describe('repaymentFallbackDestinataire', () => {
@@ -45,23 +45,23 @@ describe('sendRepaymentRcs', () => {
         sendRepaymentRcs({
           url: 'https://pierre.test',
           tenantId: 'LOC-1',
-          destinataire: '+33600000000',
-          contenu: { ...rcs, action: 'relance' }
+          recipient: '+33600000000',
+          content: { ...rcs, action: 'relance' }
         })
       ).resolves.toEqual({ ok: true })
       expect(sent).toMatchObject({
         channel: 'rcs',
-        contexte: 'repayment',
-        ref: 'LOC-1',
-        destinataire: '+33600000000',
-        contenu: {
+        module: 'impayes',
+        targetRef: 'LOC-1',
+        recipient: '+33600000000',
+        content: {
           action: 'relance',
           body: 'Relance',
           sms_fallback: 'SMS Relance',
           choices: [{ type: 'reply', label: 'Je vous rappelle' }]
         }
       })
-      expect((sent as { contenu: Record<string, unknown> }).contenu).not.toHaveProperty('subject')
+      expect((sent as { content: Record<string, unknown> }).content).not.toHaveProperty('subject')
     } finally {
       restore()
     }
@@ -72,7 +72,7 @@ describe('sendRepaymentRcs', () => {
       sendCommunication: async () =>
         ({
           error: { code: 'cm_rejected', message: 'Message rejeté par le prestataire' },
-          data: { id: 7, type: 'communication.failed' }
+          data: { id: 7, type: 'message_sortant', status: 'echoue' }
         }) as never
     })
     try {
@@ -80,13 +80,13 @@ describe('sendRepaymentRcs', () => {
         sendRepaymentRcs({
           url: 'https://pierre.test',
           tenantId: 'LOC-1',
-          destinataire: '+33600000000',
-          contenu: rcs
+          recipient: '+33600000000',
+          content: rcs
         })
       ).resolves.toMatchObject({
         ok: false,
         message: 'Message rejeté par le prestataire',
-        activity: { id: 7, type: 'communication.failed' }
+        activity: { id: 7, type: 'message_sortant', status: 'echoue' }
       })
     } finally {
       restore()
@@ -100,8 +100,8 @@ describe('sendRepaymentRcs', () => {
         sendRepaymentRcs({
           url: 'https://pierre.test',
           tenantId: 'LOC-1',
-          destinataire: '+33600000000',
-          contenu: rcs
+          recipient: '+33600000000',
+          content: rcs
         })
       ).resolves.toEqual({ ok: false })
     } finally {
@@ -122,8 +122,8 @@ describe('sendRepaymentRcs', () => {
         sendRepaymentRcs({
           url: 'https://pierre.test',
           tenantId: 'LOC-1',
-          destinataire: '',
-          contenu: rcs
+          recipient: '',
+          content: rcs
         })
       ).resolves.toEqual({ ok: false })
       expect(calls).toBe(0)
@@ -150,7 +150,7 @@ describe('recordRepaymentEmail', () => {
         recordRepaymentEmail({
           url: 'https://pierre.test',
           tenantId: 'LOC-1',
-          destinataire: 'loc@exemple.fr',
+          recipient: 'loc@exemple.fr',
           subject: 'Impayé',
           body: 'Relance',
           action: 'relance'
@@ -158,10 +158,11 @@ describe('recordRepaymentEmail', () => {
       ).resolves.toEqual({ ok: true })
       expect(recorded).toMatchObject({
         channel: 'email',
-        contexte: 'repayment',
-        ref: 'LOC-1',
-        destinataire: 'loc@exemple.fr',
-        contenu: { action: 'relance', subject: 'Impayé', body: 'Relance' }
+        direction: 'sortante',
+        module: 'impayes',
+        targetRef: 'LOC-1',
+        recipient: 'loc@exemple.fr',
+        content: { action: 'relance', subject: 'Impayé', body: 'Relance' }
       })
     } finally {
       restore()
@@ -181,7 +182,7 @@ describe('recordRepaymentEmail', () => {
         recordRepaymentEmail({
           url: 'https://pierre.test',
           tenantId: 'LOC-1',
-          destinataire: '',
+          recipient: '',
           body: 'Relance',
           action: 'relance'
         })
@@ -207,9 +208,10 @@ describe('sendRepaymentNote', () => {
       })
     ).resolves.toEqual({ ok: true })
     expect(created).toMatchObject({
-      type: 'note.published',
-      ref: 'LOC-1',
-      contenu: JSON.stringify({ version: 1, text: 'Vu' })
+      module: 'impayes',
+      type: 'note',
+      targetRef: 'LOC-1',
+      content: 'Vu'
     })
   })
 })

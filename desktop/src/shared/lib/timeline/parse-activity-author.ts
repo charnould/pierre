@@ -1,49 +1,60 @@
-const ACTIVITY_AUTHOR_KINDS = [
-  'user',
-  'agent',
-  'automation',
-  'intake',
-  'system',
-  'tenant',
-  'external',
-  'candidate'
-] as const
+import { DESKTOP_AGENT_ACTOR } from '@pierre/shared/agent-identity'
 
-type ActivityAuthorKind = (typeof ACTIVITY_AUTHOR_KINDS)[number]
+const EXTERNAL_LABELS: Record<string, string> = {
+  locataire: 'Locataire',
+  candidat: 'Candidat',
+  caf: 'CAF',
+  travailleur_social: 'Travailleur social',
+  garant: 'Garant',
+  prestataire: 'Prestataire',
+  assureur: 'Assureur',
+  commissaire_de_justice: 'Commissaire de justice',
+  tiers: 'Tiers'
+}
 
-/** Synthetic kind for ledger movements (not an `auteur` prefix). */
-export type TimelineActorKind = ActivityAuthorKind | 'database' | 'unknown'
+export type TimelineActorKind =
+  | 'user'
+  | 'agent'
+  | 'automation'
+  | 'intake'
+  | 'system'
+  | 'tenant'
+  | 'external'
+  | 'candidate'
+  | 'database'
+  | 'unknown'
 
 export type ParsedActivityAuthor = {
   kind: TimelineActorKind
-  /** Remainder after the prefix, or the raw string when unprefixed. */
   id: string
-  /** Display label (no prefix). `agent:*` always shows `Bot`. */
   label: string
 }
 
-const KIND_SET = new Set<string>(ACTIVITY_AUTHOR_KINDS)
+export function parseActivityAuthor(author: string | null | undefined): ParsedActivityAuthor {
+  const raw = typeof author === 'string' ? author.trim() : ''
+  if (!raw) return { kind: 'unknown', id: '', label: '' }
 
-export function parseActivityAuthor(auteur: string | null | undefined): ParsedActivityAuthor {
-  const raw = typeof auteur === 'string' ? auteur.trim() : ''
-  if (!raw) {
-    return { kind: 'unknown', id: '', label: '' }
+  const lower = raw.toLowerCase()
+  if (lower === DESKTOP_AGENT_ACTOR) {
+    return { kind: 'agent', id: 'agent', label: 'Bot' }
   }
-
-  const separator = raw.indexOf(':')
-  if (separator > 0) {
-    const prefix = raw.slice(0, separator).toLowerCase()
-    const remainder = raw.slice(separator + 1).trim()
-    if (KIND_SET.has(prefix) && remainder) {
-      const kind = prefix as ActivityAuthorKind
-      return {
-        kind,
-        id: remainder,
-        label: kind === 'agent' ? 'Bot' : remainder
-      }
-    }
+  if (lower.startsWith('@')) {
+    const login = lower.slice(1)
+    return { kind: 'user', id: login, label: login }
   }
-
+  if (lower === 'locataire') return { kind: 'tenant', id: 'locataire', label: 'Locataire' }
+  if (lower === 'candidat') return { kind: 'candidate', id: 'candidat', label: 'Candidat' }
+  if (lower === 'automatisation') {
+    return { kind: 'automation', id: 'automatisation', label: 'Automatisation' }
+  }
+  if (lower === 'campagne') {
+    return { kind: 'automation', id: 'campagne', label: 'Campagne' }
+  }
+  if (lower === 'erp') return { kind: 'database', id: 'erp', label: 'ERP' }
+  if (lower === 'systeme') return { kind: 'system', id: 'systeme', label: 'Système' }
+  if (lower in EXTERNAL_LABELS) {
+    return { kind: 'external', id: lower, label: EXTERNAL_LABELS[lower] }
+  }
   return { kind: 'unknown', id: raw, label: raw }
 }
 
@@ -53,12 +64,12 @@ export function authorInitials(label: string): string {
   if (!cleaned) return '?'
   const parts = cleaned.split(/[\s._-]+/).filter(Boolean)
   if (parts.length >= 2) {
-    const first = parts[0]!.charAt(0)
-    const second = parts[1]!.charAt(0)
+    const first = parts[0].charAt(0)
+    const second = parts[1].charAt(0)
     return `${first}${second}`.toUpperCase()
   }
   const chars = Array.from(cleaned)
-  if (chars.length === 1) return chars[0]!.toUpperCase()
+  if (chars.length === 1) return chars[0].toUpperCase()
   return `${chars[0]}${chars[1]}`.toUpperCase()
 }
 

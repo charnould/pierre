@@ -1,10 +1,10 @@
 import { actionTimelineDate } from '@/shared/lib/activities/action-activity'
-import { projectTimelineItems } from '@/shared/lib/timeline/project-timeline'
 import type { Activity } from '@/shared/types/activities'
 import type { LedgerMovementRow } from '@/shared/types/ledger'
 
 import {
   computeDebtEpisodeMetrics,
+  movementAmount,
   resolveTenantDebtEpisode,
   type TenantBalancePoint
 } from './build-tenant-balance-series'
@@ -12,17 +12,10 @@ import { roundToCents } from './euro-amount'
 import { formatSignedEuro } from './format-repayment'
 import { compareLedgerDatesAsc, compareLedgerDatesDesc, parseLedgerDate } from './ledger-date'
 
-function movementMontant(row: LedgerMovementRow): number | null {
-  const raw = row.montant_en_euros
-  if (raw == null) return null
-  const amount = typeof raw === 'number' ? raw : Number(raw)
-  return Number.isFinite(amount) ? amount : null
-}
-
 export type MovementBalanceSnapshot = {
-  soldeAfter: number
+  balanceAfter: number
   /** Variation vs le mouvement chronologiquement précédent ; `null` pour le premier. */
-  soldeDelta: number | null
+  balanceDelta: number | null
 }
 
 type MovementRecord = {
@@ -40,7 +33,7 @@ function movementRecords(movements: LedgerMovementRow[]): MovementRecord[] {
   const occurrences = new Map<string, number>()
   const used = new Set<string>()
   return movements.map((row, inputIndex) => {
-    const sortId = baseIds[inputIndex]!
+    const sortId = baseIds[inputIndex]
     const occurrence = (occurrences.get(sortId) ?? 0) + 1
     occurrences.set(sortId, occurrence)
 
@@ -67,11 +60,11 @@ function computeMovementBalanceResult(records: MovementRecord[]): {
   let running = 0
 
   for (const [index, record] of sorted.entries()) {
-    const amount = movementMontant(record.row) ?? 0
+    const amount = movementAmount(record.row) ?? 0
     running = roundToCents(running + amount)
     balances.set(record.id, {
-      soldeAfter: running,
-      soldeDelta: index === 0 ? null : amount
+      balanceAfter: running,
+      balanceDelta: index === 0 ? null : amount
     })
   }
 
@@ -95,19 +88,25 @@ export type RepaymentTimelineItem =
       id: string
       date: string
       row: LedgerMovementRow
-      soldeAfter: number
-      soldeDelta: number | null
+      balanceAfter: number
+      balanceDelta: number | null
     }
-  | { source: 'activity'; id: string; date: string; row: Activity; statuses: Activity[] }
+  | { source: 'activity'; id: string; date: string; row: Activity }
 
 const CATEGORY_LABELS: Record<string, string> = {
   loyer_principal: 'Loyer principal',
   charges: 'Charges',
   regularisation_charges: 'Régularisation de charges',
-  apurement: 'Échéance plan d’apurement',
+  plan_apurement: 'Échéance plan d’apurement',
   frais: 'Frais',
-  travaux: 'Travaux récupérables',
-  materiel: 'Matériel',
+  reparations_locatives: 'Réparations locatives',
+  materiel_recuperable: 'Matériel récupérable',
+  appel_depot_garantie: 'Appel dépôt de garantie',
+  restitution_depot_garantie: 'Restitution dépôt de garantie',
+  effacement_dette: 'Effacement de dette',
+  supplement_loyer_solidarite: 'Supplément de loyer de solidarité',
+  reduction_loyer_solidarite: 'Réduction de loyer de solidarité',
+  assurance: 'Assurance',
   caf_apl: 'CAF / aides',
   encaissement_locataire: 'Encaissement locataire',
   remboursement_locataire: 'Remboursement locataire',
@@ -123,14 +122,14 @@ export function movementCategoryLabel(categorie: string | null | undefined): str
 }
 
 function movementDate(row: LedgerMovementRow): string {
-  const raw = row.date_exigibilite
+  const raw = row.exigible_le
   if (typeof raw === 'string' && raw.trim()) return raw.trim()
   if (raw != null && raw !== '') return String(raw).trim()
   return ''
 }
 
 function movementId(row: LedgerMovementRow): string {
-  return `movement:${movementDate(row)}:${String(row.montant_en_euros ?? '')}`
+  return `movement:${movementDate(row)}:${String(row.variation_dette_ttc_en_euros ?? '')}`
 }
 
 /** `YYYY-MM` period key for a ledger movement date, or null if unparseable. */
@@ -167,20 +166,18 @@ export function mapLedgerMovementToEntry(row: LedgerMovementRow): {
 }
 
 export function mapNotificationToEntry(
-  row: Activity,
-  statuses: Activity[] = []
+  row: Activity
 ): Extract<RepaymentTimelineItem, { source: 'activity' }> {
   return {
     source: 'activity',
     id: `activity:${row.id}`,
     date: actionTimelineDate(row),
-    row,
-    statuses
+    row
   }
 }
 
 export function movementAmountLabel(row: LedgerMovementRow): string | null {
-  const amount = movementMontant(row)
+  const amount = movementAmount(row)
   if (amount == null) return null
   return formatSignedEuro(amount)
 }
@@ -224,18 +221,15 @@ export function buildRepaymentTimeline(
         entry: {
           ...base,
           id: record.id,
-          soldeAfter: balance?.soldeAfter ?? 0,
-          soldeDelta: balance?.soldeDelta ?? null
+          balanceAfter: balance?.balanceAfter ?? 0,
+          balanceDelta: balance?.balanceDelta ?? null
         } satisfies RepaymentTimelineItem,
         sortId: record.sortId,
         inputIndex: record.inputIndex
       }
     }),
-    ...projectTimelineItems(notifications).map((item, inputIndex) => {
-      const entry = mapNotificationToEntry(
-        item.row,
-        item.kind === 'communication' ? item.statuses : []
-      )
+    ...notifications.map((row, inputIndex) => {
+      const entry = mapNotificationToEntry(row)
       return {
         entry,
         sortId: entry.id,

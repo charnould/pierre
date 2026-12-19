@@ -1,12 +1,12 @@
 import { BookMarked, Globe, Home, UserPlus } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import { useResolvedUiSettings } from '@/contexts/UiSettingsContext'
-import { MascotSvg } from '@/mascot/MascotSvg'
+import { useResolvedUiSettings } from '@/contexts/ui-settings-context'
+import { MascotSvg } from '@/mascot/mascot-svg'
 import { Avatar, AvatarFallback, type AvatarSize } from '@/shared/components/ui/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/components/ui/tooltip'
-import { UserAvatar } from '@/shared/components/UserAvatar'
-import { useUserAvatar } from '@/shared/hooks/useUserAvatar'
+import { UserAvatar } from '@/shared/components/user-avatar'
+import { useUserAvatar } from '@/shared/hooks/use-user-avatar'
 import { resolveOrgUser } from '@/shared/lib/org-users-cache'
 import {
   type ParsedActivityAuthor,
@@ -68,7 +68,7 @@ export function actorDisplayName(actor: ParsedActivityAuthor): string {
   return label || 'Inconnu'
 }
 
-interface Props {
+type AgentAvatarProps = {
   actor: ParsedActivityAuthor
   className?: string
   size?: AvatarSize
@@ -89,7 +89,7 @@ export function AgentAvatar({
   )
 }
 
-export function TimelineActorAvatar({ actor, className, size = 'default' }: Props) {
+export function TimelineActorAvatar({ actor, className, size = 'default' }: AgentAvatarProps) {
   const icon = iconForKind(actor.kind, size)
   const lookupLogin = actor.kind === 'user' || actor.kind === 'unknown' ? actor.id : undefined
   const avatar = useUserAvatar(lookupLogin)

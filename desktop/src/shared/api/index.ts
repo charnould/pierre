@@ -1,6 +1,10 @@
-import type { BusinessModuleId } from '@pierre/shared/modules'
+import type { InsuranceCaseDetail, InsuranceResponse } from '@pierre/shared/insurance'
+import type { MessageModule, ModuleMessage } from '@pierre/shared/module-messages'
+import type { CreateOttoTokenResponse, OttoTokenSummary } from '@pierre/shared/otto-tokens'
+import type { RcsChoice } from '@pierre/shared/rcs-message'
+import type { RelocationResponse } from '@pierre/shared/relocation'
 import type { DocumentChronologyRow } from '@pierre/shared/repayment-document-fields'
-import type { RepaymentMessage } from '@pierre/shared/repayment-messages'
+import type { TimelineResponse } from '@pierre/shared/timeline'
 
 import type {
   ActivitiesListResponse,
@@ -8,6 +12,7 @@ import type {
   ActivityFeedSyncData,
   ActivityFeedSyncResult,
   ActivityResponse,
+  AiDraftActivity,
   CreateActivityPayload,
   DeleteActivityPayload,
   DeleteActivityResponse,
@@ -18,19 +23,18 @@ import type {
   SendCommunicationPayload,
   SendCommunicationResponse
 } from '@/shared/types/activities'
-import { parseContentJson } from '@/shared/types/activities'
 import type {
   AdminError,
+  AdminStatisticsResponse,
+  AdminStatisticsRunResponse,
+  AdminStatisticsRunsResponse,
   ConversationDetailResponse,
   ConversationListResponse,
   GetAdminConversationParams,
-  GetLlmRunParams,
-  GetLlmUsageParams,
+  GetAdminStatisticsParams,
+  GetAdminStatisticsRunParams,
   ListAdminConversationsParams,
-  ListLlmRunsParams,
-  LlmRunListResponse,
-  LlmRunResponse,
-  LlmUsageResponse,
+  ListAdminStatisticsRunsParams,
   SaveAdminConversationReviewParams
 } from '@/shared/types/admin-insights'
 import type {
@@ -83,7 +87,9 @@ import type {
 import type {
   KnowledgeBuildResponse,
   KnowledgeBuildsResponse,
+  KnowledgeProfileSourcesResponse,
   KnowledgeResponse,
+  KnowledgeSourcePreviewResponse,
   KnowledgeSourceResponse
 } from '@/shared/types/knowledge'
 import type {
@@ -93,7 +99,6 @@ import type {
   RepaymentTimelineQueryParams,
   RepaymentTimelineResponse
 } from '@/shared/types/ledger'
-import type { GetTicketDraftResult, TicketDraft } from '@/shared/types/ticket-draft'
 import type {
   TicketsFacetsResponse,
   TicketsListResponse,
@@ -170,40 +175,6 @@ function ledgerSearch(params: LedgerQueryParams): string {
     }
   }
   return search.toString()
-}
-
-const activityToDraft = (activity: Activity): TicketDraft => {
-  const meta = parseContentJson(activity.contenu)
-  const edition =
-    meta['edition'] && typeof meta['edition'] === 'object'
-      ? (meta['edition'] as Record<string, unknown>)
-      : {}
-  const evaluation =
-    meta['evaluation'] && typeof meta['evaluation'] === 'object'
-      ? (meta['evaluation'] as Record<string, unknown>)
-      : {}
-  const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null)
-  const num = (v: unknown): number | null =>
-    typeof v === 'number' && Number.isFinite(v) ? v : null
-  return {
-    activity_id: activity.id,
-    id_reclamation: activity.rattachement.slice(activity.rattachement.indexOf(':') + 1),
-    id_skill: str(meta['skill']) ?? '',
-    channel: str(meta['canal']) ?? str(meta['channel']),
-    generated_output: str(meta['contenu_original']),
-    generated_reasoning: str(meta['raisonnement']),
-    generated_duration_ms: num(meta['duree_ms']),
-    generated_at: activity.createdAt,
-    generated_by: str(meta['genere_par']) ?? activity.auteur,
-    automation_id: str(meta['automation_id']),
-    edited_output: edition['par'] == null ? null : str(meta['contenu']),
-    edited_at: str(edition['le']),
-    edited_by: str(edition['par']),
-    feedback_rating: num(evaluation['score']),
-    feedback_comment: str(evaluation['commentaire']),
-    feedback_at: str(evaluation['le']),
-    feedback_by: str(evaluation['par'])
-  }
 }
 
 const inflightGetRequests = new Map<string, Promise<HttpResponse>>()
@@ -296,7 +267,14 @@ async function arrayBuffer(params: HttpRequestParams): Promise<ArrayBuffer | nul
 
 export type AdminProvidersResponse = {
   data: {
-    ai: { configured: boolean; type: string; baseUrl: string; model: string; effort: string }
+    ai: {
+      configured: boolean
+      hasKey?: boolean
+      type: string
+      baseUrl: string
+      model: string
+      effort: string
+    }
     rcs: { configured: boolean; from: string; secret: string }
     email: { configured: boolean; domain: string; account: string }
     maileva: {
@@ -333,28 +311,122 @@ export const serverApi = {
     url: string
     id_reclamation: string
     id_skill?: string
-  }): Promise<GetTicketDraftResult | null> => {
+  }): Promise<{ data: AiDraftActivity | AiDraftActivity[] | null } | null> => {
     const res = await raw({
       baseUrl: p.url,
       path: '/activities',
-      query: qs({ contexte: 'tickets', ref: p.id_reclamation, limit: 100 })
+      query: qs({
+        module: 'reclamations',
+        targetRef: p.id_reclamation,
+        type: 'brouillon_ia',
+        limit: 100
+      })
     })
     if (!res) return null
-    const list = res.ok ? ((res.data as { data?: Activity[] } | undefined)?.data ?? []) : []
-    const drafts = list.map(activityToDraft)
-    return { data: p.id_skill ? (drafts.find((d) => d.id_skill === p.id_skill) ?? null) : drafts }
+    const list = res.ok
+      ? ((res.data as { data?: Activity[] } | undefined)?.data ?? []).filter(
+          (row): row is AiDraftActivity => row.type === 'brouillon_ia'
+        )
+      : []
+    return {
+      data: p.id_skill ? (list.find((d) => d.details.competence === p.id_skill) ?? null) : list
+    }
   },
 
   // Ledger & Repayment
+  getTimeline: (p: {
+    url: string
+    id_bail?: string
+    id_reclamation?: string
+    id_lot?: string
+    id_client?: string
+    comptes?: '0' | '1'
+    depuis?: string
+  }) =>
+    okJson<TimelineResponse>({
+      baseUrl: p.url,
+      path: '/timeline',
+      query: qs({
+        id_bail: p.id_bail,
+        id_reclamation: p.id_reclamation,
+        id_lot: p.id_lot,
+        id_client: p.id_client,
+        comptes: p.comptes,
+        depuis: p.depuis
+      })
+    }),
   getLedger: (p: LedgerQueryParams) =>
     okJson<LedgerListResponse>({ baseUrl: p.url, path: '/ledger', query: ledgerSearch(p) }),
   getLedgerMeta: (p: LedgerQueryParams) =>
     okJson<LedgerMetaResponse>({ baseUrl: p.url, path: '/ledger/meta', query: ledgerSearch(p) }),
+  getRelocation: (p: { url: string }) =>
+    okJson<{ data: RelocationResponse }>({ baseUrl: p.url, path: '/relocation' }),
+  getInsurance: (p: { url: string }) =>
+    okJson<{ data: InsuranceResponse }>({ baseUrl: p.url, path: '/insurance' }),
+  getInsuranceCase: (p: { url: string; id_bail: string }) =>
+    okJson<{ data: InsuranceCaseDetail }>({
+      baseUrl: p.url,
+      path: `/insurance/${encodeURIComponent(p.id_bail)}`
+    }),
+  getInsuranceDocument: (p: { url: string; id: string }) =>
+    arrayBuffer({
+      baseUrl: p.url,
+      path: `/insurance/documents/${encodeURIComponent(p.id)}`
+    }),
+  postInsuranceDecision: async (p: {
+    url: string
+    id_bail: string
+    body: {
+      decision: 'valide' | 'rejete' | 'rouvert'
+      assureur?: string | null
+      couverture_debut_le?: string | null
+      couverture_fin_le?: string | null
+      motif?: string | null
+      notifyTenant?: boolean
+    }
+  }): Promise<{ data?: InsuranceCaseDetail; error?: { message: string } } | null> => {
+    const res = await raw({
+      baseUrl: p.url,
+      path: `/insurance/${encodeURIComponent(p.id_bail)}/decision`,
+      method: 'POST',
+      body: p.body
+    })
+    return (res?.data as { data?: InsuranceCaseDetail; error?: { message: string } } | null) ?? null
+  },
+  postInsuranceContact: async (p: {
+    url: string
+    id_bail: string
+    body: {
+      channel: 'email' | 'rcs'
+      action: string
+      recipient?: string
+      subject?: string
+      body: string
+      sms_fallback?: string
+      choices?: RcsChoice[]
+    }
+  }): Promise<{
+    data?: { activity: Activity; caseDetail: InsuranceCaseDetail }
+    error?: { message: string }
+  } | null> => {
+    const res = await raw({
+      baseUrl: p.url,
+      path: `/insurance/${encodeURIComponent(p.id_bail)}/contact`,
+      method: 'POST',
+      body: p.body
+    })
+    return (
+      (res?.data as {
+        data?: { activity: Activity; caseDetail: InsuranceCaseDetail }
+        error?: { message: string }
+      } | null) ?? null
+    )
+  },
   getRepaymentTimeline: (p: RepaymentTimelineQueryParams) =>
     okJson<RepaymentTimelineResponse>({
       baseUrl: p.url,
       path: '/repayment',
-      query: qs({ id_locataire: p.id_locataire })
+      query: qs({ id_bail: p.id_bail })
     }),
   exportRepaymentDocument: (p: {
     url: string
@@ -447,12 +519,12 @@ export const serverApi = {
     if (!res.ok) return body.error ? body : { error: { message: 'Envoi impossible' } }
     return body
   },
-  verifyRepaymentMessage: (p: { url: string; text: string }) =>
-    anyJson<{ data?: RepaymentMessage; error?: { message: string } }>({
+  verifyModuleMessage: (p: { url: string; text: string; module?: MessageModule }) =>
+    anyJson<{ data?: ModuleMessage; error?: { message: string } }>({
       baseUrl: p.url,
-      path: '/admin/setup/repayment/messages/verify',
+      path: '/admin/setup/messages/verify',
       method: 'POST',
-      body: { text: p.text }
+      body: { text: p.text, ...(p.module ? { module: p.module } : {}) }
     }),
   deleteAdminChatbot: (p: { url: string; id: string }) =>
     okJson<{ data: { id: string } }>({
@@ -486,22 +558,22 @@ export const serverApi = {
       method: 'PUT',
       body
     }),
-  getAdminLlmUsage: (p: GetLlmUsageParams) =>
-    anyJson<LlmUsageResponse | AdminError>({
+  getAdminStatistics: (p: GetAdminStatisticsParams) =>
+    anyJson<AdminStatisticsResponse | AdminError>({
       baseUrl: p.url,
-      path: '/admin/llm-usage',
+      path: '/admin/statistics',
       query: qs({ period: p.period })
     }),
-  getAdminLlmRuns: (p: ListLlmRunsParams) =>
-    anyJson<LlmRunListResponse | AdminError>({
+  getAdminStatisticsRuns: (p: ListAdminStatisticsRunsParams) =>
+    anyJson<AdminStatisticsRunsResponse | AdminError>({
       baseUrl: p.url,
-      path: '/admin/llm-runs',
+      path: '/admin/statistics/runs',
       query: qs({ period: p.period, offset: p.offset })
     }),
-  getAdminLlmRun: (p: GetLlmRunParams) =>
-    anyJson<LlmRunResponse | AdminError>({
+  getAdminStatisticsRun: (p: GetAdminStatisticsRunParams) =>
+    anyJson<AdminStatisticsRunResponse | AdminError>({
       baseUrl: p.url,
-      path: `/admin/llm-runs/${enc(p.id)}`
+      path: `/admin/statistics/runs/${enc(p.id)}`
     }),
 
   // Users
@@ -561,12 +633,17 @@ export const serverApi = {
   // Knowledge
   getAdminKnowledge: (p: { url: string }) =>
     anyJson<KnowledgeResponse>({ baseUrl: p.url, path: '/knowledge' }),
+  getKnowledgeSourcePreview: (p: { url: string; id: string; maxRows?: number }) =>
+    anyJson<KnowledgeSourcePreviewResponse>({
+      baseUrl: p.url,
+      path: `/knowledge/sources/${enc(p.id)}/preview`,
+      query: p.maxRows !== undefined ? `maxRows=${p.maxRows}` : undefined
+    }),
   patchKnowledgeSource: (p: {
     url: string
     id: string
     title: string
-    profileIds: string[]
-    moduleIds: BusinessModuleId[]
+    headerRow?: number
     updatedAt: string
   }) =>
     anyJson<KnowledgeSourceResponse>({
@@ -575,10 +652,16 @@ export const serverApi = {
       method: 'PATCH',
       body: {
         title: p.title,
-        profileIds: p.profileIds,
-        moduleIds: p.moduleIds,
+        ...(p.headerRow !== undefined ? { headerRow: p.headerRow } : {}),
         updatedAt: p.updatedAt
       }
+    }),
+  putKnowledgeProfile: (p: { url: string; profileId: string; sourceIds: string[] }) =>
+    anyJson<KnowledgeProfileSourcesResponse>({
+      baseUrl: p.url,
+      path: `/knowledge/profiles/${enc(p.profileId)}`,
+      method: 'PUT',
+      body: { sourceIds: p.sourceIds }
     }),
   deleteKnowledgeSource: async (p: { url: string; id: string }): Promise<boolean> => {
     const res = await raw({
@@ -597,6 +680,27 @@ export const serverApi = {
       path: '/knowledge/builds',
       method: 'POST'
     }),
+  listOttoTokens: (p: { url: string }) =>
+    anyJson<{ data: OttoTokenSummary[] } | { error: { code: string; message: string } }>({
+      baseUrl: p.url,
+      path: '/admin/otto-tokens'
+    }),
+  createOttoToken: (p: { url: string; name: string }) =>
+    anyJson<{ data: CreateOttoTokenResponse } | { error: { code: string; message: string } }>({
+      baseUrl: p.url,
+      path: '/admin/otto-tokens',
+      method: 'POST',
+      body: { name: p.name }
+    }),
+  revokeOttoToken: async (p: { url: string; id: string }): Promise<boolean> => {
+    const res = await raw({
+      baseUrl: p.url,
+      path: `/admin/otto-tokens/${enc(p.id)}`,
+      method: 'DELETE',
+      responseType: 'none'
+    })
+    return Boolean(res?.ok)
+  },
 
   // Activities & Communications
   getActivities: (p: GetActivitiesParams) =>
@@ -612,10 +716,11 @@ export const serverApi = {
       baseUrl: p.url,
       path: '/activities/feed',
       query: qs({
-        auteurs: p.auteurs.join(','),
+        authors: p.authors.join(','),
         unreadOnly: String(p.unreadOnly),
         inboxLimit: p.inboxLimit,
-        authoredLimit: p.authoredLimit
+        authoredLimit: p.authoredLimit,
+        tasksLimit: p.tasksLimit
       }),
       headers: p.etag ? { 'If-None-Match': p.etag } : undefined
     })
@@ -646,13 +751,13 @@ export const serverApi = {
     ...body
   }: SendCommunicationPayload): Promise<SendCommunicationResponse | null> => {
     const route =
-      channel === 'postal_letter'
+      channel === 'courrier_simple'
         ? 'courrier'
-        : channel === 'postal_registered_letter_with_acknowledgement'
+        : channel === 'lettre_recommandee_avec_accuse_de_reception'
           ? 'lrar'
-          : channel === 'electronic_registered_delivery'
+          : channel === 'envoi_recommande_electronique'
             ? 'ere'
-            : channel === 'electronic_registered_letter'
+            : channel === 'lettre_recommandee_electronique'
               ? 'lre'
               : channel
     const res = await raw({

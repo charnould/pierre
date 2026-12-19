@@ -27,16 +27,6 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 export const clamp = (v: number, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v)
 export const r2 = (v: number) => Math.round(v * 100) / 100
 
-export function createRng(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
 type Point = { x: number; y: number }
 
 const ANGLES = Array.from({ length: PROFILE_SAMPLES }, (_, i) => (i / PROFILE_SAMPLES) * TAU)
@@ -58,8 +48,8 @@ function profileFromPolygon(poly: Point[], cx: number, cy: number): number[] {
     const dy = SIN[k] ?? 0
     let best = 0
     for (let i = 0; i < n; i++) {
-      const a = poly[i]!
-      const b = poly[(i + 1) % n]!
+      const a = poly[i]
+      const b = poly[(i + 1) % n]
       const ex = b.x - a.x
       const ey = b.y - a.y
       const den = dx * ey - dy * ex
@@ -137,9 +127,9 @@ function roundedPolygon(verts: Point[], rc: number, arcSteps = 10): Point[] {
     return Math.atan2(-dx / len, dy / len)
   }
   for (let i = 0; i < n; i++) {
-    const prev = verts[(i - 1 + n) % n]!
-    const cur = verts[i]!
-    const next = verts[(i + 1) % n]!
+    const prev = verts[(i - 1 + n) % n]
+    const cur = verts[i]
+    const next = verts[(i + 1) % n]
     const a0 = normal(prev, cur)
     const a1 = normal(cur, next)
     let d = a1 - a0
@@ -223,13 +213,13 @@ function toPoints(radii: number[], scale: number): Point[] {
 function closedPath(pts: Point[], tension = 1 / 6): string {
   const n = pts.length
   if (n < 3) return ''
-  const first = pts[0]!
+  const first = pts[0]
   let d = `M${r2(first.x)} ${r2(first.y)}`
   for (let i = 0; i < n; i++) {
-    const p0 = pts[(i - 1 + n) % n]!
-    const p1 = pts[i]!
-    const p2 = pts[(i + 1) % n]!
-    const p3 = pts[(i + 2) % n]!
+    const p0 = pts[(i - 1 + n) % n]
+    const p1 = pts[i]
+    const p2 = pts[(i + 1) % n]
+    const p3 = pts[(i + 2) % n]
     const c1x = p1.x + (p2.x - p0.x) * tension
     const c1y = p1.y + (p2.y - p0.y) * tension
     const c2x = p2.x - (p3.x - p1.x) * tension

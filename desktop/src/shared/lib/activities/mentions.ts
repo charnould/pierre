@@ -5,15 +5,6 @@ import type { OrgUser } from '@/shared/types/users'
 
 const MENTION_TOKEN_RE = /@([a-z0-9._-]+)/gi
 
-export function extractMentionsFromText(text: string): string[] {
-  const logins = new Set<string>()
-  for (const match of text.matchAll(MENTION_TOKEN_RE)) {
-    const login = match[1]?.toLowerCase()
-    if (login) logins.add(login)
-  }
-  return [...logins]
-}
-
 export type MentionSuggestion =
   { kind: 'agent'; handle: string; name: string } | { kind: 'user'; user: OrgUser }
 
@@ -40,7 +31,7 @@ export function filterMentionSuggestions(
   return suggestions.slice(0, 8)
 }
 
-export interface MentionTrigger {
+export type MentionTrigger = {
   start: number
   query: string
 }
@@ -68,13 +59,13 @@ export function insertMentionAt(
   return { nextText, nextCaret }
 }
 
-export function replyAuthorMentionSeed(auteur: string, currentUser: string): string {
-  const parsed = parseActivityAuthor(auteur)
+export function replyAuthorMentionSeed(author: string, currentUser: string): string {
+  const parsed = parseActivityAuthor(author)
   if (parsed.kind !== 'user' && parsed.kind !== 'unknown') return ''
   const id = (parsed.id || parsed.label).trim()
   if (!id) return ''
   const login = id.includes('@') ? id.slice(0, id.indexOf('@')) : id
-  const current = currentUser.trim().toLowerCase()
+  const current = currentUser.trim().toLowerCase().replace(/^@/, '')
   const currentLogin = current.includes('@') ? current.slice(0, current.indexOf('@')) : current
   if (!login) return ''
   if (id.toLowerCase() === current || login.toLowerCase() === currentLogin) return ''

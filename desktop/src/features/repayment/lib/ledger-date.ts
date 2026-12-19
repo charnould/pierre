@@ -1,38 +1,30 @@
 /**
- * Analyse des dates du grand livre.
+ * Analyse des dates du grand livre et de la chronologie d'apurement.
  *
- * `date_exigibilite` n'est pas garanti ISO : la spécification accepte
- * `YYYY-MM-DDTHH:MM:SS`, `YYYY-MM-DD` et `DD/MM/YYYY`. Les valeurs à barres
- * obliques se lisent **jour/mois/année** — `new Date('05/01/2024')` les lit à
- * l'américaine et renvoie le 1er mai.
- *
- * Ce module est le seul point d'entrée sanctionné : ne jamais passer un
- * `date_exigibilite` à `new Date()`, ni le trier comme du texte.
+ * Les colonnes `*_le` (dont `exigible_le`) sont normalisées à l'import sous
+ * deux formes ISO canoniques : `YYYY-MM-DD` (date civile) ou
+ * `YYYY-MM-DDTHH:MM:SSZ` (horodatage UTC). Les dates d'activités suivent
+ * également le format ISO. Pas de second parseur pour `DD/MM/YYYY` ni texte libre.
  */
 
 const ISO_DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
-const SLASH_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[\s,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
+const ISO_DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/
 
-/**
- * Construit une date locale et rejette les combinaisons impossibles : sans ce
- * contrôle, `new Date(2024, 0, 32)` basculerait silencieusement au 1er février.
- */
-function localDate(
-  year: number,
-  month: number,
-  day: number,
-  hours = 0,
-  minutes = 0,
-  seconds = 0
-): Date | null {
-  const date = new Date(year, month - 1, day, hours, minutes, seconds)
-  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
-    return null
-  }
-  return date
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  const check = new Date(Date.UTC(year, month - 1, day))
+  return (
+    check.getUTCFullYear() === year &&
+    check.getUTCMonth() === month - 1 &&
+    check.getUTCDate() === day
+  )
 }
 
-/** Analyse une date du grand livre. Renvoie `null` si elle est illisible. */
+function isValidClock(hours: number, minutes: number, seconds: number): boolean {
+  return hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59 && seconds >= 0 && seconds <= 59
+}
+
+/** Analyse une date ISO du grand livre ou de la chronologie. Renvoie `null` si elle est illisible. */
 export function parseLedgerDate(raw: unknown): Date | null {
   if (typeof raw !== 'string') return null
   const text = raw.trim()
@@ -40,23 +32,34 @@ export function parseLedgerDate(raw: unknown): Date | null {
 
   // Construite en heure locale : `new Date('2024-01-05')` vaut minuit UTC et
   // désigne donc la veille dans les fuseaux à l'ouest de Greenwich.
-  const iso = ISO_DATE_ONLY.exec(text)
-  if (iso) return localDate(Number(iso[1]), Number(iso[2]), Number(iso[3]))
-
-  const slash = SLASH_DATE.exec(text)
-  if (slash) {
-    return localDate(
-      Number(slash[3]),
-      Number(slash[2]),
-      Number(slash[1]),
-      Number(slash[4] ?? 0),
-      Number(slash[5] ?? 0),
-      Number(slash[6] ?? 0)
-    )
+  const dateOnly = ISO_DATE_ONLY.exec(text)
+  if (dateOnly) {
+    const year = Number(dateOnly[1])
+    const month = Number(dateOnly[2])
+    const day = Number(dateOnly[3])
+    if (!isValidCalendarDate(year, month, day)) return null
+    return new Date(year, month - 1, day)
   }
 
-  const parsed = new Date(text)
-  return Number.isNaN(parsed.getTime()) ? null : parsed
+  const dateTime = ISO_DATE_TIME.exec(text)
+  if (!dateTime) return null
+
+  const year = Number(dateTime[1])
+  const month = Number(dateTime[2])
+  const day = Number(dateTime[3])
+  const hours = Number(dateTime[4])
+  const minutes = Number(dateTime[5])
+  const seconds = Number(dateTime[6] ?? 0)
+  if (!isValidCalendarDate(year, month, day) || !isValidClock(hours, minutes, seconds)) {
+    return null
+  }
+
+  if (dateTime[7]) {
+    const parsed = new Date(text.replace(' ', 'T'))
+    return Number.isNaN(parsed.getTime()) ? null : parsed
+  }
+
+  return new Date(year, month - 1, day, hours, minutes, seconds)
 }
 
 /** Tri chronologique croissant ; les dates illisibles sont renvoyées en fin de liste. */

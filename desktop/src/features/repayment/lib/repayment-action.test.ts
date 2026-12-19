@@ -11,7 +11,7 @@ import {
   isRepaymentActionId,
   repaymentActionOptions,
   repaymentBulkActionOptions,
-  repaymentDossierActionOptions
+  repaymentCaseActionOptions
 } from './repayment-action'
 
 describe('repayment-action', () => {
@@ -28,7 +28,7 @@ describe('repayment-action', () => {
       'Saisir la CCPAPEX',
       'Envoyer un RCS de relance'
     ])
-    expect(repaymentDossierActionOptions()).toHaveLength(5)
+    expect(repaymentCaseActionOptions()).toHaveLength(5)
     expect(repaymentBulkActionOptions()).toHaveLength(1)
   })
 
@@ -56,8 +56,10 @@ describe('repayment-action', () => {
     loadCustomizationFixture({
       repayments: {
         ...repayments,
-        caseActions: ['Visiter à domicile', 'Joindre le locataire'],
-        batchActions: ['Visiter à domicile', 'Envoyer un RCS de relance']
+        actions: {
+          dossier: ['Visiter à domicile', 'Joindre le locataire'],
+          lot: ['Visiter à domicile', 'Envoyer un RCS de relance']
+        }
       }
     })
     expect(repaymentActionOptions().map((option) => option.label)).toEqual([

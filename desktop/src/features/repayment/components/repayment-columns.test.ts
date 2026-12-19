@@ -3,21 +3,19 @@ import { describe, expect, test } from 'bun:test'
 import { buildRepaymentColumns } from './repayment-columns'
 
 describe('buildRepaymentColumns', () => {
-  test('garde les colonnes système étroites et non redimensionnables', () => {
+  test('garde la colonne selection étroite (44 px), non redimensionnable et épinglée', () => {
     const columns = buildRepaymentColumns({
       allRows: [],
-      activeColumnIds: ['selection', 'alertes', 'id_locataire'],
+      activeColumnIds: ['selection', 'id_bail'],
       getRowSignal: () => null
     })
     const selection = columns.find((column) => column.id === 'selection')
-    const alerts = columns.find((column) => column.id === 'alertes')
+    const locataire = columns.find((column) => column.id === 'id_bail')
 
     expect(selection?.enableResizing).toBe(false)
-    expect(selection?.minSize).toBe(40)
-    expect(selection?.maxSize).toBe(40)
-    expect(alerts?.enableSorting).toBe(true)
-    expect(alerts?.enableResizing).toBe(false)
-    expect(alerts?.minSize).toBe(40)
-    expect(alerts?.maxSize).toBe(40)
+    expect(selection?.enablePinning).toBe(false)
+    expect(selection?.minSize).toBe(44)
+    expect(selection?.maxSize).toBe(44)
+    expect(locataire?.enablePinning).toBe(true)
   })
 })

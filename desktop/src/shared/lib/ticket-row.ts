@@ -1,6 +1,6 @@
 import { hierarchyLeaf } from '@pierre/shared/hierarchy'
 
-import type { TicketRow } from '@/shared/types'
+import type { TicketRow } from '@/shared/types/tickets'
 
 /** Scalar values commonly stored in SQLite ticket cells. */
 export type TicketCellValue = string | number | boolean | null
@@ -16,7 +16,7 @@ export function getTicketCell(row: TicketRow, column: string): TicketCellValue {
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
     return value
   }
-  return String(value)
+  return JSON.stringify(value)
 }
 
 /**

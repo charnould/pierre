@@ -1,8 +1,9 @@
+import { firstListLine } from '@pierre/shared/core-data'
+import type { RepaymentNotificationChannel } from '@pierre/shared/notification-repayment'
 import type { RcsContenu } from '@pierre/shared/rcs-message'
 
 import { serverApi } from '@/shared/api'
 import type { Activity, CreateActivityBody } from '@/shared/types/activities'
-import type { RepaymentNotificationChannel } from '@/shared/types/notification-repayment'
 
 import { buildRepaymentMessageActivity } from './repayment-activity-mutations'
 
@@ -15,29 +16,32 @@ export function repaymentFallbackDestinataire(
 ): string {
   const fallback =
     channel === 'email'
-      ? tenant['email_locataire']
+      ? tenant['emails_titulaires']
       : channel === 'rcs'
-        ? tenant['telephone_locataire']
-        : tenant['adresse']
-  return typeof fallback === 'string' ? fallback.trim() : ''
+        ? tenant['telephones_titulaires']
+        : tenant['adresse_voie']
+  if (typeof fallback !== 'string') return ''
+  return channel === 'email' || channel === 'rcs'
+    ? (firstListLine(fallback) ?? '')
+    : fallback.trim()
 }
 
 export async function sendRepaymentRcs(params: {
   url: string | undefined
   tenantId: string
-  destinataire: string
-  contenu: RcsContenu
+  recipient: string
+  content: RcsContenu
 }): Promise<RepaymentMessageResult> {
-  const destinataire = params.destinataire.trim()
-  if (!params.url || !destinataire) return { ok: false }
+  const recipient = params.recipient.trim()
+  if (!params.url || !recipient) return { ok: false }
   const response = await serverApi.sendCommunication({
     url: params.url,
     idempotencyKey: crypto.randomUUID(),
-    contexte: 'repayment',
-    ref: params.tenantId,
-    destinataire,
+    module: 'impayes',
+    targetRef: params.tenantId,
+    recipient,
     channel: 'rcs',
-    contenu: params.contenu
+    content: params.content
   })
   if (!response) return { ok: false }
   if ('error' in response) {
@@ -49,23 +53,24 @@ export async function sendRepaymentRcs(params: {
 export async function recordRepaymentEmail(params: {
   url: string | undefined
   tenantId: string
-  destinataire: string
+  recipient: string
   subject?: string
   body: string
   action?: string
 }): Promise<RepaymentMessageResult> {
-  const destinataire = params.destinataire.trim()
-  if (!params.url || !destinataire) return { ok: false }
+  const recipient = params.recipient.trim()
+  if (!params.url || !recipient) return { ok: false }
   const action = params.action?.trim()
   const subject = params.subject?.trim()
   const response = await serverApi.recordExternalCommunication({
     url: params.url,
     idempotencyKey: crypto.randomUUID(),
-    contexte: 'repayment',
-    ref: params.tenantId,
-    destinataire,
+    direction: 'sortante',
+    module: 'impayes',
+    targetRef: params.tenantId,
+    recipient,
     channel: 'email',
-    contenu: {
+    content: {
       ...(action ? { action } : {}),
       ...(subject ? { subject } : {}),
       body: params.body.trim()

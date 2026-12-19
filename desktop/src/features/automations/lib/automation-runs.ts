@@ -1,6 +1,4 @@
-import type { ReaderTarget } from '@/features/activity/lib/reader-target'
 import type { Activity } from '@/shared/types/activities'
-import { activityPayload, activityText } from '@/shared/types/activities'
 
 import {
   type Automation,
@@ -9,6 +7,15 @@ import {
   type ReportAutomation,
   type ReportRun
 } from './automation-types'
+
+export type AutomationRunTarget = {
+  kind: 'automation'
+  activityId: number | string
+  automationId: string
+  title?: string
+  content?: string
+  date?: string
+}
 
 function trimRunsToLimit<T extends { date: string }>(runs: T[], max: number): T[] {
   return [...runs]
@@ -21,7 +28,7 @@ export type AutomationRunMenuEntry = {
   date: string
   label: string
   subtitle: string
-  target: ReaderTarget
+  target: AutomationRunTarget
 }
 
 function formatRunMenuDate(dateStr: string): string {
@@ -34,10 +41,9 @@ function formatRunMenuDate(dateStr: string): string {
   })
 }
 
-function activityRowToReaderTarget(row: Activity, automation: Automation): ReaderTarget {
-  const payload = activityPayload(row.type, row.contenu)
-  const title = typeof payload['title'] === 'string' ? payload['title'] : automation.name
-  const content = activityText(row.type, row.contenu) || undefined
+function activityRowToReaderTarget(row: Activity, automation: Automation): AutomationRunTarget {
+  const title = row.subject || automation.name
+  const content = row.content || undefined
 
   return {
     kind: 'automation',
@@ -45,11 +51,11 @@ function activityRowToReaderTarget(row: Activity, automation: Automation): Reade
     automationId: automation.id,
     title,
     content,
-    date: row.createdAt
+    date: row.occurredAt
   }
 }
 
-function mockRunToReaderTarget(run: ReportRun, automation: ReportAutomation): ReaderTarget {
+function mockRunToReaderTarget(run: ReportRun, automation: ReportAutomation): AutomationRunTarget {
   return {
     kind: 'automation',
     activityId: run.id,
@@ -60,18 +66,8 @@ function mockRunToReaderTarget(run: ReportRun, automation: ReportAutomation): Re
   }
 }
 
-function activityRunSubtitle(row: Activity, automation: Automation): string {
+function activityRunSubtitle(_row: Activity, automation: Automation): string {
   if (isReportAutomation(automation)) return 'Rapport'
-
-  const summary = activityPayload(row.type, row.contenu)['summary']
-  if (summary && typeof summary === 'object' && summary !== null) {
-    const generated = (summary as { generated?: unknown }).generated
-    const total = (summary as { total?: unknown }).total
-    if (typeof generated === 'number' && typeof total === 'number') {
-      return `${generated} brouillons générés sur ${total}`
-    }
-  }
-
   return 'Réponses'
 }
 
@@ -82,12 +78,12 @@ export function buildAutomationRunEntries(
 ): AutomationRunMenuEntry[] {
   if (activityRows.length > 0) {
     return [...activityRows]
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime())
       .slice(0, limit)
       .map((row) => ({
         id: row.id,
-        date: row.createdAt,
-        label: formatRunMenuDate(row.createdAt),
+        date: row.occurredAt,
+        label: formatRunMenuDate(row.occurredAt),
         subtitle: activityRunSubtitle(row, automation),
         target: activityRowToReaderTarget(row, automation)
       }))

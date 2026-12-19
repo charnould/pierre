@@ -12,11 +12,16 @@ function stubFetch(handler: (input: RequestInfo | URL, init?: RequestInit) => Pr
   globalThis.fetch = handler as unknown as typeof fetch
 }
 
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input
+  return input instanceof URL ? input.href : input.url
+}
+
 describe('createHttpChatTransport', () => {
   test('POSTs FormData to /chat and forwards NDJSON events', async () => {
     const bodies: FormData[] = []
     stubFetch(async (input, init) => {
-      expect(String(input)).toBe('/chat')
+      expect(requestUrl(input)).toBe('/chat')
       expect(init?.method).toBe('POST')
       bodies.push(init?.body as FormData)
       return new Response(
@@ -74,9 +79,9 @@ describe('createHttpChatTransport', () => {
 
   test('posts questionnaire answers to /chat/responses', async () => {
     stubFetch(async (input, init) => {
-      expect(String(input)).toBe('/chat/responses')
+      expect(requestUrl(input)).toBe('/chat/responses')
       expect(init?.method).toBe('POST')
-      expect(JSON.parse(String(init?.body))).toEqual({
+      expect(JSON.parse(typeof init?.body === 'string' ? init.body : '')).toEqual({
         conversationId: 'conv',
         requestId: 'req',
         responseSecret: 'secret',

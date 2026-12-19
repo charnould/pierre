@@ -1,5 +1,5 @@
 import { formatBulkOperationDate, MEDIUM_LABELS } from '@/features/bulk/lib/labels'
-import type { TableCellDisplay } from '@/shared/components/table/TableCellValue'
+import type { TableCellDisplay } from '@/shared/components/table/table-cell-value'
 import { COLUMN_VALUE_COLOR_GROUPS } from '@/shared/lib/ui-settings/column-value-palette'
 import {
   columnValueStyleToBadge,
@@ -33,9 +33,9 @@ export const BULK_ITEM_STATUS_LABELS: Record<BulkItemReportStatus, string> = {
 
 const BADGE_DEFAULTS = resolveColumnValueBadgeDefaults()
 
-const ITEM_STATUS_PALETTE: Record<BulkItemReportStatus, 'green' | 'red' | 'amber'> = {
-  ok: 'green',
-  ko: 'red',
+const ITEM_STATUS_PALETTE: Record<BulkItemReportStatus, 'emerald' | 'crimson' | 'amber'> = {
+  ok: 'emerald',
+  ko: 'crimson',
   in_progress: 'amber'
 }
 

@@ -1,4 +1,4 @@
-import { repaymentSetup } from '@/shared/lib/instance-customization'
+import { moduleActionsFor } from '@/shared/lib/instance-customization'
 import { generateColumnValueStyles } from '@/shared/lib/ui-settings/column-value-palette'
 import {
   type ColumnValueStyle,
@@ -26,18 +26,18 @@ function buildActionOptions(labels: readonly string[]): RepaymentActionOption[] 
   })
 }
 
-export function repaymentDossierActionOptions(): RepaymentActionOption[] {
-  return buildActionOptions(repaymentSetup().caseActions)
+export function repaymentCaseActionOptions(): RepaymentActionOption[] {
+  return buildActionOptions(moduleActionsFor('impayes').dossier)
 }
 
 export function repaymentBulkActionOptions(): RepaymentActionOption[] {
-  return buildActionOptions(repaymentSetup().batchActions)
+  return buildActionOptions(moduleActionsFor('impayes').lot)
 }
 
 export function repaymentActionOptions(): RepaymentActionOption[] {
   const seen = new Set<string>()
   const options: RepaymentActionOption[] = []
-  for (const option of [...repaymentDossierActionOptions(), ...repaymentBulkActionOptions()]) {
+  for (const option of [...repaymentCaseActionOptions(), ...repaymentBulkActionOptions()]) {
     if (seen.has(option.label)) continue
     seen.add(option.label)
     options.push(option)

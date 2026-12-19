@@ -1,6 +1,6 @@
 import type { RepaymentActionId } from './repayment-action'
 
-export interface TenantLastAction {
+export type TenantLastAction = {
   action: RepaymentActionId
   date: string
 }

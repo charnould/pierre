@@ -50,7 +50,7 @@ function indexOrgUsers(url: string, users: OrgUser[]): void {
     }
   }
   for (const [login, matches] of usersByLogin) {
-    if (matches.length === 1) userByLogin.set(login, matches[0]!)
+    if (matches.length === 1) userByLogin.set(login, matches[0])
   }
   usersListVersion += 1
   bump()
@@ -123,7 +123,7 @@ export async function resolveOrgUsersUrl(url: string | undefined): Promise<strin
 
 /** Login key from a raw login or email (`alice` / `alice@bailleur.fr` → `alice`). */
 function loginKeyFrom(raw: string): string {
-  const lower = raw.trim().toLowerCase()
+  const lower = raw.trim().toLowerCase().replace(/^@/, '')
   const at = lower.indexOf('@')
   return at > 0 ? lower.slice(0, at) : lower
 }

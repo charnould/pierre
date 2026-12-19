@@ -2,34 +2,57 @@ import type { ReactNode, Ref } from 'react'
 
 import { cn } from '@/shared/lib/utils'
 
-const paneClass =
-  'min-h-0 min-w-0 overflow-y-auto overscroll-contain pt-2 pb-4 scrollbar-none outline-none focus:outline-none focus-visible:ring-0'
+const scrollClass =
+  'min-h-0 min-w-0 overflow-y-auto overscroll-contain scrollbar-none outline-none focus:outline-none focus-visible:ring-0'
 
 export function InspectorSplit({
   left,
   right,
+  rightHeader,
   leftRef,
   rightRef,
-  className
+  className,
+  rightClassName,
+  rightCanvas = true
 }: {
   left: ReactNode
   right: ReactNode
+  rightHeader?: ReactNode
   leftRef?: Ref<HTMLDivElement>
   rightRef?: Ref<HTMLDivElement>
   className?: string
+  rightClassName?: string
+  rightCanvas?: boolean
 }) {
   return (
-    <div className={cn('flex min-h-0 min-w-0 flex-1', className)}>
-      <div ref={leftRef} tabIndex={-1} className={cn(paneClass, 'w-2/5 px-4')}>
+    <div className={cn('bg-background flex min-h-0 min-w-0 flex-1 gap-4 p-4', className)}>
+      <div
+        ref={leftRef}
+        tabIndex={-1}
+        data-inspector-pane="present"
+        className={cn(scrollClass, 'w-80 shrink-0')}
+      >
         {left}
       </div>
-      <div
-        ref={rightRef}
-        tabIndex={-1}
-        className={cn(paneClass, 'w-3/5', 'border-border/60 border-s')}
+      <section
+        aria-label="Historique"
+        data-inspector-pane="history"
+        className="border-border bg-background flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border"
       >
-        {right}
-      </div>
+        {rightHeader ? (
+          <div className="border-border/60 bg-background flex h-10 shrink-0 items-center border-b px-3">
+            <div className="min-w-0 flex-1">{rightHeader}</div>
+          </div>
+        ) : null}
+        <div
+          ref={rightRef}
+          tabIndex={-1}
+          data-timeline-canvas={rightCanvas ? '' : undefined}
+          className={cn(scrollClass, 'flex-1', rightClassName ?? 'px-5 py-4')}
+        >
+          {right}
+        </div>
+      </section>
     </div>
   )
 }

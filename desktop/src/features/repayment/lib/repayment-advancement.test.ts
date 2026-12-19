@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 
 import { loadCustomizationFixture } from '@test/instance-customization-fixture'
 
-import type { Activity } from '@/shared/types/activities'
+import type {
+  ChangeActivity,
+  NoteActivity,
+  TaskActivity,
+  TaskStatus
+} from '@/shared/types/activities'
 
 import { sortRepaymentActivitiesDesc } from './repayment-activity-order'
 import {
@@ -12,18 +17,72 @@ import {
   deriveRepaymentGestionnaireFromSorted
 } from './repayment-advancement'
 
-function activity(
-  partial: Pick<Activity, 'id' | 'createdAt' | 'type' | 'contenu'> & Partial<Activity>
-): Activity {
+const base = {
+  threadId: null,
+  module: 'impayes' as const,
+  targetRef: 'LOC-1',
+  id_bail: 'LOC-1',
+  id_lot: null,
+  id_reclamation: null,
+  id_client: null,
+  updatedAt: null,
+  author: '@alice',
+  updatedBy: null,
+  dueOn: null,
+  channel: null,
+  recipient: null,
+  mentions: [],
+  idempotencyKey: null,
+  externalId: null
+}
+
+function noteRow(id: number, occurredAt: string, content: string): NoteActivity {
   return {
-    rattachement: 'repayment:LOC-1',
-    auteur: 'user:alice@exemple.fr',
-    id_client: null,
-    id_locataire: 'LOC-1',
-    id_lot: null,
-    channel: null,
-    mentions: [],
-    ...partial
+    ...base,
+    id,
+    occurredAt,
+    type: 'note',
+    status: null,
+    subject: null,
+    content,
+    details: null
+  }
+}
+
+function changeRow(
+  id: number,
+  occurredAt: string,
+  subject: 'etape' | 'referents',
+  avant: string | string[] | null,
+  apres: string | string[] | null
+): ChangeActivity {
+  return {
+    ...base,
+    id,
+    occurredAt,
+    type: 'changement',
+    status: null,
+    subject,
+    content: null,
+    details: { avant, apres }
+  }
+}
+
+function taskRow(
+  id: number,
+  occurredAt: string,
+  subject: string,
+  status: TaskStatus = 'termine'
+): TaskActivity {
+  return {
+    ...base,
+    id,
+    occurredAt,
+    type: 'tache',
+    status,
+    subject,
+    content: null,
+    details: { assignes: [] }
   }
 }
 
@@ -35,12 +94,7 @@ describe('deriveRepaymentAdvancement', () => {
   test('ignore les champs ressemblants portés par une note', () => {
     expect(
       deriveRepaymentAdvancement([
-        activity({
-          id: 1,
-          createdAt: '2026-06-12 12:00',
-          type: 'note.published',
-          contenu: JSON.stringify({ version: 1, text: 'action: relance, phase: amiable' })
-        })
+        noteRow(1, '2026-06-12T12:00:00Z', 'action: relance, phase: amiable')
       ])
     ).toEqual({ bucket: null, action: null })
   })
@@ -48,74 +102,18 @@ describe('deriveRepaymentAdvancement', () => {
   test('lit la phase et la dernière action réalisée', () => {
     expect(
       deriveRepaymentAdvancement([
-        activity({
-          id: 1,
-          createdAt: '2026-06-10 10:00',
-          type: 'case.group_changed',
-          contenu: JSON.stringify({
-            version: 1,
-            before: 'Non traités',
-            after: 'Recouvrement amiable'
-          })
-        }),
-        activity({
-          id: 2,
-          createdAt: '2026-06-11 11:00',
-          type: 'task.completed',
-          threadId: 'todo-1',
-          revision: 2,
-          contenu: JSON.stringify({
-            version: 1,
-            task: { title: 'Joindre le locataire', state: 'completed' }
-          })
-        }),
-        activity({
-          id: 3,
-          createdAt: '2026-06-09 09:00',
-          type: 'case.group_changed',
-          contenu: JSON.stringify({
-            version: 1,
-            before: 'Recouvrement amiable',
-            after: 'Contentieux'
-          })
-        })
+        changeRow(1, '2026-06-10T10:00:00Z', 'etape', 'Non traités', 'Recouvrement amiable'),
+        taskRow(2, '2026-06-11T11:00:00Z', 'Joindre le locataire', 'termine'),
+        changeRow(3, '2026-06-09T09:00:00Z', 'etape', 'Recouvrement amiable', 'Contentieux')
       ])
     ).toEqual({ bucket: 'Recouvrement amiable', action: 'Joindre le locataire' })
   })
 
   test('FromSorted égale le wrapper après tri canonique', () => {
     const unsorted = [
-      activity({
-        id: 1,
-        createdAt: '2026-06-10 10:00',
-        type: 'case.group_changed',
-        contenu: JSON.stringify({
-          version: 1,
-          before: 'Non traités',
-          after: 'Recouvrement amiable'
-        })
-      }),
-      activity({
-        id: 2,
-        createdAt: '2026-06-11 11:00',
-        type: 'task.completed',
-        threadId: 'todo-1',
-        revision: 2,
-        contenu: JSON.stringify({
-          version: 1,
-          task: { title: 'Joindre le locataire', state: 'completed' }
-        })
-      }),
-      activity({
-        id: 3,
-        createdAt: '2026-06-09 09:00',
-        type: 'case.group_changed',
-        contenu: JSON.stringify({
-          version: 1,
-          before: 'Recouvrement amiable',
-          after: 'Contentieux'
-        })
-      })
+      changeRow(1, '2026-06-10T10:00:00Z', 'etape', 'Non traités', 'Recouvrement amiable'),
+      taskRow(2, '2026-06-11T11:00:00Z', 'Joindre le locataire', 'termine'),
+      changeRow(3, '2026-06-09T09:00:00Z', 'etape', 'Recouvrement amiable', 'Contentieux')
     ]
 
     expect(deriveRepaymentAdvancementFromSorted(sortRepaymentActivitiesDesc(unsorted))).toEqual(
@@ -123,21 +121,11 @@ describe('deriveRepaymentAdvancement', () => {
     )
   })
 
-  test('ignore les valeurs invalides', () => {
+  test('ignore les valeurs invalides et tâches non terminées', () => {
     expect(
       deriveRepaymentAdvancement([
-        activity({
-          id: 1,
-          createdAt: '2026-06-10 10:00',
-          type: 'case.group_changed',
-          contenu: JSON.stringify({ version: 1, before: null, after: 'inconnu' })
-        }),
-        activity({
-          id: 2,
-          createdAt: '2026-06-11 11:00',
-          type: 'task.completed',
-          contenu: JSON.stringify({ version: 1, task: { title: '', state: 'completed' } })
-        })
+        changeRow(1, '2026-06-10T10:00:00Z', 'etape', null, 'inconnu'),
+        taskRow(2, '2026-06-11T11:00:00Z', 'Relancer', 'ouvert')
       ])
     ).toEqual({ bucket: null, action: null })
   })
@@ -145,58 +133,22 @@ describe('deriveRepaymentAdvancement', () => {
 
 describe('deriveRepaymentGestionnaire', () => {
   test('retourne null sans affectation', () => {
-    expect(deriveRepaymentGestionnaire([])).toEqual({ email: null, login: null })
+    expect(deriveRepaymentGestionnaire([])).toEqual({ handle: null, login: null })
   })
 
   test('lit la dernière affectation', () => {
     expect(
       deriveRepaymentGestionnaire([
-        activity({
-          id: 1,
-          createdAt: '2026-06-10 10:00',
-          type: 'case.assignee_changed',
-          contenu: JSON.stringify({
-            version: 1,
-            before: null,
-            after: { id: 'old@example.org', label: 'old' }
-          })
-        }),
-        activity({
-          id: 2,
-          createdAt: '2026-06-11 11:00',
-          type: 'case.assignee_changed',
-          contenu: JSON.stringify({
-            version: 1,
-            before: { id: 'old@example.org', label: 'old' },
-            after: { id: 'cdubois@example.org', label: 'cdubois' }
-          })
-        })
+        changeRow(1, '2026-06-10T10:00:00Z', 'referents', null, ['@old']),
+        changeRow(2, '2026-06-11T11:00:00Z', 'referents', ['@old'], ['@cdubois'])
       ])
-    ).toEqual({ email: 'cdubois@example.org', login: 'cdubois' })
+    ).toEqual({ handle: '@cdubois', login: 'cdubois' })
   })
 
   test('FromSorted égale le wrapper après tri canonique', () => {
     const unsorted = [
-      activity({
-        id: 1,
-        createdAt: '2026-06-10 10:00',
-        type: 'case.assignee_changed',
-        contenu: JSON.stringify({
-          version: 1,
-          before: null,
-          after: { id: 'old@example.org', label: 'old' }
-        })
-      }),
-      activity({
-        id: 2,
-        createdAt: '2026-06-11 11:00',
-        type: 'case.assignee_changed',
-        contenu: JSON.stringify({
-          version: 1,
-          before: { id: 'old@example.org', label: 'old' },
-          after: { id: 'cdubois@example.org', label: 'cdubois' }
-        })
-      })
+      changeRow(1, '2026-06-10T10:00:00Z', 'referents', null, ['@old']),
+      changeRow(2, '2026-06-11T11:00:00Z', 'referents', ['@old'], ['@cdubois'])
     ]
 
     expect(deriveRepaymentGestionnaireFromSorted(sortRepaymentActivitiesDesc(unsorted))).toEqual(
@@ -207,24 +159,9 @@ describe('deriveRepaymentGestionnaire', () => {
 
 describe('sortRepaymentActivitiesDesc', () => {
   test('ordonne par date puis id, les plus récents d’abord', () => {
-    const older = activity({
-      id: 2,
-      createdAt: '2026-06-10 10:00',
-      type: 'note.published',
-      contenu: JSON.stringify({ version: 1, text: '' })
-    })
-    const newerLowId = activity({
-      id: 1,
-      createdAt: '2026-06-11 11:00',
-      type: 'note.published',
-      contenu: JSON.stringify({ version: 1, text: '' })
-    })
-    const newerHighId = activity({
-      id: 3,
-      createdAt: '2026-06-11 11:00',
-      type: 'note.published',
-      contenu: JSON.stringify({ version: 1, text: '' })
-    })
+    const older = noteRow(2, '2026-06-10T10:00:00Z', '')
+    const newerLowId = noteRow(1, '2026-06-11T11:00:00Z', '')
+    const newerHighId = noteRow(3, '2026-06-11T11:00:00Z', '')
 
     expect(
       sortRepaymentActivitiesDesc([older, newerLowId, newerHighId]).map((row) => row.id)
@@ -232,18 +169,8 @@ describe('sortRepaymentActivitiesDesc', () => {
   })
 
   test('ne mute pas le tableau d’entrée', () => {
-    const first = activity({
-      id: 1,
-      createdAt: '2026-06-10 10:00',
-      type: 'note.published',
-      contenu: JSON.stringify({ version: 1, text: '' })
-    })
-    const second = activity({
-      id: 2,
-      createdAt: '2026-06-11 11:00',
-      type: 'note.published',
-      contenu: JSON.stringify({ version: 1, text: '' })
-    })
+    const first = noteRow(1, '2026-06-10T10:00:00Z', '')
+    const second = noteRow(2, '2026-06-11T11:00:00Z', '')
     const input = [first, second]
 
     sortRepaymentActivitiesDesc(input)

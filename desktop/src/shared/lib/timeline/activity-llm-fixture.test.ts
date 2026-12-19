@@ -1,282 +1,228 @@
 import { describe, expect, test } from 'bun:test'
 
+import { ACTIVITY_DETAILS_SCHEMAS } from '@pierre/shared/activities'
+import { emptyRepaymentCaseFile, splitRepaymentCaseFile } from '@pierre/shared/repayment-case-file'
+
 import {
-  type Activity,
-  type ActivityType,
-  type CommunicationChannel,
-  parseCaseChangeContent,
-  parseCommunicationOpenedContent,
-  parseCommunicationStatusContent,
-  parseSignatureContent,
-  parseTaskContent,
-  parseTitledContent
-} from '@/shared/types/activities'
+  deriveCaseAssignment,
+  deriveCaseBucket,
+  deriveCaseTags
+} from '@/shared/lib/activities/case-activities'
+import type { Activity } from '@/shared/types/activities'
 
-import { projectTimelineItems } from './project-timeline'
+import { parseTimelineCommunication } from './timeline-communication'
 
-function row(
-  id: number,
-  type: ActivityType,
-  contenu: Record<string, unknown>,
-  extra: Partial<Activity> = {}
-): Activity {
-  return {
-    id,
-    createdAt: `2026-06-10T1${id}:00:00Z`,
-    rattachement: 'repayment:LOC-1',
-    auteur: 'user:alice@exemple.fr',
-    id_client: 'CLI-1',
-    id_locataire: 'LOC-1',
-    id_lot: 'LOT-1',
-    type,
-    channel: extra.channel ?? null,
-    mentions: [],
-    contenu: JSON.stringify(contenu),
-    threadId: extra.threadId ?? null,
-    revision: extra.revision ?? null,
-    ...extra
-  }
+const BASE = {
+  threadId: null,
+  module: 'impayes' as const,
+  targetRef: 'LOC-1',
+  id_bail: 'LOC-1',
+  id_lot: 'LOT-1',
+  id_reclamation: null,
+  id_client: 'CLI-1',
+  updatedAt: null,
+  author: '@alice',
+  updatedBy: null,
+  dueOn: null,
+  channel: null,
+  recipient: null,
+  mentions: [],
+  idempotencyKey: null,
+  externalId: null
 }
 
+const caseFile = emptyRepaymentCaseFile()
+
 const fixture: Activity[] = [
-  row(1, 'case.group_changed', { version: 1, before: 'non_traites', after: 'amiable' }),
-  row(2, 'case.assignee_changed', {
-    version: 1,
-    before: null,
-    after: { id: 'user:bob@exemple.fr', label: 'Bob' }
-  }),
-  row(3, 'case.tags_changed', { version: 1, before: [], after: ['relance', 'plan'] }),
-  row(
-    4,
-    'task.created',
-    {
-      version: 1,
-      task: {
-        title: 'Appeler le locataire',
-        state: 'open',
-        assignee: { id: 'user:bob@exemple.fr', label: 'Bob' }
-      }
-    },
-    { threadId: 'task-1', revision: 1 }
-  ),
-  row(
-    5,
-    'task.completed',
-    { version: 1, task: { title: 'Vérifier le solde', state: 'completed' } },
-    { threadId: 'task-2', revision: 1 }
-  ),
-  row(
-    6,
-    'communication.sent',
-    { version: 1, sender: 'Alice', subject: 'Relance', body: 'Merci de régulariser.' },
-    { threadId: 'mail-1', revision: 1, channel: 'email' as CommunicationChannel }
-  ),
-  row(
-    7,
-    'communication.ok',
-    { version: 1, result: 'read' },
-    { threadId: 'mail-1', revision: 2, channel: 'email' as CommunicationChannel }
-  ),
-  row(8, 'repayment_plan.finalized', { version: 1, title: 'Plan d’apurement' }),
-  row(
-    9,
-    'document.sent_for_signature',
-    {
-      version: 1,
-      document: { id: 'doc-1', type: 'plan', title: 'Plan d’apurement', version: '1' },
-      signers: [
-        { id: 'jean', label: 'Jean', status: 'pending' },
-        { id: 'lea', label: 'Léa', status: 'pending' }
+  {
+    ...BASE,
+    id: 1,
+    occurredAt: '2026-06-10T11:00:00Z',
+    type: 'changement',
+    status: null,
+    subject: 'etape',
+    content: null,
+    details: { avant: 'non_traites', apres: 'amiable' }
+  },
+  {
+    ...BASE,
+    id: 2,
+    occurredAt: '2026-06-10T12:00:00Z',
+    type: 'changement',
+    status: null,
+    subject: 'referents',
+    content: null,
+    details: { avant: [], apres: ['@bob'] }
+  },
+  {
+    ...BASE,
+    id: 3,
+    occurredAt: '2026-06-10T13:00:00Z',
+    type: 'changement',
+    status: null,
+    subject: 'etiquettes',
+    content: null,
+    details: { avant: [], apres: ['relance', 'plan'] }
+  },
+  {
+    ...BASE,
+    id: 4,
+    occurredAt: '2026-06-10T14:00:00Z',
+    type: 'tache',
+    status: 'ouvert',
+    dueOn: '2026-06-20',
+    subject: 'Appeler le locataire',
+    content: null,
+    details: { assignes: ['@bob'] }
+  },
+  {
+    ...BASE,
+    id: 5,
+    occurredAt: '2026-06-10T15:00:00Z',
+    type: 'tache',
+    status: 'termine',
+    dueOn: '2026-06-15',
+    subject: 'Vérifier le solde',
+    content: null,
+    details: { assignes: ['@alice'], resultat: 'Solde confirmé' }
+  },
+  {
+    ...BASE,
+    id: 6,
+    occurredAt: '2026-06-10T16:00:00Z',
+    type: 'message_sortant',
+    status: 'lu',
+    channel: 'email',
+    recipient: 'locataire@exemple.fr',
+    subject: 'Relance',
+    content: 'Merci de régulariser.',
+    details: {
+      destinataire: 'locataire',
+      historique_statuts: [
+        { statut: 'envoye', date_heure: '2026-06-10T16:00:00Z' },
+        { statut: 'distribue', date_heure: '2026-06-10T16:01:00Z' },
+        { statut: 'lu', date_heure: '2026-06-10T16:05:00Z' }
       ]
-    },
-    { threadId: 'sign-1', revision: 1, channel: 'email' as CommunicationChannel }
-  ),
-  row(
-    10,
-    'document.signed',
-    {
-      version: 1,
-      document: { id: 'doc-1', type: 'plan', title: 'Plan d’apurement', version: '1' },
-      signers: [
-        { id: 'jean', label: 'Jean', status: 'signed' },
-        { id: 'lea', label: 'Léa', status: 'pending' }
-      ],
-      signer: { id: 'jean', label: 'Jean' }
-    },
-    { threadId: 'sign-1', revision: 2 }
-  )
+    }
+  },
+  {
+    ...BASE,
+    id: 7,
+    occurredAt: '2026-06-10T17:00:00Z',
+    type: 'message_entrant',
+    author: 'locataire',
+    status: null,
+    channel: 'rcs',
+    subject: null,
+    content: 'Je vous rappelle demain.',
+    details: null
+  },
+  {
+    ...BASE,
+    id: 8,
+    occurredAt: '2026-06-10T18:00:00Z',
+    type: 'dossier_impayes',
+    status: 'finalise',
+    subject: null,
+    content: null,
+    details: splitRepaymentCaseFile(caseFile).details,
+    caseFile
+  },
+  {
+    ...BASE,
+    id: 9,
+    occurredAt: '2026-06-10T19:00:00Z',
+    type: 'brouillon_ia',
+    author: '@agent',
+    status: 'brouillon',
+    subject: 'Synthèse du dossier',
+    content: 'Plan proposé sur 6 mois.',
+    details: { competence: 'repayment', mission: 'synthese' }
+  }
 ]
 
 describe('LLM fixture', () => {
-  test('lit le dossier sans heuristique', () => {
-    const latest = <T>(type: ActivityType, parse: (raw: string) => T | null) => {
-      const found = [...fixture].reverse().find((item) => item.type === type)
-      return found ? parse(found.contenu) : null
+  test('valide chaque détail métier sur son schéma strict et lit le dossier sans heuristique', () => {
+    for (const item of fixture) {
+      const schema = ACTIVITY_DETAILS_SCHEMAS[item.type]
+      expect(schema.safeParse(item.details).success).toBe(true)
     }
 
-    expect(latest('case.group_changed', parseCaseChangeContent)?.after).toBe('amiable')
-    expect(latest('case.assignee_changed', parseCaseChangeContent)?.after).toEqual({
-      id: 'user:bob@exemple.fr',
-      label: 'Bob'
-    })
-    expect(latest('case.tags_changed', parseCaseChangeContent)?.after).toEqual(['relance', 'plan'])
+    const newestFirst = [...fixture].reverse()
+    expect(deriveCaseBucket(newestFirst, 'non_traites')).toBe('amiable')
+    expect(deriveCaseAssignment(newestFirst)).toEqual({ handle: '@bob', login: 'bob' })
+    expect(deriveCaseTags(newestFirst)).toEqual(['relance', 'plan'])
 
-    const tasks = fixture
-      .filter((item) => item.type.startsWith('task.'))
-      .map((item) => parseTaskContent(item.contenu))
-    expect(tasks.map((task) => task?.task.state)).toEqual(['open', 'completed'])
+    const tasks = fixture.filter((item) => item.type === 'tache')
+    expect(tasks.map((task) => task.status)).toEqual(['ouvert', 'termine'])
 
-    const sent = fixture.find((item) => item.type === 'communication.sent')!
+    const sent = fixture.find((item) => item.type === 'message_sortant')!
     expect(sent.channel).toBe('email')
-    expect(parseCommunicationOpenedContent(sent.contenu)?.body).toBe('Merci de régulariser.')
-    const status = fixture.find((item) => item.type === 'communication.ok')!
-    expect(parseCommunicationStatusContent(status.contenu)?.result).toBe('read')
-
-    expect(latest('repayment_plan.finalized', parseTitledContent)?.title).toBe('Plan d’apurement')
-
-    const sentDoc = fixture.find((item) => item.type === 'document.sent_for_signature')!
-    const signed = fixture.find((item) => item.type === 'document.signed')!
-    expect(parseSignatureContent(sentDoc.contenu)?.signers.map((signer) => signer.status)).toEqual([
-      'pending',
-      'pending'
+    expect(sent.content).toBe('Merci de régulariser.')
+    expect(sent.details.historique_statuts?.map((entry) => entry.statut)).toEqual([
+      'envoye',
+      'distribue',
+      'lu'
     ])
-    expect(parseSignatureContent(signed.contenu)?.signers.map((signer) => signer.status)).toEqual([
-      'signed',
-      'pending'
-    ])
+    expect(parseTimelineCommunication(sent)?.statusLine).toBe('Réussi · Lu')
+
+    const received = fixture.find((item) => item.type === 'message_entrant')!
+    expect(parseTimelineCommunication(received)).toMatchObject({
+      direction: 'inbound',
+      channel: 'rcs',
+      body: 'Je vous rappelle demain.'
+    })
+
+    const plan = fixture.find((item) => item.type === 'dossier_impayes')!
+    expect(plan.status).toBe('finalise')
+
+    const draft = fixture.find((item) => item.type === 'brouillon_ia')!
+    expect(draft.details.mission).toBe('synthese')
   })
 
-  test('regroupe seulement les statuts de communication', () => {
-    const projected = projectTimelineItems(fixture)
-    expect(projected.filter((item) => item.kind === 'communication')).toHaveLength(1)
-    expect(projected.find((item) => item.kind === 'communication')?.statuses).toHaveLength(1)
-    expect(projected.some((item) => item.row.type === 'communication.ok')).toBe(false)
-    expect(projected.filter((item) => item.row.type.startsWith('document.'))).toHaveLength(2)
-  })
-
-  test('attache les statuts seulement à l’envoi lorsque le thread contient une réception', () => {
-    const projected = projectTimelineItems([
-      row(
-        20,
-        'communication.sent',
-        { version: 1, sender: 'Alice', body: 'Question' },
-        { threadId: 'shared-thread', revision: 1, channel: 'rcs' }
-      ),
-      row(
-        21,
-        'communication.received',
-        { version: 1, sender: 'Locataire', body: 'Réponse' },
-        { threadId: 'shared-thread', revision: 2, channel: 'rcs' }
-      ),
-      row(
-        23,
-        'communication.imported',
-        { version: 1, sender: 'Locataire', body: 'Historique importé' },
-        { threadId: 'shared-thread', revision: 2, channel: 'email' }
-      ),
-      row(
-        22,
-        'communication.ok',
-        { version: 1, result: 'delivered' },
-        { threadId: 'shared-thread', revision: 3, channel: 'rcs' }
-      )
-    ])
-
-    const sent = projected.find((item) => item.row.id === 20)
-    expect(sent?.kind).toBe('communication')
-    if (sent?.kind === 'communication') {
-      expect(sent.statuses.map((status) => status.id)).toEqual([22])
+  test('conserve un repli SMS distinct de son RCS d’origine', () => {
+    const rcsFailed: Activity = {
+      ...BASE,
+      id: 40,
+      occurredAt: '2026-06-10T10:00:00Z',
+      type: 'message_sortant',
+      status: 'echoue',
+      channel: 'rcs',
+      recipient: '+33600000000',
+      subject: null,
+      content: 'RCS',
+      details: {
+        destinataire: 'locataire',
+        motif_echec: 'Indisponible'
+      }
     }
-    expect(projected.find((item) => item.row.id === 21)?.kind).toBe('event')
-    expect(projected.find((item) => item.row.id === 23)?.kind).toBe('event')
-  })
-
-  test('ordonne la progression par révision puis id avant l’horodatage', () => {
-    const projected = projectTimelineItems([
-      row(
-        30,
-        'communication.sent',
-        { version: 1, sender: 'Alice', body: 'Relance' },
-        { threadId: 'mail-order', revision: 1, channel: 'email' }
-      ),
-      row(
-        33,
-        'communication.ok',
-        { version: 1, result: 'delivered' },
-        {
-          threadId: 'mail-order',
-          revision: 2,
-          createdAt: '2026-06-10T12:00:00Z',
-          channel: 'email'
-        }
-      ),
-      row(
-        32,
-        'communication.ok',
-        { version: 1, result: 'delivered' },
-        {
-          threadId: 'mail-order',
-          revision: 2,
-          createdAt: '2026-06-10T12:00:00Z',
-          channel: 'email'
-        }
-      ),
-      row(
-        31,
-        'communication.ok',
-        { version: 1, result: 'read' },
-        {
-          threadId: 'mail-order',
-          revision: 3,
-          createdAt: '2026-06-10T11:00:00Z',
-          channel: 'email'
-        }
-      )
-    ])
-
-    const sent = projected.find((item) => item.row.id === 30)
-    expect(sent?.kind).toBe('communication')
-    if (sent?.kind === 'communication') {
-      expect(sent.statuses.map((status) => status.id)).toEqual([32, 33, 31])
-      expect(parseCommunicationStatusContent(sent.statuses.at(-1)!.contenu)?.result).toBe('read')
+    const smsFallback: Activity = {
+      ...BASE,
+      id: 42,
+      threadId: 40,
+      occurredAt: '2026-06-10T10:01:00Z',
+      type: 'message_sortant',
+      status: 'distribue',
+      channel: 'sms',
+      recipient: '+33600000000',
+      subject: null,
+      content: 'SMS',
+      details: {
+        destinataire: 'locataire',
+        bascule_depuis: 'rcs',
+        historique_statuts: [{ statut: 'distribue', date_heure: '2026-06-10T10:01:00Z' }]
+      }
     }
-  })
 
-  test('sépare les statuts du RCS et de son repli SMS dans le même fil', () => {
-    const projected = projectTimelineItems([
-      row(
-        40,
-        'communication.sent',
-        { version: 1, sender: 'Alice', body: 'RCS' },
-        { threadId: 'mobile-fallback', revision: 1, channel: 'rcs' }
-      ),
-      row(
-        41,
-        'communication.failed',
-        { version: 1, reason: 'failed' },
-        { threadId: 'mobile-fallback', revision: 2, channel: 'rcs' }
-      ),
-      row(
-        42,
-        'communication.sent',
-        { version: 1, sender: 'Alice', body: 'SMS' },
-        { threadId: 'mobile-fallback', revision: 3, channel: 'sms' }
-      ),
-      row(
-        43,
-        'communication.ok',
-        { version: 1, result: 'delivered' },
-        { threadId: 'mobile-fallback', revision: 4, channel: 'sms' }
-      )
-    ])
-
-    const rcs = projected.find((item) => item.row.id === 40)
-    const sms = projected.find((item) => item.row.id === 42)
-    expect(rcs?.kind).toBe('communication')
-    expect(sms?.kind).toBe('communication')
-    if (rcs?.kind === 'communication' && sms?.kind === 'communication') {
-      expect(rcs.statuses.map((status) => status.id)).toEqual([41])
-      expect(sms.statuses.map((status) => status.id)).toEqual([43])
-    }
+    expect(parseTimelineCommunication(rcsFailed)).toMatchObject({
+      channel: 'rcs',
+      statusFailed: true,
+      statusLine: 'Échoué · Indisponible'
+    })
+    expect(parseTimelineCommunication(smsFallback)).toMatchObject({
+      channel: 'sms',
+      statusFailed: false,
+      statusLine: 'Réussi · Livré'
+    })
   })
 })

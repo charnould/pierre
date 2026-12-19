@@ -1,17 +1,17 @@
+import type { ActivityModule } from '@/shared/types/activities'
+
 export type RepaymentRowSignal = {
   hasUnread: boolean
 }
 
-const REPAYMENT_REF_PREFIX = 'repayment:'
-
 /** Stable key of unread repayment refs. Same tenants keep the same string. */
 export function unreadRepaymentTenantKey(
-  rows: readonly { rattachement: string; read?: boolean }[]
+  rows: readonly { module: ActivityModule; targetRef: string; read?: boolean }[]
 ): string {
   const ids: string[] = []
   for (const row of rows) {
-    if (row.read !== false || !row.rattachement.startsWith(REPAYMENT_REF_PREFIX)) continue
-    ids.push(row.rattachement.slice(REPAYMENT_REF_PREFIX.length))
+    if (row.read !== false || row.module !== 'impayes') continue
+    ids.push(row.targetRef)
   }
   ids.sort()
   return ids.join('\0')

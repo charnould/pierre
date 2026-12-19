@@ -1,51 +1,19 @@
-const UPDATES_GITHUB_BRANCH = 'master'
-export const UPDATES_CHANGELOG_FOLDER = '01-changelog'
-
-const REPO = 'charnould/pierre'
-
-/** Raw CDN — used for markdown images (not for the index). */
-const UPDATES_GITHUB_BASE = `https://raw.githubusercontent.com/${REPO}/${UPDATES_GITHUB_BRANCH}/docs/src`
-
-/**
- * GitHub Contents API (raw body via Accept header) — preferred for toc + article
- * markdown so we are not stuck behind the raw.githubusercontent.com CDN cache.
- * The index stays at `docs/toc.json`. Article sources live under `docs/src`.
- */
-const UPDATES_GITHUB_CONTENTS = `https://api.github.com/repos/${REPO}/contents/docs`
-const UPDATES_GITHUB_SRC = `https://api.github.com/repos/${REPO}/contents/docs/src`
-
-/** Folder discovered from toc.json (or default). Used for markdown / asset URLs. */
-let resolvedChangelogFolder = UPDATES_CHANGELOG_FOLDER
-
-export function getChangelogFolder(): string {
-  return resolvedChangelogFolder
-}
-
-export function setChangelogFolder(folder: string): void {
-  resolvedChangelogFolder = folder
-}
-
-export function resetChangelogFolder(): void {
-  resolvedChangelogFolder = UPDATES_CHANGELOG_FOLDER
-}
+/** Static documentation site hosting the changelog index and raw Markdown entries. */
+export const DOCS_BASE_URL = 'https://charnould.github.io/pierre'
 
 export function updatesIndexUrl(): string {
-  return `${UPDATES_GITHUB_CONTENTS}/toc.json?ref=${encodeURIComponent(UPDATES_GITHUB_BRANCH)}`
+  return `${DOCS_BASE_URL}/changelog.json`
 }
 
-export function updateMarkdownUrl(slug: string, folder: string = getChangelogFolder()): string {
-  return `${UPDATES_GITHUB_SRC}/${folder}/${encodeURIComponent(slug)}.md?ref=${encodeURIComponent(UPDATES_GITHUB_BRANCH)}`
+export function updateMarkdownUrl(slug: string): string {
+  return `${DOCS_BASE_URL}/changelog/${encodeURIComponent(slug)}.md`
 }
 
-export function updateAssetUrl(
-  slug: string,
-  relativePath: string,
-  folder: string = getChangelogFolder()
-): string {
+export function updateAssetUrl(slug: string, relativePath: string): string {
   const encodedSlug = encodeURIComponent(slug)
   const encodedPath = relativePath
     .split('/')
     .map((segment) => encodeURIComponent(segment))
     .join('/')
-  return `${UPDATES_GITHUB_BASE}/${folder}/${encodedSlug}/${encodedPath}`
+  return `${DOCS_BASE_URL}/changelog/${encodedSlug}/${encodedPath}`
 }

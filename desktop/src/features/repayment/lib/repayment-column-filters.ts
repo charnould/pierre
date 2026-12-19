@@ -26,7 +26,6 @@ export function isRepaymentFilterableColumn(
 export type RepaymentColumnFilterGetters = {
   getBucket?: (row: TenantRepaymentRow) => RepaymentBucketId
   getLastAction?: (row: TenantRepaymentRow) => TenantLastAction | null
-  snapshotDate?: string
 }
 
 export function formatRepaymentFacetLabel(columnId: string, value: string): string {

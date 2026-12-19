@@ -29,7 +29,7 @@ const createSeededRandom =
   }
 
 describe('column-value-palette', () => {
-  it('buildColumnValueColorGroups has 10 families with 18 variants each', () => {
+  it('buildColumnValueColorGroups has 12 curated OKLCH families with 15 variants each', () => {
     const groups = buildColumnValueColorGroups()
     expect(groups).toHaveLength(COLUMN_VALUE_FAMILY_COUNT)
     for (const group of groups) {
@@ -137,7 +137,7 @@ describe('column-value-palette', () => {
   })
 
   it('columnColorizeButtonLabel switches after first colorization', () => {
-    expect(columnColorizeButtonLabel(false)).toBe('Coloriser les colonnes')
+    expect(columnColorizeButtonLabel(false)).toBe('Coloriser les valeurs')
     expect(columnColorizeButtonLabel(true)).toBe('Recoloriser')
     expect(columnDecolorizeButtonLabel()).toBe('Décoloriser')
   })

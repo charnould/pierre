@@ -1,11 +1,11 @@
-import { empty_rcs_compose, type RcsComposeValue } from '@pierre/shared/rcs-message'
+import { emptyRcsCompose, type RcsComposeValue } from '@pierre/shared/rcs-message'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import type { ResolvedRepaymentEmail, ResolvedRepaymentRcs } from '../lib/repayment-messages'
+import type { ResolvedRepaymentEmail, ResolvedRepaymentRcs } from '@/shared/lib/module-messages'
 
 const EMAIL_CONFIRM_FALLBACK_MS = 2000
 
-const EMPTY_RCS = empty_rcs_compose()
+const EMPTY_RCS = emptyRcsCompose()
 
 export function useRepaymentOutboundState(onEmailOpenError: () => void) {
   const [rcsCompose, setRcsCompose] = useState<RcsComposeValue>(EMPTY_RCS)

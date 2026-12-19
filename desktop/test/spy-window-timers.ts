@@ -9,9 +9,9 @@ export function spyWindowTimers(passthrough: (delay: number) => boolean = () => 
   scheduled: WindowTimerEntry[]
   restore: () => void
 } {
-  const originalSetTimeout = window.setTimeout
-  const originalClearTimeout = window.clearTimeout
-  // Negative IDs never collide with positive real JSDOM timer IDs in the shared worker.
+  const originalSetTimeout = window.setTimeout.bind(window)
+  const originalClearTimeout = window.clearTimeout.bind(window)
+  // Negative IDs never collide with positive real happy-dom timer IDs in the shared worker.
   let nextId = 0
   const scheduled: WindowTimerEntry[] = []
 

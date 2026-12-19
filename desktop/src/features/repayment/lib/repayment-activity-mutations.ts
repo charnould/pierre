@@ -1,11 +1,11 @@
+import type { RepaymentNotificationChannel } from '@pierre/shared/notification-repayment'
+
 import {
   buildCaseAssignmentActivity,
   buildCaseBucketChangeActivity,
   buildCaseTagChangeActivity
 } from '@/shared/lib/activities/case-activities'
 import type { CreateActivityBody } from '@/shared/types/activities'
-import { ACTIVITY_CONTENT_VERSION } from '@/shared/types/activities'
-import type { RepaymentNotificationChannel } from '@/shared/types/notification-repayment'
 
 import type { RepaymentBucketId } from './repayment-bucket'
 import {
@@ -15,9 +15,9 @@ import {
 } from './repayment-tags'
 
 export type RepaymentMessageOptions = {
-  objet?: string
+  subject?: string
   action?: string
-  destinataire?: string
+  recipient?: string
   /** Communication déjà envoyée par une application extérieure à Pierre. */
   delivery?: 'external'
 }
@@ -28,27 +28,24 @@ export function buildRepaymentMessageActivity(
   channel: RepaymentNotificationChannel,
   options?: RepaymentMessageOptions
 ): CreateActivityBody | null {
-  const contenu = comment.trim()
-  const objet = options?.objet?.trim() ?? ''
+  const content = comment.trim()
+  const subject = options?.subject?.trim() ?? ''
   const action = options?.action?.trim() ?? ''
 
   if (channel === 'email') {
-    if (!action || (!objet && !contenu)) return null
+    if (!action || (!subject && !content)) return null
   } else if (channel === 'rcs') {
-    if (!action || !contenu) return null
-  } else if (!contenu) {
+    if (!action || !content) return null
+  } else if (!content) {
     return null
   }
 
   if (channel === 'note') {
     return {
-      contexte: 'repayment',
-      ref,
-      type: 'note.published',
-      contenu: JSON.stringify({
-        version: ACTIVITY_CONTENT_VERSION,
-        text: contenu
-      })
+      module: 'impayes',
+      targetRef: ref,
+      type: 'note',
+      content
     }
   }
   return null
@@ -56,23 +53,22 @@ export function buildRepaymentMessageActivity(
 
 export function buildRepaymentAssignmentActivity(
   ref: string,
-  user: { login: string; email: string },
-  previousEmail: string | null,
+  user: { login: string; email?: string },
+  _previousHandle?: string | null,
   _origine?: 'manual',
   comment?: string
 ): CreateActivityBody | null {
   return buildCaseAssignmentActivity({
-    contexte: 'repayment',
+    module: 'impayes',
     ref,
     user,
-    previousEmail,
     comment
   })
 }
 
 export type RepaymentAdvancementContext = {
   previousBucket: RepaymentBucketId | null
-  id_locataire?: string
+  id_bail?: string
 }
 
 export type RepaymentAdvancementOperation = {
@@ -80,17 +76,17 @@ export type RepaymentAdvancementOperation = {
   activity: CreateActivityBody
 }
 
-export function resolveAdvancementTenant<T extends { id_locataire: string }>(
+export function resolveAdvancementTenant<T extends { id_bail: string }>(
   rows: T[],
   selected: T | null,
   explicitId?: string
-): { id_locataire: string; row: T | null } | null {
-  const id_locataire = explicitId ?? selected?.id_locataire
-  if (!id_locataire) return null
+): { id_bail: string; row: T | null } | null {
+  const leaseId = explicitId ?? selected?.id_bail
+  if (!leaseId) return null
   const row =
-    rows.find((entry) => entry.id_locataire === id_locataire) ??
-    (selected?.id_locataire === id_locataire ? selected : null)
-  return { id_locataire, row }
+    rows.find((entry) => entry.id_bail === leaseId) ??
+    (selected?.id_bail === leaseId ? selected : null)
+  return { id_bail: leaseId, row }
 }
 
 export function buildRepaymentAdvancementOperations({
@@ -108,7 +104,7 @@ export function buildRepaymentAdvancementOperations({
 
   if (bucket != null && bucket !== previousBucket) {
     const activity = buildCaseBucketChangeActivity({
-      contexte: 'repayment',
+      module: 'impayes',
       ref,
       bucket,
       previousBucket,
@@ -125,13 +121,10 @@ export function buildRepaymentAdvancementOperations({
     operations.push({
       kind: 'note',
       activity: {
-        contexte: 'repayment',
-        ref,
-        type: 'note.published',
-        contenu: JSON.stringify({
-          version: ACTIVITY_CONTENT_VERSION,
-          text: trimmedComment
-        })
+        module: 'impayes',
+        targetRef: ref,
+        type: 'note',
+        content: trimmedComment
       }
     })
   }
@@ -163,7 +156,7 @@ export function buildRepaymentTagChangeOperations({
 
   if (tagsChanged) {
     const activity = buildCaseTagChangeActivity({
-      contexte: 'repayment',
+      module: 'impayes',
       ref,
       tags: nextTags,
       previousTags: previous,
@@ -179,13 +172,10 @@ export function buildRepaymentTagChangeOperations({
     operations.push({
       kind: 'note',
       activity: {
-        contexte: 'repayment',
-        ref,
-        type: 'note.published',
-        contenu: JSON.stringify({
-          version: ACTIVITY_CONTENT_VERSION,
-          text: trimmedComment
-        })
+        module: 'impayes',
+        targetRef: ref,
+        type: 'note',
+        content: trimmedComment
       }
     })
   }
@@ -202,34 +192,6 @@ export async function executeRepaymentTagChangeOperations(params: {
     if (!res) return false
   }
   return true
-}
-
-export function buildRepaymentEmailImportActivity(
-  ref: string,
-  parsed: {
-    from: string
-    to: string
-    subject: string
-    body: string
-    sentAt: string | null
-  }
-): CreateActivityBody | null {
-  const objet = parsed.subject.trim()
-  const corps = parsed.body.trim()
-  if (!objet && !corps) return null
-  return {
-    contexte: 'repayment',
-    ref,
-    type: 'communication.imported',
-    channel: 'email',
-    ...(parsed.to.trim() ? { destinataire: parsed.to.trim() } : {}),
-    contenu: JSON.stringify({
-      version: ACTIVITY_CONTENT_VERSION,
-      sender: parsed.from.trim() || 'inconnu',
-      body: corps,
-      ...(objet ? { subject: objet } : {})
-    })
-  }
 }
 
 export async function executeRepaymentAdvancementOperations(params: {

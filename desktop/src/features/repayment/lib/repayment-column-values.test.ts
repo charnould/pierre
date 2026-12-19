@@ -16,8 +16,8 @@ describe('repayment-column-values', () => {
   })
 
   const rows = [
-    sampleRepaymentRow({ id_locataire: 'LOC-1', id_site: 'SITE-A', statut: 'client' }),
-    sampleRepaymentRow({ id_locataire: 'LOC-2', id_site: 'SITE-B', statut: 'ex-client' })
+    sampleRepaymentRow({ id_bail: 'LOC-1', id_site: 'SITE-A', statut: 'client' }),
+    sampleRepaymentRow({ id_bail: 'LOC-2', id_site: 'SITE-B', statut: 'ex-client' })
   ]
 
   test('isRepaymentColorizableColumn identifie les colonnes discrètes', () => {
@@ -34,7 +34,7 @@ describe('repayment-column-values', () => {
   })
 
   test('cellValueForColumn résout le libellé gestionnaire', () => {
-    const row = sampleRepaymentRow({ gestionnaire: 'ghost@exemple.fr' } as never)
+    const row = sampleRepaymentRow({ gestionnaire: 'ghost@exemple.fr' })
     expect(cellValueForColumn('gestionnaire', row)).toBe('ghost@exemple.fr')
   })
 
@@ -44,11 +44,11 @@ describe('repayment-column-values', () => {
   })
 
   test('statut affiche la valeur brute', () => {
-    expect(cellValueForColumn('statut', rows[0]!)).toBe('client')
+    expect(cellValueForColumn('statut', rows[0])).toBe('client')
   })
 
   test('collectDistinctColumnValues résout les libellés de phase', () => {
-    const row = rows[0]!
+    const row = rows[0]
     const values = collectDistinctColumnValues('bucket', [row], {
       getBucket: () => 'Recouvrement amiable'
     })

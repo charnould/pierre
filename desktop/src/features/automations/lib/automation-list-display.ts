@@ -37,7 +37,7 @@ export function lastGenerationStatusLabel(automation: Automation): string {
 export function runOutcomeDisplay(automation: Automation): TicketValueDisplay | null {
   const label = lastGenerationStatusLabel(automation)
   if (label === '—') return null
-  const style = paletteStyle(automation.lastRunStatus === 'error' ? 'red' : 'green')
+  const style = paletteStyle(automation.lastRunStatus === 'error' ? 'crimson' : 'emerald')
   if (!style) return { text: label }
   return {
     text: label,

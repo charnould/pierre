@@ -18,14 +18,14 @@ describe('repayment-row-signal', () => {
 
   test('indexe seulement les dossiers d’impayés non lus', () => {
     const first = unreadRepaymentTenantKey([
-      { rattachement: 'repayment:LOC-2', read: false },
-      { rattachement: 'tickets:REC-1', read: false },
-      { rattachement: 'repayment:LOC-1', read: false },
-      { rattachement: 'repayment:LOC-3', read: true }
+      { module: 'impayes', targetRef: 'LOC-2', read: false },
+      { module: 'reclamations', targetRef: 'REC-1', read: false },
+      { module: 'impayes', targetRef: 'LOC-1', read: false },
+      { module: 'impayes', targetRef: 'LOC-3', read: true }
     ])
     const same = unreadRepaymentTenantKey([
-      { rattachement: 'repayment:LOC-1', read: false },
-      { rattachement: 'repayment:LOC-2', read: false }
+      { module: 'impayes', targetRef: 'LOC-1', read: false },
+      { module: 'impayes', targetRef: 'LOC-2', read: false }
     ])
 
     expect(first).toBe('LOC-1\0LOC-2')

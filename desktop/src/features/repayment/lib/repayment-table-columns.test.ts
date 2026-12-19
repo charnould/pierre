@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import {
   DEFAULT_REPAYMENT_COLUMN_SIZING,
+  DEFAULT_REPAYMENT_PINNED_COLUMNS,
   defaultRepaymentColumnSizing,
   isRepaymentColumnId,
   isRepaymentNumericColumn,
@@ -9,7 +10,6 @@ import {
   ledgerColumnIdsFromMeta,
   LOCKED_REPAYMENT_COLUMN_IDS,
   pinLockedRepaymentColumns,
-  resolveRepaymentColumnLabel,
   resolveRepaymentTableColumnIds
 } from './repayment-table-columns'
 
@@ -22,7 +22,6 @@ describe('repayment-table-columns', () => {
   test('isRepaymentNumericColumn cible les montants et ratios', () => {
     expect(isRepaymentNumericColumn('solde_locataire')).toBe(true)
     expect(isRepaymentNumericColumn('ratio_dette_loyer')).toBe(true)
-    expect(isRepaymentNumericColumn('montant_en_euros')).toBe(true)
     expect(isRepaymentNumericColumn('id_client')).toBe(false)
   })
 
@@ -41,13 +40,12 @@ describe('repayment-table-columns', () => {
     ).toEqual(['id_client', 'categorie'])
   })
 
-  test('pinLockedRepaymentColumns place les colonnes verrouillées en tête', () => {
-    expect(pinLockedRepaymentColumns(['id_site', 'bucket', 'id_locataire'])).toEqual([
+  test('pinLockedRepaymentColumns place la colonne verrouillée en tête', () => {
+    expect(pinLockedRepaymentColumns(['id_site', 'bucket', 'id_bail'])).toEqual([
       'selection',
-      'alertes',
       'id_site',
       'bucket',
-      'id_locataire'
+      'id_bail'
     ])
   })
 
@@ -59,7 +57,7 @@ describe('repayment-table-columns', () => {
         'id_client',
         'statut',
         'solde_locataire',
-        'id_locataire',
+        'id_bail',
         'gestionnaire',
         'email_status',
         'ratio_dette_loyer',
@@ -67,8 +65,7 @@ describe('repayment-table-columns', () => {
       ])
     ).toEqual([
       'selection',
-      'alertes',
-      'id_locataire',
+      'id_bail',
       'id_client',
       'solde_locataire',
       'ratio_dette_loyer',
@@ -81,20 +78,13 @@ describe('repayment-table-columns', () => {
     ])
   })
 
-  test('resolveRepaymentColumnLabel expose des libellés métier et humanise le reste', () => {
-    expect(resolveRepaymentColumnLabel('solde_locataire')).toBe('Dette')
-    expect(resolveRepaymentColumnLabel('prenom')).toBe('Prénom')
-    expect(resolveRepaymentColumnLabel('nom')).toBe('Nom')
-    expect(resolveRepaymentColumnLabel('ratio_dette_loyer')).toBe('Dette / loyer')
-    expect(resolveRepaymentColumnLabel('id_site')).toBe('Site')
-    expect(resolveRepaymentColumnLabel('champ_personnalise')).toBe('Champ personnalise')
+  test('seule la colonne selection reste verrouillée et id_bail est épinglée par défaut', () => {
+    expect([...LOCKED_REPAYMENT_COLUMN_IDS]).toEqual(['selection'])
+    expect([...DEFAULT_REPAYMENT_PINNED_COLUMNS]).toEqual(['id_bail'])
   })
 
-  test('colonnes verrouillées restent verrouillées', () => {
-    expect([...LOCKED_REPAYMENT_COLUMN_IDS]).toEqual(['selection', 'alertes'])
-  })
-
-  test('defaultRepaymentColumnSizing donne 160 px à gestionnaire', () => {
+  test('defaultRepaymentColumnSizing donne 160 px à gestionnaire et 44 px à selection', () => {
+    expect(DEFAULT_REPAYMENT_COLUMN_SIZING.selection).toBe(44)
     expect(DEFAULT_REPAYMENT_COLUMN_SIZING.gestionnaire).toBe(160)
     expect(defaultRepaymentColumnSizing(['gestionnaire']).gestionnaire).toBe(160)
   })

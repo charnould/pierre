@@ -3,8 +3,9 @@ import type { LedgerRow } from '@/shared/types/ledger'
 import type { TenantRepaymentRow } from './classify-tenants'
 
 function str(value: unknown): string {
-  if (value === null || value === undefined) return ''
-  return String(value)
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return ''
 }
 
 function num(value: unknown): number {
@@ -21,7 +22,7 @@ function optionalNum(value: unknown): number | null {
 export function mapLedgerRowToTenantRepaymentRow(row: LedgerRow): TenantRepaymentRow {
   return {
     ...row,
-    id_locataire: str(row.id_locataire),
+    id_bail: str(row.id_bail),
     id_client: str(row.id_client),
     solde_locataire: num(row.solde_locataire),
     ratio_dette_loyer: optionalNum(row.ratio_dette_loyer)

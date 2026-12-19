@@ -1,12 +1,15 @@
+import type { PointerEvent } from 'react'
+
 import { cn } from '@/shared/lib/utils'
 
-import type { AnyPierreHeader } from './column-header-options-menu'
+import type { AnyPierreHeader } from './column-header-popover'
 
-interface Props {
+type ColumnResizeHandleProps = {
   header: AnyPierreHeader
+  onResizeStart?: (event: PointerEvent<HTMLDivElement>) => void
 }
 
-export function ColumnResizeHandle({ header }: Props) {
+export function ColumnResizeHandle({ header, onResizeStart }: ColumnResizeHandleProps) {
   if (!header.column.getCanResize()) return null
 
   return (
@@ -14,20 +17,19 @@ export function ColumnResizeHandle({ header }: Props) {
       role="separator"
       aria-orientation="vertical"
       aria-label="Redimensionner la colonne"
-      onMouseDown={(event) => {
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
         event.stopPropagation()
-        header.getResizeHandler()(event)
-      }}
-      onTouchStart={(event) => {
-        event.stopPropagation()
-        header.getResizeHandler()(event)
+        event.preventDefault()
+        if (onResizeStart) onResizeStart(event)
+        else header.getResizeHandler()(event)
       }}
       onClick={(event) => event.stopPropagation()}
       className={cn(
-        'absolute top-0 right-0 z-10 h-full w-2 cursor-col-resize touch-none select-none',
-        'before:bg-border before:absolute before:inset-y-1 before:left-1/2 before:w-px before:-translate-x-1/2',
-        'hover:before:bg-foreground/40 active:before:bg-foreground',
-        header.column.getIsResizing() && 'before:bg-foreground'
+        'absolute inset-y-0 -right-1 z-30 w-2 cursor-col-resize touch-none select-none',
+        'before:absolute before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 before:bg-transparent before:transition-colors',
+        'hover:before:bg-primary/60 active:before:bg-primary data-[resizing=true]:before:bg-primary',
+        header.column.getIsResizing() && 'before:bg-primary'
       )}
     />
   )

@@ -1,8 +1,12 @@
 import { intakeTableNameFromOriginalName } from '@pierre/shared/intakes'
-import { isKnowledgeSourceAssigned } from '@pierre/shared/knowledge'
-import { BUSINESS_MODULES } from '@pierre/shared/modules'
+import { isKnowledgeSourceAssigned, isKnowledgeSourceConfigured } from '@pierre/shared/knowledge'
 
-import type { KnowledgeBuild, KnowledgeData, KnowledgeSource } from '@/shared/types/knowledge'
+import type {
+  KnowledgeBuild,
+  KnowledgeData,
+  KnowledgeProfile,
+  KnowledgeSource
+} from '@/shared/types/knowledge'
 
 export { isKnowledgeSourceAssigned }
 
@@ -16,7 +20,7 @@ export type KnowledgeBuckets = {
 }
 
 export type KnowledgeItemState =
-  'absent' | 'unassigned' | 'pending' | 'running' | 'succeeded' | 'failed'
+  'absent' | 'unconfigured' | 'unassigned' | 'pending' | 'running' | 'succeeded' | 'failed'
 
 export const buildKnowledgeBuckets = (
   sources: readonly KnowledgeSource[],
@@ -60,17 +64,28 @@ export const buildKnowledgeBuckets = (
   }
 }
 
+export type KnowledgeAssignmentSummary = {
+  chatbots: string[]
+  modules: string[]
+  other: string[]
+}
+
 export const knowledgeAssignmentSummary = (
-  source: Pick<KnowledgeSource, 'profileIds' | 'moduleIds'>,
-  profiles: ReadonlyArray<{ id: string; label: string }>
-): { profiles: string[]; modules: string[] } => ({
-  profiles: source.profileIds.map(
-    (id) => profiles.find((profile) => profile.id === id)?.label ?? id
-  ),
-  modules: BUSINESS_MODULES.filter((module) => source.moduleIds.includes(module.id)).map(
-    (module) => module.label
-  )
-})
+  source: Pick<KnowledgeSource, 'profileIds'>,
+  profiles: ReadonlyArray<Pick<KnowledgeProfile, 'id' | 'label' | 'kind'>>
+): KnowledgeAssignmentSummary => {
+  const byId = new Map(profiles.map((profile) => [profile.id, profile]))
+  const chatbots: string[] = []
+  const modules: string[] = []
+  const other: string[] = []
+  for (const id of source.profileIds) {
+    const profile = byId.get(id)
+    if (profile?.kind === 'chatbot') chatbots.push(profile.label)
+    else if (profile?.kind === 'skill') modules.push(profile.label)
+    else other.push(id)
+  }
+  return { chatbots, modules, other }
+}
 
 export const knowledgeItemState = (
   source: KnowledgeSource | null,
@@ -78,6 +93,7 @@ export const knowledgeItemState = (
   needsRebuild: boolean
 ): KnowledgeItemState => {
   if (!source) return 'absent'
+  if (!isKnowledgeSourceConfigured(source)) return 'unconfigured'
   if (!isKnowledgeSourceAssigned(source)) return 'unassigned'
   if (build?.status === 'queued' || build?.status === 'running') return 'running'
   const itemStatus = build?.items.find(({ key }) => key === source.id)?.status

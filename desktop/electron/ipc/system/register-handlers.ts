@@ -1,6 +1,6 @@
 import { existsSync } from 'fs'
 import { dirname, join } from 'path'
-import { fileURLToPath } from 'url'
+import { fileURLToPath, pathToFileURL } from 'url'
 
 import { classifyLaunchTarget } from '@pierre/shared/external-application'
 import {
@@ -34,7 +34,7 @@ import {
   buildExternalApplicationInjectScript,
   EXTERNAL_APPLICATION_PARTITION
 } from './external-application-inject'
-import { isAllowedExternalUrl } from './external-url'
+import { isAllowedExternalLaunchTarget, isAllowedExternalUrl } from './external-url'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -77,8 +77,8 @@ function waitForAuthWindowUiSwap(wc: WebContents, loggedIn: boolean): Promise<vo
  * Registers system utility IPC handlers (clipboard, shell, window).
  */
 export function registerSystemHandlers(ctx: SystemHandlersContext): void {
-  ipcMain.handle(IpcChannel.system.writeClipboard, (_, text) => {
-    clipboard.writeText(text)
+  ipcMain.handle(IpcChannel.system.writeClipboard, async (_, text: string) => {
+    await clipboard.writeText(text)
     return true
   })
 
@@ -191,9 +191,10 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
 
   ipcMain.handle(IpcChannel.system.fetchUrl, async (_, url: string) => {
     const trimmed = typeof url === 'string' ? url.trim() : ''
+    const isDocs = trimmed.startsWith('https://charnould.github.io/pierre/')
     const isRaw = trimmed.startsWith('https://raw.githubusercontent.com/charnould/pierre/')
     const isContents = trimmed.startsWith('https://api.github.com/repos/charnould/pierre/contents/')
-    if (!isRaw && !isContents) return null
+    if (!isDocs && !isRaw && !isContents) return null
     try {
       const response = await fetch(trimmed, {
         headers: isContents
@@ -246,7 +247,8 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
     })
     if (!isDarwin) child.removeMenu()
 
-    attachWindowGuards(child.webContents, { allowedOrigins: ['file:'] })
+    const shellUrl = pathToFileURL(shellPath).href
+    attachWindowGuards(child.webContents, { allowedUrls: [shellUrl] })
 
     child.webContents.on('before-input-event', (event, input) => {
       if (input.type === 'keyDown' && input.key === 'Escape') {
@@ -255,7 +257,7 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
       }
     })
 
-    child.webContents.on('did-finish-load', () => {
+    child.webContents.once('did-finish-load', () => {
       void child.webContents
         .executeJavaScript(buildReportInjectScript(html, { nativeWindowControls: !isDarwin }))
         .then(() => {
@@ -299,7 +301,8 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
 
       if (transport === 'external') {
         if (selector) return false
-        if (clipboardText) clipboard.writeText(clipboardText)
+        if (!isAllowedExternalLaunchTarget(target)) return false
+        if (clipboardText) await clipboard.writeText(clipboardText)
         try {
           if (target.kind === 'path') return (await shell.openPath(target.path)) === ''
           await shell.openExternal(target.href)
@@ -316,7 +319,7 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
       if (Boolean(clipboardText) !== Boolean(selector)) return false
       const parent = ctx.getWindow()
       if (!parent || parent.isDestroyed()) return false
-      if (clipboardText) clipboard.writeText(clipboardText)
+      if (clipboardText) await clipboard.writeText(clipboardText)
 
       const [width, height] = parent.getSize()
       const child = new BrowserWindow({

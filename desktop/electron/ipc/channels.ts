@@ -37,7 +37,6 @@ export const IpcChannel = {
   },
   knowledge: {
     pick: 'pick-knowledge-files',
-    inspect: 'inspect-knowledge-workbook',
     upload: 'upload-knowledge-files'
   },
   dictation: {

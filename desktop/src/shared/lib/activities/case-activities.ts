@@ -1,64 +1,42 @@
 import {
   type Activity,
-  ACTIVITY_CONTENT_VERSION,
-  type ActivityContext,
-  caseChangeContent,
+  type ActivityModule,
   type CreateActivityBody,
-  parseCaseChangeContent
+  loginFromEmail
 } from '@/shared/types/activities'
 
 import { canonicalizeCaseTags } from './case-workflow-config'
-import { extractMentionsFromText } from './mentions'
 
 export type CaseAssignment = {
-  email: string | null
+  handle: string | null
   login: string | null
 }
 
-const entity_email = (value: unknown): string | null => {
-  if (typeof value === 'string' && value.trim()) {
-    return value
-      .replace(/^user:/, '')
-      .trim()
-      .toLowerCase()
-  }
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    const record = value as { id?: unknown; label?: unknown }
-    const id = typeof record.id === 'string' ? record.id : ''
-    if (id)
-      return id
-        .replace(/^user:/, '')
-        .trim()
-        .toLowerCase()
-  }
-  return null
+const normalizeHandle = (value: string | null | undefined): string | null => {
+  const trimmed = value?.trim().toLowerCase()
+  if (!trimmed) return null
+  if (trimmed.startsWith('@')) return trimmed
+  return `@${loginFromEmail(trimmed)}`
 }
 
 export function buildCaseAssignmentActivity(params: {
-  contexte: ActivityContext
+  module: ActivityModule
   ref: string
-  user: { login: string; email: string }
-  previousEmail: string | null
+  user: { login: string; email?: string }
+  previousHandles?: readonly string[]
   comment?: string
 }): CreateActivityBody | null {
-  const email = params.user.email.trim().toLowerCase()
   const login = params.user.login.trim().toLowerCase()
-  if (!email || !login) return null
-  const note = params.comment?.trim() ?? ''
+  if (!login) return null
+  const handle = login.startsWith('@') ? login : `@${login}`
+  const note = params.comment?.trim() || undefined
   return {
-    contexte: params.contexte,
-    ref: params.ref,
-    type: 'case.assignee_changed',
-    recipients: [...new Set([login, ...extractMentionsFromText(note)])],
-    contenu: JSON.stringify(
-      caseChangeContent({
-        before: params.previousEmail
-          ? { id: params.previousEmail, label: params.previousEmail }
-          : null,
-        after: { id: email, label: login },
-        ...(note ? { note } : {})
-      })
-    )
+    module: params.module,
+    targetRef: params.ref,
+    type: 'changement',
+    field: 'referents',
+    after: [handle],
+    ...(note ? { content: note } : {})
   }
 }
 
@@ -67,24 +45,24 @@ export function deriveCaseAssignment(
   fallback?: string | null
 ): CaseAssignment {
   for (const row of activities) {
-    if (row.type !== 'case.assignee_changed') continue
-    const parsed = parseCaseChangeContent(row.contenu)
-    if (!parsed) continue
-    const email = entity_email(parsed.after)
+    if (row.type !== 'changement' || row.subject !== 'referents') continue
+    const after = row.details.apres
+    const first = Array.isArray(after) ? after[0] : typeof after === 'string' ? after : null
+    const handle = normalizeHandle(first)
     return {
-      email,
-      login: email ? (email.includes('@') ? email.slice(0, email.indexOf('@')) : email) : null
+      handle,
+      login: handle ? handle.slice(1) : null
     }
   }
-  const email = fallback?.trim() || null
+  const handle = normalizeHandle(fallback)
   return {
-    email,
-    login: email ? (email.includes('@') ? email.slice(0, email.indexOf('@')) : email) : null
+    handle,
+    login: handle ? handle.slice(1) : null
   }
 }
 
 export function buildCaseTagChangeActivity(params: {
-  contexte: ActivityContext
+  module: ActivityModule
   ref: string
   tags: readonly string[]
   previousTags: readonly string[]
@@ -102,35 +80,27 @@ export function buildCaseTagChangeActivity(params: {
   ) {
     return null
   }
-  const note = params.comment?.trim() ?? ''
-  const recipients = extractMentionsFromText(note)
+  const note = params.comment?.trim() || undefined
   return {
-    contexte: params.contexte,
-    ref: params.ref,
-    type: 'case.tags_changed',
-    ...(recipients.length > 0 ? { recipients } : {}),
-    contenu: JSON.stringify(
-      caseChangeContent({
-        before: previousTags,
-        after: tags,
-        ...(note ? { note } : {})
-      })
-    )
+    module: params.module,
+    targetRef: params.ref,
+    type: 'changement',
+    field: 'etiquettes',
+    after: tags,
+    ...(note ? { content: note } : {})
   }
 }
 
 export function deriveCaseTags(activities: readonly Activity[]): string[] {
   for (const row of activities) {
-    if (row.type !== 'case.tags_changed') continue
-    const parsed = parseCaseChangeContent(row.contenu)
-    if (!parsed || !Array.isArray(parsed.after)) continue
-    return parsed.after.map((entry) => (typeof entry === 'string' ? entry : entry.label))
+    if (row.type !== 'changement' || row.subject !== 'etiquettes') continue
+    if (Array.isArray(row.details.apres)) return row.details.apres
   }
   return []
 }
 
 export function buildCaseBucketChangeActivity(params: {
-  contexte: ActivityContext
+  module: ActivityModule
   ref: string
   bucket: string
   previousBucket: string | null
@@ -138,20 +108,14 @@ export function buildCaseBucketChangeActivity(params: {
 }): CreateActivityBody | null {
   const bucket = params.bucket.trim()
   if (!bucket || bucket === params.previousBucket) return null
-  const note = params.comment?.trim() ?? ''
-  const recipients = extractMentionsFromText(note)
+  const note = params.comment?.trim() || undefined
   return {
-    contexte: params.contexte,
-    ref: params.ref,
-    type: params.contexte === 'repayment' ? 'case.group_changed' : 'case.bucket_changed',
-    ...(recipients.length > 0 ? { recipients } : {}),
-    contenu: JSON.stringify(
-      caseChangeContent({
-        before: params.previousBucket,
-        after: bucket,
-        ...(note ? { note } : {})
-      })
-    )
+    module: params.module,
+    targetRef: params.ref,
+    type: 'changement',
+    field: 'etape',
+    after: bucket,
+    ...(note ? { content: note } : {})
   }
 }
 
@@ -161,39 +125,9 @@ export function deriveCaseBucket(
   isValid: (bucket: string) => boolean = () => true
 ): string {
   for (const row of activities) {
-    if (row.type !== 'case.bucket_changed' && row.type !== 'case.group_changed') continue
-    const parsed = parseCaseChangeContent(row.contenu)
-    const bucket = typeof parsed?.after === 'string' ? parsed.after : null
+    if (row.type !== 'changement' || row.subject !== 'etape') continue
+    const bucket = typeof row.details.apres === 'string' ? row.details.apres : null
     if (bucket && isValid(bucket)) return bucket
   }
   return fallbackBucket
-}
-
-export function buildEmailImportActivity(params: {
-  contexte: ActivityContext
-  ref: string
-  email: {
-    from: string
-    to: string
-    subject: string
-    body: string
-    sentAt: string | null
-  }
-}): CreateActivityBody | null {
-  const objet = params.email.subject.trim()
-  const corps = params.email.body.trim()
-  if (!objet && !corps) return null
-  return {
-    contexte: params.contexte,
-    ref: params.ref,
-    type: 'communication.imported',
-    channel: 'email',
-    ...(params.email.to.trim() ? { destinataire: params.email.to.trim() } : {}),
-    contenu: JSON.stringify({
-      version: ACTIVITY_CONTENT_VERSION,
-      sender: params.email.from.trim() || 'inconnu',
-      body: corps,
-      ...(objet ? { subject: objet } : {})
-    })
-  }
 }

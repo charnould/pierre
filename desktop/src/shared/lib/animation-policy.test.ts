@@ -7,7 +7,7 @@ const read = (path: string) => Bun.file(resolve(SRC, path)).text()
 describe('desktop animation policy', () => {
   test('keeps frequent navigation and scroll affordances crisp', async () => {
     const [home, scroller] = await Promise.all([
-      read('features/home/HomeView.tsx'),
+      read('features/home/home-view.tsx'),
       read('shared/components/ui/message-scroller.tsx')
     ])
 
@@ -47,17 +47,20 @@ describe('desktop animation policy', () => {
   })
 
   test('keeps notification feedback short and pointer-aware', async () => {
-    const [trigger, row] = await Promise.all([
-      read('features/activity/components/ActivityNotificationsTrigger.tsx'),
-      read('features/activity/components/ActivityNotificationRow.tsx')
+    const [trigger, envelope] = await Promise.all([
+      read('features/activity/components/activity-notifications-trigger.tsx'),
+      read('shared/components/timeline/timeline-envelope.tsx')
     ])
 
     expect(trigger).toContain('duration: 300')
-    expect(row).toContain('[@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100')
+    expect(envelope).toContain('[@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100')
   })
 
   test('keeps métier door delight interruptible, pointer-only and composite-only', async () => {
-    const [css, door] = await Promise.all([read('globals.css'), read('features/home/HomeDoor.tsx')])
+    const [css, door] = await Promise.all([
+      read('globals.css'),
+      read('features/home/home-door.tsx')
+    ])
 
     expect(css).toContain(
       '@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)'

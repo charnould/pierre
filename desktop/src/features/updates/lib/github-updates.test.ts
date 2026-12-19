@@ -4,66 +4,37 @@ import {
   clearUpdatesCache,
   fetchUpdateMarkdown,
   fetchUpdatesIndex,
-  parseUpdatesToc
+  parseUpdatesIndex
 } from './github-updates'
-import {
-  getChangelogFolder,
-  updateMarkdownUrl,
-  UPDATES_CHANGELOG_FOLDER,
-  updatesIndexUrl
-} from './updates-urls'
+import { DOCS_BASE_URL, updateMarkdownUrl, updatesIndexUrl } from './updates-urls'
 
-describe('parseUpdatesToc', () => {
-  test('reads changelog folder + entries from toc.json', () => {
-    const parsed = parseUpdatesToc([
-      {
-        folder: '01-changelog',
-        title: 'Changelog',
-        entries: [
-          { slug: 'b', title: 'B', date: '2026-01-01' },
-          { slug: 'a', title: 'A', date: '2026-05-12' }
-        ]
-      }
-    ])
-
-    expect(parsed.folder).toBe('01-changelog')
-    expect(parsed.entries.map((e) => e.slug)).toEqual(['a', 'b'])
-  })
-
-  test('returns empty entries when toc has no entries yet', () => {
-    const parsed = parseUpdatesToc([
-      { folder: '01-changelog', title: 'Changelog' },
-      { folder: '04-guides', title: 'Guides' }
-    ])
-    expect(parsed.folder).toBe('01-changelog')
-    expect(parsed.entries).toEqual([])
-  })
-
-  test('returns empty when toc has no changelog section', () => {
-    const parsed = parseUpdatesToc([
-      { folder: '04-guides', title: 'Guides' },
+describe('parseUpdatesIndex', () => {
+  test('parses and sorts changelog entries newest first', () => {
+    const entries = parseUpdatesIndex([
+      { slug: 'b', title: 'B', date: '2026-01-01' },
       { slug: 'a', title: 'A', date: '2026-05-12' }
     ])
-    expect(parsed.folder).toBeNull()
-    expect(parsed.entries).toEqual([])
+
+    expect(entries.map((e) => e.slug)).toEqual(['a', 'b'])
+  })
+
+  test('ignores invalid items and non-array payloads', () => {
+    expect(parseUpdatesIndex({ not: 'an array' })).toEqual([])
+    expect(parseUpdatesIndex([{ slug: 'only-slug' }, null])).toEqual([])
   })
 })
 
 describe('updatesIndexUrl', () => {
-  test('points at GitHub Contents API toc.json on master', () => {
-    expect(updatesIndexUrl()).toContain(
-      'api.github.com/repos/charnould/pierre/contents/docs/toc.json'
-    )
-    expect(updatesIndexUrl()).toContain('ref=master')
+  test('points at the static changelog.json on the docs site', () => {
+    expect(updatesIndexUrl()).toBe(`${DOCS_BASE_URL}/changelog.json`)
   })
 })
 
 describe('updateMarkdownUrl', () => {
-  test('reads the article from docs/src on master', () => {
-    expect(updateMarkdownUrl('2026-11-01-desktop-alpha')).toContain(
-      'api.github.com/repos/charnould/pierre/contents/docs/src/01-changelog/2026-11-01-desktop-alpha.md'
+  test('points at the raw changelog markdown on the docs site', () => {
+    expect(updateMarkdownUrl('2026-11-01-desktop-alpha')).toBe(
+      `${DOCS_BASE_URL}/changelog/2026-11-01-desktop-alpha.md`
     )
-    expect(updateMarkdownUrl('2026-11-01-desktop-alpha')).toContain('ref=master')
   })
 })
 
@@ -75,20 +46,13 @@ describe('fetchUpdatesIndex', () => {
     clearUpdatesCache()
   })
 
-  test('loads entries from toc and remembers changelog folder', async () => {
+  test('loads and caches changelog entries', async () => {
     let calls = 0
     globalThis.fetch = (async () => {
       calls += 1
-      return new Response(
-        JSON.stringify([
-          {
-            folder: UPDATES_CHANGELOG_FOLDER,
-            title: 'Changelog',
-            entries: [{ slug: 'a', title: 'A', date: '2026-05-12' }]
-          }
-        ]),
-        { status: 200 }
-      )
+      return new Response(JSON.stringify([{ slug: 'a', title: 'A', date: '2026-05-12' }]), {
+        status: 200
+      })
     }) as unknown as typeof fetch
 
     const first = await fetchUpdatesIndex()
@@ -96,7 +60,6 @@ describe('fetchUpdatesIndex', () => {
 
     expect(first).toEqual([{ slug: 'a', title: 'A', date: '2026-05-12' }])
     expect(second).toEqual(first)
-    expect(getChangelogFolder()).toBe(UPDATES_CHANGELOG_FOLDER)
     expect(calls).toBe(1)
   })
 })

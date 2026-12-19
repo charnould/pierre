@@ -7,10 +7,12 @@ import { bindNullableText, FieldRow, FieldRows, FormSection } from './form-contr
 
 export function IdentificationSection({
   common,
+  identifiersLocked = false,
   tenantIdLocked = false,
   onCommonChange
 }: {
   common: CommonData
+  identifiersLocked?: boolean
   tenantIdLocked?: boolean
   onCommonChange: (patch: Partial<CommonData>) => void
 }) {
@@ -35,21 +37,22 @@ export function IdentificationSection({
                 <Input
                   id="id_client"
                   placeholder="Identifiant client"
+                  disabled={identifiersLocked}
                   {...bindNullableText(identification.id_client, (id_client) =>
                     onCommonChange({ identification: { ...identification, id_client } })
                   )}
                 />
               </Field>
               <Field className="w-40 shrink-0">
-                <FieldLabel htmlFor="id_locataire" className="sr-only">
-                  Identifiant locataire
+                <FieldLabel htmlFor="id_bail" className="sr-only">
+                  Identifiant bail
                 </FieldLabel>
                 <Input
-                  id="id_locataire"
-                  placeholder="Identifiant locataire"
-                  disabled={tenantIdLocked}
-                  {...bindNullableText(identification.id_locataire, (id_locataire) =>
-                    onCommonChange({ identification: { ...identification, id_locataire } })
+                  id="id_bail"
+                  placeholder="Identifiant bail"
+                  disabled={identifiersLocked || tenantIdLocked}
+                  {...bindNullableText(identification.id_bail, (id_bail) =>
+                    onCommonChange({ identification: { ...identification, id_bail } })
                   )}
                 />
               </Field>
@@ -64,6 +67,7 @@ export function IdentificationSection({
           <Input
             id="id_lot"
             placeholder="Identifiant logement"
+            disabled={identifiersLocked}
             {...bindNullableText(identification.id_lot, (id_lot) =>
               onCommonChange({ identification: { ...identification, id_lot } })
             )}

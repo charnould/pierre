@@ -3,12 +3,10 @@ import {
   readRepaymentCaseFile,
   refreshCaseFile,
   type RepaymentCaseFile,
-  repaymentCaseFileContent,
   type Schedule,
   type SocialFinancialDiagnosis
 } from '@pierre/shared/repayment-case-file'
 import {
-  documentChronologyRows,
   type MissingDocumentField,
   missingRepaymentDocumentFields
 } from '@pierre/shared/repayment-document-fields'
@@ -35,8 +33,8 @@ import type { ColumnValuesConfig } from '@/shared/lib/ui-settings/tickets-table'
 
 import {
   type ChronologyEntry,
-  prepareChronologyPayload,
-  sortChronology
+  prepareChronologyForSave,
+  toDocumentChronologyRows
 } from '../lib/case-file-chronology'
 import type { TenantRepaymentRow } from '../lib/classify-tenants'
 import { isDepartedTenantRow } from '../lib/repayment-bucket'
@@ -74,7 +72,7 @@ export type CaseFileSavedPayload = {
   composeMode?: 'note'
 }
 
-interface Props {
+type CaseFileScreenProps = {
   url?: string
   tenant: TenantRepaymentRow
   initialCaseFile?: RepaymentCaseFile
@@ -94,7 +92,7 @@ export function CaseFileScreen({
   existingActivityId,
   onClose,
   onSaved
-}: Props) {
+}: CaseFileScreenProps) {
   const [caseFile, setCaseFile] = useState<RepaymentCaseFile>(() =>
     refreshCaseFile(initialCaseFile ?? caseFileFromTenant(tenant))
   )
@@ -111,7 +109,7 @@ export function CaseFileScreen({
   const { documentTags, phases, schedule: scheduleConfig } = repaymentSetup()
   const stage = defaultPhase(phases)
   const defaultScheduleDay = Math.min(...scheduleConfig.allowedDays)
-  const chronologyRows = documentChronologyRows(sortChronology(chronology))
+  const chronologyRows = toDocumentChronologyRows(chronology)
   const missingFor = (kind: (typeof EXPORT_DOCUMENTS)[number]['id']) => {
     const tags = documentTags[kind]
     return tags ? missingRepaymentDocumentFields(tags, caseFile, chronologyRows, stage) : []
@@ -196,7 +194,7 @@ export function CaseFileScreen({
 
   const patchDiagnosis = (diagnosis: SocialFinancialDiagnosis) => {
     setSaveState('dirty')
-    setCaseFile({ ...caseFile, diagnostic_social_financier: diagnosis })
+    setCaseFile({ ...caseFile, diagnostic: diagnosis })
   }
 
   const handleScheduleChange = (next: Schedule) => {
@@ -258,24 +256,31 @@ export function CaseFileScreen({
   }
 
   const save = async (options?: { discuss?: boolean }, prepared?: RepaymentCaseFile) => {
-    const validated = prepared ?? validateCaseFile()
-    if (!validated) return
+    const chronologyPayload = prepareChronologyForSave(chronology)
+    if (!chronologyPayload.ok) {
+      toast.add({ title: 'Complétez chaque événement de la chronologie', type: 'error' })
+      return
+    }
+    const candidate = prepared
+      ? { ...prepared, chronologie: chronologyPayload.actions }
+      : readRepaymentCaseFile(
+          normalizeCaseFile({ ...caseFile, chronologie: chronologyPayload.actions })
+        )
+    const validated = 'ok' in candidate ? (candidate.ok ? candidate.value : null) : candidate
+    if (!validated) {
+      if ('error' in candidate) toast.add({ title: candidate.error, type: 'error' })
+      return
+    }
     const clientId = validated.donnees_communes.identification.id_client
-    const tenantId = validated.donnees_communes.identification.id_locataire
+    const tenantId = validated.donnees_communes.identification.id_bail
     if (!clientId) {
       toast.add({ title: 'Indiquez l’identifiant client', type: 'error' })
       return
     }
     if (!tenantId) {
-      toast.add({ title: 'Indiquez l’identifiant locataire', type: 'error' })
+      toast.add({ title: 'Indiquez l’identifiant bail', type: 'error' })
       return
     }
-    const chronologyPayload = prepareChronologyPayload(chronology)
-    if (!chronologyPayload.ok) {
-      toast.add({ title: 'Complétez chaque événement de la chronologie', type: 'error' })
-      return
-    }
-    const content = repaymentCaseFileContent(validated)
     if (!url) {
       toast.add({ title: 'Plan prêt (aperçu local)', type: 'success' })
       freezeEditablePhases()
@@ -290,9 +295,9 @@ export function CaseFileScreen({
           url,
           id: existingActivityId,
           patch: {
-            operation: 'save_repayment_plan',
-            contenu: content,
-            chronologie: chronologyPayload.items
+            operation: 'saveRepaymentCaseFile',
+            caseFile: validated,
+            historicalStages: chronologyPayload.historicalStages
           }
         })
         activityId = response?.data?.id ?? existingActivityId
@@ -303,11 +308,11 @@ export function CaseFileScreen({
       } else {
         const response = await serverApi.createActivity({
           url,
-          contexte: 'repayment',
-          ref: tenantId,
-          type: 'repayment_plan.created',
-          contenu: content,
-          chronologie: chronologyPayload.items
+          module: 'impayes',
+          targetRef: tenantId,
+          type: 'dossier_impayes',
+          caseFile: validated,
+          historicalStages: chronologyPayload.historicalStages
         })
         activityId = response?.data?.id
         if (!activityId) {
@@ -341,7 +346,7 @@ export function CaseFileScreen({
     if (
       existingActivityId &&
       (saveState === 'pristine' || saveState === 'saved') &&
-      validated.donnees_communes.identification.id_locataire
+      validated.donnees_communes.identification.id_bail
     ) {
       onSaved?.({
         tenant: tenantFromCaseFile(validated),
@@ -401,7 +406,8 @@ export function CaseFileScreen({
         </Button>
         <IdentificationSection
           common={common}
-          tenantIdLocked={Boolean(existingActivityId || tenant.id_locataire)}
+          identifiersLocked={Boolean(existingActivityId)}
+          tenantIdLocked={Boolean(existingActivityId || tenant.id_bail)}
           onCommonChange={patchCommon}
         />
         <HouseholdSection
@@ -419,7 +425,7 @@ export function CaseFileScreen({
         <DiagnosisSection
           common={common}
           onCommonChange={patchCommon}
-          diagnosis={caseFile.diagnostic_social_financier}
+          diagnosis={caseFile.diagnostic}
           onDiagnosisChange={patchDiagnosis}
         />
         <ChronologySection
@@ -432,9 +438,9 @@ export function CaseFileScreen({
           schedule={caseFile.echeancier}
           onScheduleChange={handleScheduleChange}
           onIncludedChange={handleScheduleIncludedChange}
-          assessment={caseFile.diagnostic_social_financier}
+          assessment={caseFile.diagnostic}
           onAssessmentChange={(assessment) =>
-            patchDiagnosis({ ...caseFile.diagnostic_social_financier, ...assessment })
+            patchDiagnosis({ ...caseFile.diagnostic, ...assessment })
           }
         />
         {inspectedDocument && inspectedMissing.length > 0 ? (

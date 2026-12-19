@@ -1,11 +1,9 @@
-import type { ReaderTarget } from '@/features/activity/lib/reader-target'
+import type { AutomationRunTarget } from '@/features/automations/lib/automation-runs'
 
-/** Open an automation HTML report in the offline modal shell (or fall back to reader). */
-export function openAutomationRun(target: ReaderTarget): void {
-  if (target.kind !== 'automation') return
+/** Open an automation HTML report in the offline modal shell. */
+export function openAutomationRun(target: AutomationRunTarget): void {
   const html = target.content?.trim()
   if (html) {
     void window.api?.openAutomationReport({ html })
-    return
   }
 }

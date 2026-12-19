@@ -6,14 +6,11 @@ import {
 
 import type { TenantRepaymentRow } from '../lib/classify-tenants'
 
-function tenantText(tenant: TenantRepaymentRow, ...keys: string[]): string | null {
-  for (const key of keys) {
-    const value = tenant[key]
-    if (value == null) continue
-    const text = String(value).trim()
-    if (text) return text
-  }
-  return null
+function tenantText(tenant: TenantRepaymentRow, key: string): string | null {
+  const value = tenant[key]
+  if (typeof value !== 'string' && typeof value !== 'number') return null
+  const text = String(value).trim()
+  return text || null
 }
 
 export function caseFileFromTenant(tenant: TenantRepaymentRow): RepaymentCaseFile {
@@ -28,16 +25,16 @@ export function caseFileFromTenant(tenant: TenantRepaymentRow): RepaymentCaseFil
     donnees_communes: {
       ...common,
       identification: {
-        id_locataire: tenant.id_locataire || null,
+        id_bail: tenant.id_bail || null,
         id_client: tenant.id_client || null,
-        id_lot: tenantText(tenant, 'id_lot')
+        id_lot: tenantText(tenant, 'id_lot_principal')
       },
       logement: {
-        adresse: tenantText(tenant, 'adresse'),
+        adresse: tenantText(tenant, 'adresse_voie'),
         code_postal: tenantText(tenant, 'code_postal'),
-        commune: tenantText(tenant, 'commune', 'ville', 'nom_commune')
+        commune: tenantText(tenant, 'nom_commune')
       },
-      bail: { ...common.bail, debut_bail: tenantText(tenant, 'debut_bail') },
+      bail: { ...common.bail, debut_bail_le: tenantText(tenant, 'debut_bail_le') },
       compte_locataire: {
         ...common.compte_locataire,
         solde_compte_en_euros: Number.isFinite(tenant.solde_locataire)
@@ -63,18 +60,18 @@ export function tenantFromCaseFile(caseFile: RepaymentCaseFile): TenantRepayment
   const rent = common.budget.charges_mensuelles.find(
     (line) => line.type === HOUSING_COST
   )?.montant_en_euros
+  const fullName = [adult?.prenom, adult?.nom].filter(Boolean).join(' ')
   return {
-    id_locataire: identification.id_locataire ?? '',
+    id_bail: identification.id_bail ?? '',
     id_client: identification.id_client ?? '',
     solde_locataire: balance,
     ratio_dette_loyer: rent != null && rent > 0 ? Math.round((balance / rent) * 10) / 10 : null,
-    id_lot: identification.id_lot,
-    adresse: common.logement.adresse,
+    id_lot_principal: identification.id_lot,
+    adresse_voie: common.logement.adresse,
     code_postal: common.logement.code_postal,
-    commune: common.logement.commune,
-    debut_bail: common.bail.debut_bail,
-    prenom: adult?.prenom,
-    nom: adult?.nom,
+    nom_commune: common.logement.commune,
+    debut_bail_le: common.bail.debut_bail_le,
+    ...(fullName ? { noms_titulaires: fullName } : {}),
     statut: 'client'
   }
 }

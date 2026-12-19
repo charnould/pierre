@@ -4,7 +4,6 @@ import { fileURLToPath } from 'url'
 
 import { app, autoUpdater, BrowserWindow, session, shell } from 'electron'
 import log from 'electron-log'
-import squirrelStartup from 'electron-squirrel-startup'
 import { updateElectronApp } from 'update-electron-app'
 
 import { isSettingsConfigured } from '../src/shared/lib/settings-configured'
@@ -39,10 +38,10 @@ import {
   resolveInitialWindowBoundsOnScreen,
   type WindowStateHandle
 } from './services/window-state'
+import { handleSquirrelStartup } from './squirrel-startup'
 import { WINDOW_CHROME } from './window-chrome'
 
-const isSquirrelStartup = process.platform === 'win32' && Boolean(squirrelStartup)
-if (isSquirrelStartup) app.quit()
+const isSquirrelStartup = handleSquirrelStartup({ quit: () => app.quit() })
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const PARTITION = 'persist:pierre'
@@ -84,7 +83,7 @@ function createWindow() {
 
   if (store) {
     // Always seed the session size — never the compact login shell.
-    seedMissingUiSettingsDefaults(store, sessionBounds)
+    void seedMissingUiSettingsDefaults(store, sessionBounds)
   }
 
   const canAutoLogin = isSettingsConfigured(store?.readSettings() ?? null)
@@ -135,9 +134,9 @@ function createWindow() {
   }
 
   if (process.env['ELECTRON_RENDERER_URL']) {
-    win.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
-    win.loadFile(join(__dirname, '../renderer/index.html'))
+    void win.loadFile(join(__dirname, '../renderer/index.html'))
   }
 
   win.once('ready-to-show', () => win?.show())
@@ -148,7 +147,7 @@ function createWindow() {
   })
 }
 
-app.whenReady().then(() => {
+void app.whenReady().then(() => {
   if (isSquirrelStartup) return
 
   const userData = app.getPath('userData')
@@ -159,10 +158,10 @@ app.whenReady().then(() => {
   const mascotPreloadPath = join(__dirname, '../preload/mascot.js')
 
   const ses = session.fromPartition(PARTITION)
-  ses.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+  ses.setPermissionRequestHandler((_webContents, permission, respond, details) => {
     const types = 'mediaTypes' in details ? details.mediaTypes : undefined
     const audio = !types || types.every((type) => type === 'audio')
-    callback(permission === 'media' && audio)
+    respond(permission === 'media' && audio)
   })
 
   appUpdater = createAppUpdater({

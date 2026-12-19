@@ -1,14 +1,14 @@
 import { isDesktopAgentIdentity } from '@pierre/shared/agent-identity'
 
-import { useAgentIdentity } from '@/contexts/AgentIdentityContext'
+import { useAgentIdentity } from '@/contexts/agent-identity-context'
 import { AgentAvatar } from '@/shared/components/timeline/timeline-actor-avatar'
 import { Badge } from '@/shared/components/ui/badge'
-import { UserAvatar } from '@/shared/components/UserAvatar'
-import { useUserAvatar } from '@/shared/hooks/useUserAvatar'
+import { UserAvatar } from '@/shared/components/user-avatar'
+import { useUserAvatar } from '@/shared/hooks/use-user-avatar'
 import { formatMentionDisplay } from '@/shared/lib/activities/mentions'
 import { cn } from '@/shared/lib/utils'
 
-interface Props {
+type CollaboratorChipProps = {
   /** Login or email — resolved to org displayName, else capitalized login. */
   identity: string
   /** h-4 — notification rail mentions. Default h-5 matches colorize chips. */
@@ -18,7 +18,12 @@ interface Props {
 }
 
 /** Identity chip: avatar + name, same anatomy as comment mentions. */
-export function CollaboratorChip({ identity, compact = false, title, className }: Props) {
+export function CollaboratorChip({
+  identity,
+  compact = false,
+  title,
+  className
+}: CollaboratorChipProps) {
   const agent = useAgentIdentity()
   const isAgent = isDesktopAgentIdentity(identity, agent.name)
   const avatar = useUserAvatar(isAgent ? undefined : identity)

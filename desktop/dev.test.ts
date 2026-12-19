@@ -3,7 +3,6 @@ import { describe, expect, it } from 'bun:test'
 import { startRenderer } from './dev'
 
 const REFRESH = /reactRefresh|hmr\.reactRefreshAccept|\$RefreshReg\$/
-const COMPILER = 'react/compiler-runtime'
 
 async function collectScripts(page: URL, html: string): Promise<string> {
   const srcs = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].flatMap((match) =>
@@ -30,7 +29,7 @@ async function collectScripts(page: URL, html: string): Promise<string> {
 }
 
 describe('renderer dev server', () => {
-  it('serves both pages with fast refresh and the compiler', async () => {
+  it('serves both pages with fast refresh and compiled stylesheets', async () => {
     const server = await startRenderer()
     try {
       const indexResponse = await fetch(new URL('/', server.url))
@@ -41,7 +40,6 @@ describe('renderer dev server', () => {
       const mascotHtml = await mascotResponse.text()
       expect(mascotHtml).toContain('<script')
       const source = await collectScripts(new URL('/', server.url), indexHtml)
-      expect(source).toContain(COMPILER)
       expect(source).toMatch(REFRESH)
       const stylesheets = [...new Set(source.match(/\.\/assets\/[^"'\\\s]+\.css/g) ?? [])]
       expect(stylesheets.length).toBeGreaterThan(0)
@@ -54,7 +52,7 @@ describe('renderer dev server', () => {
       )
       expect(bodies.some((css) => css.includes('--font-sans'))).toBe(true)
     } finally {
-      server.stop(true)
+      await server.stop(true)
     }
   }, 120_000)
 })

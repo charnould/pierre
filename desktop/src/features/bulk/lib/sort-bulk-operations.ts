@@ -1,3 +1,4 @@
+import { compareLocale, timeOrFallback } from '@/shared/lib/sort-directory'
 import { type BulkOperationSummary, lastBulkOperationEdit } from '@/shared/types/bulk-operations'
 
 export type BulkOperationSortKey =
@@ -12,16 +13,6 @@ export const BULK_OPERATION_SORT_OPTIONS: { value: BulkOperationSortKey; label: 
 ]
 
 export const DEFAULT_BULK_OPERATION_SORT: BulkOperationSortKey = 'modified_desc'
-
-function compareLocale(a: string, b: string): number {
-  return a.localeCompare(b, 'fr', { sensitivity: 'base' })
-}
-
-function timeOrFallback(iso: string | null | undefined, fallback: number): number {
-  if (!iso) return fallback
-  const t = new Date(iso).getTime()
-  return Number.isFinite(t) ? t : fallback
-}
 
 export function matchesBulkOperationSearch(row: BulkOperationSummary, query: string): boolean {
   const last = lastBulkOperationEdit(row.edits)

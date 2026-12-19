@@ -3,7 +3,7 @@ import './intake.css'
 import type { IntakePublicBoot } from '@pierre/shared/intakes'
 import { createRoot } from 'react-dom/client'
 
-import { IntakeWebApp } from './IntakeWebApp'
+import { IntakeWebApp } from './intake-web-app'
 
 function readBoot(): IntakePublicBoot | null {
   const el = document.getElementById('intake-data')

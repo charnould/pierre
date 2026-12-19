@@ -6,10 +6,9 @@ import {
   type ScheduleAssessment,
   scheduleGap
 } from '@pierre/shared/repayment-case-file'
-import { cn } from 'cn'
 import { useState } from 'react'
 
-import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
+import { ConfirmDialog } from '@/shared/components/confirm-dialog'
 import { FieldContent, FieldDescription, FieldLabel } from '@/shared/components/ui/field'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/shared/components/ui/hover-card'
 import { Input } from '@/shared/components/ui/input'
@@ -24,6 +23,7 @@ import {
   TableRow
 } from '@/shared/components/ui/table'
 import { repaymentSetup } from '@/shared/lib/instance-customization'
+import { cn } from '@/shared/lib/utils'
 
 import {
   AddButton,

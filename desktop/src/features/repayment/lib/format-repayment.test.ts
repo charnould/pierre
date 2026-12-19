@@ -12,7 +12,8 @@ describe('formatRepaymentDateIso', () => {
   test('retourne YYYY-MM-DD en calendrier local', () => {
     expect(formatRepaymentDateIso('2026-06-15T14:30:00')).toBe('2026-06-15')
     expect(formatRepaymentDateIso('2026-06-11 11:00')).toBe('2026-06-11')
-    expect(formatRepaymentDateIso('15/06/2026')).toBe('2026-06-15')
+    expect(formatRepaymentDateIso('2026-06-15T12:30:00Z')).toBe('2026-06-15')
+    expect(formatRepaymentDateIso('2026-06-15')).toBe('2026-06-15')
   })
 
   test('retourne une chaîne vide si date invalide', () => {

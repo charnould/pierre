@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { buildSynthesePayload } from '@/features/workflow/lib/workflow-payload'
+import { buildSummaryPayload } from '@/features/workflow/lib/workflow-payload'
 
 import {
   ABOUT_SUBJECT_ENTITY,
@@ -243,7 +243,7 @@ describe('about synthese wire payload', () => {
 
     expect(canSubmitAboutForm(state.entityId, state.yearFrom, state.yearTo)).toBe(true)
 
-    const payload = buildSynthesePayload({
+    const payload = buildSummaryPayload({
       about_subject: state.aboutSubject,
       identifiant: state.entityId.trim(),
       year_from: parseAboutYear(state.yearFrom)!,
@@ -252,7 +252,7 @@ describe('about synthese wire payload', () => {
     })
 
     expect(payload).toEqual({
-      id_batiment: 'PRG-001',
+      batiment: 'PRG-001',
       year_from: 2018,
       year_to: 2020,
       context: 'Contexte test'

@@ -1,13 +1,13 @@
 import { type FormEvent, useId, useMemo, useState } from 'react'
 
-import { CollaboratorPopoverPicker } from '@/shared/components/CollaboratorPopoverPicker'
+import { CollaboratorPopoverPicker } from '@/shared/components/collaborator-popover-picker'
 import { ActionCombobox } from '@/shared/components/inspector/action-combobox'
 import { InspectorComposeField } from '@/shared/components/inspector/inspector-compose-field'
 import { InspectorComposeFooter } from '@/shared/components/inspector/inspector-compose-shell'
 import { MentionTextarea } from '@/shared/components/inspector/mention-textarea'
 import { Button } from '@/shared/components/ui/button'
 import { DatePicker } from '@/shared/components/ui/date-picker'
-import { useOrgUsers } from '@/shared/hooks/useOrgUsers'
+import { useOrgUsers } from '@/shared/hooks/use-org-users'
 import {
   type ActionDraft,
   mapDoneActionForm,
@@ -15,7 +15,7 @@ import {
 } from '@/shared/lib/activities/action-activity'
 import type { OrgUser } from '@/shared/types/users'
 
-interface Props {
+type ActionPickerProps = {
   intent: 'todo' | 'done'
   actionLabels: string[]
   url?: string
@@ -35,7 +35,7 @@ export function ActionPicker({
   saving = false,
   onCancel,
   onSave
-}: Props) {
+}: ActionPickerProps) {
   const dueId = useId()
   const commentId = useId()
   const todayDate = todayIso.slice(0, 10)
@@ -53,12 +53,12 @@ export function ActionPicker({
   const [comment, setComment] = useState('')
   const [selectedUser, setSelectedUser] = useState<OrgUser | null>(null)
   const [useDefaultAssignee, setUseDefaultAssignee] = useState(true)
-  const [dateEcheance, setDateEcheance] = useState(todayDate)
+  const [dueOn, setDateEcheance] = useState(todayDate)
   const assignee = useDefaultAssignee ? defaultUser : selectedUser
   const assigneeId = (assignee?.email ?? defaultAssignee ?? '').trim()
   const canSave =
     intent === 'todo'
-      ? actionLabel.trim().length > 0 && assigneeId.length > 0 && dateEcheance.trim().length > 0
+      ? actionLabel.trim().length > 0 && assigneeId.length > 0 && dueOn.trim().length > 0
       : actionLabel.trim().length > 0
   const primaryLabel = intent === 'todo' ? 'Planifier' : 'Consigner'
 
@@ -69,8 +69,8 @@ export function ActionPicker({
       intent === 'todo'
         ? mapTodoForm({
             action: actionLabel.trim(),
-            assigneA: assignee?.email ?? defaultAssignee ?? '',
-            dateEcheance: dateEcheance || todayDate,
+            assignee: assignee?.email ?? defaultAssignee ?? '',
+            dueOn: dueOn || todayDate,
             note: comment
           })
         : mapDoneActionForm({ action: actionLabel.trim(), commentaire: comment })
@@ -107,7 +107,7 @@ export function ActionPicker({
           <InspectorComposeField htmlFor={dueId} label="Quand">
             <DatePicker
               id={dueId}
-              value={dateEcheance}
+              value={dueOn}
               onChange={setDateEcheance}
               disabled={saving}
               size="sm"

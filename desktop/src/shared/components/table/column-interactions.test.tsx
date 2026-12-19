@@ -2,56 +2,46 @@ import { describe, expect, test } from 'bun:test'
 
 import { renderToStaticMarkup } from 'react-dom/server'
 
-import type { AnyPierreColumn, AnyPierreHeader } from './column-header-options-menu'
+import { type AnyPierreHeader, ColumnHeaderPopover } from './column-header-popover'
 import { ColumnResizeHandle } from './column-resize-handle'
-import { cycleColumnSort, DataColumnHeader } from './DataColumnHeader'
+import { DataColumnHeader } from './data-column-header'
 
 describe('column interactions', () => {
-  test('le tri direct passe de aucun à croissant, décroissant, puis aucun', () => {
-    const calls: string[] = []
-    const column = {
-      sorted: false as false | 'asc' | 'desc',
-      getIsSorted() {
-        return this.sorted
-      },
-      toggleSorting(desc?: boolean) {
-        this.sorted = desc ? 'desc' : 'asc'
-        calls.push(this.sorted)
-      },
-      clearSorting() {
-        this.sorted = false
-        calls.push('none')
-      }
-    }
-
-    cycleColumnSort(column)
-    cycleColumnSort(column)
-    cycleColumnSort(column)
-    expect(calls).toEqual(['asc', 'desc', 'none'])
-  })
-
-  test('le bouton de tri est distinct du menu de filtre', () => {
+  test('DataColumnHeader affiche le nom brut BDD et délègue au popover unique', () => {
     const markup = renderToStaticMarkup(
       <DataColumnHeader
-        title="Dette"
-        column={
-          {
-            getCanSort: () => true,
-            getIsSorted: () => false,
-            toggleSorting: () => {},
-            clearSorting: () => {}
-          } as AnyPierreColumn
+        title="sous_domaine"
+        popover={
+          <ColumnHeaderPopover
+            open={false}
+            onOpenChange={() => {}}
+            columnLabel="sous_domaine"
+            badgeCount={2}
+            enableFacets
+            search=""
+            onSearchChange={() => {}}
+            showColorize={false}
+            colorizeLabel="Coloriser les valeurs"
+            colorizing={false}
+            onColorize={() => {}}
+            showValueList={false}
+            displayedValues={[]}
+            selectedSet={new Set()}
+            onSelectAll={() => {}}
+            onClear={() => {}}
+            onToggleValue={() => {}}
+            renderValueLabel={(v) => v}
+          />
         }
-        optionsMenu={<span>Filtrer</span>}
       />
     )
 
-    expect(markup).toContain('Trier Dette')
-    expect(markup).toContain('Filtrer')
-    expect(markup).toContain('z-20')
+    expect(markup).toContain('sous_domaine')
+    expect(markup).toContain('2 valeurs filtrées')
+    expect(markup).not.toContain('Trier sous_domaine')
   })
 
-  test('la poignée de redimensionnement reste visible', () => {
+  test('la poignée de redimensionnement reste discrète au repos et interactive au survol', () => {
     const markup = renderToStaticMarkup(
       <ColumnResizeHandle
         header={
@@ -67,6 +57,7 @@ describe('column interactions', () => {
     )
 
     expect(markup).toContain('Redimensionner la colonne')
-    expect(markup).toContain('before:bg-border')
+    expect(markup).toContain('hover:before:bg-primary/60')
+    expect(markup).not.toContain('before:bg-border')
   })
 })

@@ -8,6 +8,7 @@ import type {
   UploadMyAvatarPayload,
   UploadMyAvatarResponse
 } from '../../../src/shared/types/users'
+import { assertHttpUrl } from '../../lib/assert-http-url'
 import { netFetch } from '../../lib/net-fetch'
 import { logMainError } from '../../services/logging'
 import { IpcChannel } from '../channels'
@@ -28,10 +29,11 @@ export function registerUsersHandlers(partition: string): void {
     if (result.canceled || !path) return null
 
     try {
+      const baseUrl = assertHttpUrl(url)
       const bytes = await readFile(path)
       const form = new FormData()
       form.set('file', new File([bytes], basename(path), { type: 'text/csv' }))
-      const resp = await netFetch(`${url.replace(/\/$/, '')}/admin/users/import`, {
+      const resp = await netFetch(`${baseUrl}/admin/users/import`, {
         session: session.fromPartition(partition),
         method: 'POST',
         body: form
@@ -64,6 +66,7 @@ export function registerUsersHandlers(partition: string): void {
 
   ipcMain.handle(IpcChannel.users.uploadAvatar, async (_, params: UploadMyAvatarPayload) => {
     try {
+      const baseUrl = assertHttpUrl(params.url)
       const bytes = new Uint8Array(params.buffer)
       const formData = new FormData()
       formData.set(
@@ -72,7 +75,7 @@ export function registerUsersHandlers(partition: string): void {
           type: params.type || 'image/webp'
         })
       )
-      const resp = await netFetch(`${params.url.replace(/\/$/, '')}/me/avatar`, {
+      const resp = await netFetch(`${baseUrl}/me/avatar`, {
         session: session.fromPartition(partition),
         method: 'POST',
         body: formData

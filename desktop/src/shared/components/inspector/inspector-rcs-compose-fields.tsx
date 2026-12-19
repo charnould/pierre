@@ -1,13 +1,13 @@
 import {
   RCS_CHOICES_MAX,
-  rcs_compose_ready,
   type RcsChoice,
+  rcsComposeReady,
   type RcsComposeValue
 } from '@pierre/shared/rcs-message'
 import { Plus, Trash2 } from 'lucide-react'
 import { type ReactNode, useId } from 'react'
 
-import { SelectItems } from '@/shared/components/SelectItems'
+import { SelectItems } from '@/shared/components/select-items'
 import { Button } from '@/shared/components/ui/button'
 import {
   DropdownMenu,
@@ -150,7 +150,7 @@ export function InspectorRcsFieldset({
   )
 }
 
-interface Props {
+type InspectorRcsFieldsetProps = {
   value: RcsComposeValue
   onChange: (value: RcsComposeValue) => void
   onCancel: () => void
@@ -164,7 +164,7 @@ export function InspectorRcsComposeFields({
   onCancel,
   onSend,
   sending = false
-}: Props) {
+}: InspectorRcsFieldsetProps) {
   return (
     <>
       <InspectorRcsFieldset value={value} onChange={onChange} disabled={sending} />
@@ -172,7 +172,7 @@ export function InspectorRcsComposeFields({
         <Button
           type="button"
           size="sm"
-          disabled={!rcs_compose_ready(value) || sending}
+          disabled={!rcsComposeReady(value) || sending}
           onClick={onSend}
         >
           Envoyer

@@ -5,7 +5,7 @@ import { serverApi } from '@/shared/api'
 import { toast } from '@/shared/components/ui/toast'
 import { type ActionDraft, buildActionActivity } from '@/shared/lib/activities/action-activity'
 import { parseEmlFile } from '@/shared/lib/activities/parse-eml'
-import type { Activity } from '@/shared/types/activities'
+import { type Activity, type ActivityListItem, loginFromEmail } from '@/shared/types/activities'
 
 import type { TenantRepaymentRow } from '../lib/classify-tenants'
 import type { TimelineRefreshResult } from './use-repayment-tenant-timeline'
@@ -20,7 +20,7 @@ export type RepaymentDeleteTarget = {
 
 function tenantKeyOf(tenant: TenantRepaymentRow | null): string | null {
   if (!tenant) return null
-  return `${tenant.id_client}\0${tenant.id_locataire}`
+  return `${tenant.id_client}\0${tenant.id_bail}`
 }
 
 const STALE_HISTORY_TOAST = 'Enregistré, actualisation de l’historique en attente'
@@ -32,7 +32,7 @@ export function useRepaymentTenantActions(params: {
   refreshTimeline: (options?: { force?: boolean }) => Promise<TimelineRefreshResult>
   applyActivityPatch: (activity: Activity) => void
 }) {
-  const { url, tenant, refreshTimeline, applyActivityPatch } = params
+  const { url, tenant, userLogin, refreshTimeline, applyActivityPatch } = params
   const tenantKey = tenantKeyOf(tenant)
   const [submitting, setSubmitting] = useState<RepaymentSubmissionKind | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<RepaymentDeleteTarget | null>(null)
@@ -96,7 +96,7 @@ export function useRepaymentTenantActions(params: {
   )
 
   const handleEditNote = useCallback(
-    async (id: number, contenu: string): Promise<boolean> => {
+    async (id: number, content: string): Promise<boolean> => {
       if (!url || !serverApi.patchActivity) {
         toast.add({ title: "La note n'a pas pu être modifiée", type: 'error' })
         return false
@@ -105,8 +105,8 @@ export function useRepaymentTenantActions(params: {
         url,
         id,
         patch: {
-          operation: 'edit_content',
-          contenu: JSON.stringify({ version: 1, text: contenu })
+          operation: 'editNote',
+          content: content.trim()
         }
       })
       if (!response?.data?.id) {
@@ -160,22 +160,29 @@ export function useRepaymentTenantActions(params: {
       const response = await serverApi.patchActivity({
         url,
         id,
-        patch: { operation: 'set_boost', emoji }
+        patch: { operation: 'setBoost', emoji }
       })
       if (!response?.data?.id) {
         toast.add({ title: 'Impossible d’enregistrer le boost', type: 'error' })
         return
       }
-      applyActivityPatch(response.data)
+      const actorKey = userLogin ? `@${loginFromEmail(userLogin)}` : ''
+      applyActivityPatch({
+        ...response.data,
+        my: null,
+        read: false,
+        reaction: emoji,
+        reactions: emoji ? { [actorKey]: emoji } : {}
+      } as ActivityListItem)
     },
-    [applyActivityPatch, url]
+    [applyActivityPatch, url, userLogin]
   )
 
   const handleSubmitAction = useCallback(
     async (draft: ActionDraft): Promise<boolean> => {
       if (!url || !tenant || !serverApi.createActivity) return false
       const result = await runSubmission('action', async (isCurrent) => {
-        const activity = buildActionActivity('repayment', tenant.id_locataire, draft)
+        const activity = buildActionActivity('impayes', tenant.id_bail, draft)
         const response = await serverApi.createActivity({ url, ...activity })
         if (!response?.data?.id) return false
         await afterSuccessfulWrite(isCurrent)
@@ -192,28 +199,28 @@ export function useRepaymentTenantActions(params: {
   )
 
   const patchAction = useCallback(
-    (id: number, operation: 'complete_action' | 'ignore_action', detail: string) => {
+    (id: number, operation: 'completeTask' | 'ignoreTask', detail: string) => {
       if (!url || !tenant || !serverApi.patchActivity) return
       void runSubmission('action', async (isCurrent) => {
         const response = await serverApi.patchActivity({
           url,
           id,
           patch:
-            operation === 'complete_action'
+            operation === 'completeTask'
               ? {
                   operation,
-                  ...(detail.trim() ? { resultat: detail.trim() } : {})
+                  ...(detail.trim() ? { result: detail.trim() } : {})
                 }
               : {
                   operation,
-                  ...(detail.trim() ? { motif: detail.trim() } : {})
+                  ...(detail.trim() ? { reason: detail.trim() } : {})
                 }
         })
         if (!response?.data?.id) return false
         await afterSuccessfulWrite(isCurrent)
         if (!isCurrent()) return true
         toast.add({
-          title: operation === 'complete_action' ? 'Action réalisée' : 'Action ignorée',
+          title: operation === 'completeTask' ? 'Action réalisée' : 'Action ignorée',
           type: 'success'
         })
         return true
@@ -223,16 +230,16 @@ export function useRepaymentTenantActions(params: {
   )
 
   const handleReopenAction = useCallback(
-    (id: number, assigneA: string, dateEcheance: string) => {
+    (id: number, assignee: string, dueOn: string) => {
       if (!url || !tenant || !serverApi.patchActivity) return
       void runSubmission('action', async (isCurrent) => {
         const response = await serverApi.patchActivity({
           url,
           id,
           patch: {
-            operation: 'reopen_action',
-            assigneA,
-            dateEcheance
+            operation: 'reopenTask',
+            assignees: [assignee],
+            dueOn: dueOn
           }
         })
         if (!response?.data?.id) return false
@@ -257,19 +264,18 @@ export function useRepaymentTenantActions(params: {
           return false
         }
         const to = parsed.to.trim()
-        const sender = parsed.from.trim()
         const response = await serverApi.recordExternalCommunication({
           url,
           idempotencyKey: crypto.randomUUID(),
+          direction: 'sortante',
           channel: 'email',
-          imported: true,
-          contexte: 'repayment',
-          ref: tenant.id_locataire,
-          ...(to ? { destinataire: to } : {}),
-          contenu: {
+          module: 'impayes',
+          targetRef: tenant.id_bail,
+          ...(parsed.sentAt ? { occurredAt: parsed.sentAt } : {}),
+          ...(to ? { recipient: to } : {}),
+          content: {
             ...(subject ? { subject } : {}),
-            body,
-            ...(sender ? { sender } : {})
+            body
           }
         })
         if (!response?.data?.id) return false
@@ -283,21 +289,18 @@ export function useRepaymentTenantActions(params: {
   )
 
   const handleEditAction = useCallback(
-    (
-      id: number,
-      values: { action: string; assigneA: string; dateEcheance: string; note: string }
-    ) => {
+    (id: number, values: { action: string; assignee: string; dueOn: string; note: string }) => {
       if (!url || !tenant || !serverApi.patchActivity) return
       void runSubmission('action', async (isCurrent) => {
         const response = await serverApi.patchActivity({
           url,
           id,
           patch: {
-            operation: 'update_action',
-            action: values.action,
-            assigneA: values.assigneA,
-            dateEcheance: values.dateEcheance,
-            ...(values.note.trim() ? { note: values.note.trim() } : {})
+            operation: 'updateTask',
+            subject: values.action,
+            assignees: [values.assignee],
+            dueOn: values.dueOn,
+            ...(values.note.trim() ? { content: values.note.trim() } : {})
           }
         })
         if (!response?.data?.id) return false
@@ -308,6 +311,30 @@ export function useRepaymentTenantActions(params: {
       })
     },
     [afterSuccessfulWrite, runSubmission, tenant, url]
+  )
+
+  const handleReportAiNote = useCallback(
+    async (id: number, reason?: string): Promise<boolean> => {
+      if (!url || !serverApi.patchActivity) {
+        toast.add({ title: 'Impossible de signaler cette réponse', type: 'error' })
+        return false
+      }
+      const trimmed = reason?.trim()
+      const response = await serverApi.patchActivity({
+        url,
+        id,
+        patch: { operation: 'reportAiNote', ...(trimmed ? { reason: trimmed } : {}) }
+      })
+      if (!response?.data?.id) {
+        toast.add({ title: 'Impossible de signaler cette réponse', type: 'error' })
+        return false
+      }
+      applyActivityPatch(response.data)
+      void revalidateTimeline()
+      toast.add({ title: 'Réponse signalée', type: 'success' })
+      return true
+    },
+    [applyActivityPatch, revalidateTimeline, url]
   )
 
   return {
@@ -321,6 +348,7 @@ export function useRepaymentTenantActions(params: {
     handleRequestDeleteNote,
     handleConfirmDeleteNote,
     handleBoost,
+    handleReportAiNote,
     handleSubmitAction,
     patchAction,
     handleReopenAction,

@@ -97,7 +97,7 @@ describe('randomMascotLook', () => {
   it('returns a known shape and saturated body and badge colours', () => {
     const sequence = [0, 0.1, 0.4, 0.7, 0.9, 0.2, 0.55, 0.8]
     let i = 0
-    const random = () => sequence[i++ % sequence.length]!
+    const random = () => sequence[i++ % sequence.length]
     const look = randomMascotLook(undefined, random)
     expect(MASCOT_SHAPES).toContain(look.shape)
     expect(parseMascotColor(look.color)).toBe(look.color)

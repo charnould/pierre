@@ -1,1 +1,0 @@
-export { IntakesView } from './IntakesView'

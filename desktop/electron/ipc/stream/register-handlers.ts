@@ -2,6 +2,7 @@ import { openAsBlob } from 'node:fs'
 
 import { ipcMain, type IpcMainInvokeEvent, session } from 'electron'
 
+import { assertHttpUrl } from '../../lib/assert-http-url'
 import { netFetch } from '../../lib/net-fetch'
 import { logMainError } from '../../services/logging'
 import { aiChunkEventChannel, IpcChannel } from '../channels'
@@ -94,6 +95,7 @@ async function streamResponseToRenderer(
  */
 export function registerStreamHandlers(partition: string): void {
   ipcMain.handle(IpcChannel.stream.start, async (event, params: StreamStartParams) => {
+    const baseUrl = assertHttpUrl(params.url)
     const controller = beginStream(activeStreams, params.requestId)
     const ses = session.fromPartition(partition)
 
@@ -110,7 +112,7 @@ export function registerStreamHandlers(partition: string): void {
       return await streamResponseToRenderer(
         event,
         params.requestId,
-        netFetch(`${params.url}/chat`, {
+        netFetch(`${baseUrl}/chat`, {
           method: 'POST',
           body: formData,
           signal: controller.signal,
@@ -124,24 +126,25 @@ export function registerStreamHandlers(partition: string): void {
   })
 
   ipcMain.handle(IpcChannel.stream.generateAnswer, async (event, params: GenerateAnswerParams) => {
+    const baseUrl = assertHttpUrl(params.url)
     const controller = beginStream(activeStreams, params.requestId)
     const ses = session.fromPartition(partition)
-    const formData = new FormData()
-    formData.set('conversationId', params.conv_id)
-    formData.set('payload', params.payload)
-    formData.set('skillId', params.id_skill ?? 'answer')
-
-    if (Array.isArray(params.files)) {
-      for (const file of params.files) {
-        formData.append('files', await openAsBlob(file.path, { type: file.type }), file.name)
-      }
-    }
-
     try {
+      const formData = new FormData()
+      formData.set('conversationId', params.conv_id)
+      formData.set('payload', params.payload)
+      formData.set('skillId', params.id_skill ?? 'answer')
+
+      if (Array.isArray(params.files)) {
+        for (const file of params.files) {
+          formData.append('files', await openAsBlob(file.path, { type: file.type }), file.name)
+        }
+      }
+
       return await streamResponseToRenderer(
         event,
         params.requestId,
-        netFetch(`${params.url}/workflows`, {
+        netFetch(`${baseUrl}/workflows`, {
           method: 'POST',
           body: formData,
           signal: controller.signal,
@@ -157,7 +160,8 @@ export function registerStreamHandlers(partition: string): void {
   ipcMain.handle(IpcChannel.stream.postUiResponse, async (_, params: UiResponseParams) => {
     const ses = session.fromPartition(partition)
     try {
-      const response = await netFetch(`${params.url}/chat/responses`, {
+      const baseUrl = assertHttpUrl(params.url)
+      const response = await netFetch(`${baseUrl}/chat/responses`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -184,8 +188,9 @@ export function registerStreamHandlers(partition: string): void {
     async (_, params: { url: string; conv_id: string }) => {
       const ses = session.fromPartition(partition)
       try {
+        const baseUrl = assertHttpUrl(params.url)
         const response = await netFetch(
-          `${params.url}/chat/sessions/${encodeURIComponent(params.conv_id)}`,
+          `${baseUrl}/chat/sessions/${encodeURIComponent(params.conv_id)}`,
           {
             method: 'DELETE',
             session: ses

@@ -10,7 +10,7 @@ export type LoginErrorCode =
   | 'api_unavailable'
 
 export type LoginResult =
-  { ok: true; user: UserPrincipal } | { ok: false; message?: LoginErrorCode | string }
+  { ok: true; user: UserPrincipal } | { ok: false; message?: LoginErrorCode | (string & {}) }
 
 export type LoginField = 'url' | 'email' | 'password'
 export type LoginFieldErrors = Partial<Record<LoginField, string>>
@@ -31,19 +31,15 @@ export function validateLoginFields(input: {
   const url = input.url.trim()
   if (!url) {
     errors.url = LOGIN_REQUIRED_LABEL
-  } else {
-    try {
-      void new URL(url).origin
-    } catch {
-      errors.url = LOGIN_INVALID_URL_LABEL
-    }
+  } else if (!URL.canParse(url)) {
+    errors.url = LOGIN_INVALID_URL_LABEL
   }
   if (!input.email.trim()) errors.email = LOGIN_REQUIRED_LABEL
   if (!input.password) errors.password = LOGIN_REQUIRED_LABEL
   return errors
 }
 
-export function loginFieldErrorsFromCode(code?: LoginErrorCode | string): LoginFieldErrors {
+export function loginFieldErrorsFromCode(code?: LoginErrorCode | (string & {})): LoginFieldErrors {
   const label = loginErrorLabel(code)
   if (code === 'invalid_credentials' || code === 'rate_limited') return { password: label }
   if (!code) return { password: label }

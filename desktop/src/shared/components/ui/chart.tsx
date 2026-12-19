@@ -5,8 +5,7 @@ import * as React from 'react'
 import * as RechartsPrimitive from 'recharts'
 import type { TooltipValueType } from 'recharts'
 
-// Format: { THEME_NAME: CSS_SELECTOR }
-const THEMES = { light: '', dark: '.dark' } as const
+type ThemeName = 'light' | 'dark'
 
 const INITIAL_DIMENSION = { width: 320, height: 200 } as const
 type TooltipNameType = number | string
@@ -16,10 +15,7 @@ export type ChartConfig = Record<
   {
     label?: React.ReactNode
     icon?: React.ComponentType
-  } & (
-    | { color?: string; theme?: never }
-    | { color?: never; theme: Record<keyof typeof THEMES, string> }
-  )
+  } & ({ color?: string; theme?: never } | { color?: never; theme: Record<ThemeName, string> })
 >
 
 type ChartContextProps = {
@@ -110,7 +106,8 @@ function ChartTooltipContent({
     }
 
     const [item] = payload
-    const key = `${labelKey ?? item?.dataKey ?? item?.name ?? 'value'}`
+    const rawKey = labelKey ?? item?.dataKey ?? item?.name ?? 'value'
+    const key = typeof rawKey === 'string' || typeof rawKey === 'number' ? String(rawKey) : 'value'
     const itemConfig = getPayloadConfigFromPayload(config, item, key)
     const value =
       !labelKey && typeof label === 'string' ? (config[label]?.label ?? label) : itemConfig?.label
@@ -146,9 +143,19 @@ function ChartTooltipContent({
         {payload
           .filter((item) => item.type !== 'none')
           .map((item, index) => {
-            const key = `${nameKey ?? item.name ?? item.dataKey ?? 'value'}`
+            const rawKey = nameKey ?? item.name ?? item.dataKey ?? 'value'
+            const key =
+              typeof rawKey === 'string' || typeof rawKey === 'number' ? String(rawKey) : 'value'
             const itemConfig = getPayloadConfigFromPayload(config, item, key)
-            const indicatorColor = color ?? item.payload?.fill ?? item.color
+            const itemPayload: unknown = item.payload
+            const payloadFill =
+              typeof itemPayload === 'object' &&
+              itemPayload !== null &&
+              'fill' in itemPayload &&
+              typeof (itemPayload as { fill?: unknown }).fill === 'string'
+                ? (itemPayload as { fill: string }).fill
+                : undefined
+            const indicatorColor: string | undefined = color ?? payloadFill ?? item.color
 
             return (
               <div
@@ -159,7 +166,13 @@ function ChartTooltipContent({
                 )}
               >
                 {formatter && item?.value !== undefined && item.name ? (
-                  formatter(item.value, item.name, item, index, item.payload)
+                  formatter(
+                    item.value,
+                    item.name,
+                    item,
+                    index,
+                    itemPayload as Parameters<typeof formatter>[4]
+                  )
                 ) : (
                   <>
                     {itemConfig?.icon ? (
@@ -245,7 +258,9 @@ function ChartLegendContent({
       {payload
         .filter((item) => item.type !== 'none')
         .map((item, index) => {
-          const key = `${nameKey ?? item.dataKey ?? 'value'}`
+          const rawKey = nameKey ?? item.dataKey ?? 'value'
+          const key =
+            typeof rawKey === 'string' || typeof rawKey === 'number' ? String(rawKey) : 'value'
           const itemConfig = getPayloadConfigFromPayload(config, item, key)
 
           return (
@@ -284,13 +299,13 @@ function getPayloadConfigFromPayload(config: ChartConfig, payload: unknown, key:
   let configLabelKey: string = key
 
   if (key in payload && typeof payload[key as keyof typeof payload] === 'string') {
-    configLabelKey = payload[key as keyof typeof payload] as string
+    configLabelKey = payload[key as keyof typeof payload]
   } else if (
     payloadPayload &&
     key in payloadPayload &&
     typeof payloadPayload[key as keyof typeof payloadPayload] === 'string'
   ) {
-    configLabelKey = payloadPayload[key as keyof typeof payloadPayload] as string
+    configLabelKey = payloadPayload[key as keyof typeof payloadPayload]
   }
 
   return configLabelKey in config ? config[configLabelKey] : config[key]

@@ -40,7 +40,7 @@ function formatDisplay(value: string): string {
   })
 }
 
-interface Props {
+type DatePickerProps = {
   id?: string
   value: string
   onChange: (value: string) => void
@@ -60,7 +60,7 @@ export function DatePicker({
   className,
   size = 'default',
   'aria-label': ariaLabel
-}: Props) {
+}: DatePickerProps) {
   const [open, setOpen] = useState(false)
   const [year] = useState(() => new Date().getFullYear())
   const selected = parseLocalIsoDate(value)

@@ -1,11 +1,14 @@
 import type { ColumnDef } from '@tanstack/react-table'
 
-import { BoardSelectionCell } from '@/shared/components/board/board-selection'
+import {
+  BoardSelectionCell,
+  BoardSelectionHeaderCell
+} from '@/shared/components/board/board-selection'
+import { ClientColumnHeader } from '@/shared/components/table/client-column-header'
 import type {
   AnyPierreColumn,
   AnyPierreTable
-} from '@/shared/components/table/column-header-options-menu'
-import { DataColumnHeader } from '@/shared/components/table/DataColumnHeader'
+} from '@/shared/components/table/column-header-popover'
 import type { PierreTableFeatures } from '@/shared/components/table/table-features'
 import { formatOrgCollaboratorLabel } from '@/shared/lib/org-users-cache'
 import type { ColumnFilters, ColumnValuesConfig } from '@/shared/lib/ui-settings/tickets-table'
@@ -14,6 +17,12 @@ import type { TenantRepaymentRow } from '../lib/classify-tenants'
 import { formatRepaymentDateIso } from '../lib/format-repayment'
 import { getRepaymentActionMeta } from '../lib/repayment-action'
 import type { RepaymentBucketId } from '../lib/repayment-bucket'
+import {
+  collectFilterFacets,
+  formatRepaymentFacetLabel,
+  isRepaymentColorizableColumn,
+  isRepaymentFilterableColumn
+} from '../lib/repayment-column-filters'
 import type { TenantLastAction } from '../lib/repayment-last-action'
 import type { RepaymentRowSignal } from '../lib/repayment-row-signal'
 import {
@@ -21,22 +30,25 @@ import {
   DEFAULT_REPAYMENT_COLUMN_SIZING,
   isRepaymentNumericColumn,
   isRepaymentUiColumnId,
-  type RepaymentColumnId,
-  resolveRepaymentColumnLabel
+  LOCKED_REPAYMENT_COLUMN_IDS,
+  type RepaymentColumnId
 } from '../lib/repayment-table-columns'
 import { daysSinceToday } from '../lib/repayment-timeline-days'
-import { DebtAmountCell } from './DebtAmountCell'
-import { DebtRentRatioCell } from './DebtRentRatioCell'
-import { RepaymentActionCell } from './RepaymentActionCell'
-import { RepaymentAlertesCell } from './RepaymentAlertesCell'
-import { RepaymentBucketCell } from './RepaymentBucketCell'
-import { RepaymentCellValue } from './RepaymentCellValue'
-import { RepaymentColumnHeader } from './RepaymentColumnHeader'
-import { RepaymentGestionnaireCell } from './RepaymentGestionnaireCell'
+import {
+  DebtAmountCell,
+  DebtRentRatioCell,
+  RepaymentActionCell,
+  RepaymentBucketCell,
+  RepaymentCellValue,
+  RepaymentGestionnaireCell
+} from './repayment-cells'
+
+const LOCKED_IDS = new Set<string>(LOCKED_REPAYMENT_COLUMN_IDS)
 
 type BuildOptions = {
   allRows: TenantRepaymentRow[]
   activeColumnIds: RepaymentColumnId[]
+  visibleRowIds?: readonly string[]
   columnFilters?: ColumnFilters
   onColumnFiltersChange?: (filters: ColumnFilters) => void
   columnValues?: ColumnValuesConfig
@@ -46,7 +58,6 @@ type BuildOptions = {
   getBucket?: (row: TenantRepaymentRow) => RepaymentBucketId
   getLastAction?: (row: TenantRepaymentRow) => TenantLastAction | null
   getRowSignal?: (row: TenantRepaymentRow) => RepaymentRowSignal | null
-  snapshotDate?: string
 }
 
 export function buildRepaymentColumns(
@@ -55,68 +66,50 @@ export function buildRepaymentColumns(
   const { columnValues, onColumnValuesChange, allRows, activeColumnIds } = options
   const activeSet = new Set(activeColumnIds)
 
-  const header = (
-    column: Parameters<typeof RepaymentColumnHeader>[0]['column'],
-    table: Parameters<typeof RepaymentColumnHeader>[0]['table'],
-    columnId: RepaymentColumnId,
-    title = resolveRepaymentColumnLabel(columnId)
-  ) => (
-    <RepaymentColumnHeader
+  const header = (column: AnyPierreColumn, table: AnyPierreTable, columnId: RepaymentColumnId) => (
+    <ClientColumnHeader
       column={column}
       table={table}
-      title={title}
       columnId={columnId}
-      allRows={allRows}
+      lockedColumnIds={LOCKED_IDS}
       columnFilters={options.columnFilters}
       onColumnFiltersChange={options.onColumnFiltersChange}
+      enableFacets={isRepaymentFilterableColumn(columnId)}
+      collectFacets={() =>
+        collectFilterFacets(columnId, allRows, {
+          getBucket: options.getBucket,
+          getLastAction: options.getLastAction
+        })
+      }
+      formatFacetLabel={(value) => formatRepaymentFacetLabel(columnId, value)}
+      isCollaborator={columnId === 'gestionnaire'}
+      enableColorize={isRepaymentColorizableColumn(columnId)}
       columnValues={columnValues}
       onColumnValuesChange={onColumnValuesChange}
-      getBucket={options.getBucket}
-      getLastAction={options.getLastAction}
-      snapshotDate={options.snapshotDate}
     />
   )
 
   const uiColumns: ColumnDef<PierreTableFeatures, TenantRepaymentRow>[] = [
     {
       id: 'selection',
-      header: () => <span className="sr-only">Sélection</span>,
+      header: () => <BoardSelectionHeaderCell visibleIds={options.visibleRowIds ?? []} />,
       cell: ({ row }) => {
         const tenant = row.original
         return (
           <BoardSelectionCell
-            id={tenant.id_locataire}
-            label={`Sélectionner le dossier ${tenant.id_client} · ${tenant.id_locataire}`}
+            id={tenant.id_bail}
+            label={`Sélectionner le dossier ${tenant.id_client} · ${tenant.id_bail}`}
+            unread={Boolean(options.getRowSignal?.(tenant)?.hasUnread)}
           />
         )
       },
       enableSorting: false,
       enableHiding: false,
       enableResizing: false,
+      enablePinning: false,
       minSize: DEFAULT_REPAYMENT_COLUMN_SIZING.selection,
       maxSize: DEFAULT_REPAYMENT_COLUMN_SIZING.selection,
       size: DEFAULT_REPAYMENT_COLUMN_SIZING.selection
-    },
-    {
-      id: 'alertes',
-      accessorFn: (row) => (options.getRowSignal?.(row)?.hasUnread ? 1 : 0),
-      header: ({ column }) => (
-        <DataColumnHeader
-          title=""
-          sortLabel="les notifications"
-          column={column as AnyPierreColumn}
-        />
-      ),
-      cell: ({ row }) => (
-        <RepaymentAlertesCell signal={options.getRowSignal?.(row.original) ?? null} />
-      ),
-      enableSorting: Boolean(options.getRowSignal),
-      sortFn: 'basic',
-      enableHiding: false,
-      enableResizing: false,
-      minSize: DEFAULT_REPAYMENT_COLUMN_SIZING.alertes,
-      maxSize: DEFAULT_REPAYMENT_COLUMN_SIZING.alertes,
-      size: DEFAULT_REPAYMENT_COLUMN_SIZING.alertes
     },
     {
       id: 'bucket',
@@ -132,6 +125,7 @@ export function buildRepaymentColumns(
       enableSorting: Boolean(options.getBucket),
       sortFn: 'text',
       enableHiding: false,
+      enablePinning: true,
       size: DEFAULT_REPAYMENT_COLUMN_SIZING.bucket
     },
     {
@@ -149,6 +143,7 @@ export function buildRepaymentColumns(
       },
       enableSorting: Boolean(options.getLastAction),
       sortFn: 'text',
+      enablePinning: true,
       size: DEFAULT_REPAYMENT_COLUMN_SIZING.derniere_action_realisee
     },
     {
@@ -175,6 +170,7 @@ export function buildRepaymentColumns(
       },
       enableSorting: Boolean(options.getLastAction),
       sortFn: 'basic',
+      enablePinning: true,
       size: DEFAULT_REPAYMENT_COLUMN_SIZING.date_derniere_action_realisee
     }
   ]
@@ -193,6 +189,7 @@ export function buildRepaymentColumns(
             <DebtAmountCell amount={Number(getValue() ?? 0)} className="block font-medium" />
           ),
           enableSorting: true,
+          enablePinning: true,
           sortFn: 'basic',
           size: DEFAULT_REPAYMENT_COLUMN_SIZING.solde_locataire
         }
@@ -208,6 +205,7 @@ export function buildRepaymentColumns(
             <DebtRentRatioCell ratio={row.original.ratio_dette_loyer} columnValues={columnValues} />
           ),
           enableSorting: true,
+          enablePinning: true,
           sortFn: 'basic',
           size: DEFAULT_REPAYMENT_COLUMN_SIZING.ratio_dette_loyer
         }
@@ -218,17 +216,18 @@ export function buildRepaymentColumns(
           id: columnId,
           accessorFn: (row) => {
             const value = row['gestionnaire']
-            if (value == null || value === '') return ''
-            return formatOrgCollaboratorLabel(String(value))
+            if (typeof value !== 'string' || value === '') return ''
+            return formatOrgCollaboratorLabel(value)
           },
           header: ({ column, table }) =>
             header(column as AnyPierreColumn, table as AnyPierreTable, columnId),
           cell: ({ row }) => {
             const raw = row.original['gestionnaire']
-            const identity = raw == null || raw === '' ? '' : String(raw)
+            const identity = typeof raw === 'string' ? raw : ''
             return <RepaymentGestionnaireCell identity={identity} />
           },
           enableSorting: true,
+          enablePinning: true,
           sortFn: 'alphanumeric',
           size: DEFAULT_REPAYMENT_COLUMN_SIZING.gestionnaire
         }
@@ -250,6 +249,7 @@ export function buildRepaymentColumns(
           />
         ),
         enableSorting: true,
+        enablePinning: true,
         sortFn: numeric ? 'basic' : 'alphanumeric',
         size: DEFAULT_REPAYMENT_COLUMN_SIZING[columnId] ?? DEFAULT_LEDGER_COLUMN_WIDTH
       }

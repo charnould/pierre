@@ -1,6 +1,6 @@
 import { isDesktopAgentIdentity } from '@pierre/shared/agent-identity'
 
-import { useAgentIdentity } from '@/contexts/AgentIdentityContext'
+import { useAgentIdentity } from '@/contexts/agent-identity-context'
 import { CollaboratorChip } from '@/shared/components/inspector/collaborator-chip'
 import { formatMentionDisplay, splitTextWithMentions } from '@/shared/lib/activities/mentions'
 import { cn } from '@/shared/lib/utils'
@@ -11,7 +11,7 @@ function loginKey(raw: string): string {
   return (at > 0 ? lower.slice(0, at) : lower).trim()
 }
 
-interface Props {
+type MentionTextProps = {
   text: string
   className?: string
   /** Rendu en span pour flux inline (ex. signature activité). */
@@ -31,7 +31,7 @@ export function MentionText({
   mentionVariant = 'badge',
   compact = false,
   omitLogins = []
-}: Props) {
+}: MentionTextProps) {
   const agent = useAgentIdentity()
   const parts = splitTextWithMentions(text)
   const Tag = inline ? 'span' : 'p'

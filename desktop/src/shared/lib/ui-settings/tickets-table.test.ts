@@ -3,7 +3,6 @@ import { describe, expect, it } from 'bun:test'
 import {
   areColumnFiltersEqual,
   clearAllColumnFilters,
-  colorizeBadgeBorder,
   columnValueStyleToBadge,
   facetFilterUnavailableMessage,
   filtersToQueryParams,
@@ -28,8 +27,6 @@ import {
   sanitizeColumnFilters,
   stripTicketTableSystemColumns,
   stripTicketTableSystemColumnWidths,
-  TICKET_TABLE_ALERT_COLUMN_ID,
-  TICKET_TABLE_ALERT_COLUMN_WIDTH,
   TICKET_TABLE_SELECTION_COLUMN_ID,
   TICKET_TABLE_SELECTION_COLUMN_WIDTH,
   ticketServerSort,
@@ -44,10 +41,10 @@ describe('tickets-table settings helpers', () => {
   it('resolveColumnOrder applies user order then appends missing columns', () => {
     expect(
       resolveColumnOrder(
-        ['id_reclamation', 'motif', 'id_locataire', 'id_lot'],
+        ['id_reclamation', 'motif', 'id_bail', 'id_lot'],
         ['motif', 'id_reclamation']
       )
-    ).toEqual(['motif', 'id_reclamation', 'id_locataire', 'id_lot'])
+    ).toEqual(['motif', 'id_reclamation', 'id_bail', 'id_lot'])
   })
 
   it('resolveVisibleColumnNames excludes hidden columns', () => {
@@ -73,10 +70,7 @@ describe('tickets-table settings helpers', () => {
   })
 
   it('resolvePinnedColumns uses defaults when user prefs are undefined', () => {
-    expect(resolvePinnedColumns(['id_reclamation', 'motif', 'id_lot'])).toEqual([
-      'id_reclamation',
-      'id_lot'
-    ])
+    expect(resolvePinnedColumns(['id_reclamation', 'motif', 'id_lot'])).toEqual(['id_reclamation'])
   })
 
   it('resolvePinnedColumns returns empty when user unpins all columns', () => {
@@ -138,11 +132,10 @@ describe('tickets-table settings helpers', () => {
       }
     }
     expect(resolveTicketValueDisplay('degre_urgence', 'urgent', columnValues)).toEqual({
-      text: 'Urgent',
+      text: 'urgent',
       badgeStyle: {
         background: '#FF0033',
         color: '#991B1B',
-        border: colorizeBadgeBorder('#FF0033', '#991B1B'),
         ...DEFAULT_BADGE_STYLE
       }
     })
@@ -151,16 +144,14 @@ describe('tickets-table settings helpers', () => {
       badgeStyle: {
         background: '#FF0033',
         color: '#991B1B',
-        border: colorizeBadgeBorder('#FF0033', '#991B1B'),
         ...DEFAULT_BADGE_STYLE
       }
     })
     expect(resolveTicketValueDisplay('avancement', 'en cours', columnValues)).toEqual({
-      text: 'En cours',
+      text: 'en cours',
       badgeStyle: {
         background: '#0057FF',
         color: '#1D4ED8',
-        border: colorizeBadgeBorder('#0057FF', '#1D4ED8'),
         ...DEFAULT_BADGE_STYLE
       }
     })
@@ -186,11 +177,10 @@ describe('tickets-table settings helpers', () => {
     }
     const nfd = 'annule\u0301'
     expect(resolveTicketValueDisplay('etat_de_la_reclamation', nfd, columnValues)).toEqual({
-      text: 'Annulé',
+      text: nfd,
       badgeStyle: {
         background: '#FF0039',
         color: '#BE123C',
-        border: colorizeBadgeBorder('#FF0039', '#BE123C'),
         ...DEFAULT_BADGE_STYLE
       }
     })
@@ -207,11 +197,10 @@ describe('tickets-table settings helpers', () => {
         fontWeight: 400
       })
     ).toEqual({
-      text: 'Urgent',
+      text: 'urgent',
       badgeStyle: {
         background: '#DD7568',
         color: '#5C2E26',
-        border: colorizeBadgeBorder('#DD7568', '#5C2E26'),
         fontWeight: 400
       }
     })
@@ -225,13 +214,12 @@ describe('tickets-table settings helpers', () => {
     expect(parseBadgeFontWeight('medium')).toBeUndefined()
   })
 
-  it('columnValueStyleToBadge maps fill, ink and hue-matched filet', () => {
+  it('columnValueStyleToBadge maps fill and ink without border', () => {
     const defaults = resolveColumnValueBadgeDefaults()
     const badge = columnValueStyleToBadge({ bgColor: '#FFD600', textColor: '#5C4A18' }, defaults)
     expect(badge).toEqual({
       background: '#FFD600',
       color: '#5C4A18',
-      border: colorizeBadgeBorder('#FFD600', '#5C4A18'),
       fontWeight: 500
     })
   })
@@ -277,42 +265,34 @@ describe('tickets-table settings helpers', () => {
     expect(clearAllColumnFilters()).toEqual({})
   })
 
-  it('isTicketTableSystemColumn identifies the locked columns', () => {
+  it('isTicketTableSystemColumn identifies the locked column', () => {
     expect(isTicketTableSystemColumn(TICKET_TABLE_SELECTION_COLUMN_ID)).toBe(true)
-    expect(isTicketTableSystemColumn(TICKET_TABLE_ALERT_COLUMN_ID)).toBe(true)
     expect(isTicketTableSystemColumn('id_reclamation')).toBe(false)
   })
 
-  it('stripTicketTableSystemColumns removes the locked columns from order arrays', () => {
+  it('stripTicketTableSystemColumns removes the locked column from order arrays', () => {
     expect(
-      stripTicketTableSystemColumns([
-        TICKET_TABLE_SELECTION_COLUMN_ID,
-        TICKET_TABLE_ALERT_COLUMN_ID,
-        'id_reclamation',
-        TICKET_TABLE_ALERT_COLUMN_ID
-      ])
+      stripTicketTableSystemColumns([TICKET_TABLE_SELECTION_COLUMN_ID, 'id_reclamation'])
     ).toEqual(['id_reclamation'])
   })
 
-  it('ticketServerSort ignore les colonnes système et préfixe le tri descendant', () => {
+  it('ticketServerSort ignore la colonne système et préfixe le tri descendant', () => {
     expect(ticketServerSort(undefined)).toBeUndefined()
-    expect(ticketServerSort({ id: TICKET_TABLE_ALERT_COLUMN_ID, desc: false })).toBeUndefined()
+    expect(ticketServerSort({ id: TICKET_TABLE_SELECTION_COLUMN_ID, desc: false })).toBeUndefined()
     expect(ticketServerSort({ id: 'motif', desc: false })).toBe('motif')
     expect(ticketServerSort({ id: 'motif', desc: true })).toBe('-motif')
   })
 
-  it('ticketTableSystemColumnSizing fixes width for the locked columns', () => {
+  it('ticketTableSystemColumnSizing fixes width for the locked column', () => {
     expect(ticketTableSystemColumnSizing()).toEqual({
-      [TICKET_TABLE_SELECTION_COLUMN_ID]: TICKET_TABLE_SELECTION_COLUMN_WIDTH,
-      [TICKET_TABLE_ALERT_COLUMN_ID]: TICKET_TABLE_ALERT_COLUMN_WIDTH
+      [TICKET_TABLE_SELECTION_COLUMN_ID]: TICKET_TABLE_SELECTION_COLUMN_WIDTH
     })
   })
 
-  it('stripTicketTableSystemColumnWidths removes the locked columns from persisted widths', () => {
+  it('stripTicketTableSystemColumnWidths removes the locked column from persisted widths', () => {
     expect(
       stripTicketTableSystemColumnWidths({
-        __selection__: 40,
-        __alertes__: 40,
+        __selection__: 44,
         id_reclamation: 160
       })
     ).toEqual({ id_reclamation: 160 })

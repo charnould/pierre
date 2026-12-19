@@ -192,6 +192,21 @@
       opacity: 0;
     }
   }
+
+  [data-board-selection-dock] {
+    opacity: 1;
+    transform: translateY(0);
+    transition:
+      opacity 160ms var(--ease-pierre-out),
+      transform 160ms var(--ease-pierre-out);
+  }
+
+  @starting-style {
+    [data-board-selection-dock] {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
 }
 
 @layer components {
@@ -272,12 +287,33 @@
     --home-door-shade: color-mix(in oklch, currentColor 14%, transparent);
   }
 
+  /* Board sticky left-pinned column edge shadow, visible only when horizontally scrolled. */
+  [data-board-table] [data-pin-edge='true']::after {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    inset-block: 0;
+    left: 100%;
+    width: 1rem;
+    background-image: linear-gradient(
+      to right,
+      color-mix(in oklch, var(--foreground) 7%, transparent),
+      transparent
+    );
+    opacity: 0;
+    transition: opacity 120ms var(--ease-pierre-out);
+  }
+
+  [data-board-table][data-scrolled-x='true'] [data-pin-edge='true']::after {
+    opacity: 1;
+  }
+
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
     .home-door {
       transition: transform 180ms var(--ease-pierre-out);
     }
 
-    .home-door > svg {
+    .home-door svg {
       transition: transform 220ms var(--ease-pierre-out);
     }
 
@@ -285,7 +321,7 @@
       transform: translateY(-2px) scale(1.006);
     }
 
-    .home-door:hover > svg {
+    .home-door:hover svg {
       transform: translate3d(3px, -2px, 0) rotate(2deg);
     }
 
@@ -294,7 +330,7 @@
       transition-duration: 100ms;
     }
 
-    .home-door:active > svg {
+    .home-door:active svg {
       transform: translate3d(1px, 0, 0) rotate(0deg) scale(0.97);
       transition-duration: 100ms;
     }
@@ -319,33 +355,428 @@
   }
 }
 
+/* Colorized data pills (TableCellValue). Unlayered so it wins over Badge @layer utilities. */
+[data-cell-badge] {
+  background-color: var(--cell-bg);
+  color: var(--cell-fg);
+}
+
+/* Relocation segmented capsule tones (OKLCH anchors from column-value-palette.ts). */
+[data-pill-tone='crimson'] {
+  background-color: #fcd2d2;
+  color: #8f1818;
+}
+
+[data-pill-tone='amber'] {
+  background-color: #fde5a8;
+  color: #78350f;
+}
+
+[data-pill-tone='cobalt'] {
+  background-color: #cad8fe;
+  color: #1e3a8a;
+}
+
+[data-pill-tone='stone'] {
+  background-color: #dfddd8;
+  color: #33302d;
+}
+
+[data-pill-tone='emerald'] {
+  background-color: #bcefd4;
+  color: #065f46;
+}
+
+/* Relocation uppercase step pills (11/16 optical scale balanced against 12/16 numeric pills). */
+[data-step-pill] {
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  letter-spacing: 0.025em;
+}
+
+[data-step-pill-date] {
+  letter-spacing: 0;
+}
+
+/* ==========================================================================
+   Universal Swiss Editorial Timeline Grammar (all module drawers & Activity)
+   ========================================================================== */
+
+[data-timeline-canvas] {
+  --tl-canvas: oklch(0.976 0.004 75);
+  --tl-paper: oklch(1 0 0);
+  --tl-paper-border: oklch(0.902 0.006 75);
+  --tl-hairline: oklch(0.946 0.004 75);
+  --tl-note-bg: oklch(0.948 0.005 75);
+  --tl-ai-bg: oklch(0.972 0.014 255);
+  --tl-ai-border: oklch(0.895 0.035 255);
+  --tl-ai-bar: oklch(0.56 0.17 255);
+  --tl-muted-bg: oklch(0.954 0.005 75);
+  --tl-footer-bg: oklch(0.984 0.003 75);
+  --tl-ink-1: oklch(0.165 0.007 60);
+  --tl-ink-2: oklch(0.35 0.009 60);
+  --tl-ink-3: oklch(0.51 0.009 60);
+  --tl-ink-4: oklch(0.64 0.008 60);
+  background-color: var(--tl-canvas);
+}
+
+/* Fallback variable definitions when timeline renders outside a canvas container (e.g. Activity) */
+[data-timeline-stream] {
+  --tl-canvas: oklch(0.976 0.004 75);
+  --tl-paper: oklch(1 0 0);
+  --tl-paper-border: oklch(0.902 0.006 75);
+  --tl-hairline: oklch(0.946 0.004 75);
+  --tl-note-bg: oklch(0.948 0.005 75);
+  --tl-ai-bg: oklch(0.972 0.014 255);
+  --tl-ai-border: oklch(0.895 0.035 255);
+  --tl-ai-bar: oklch(0.56 0.17 255);
+  --tl-muted-bg: oklch(0.954 0.005 75);
+  --tl-footer-bg: oklch(0.984 0.003 75);
+  --tl-ink-1: oklch(0.165 0.007 60);
+  --tl-ink-2: oklch(0.35 0.009 60);
+  --tl-ink-3: oklch(0.51 0.009 60);
+  --tl-ink-4: oklch(0.64 0.008 60);
+}
+
+/* Swiss 2-column ledger row: 64px right-aligned chronological gutter + razor-aligned narrative */
+[data-timeline-row] {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  column-gap: 1rem;
+  align-items: start;
+}
+
+[data-timeline-stream='compact'] [data-timeline-row] {
+  display: block;
+}
+
+[data-timeline-gutter] {
+  text-align: right;
+  padding-top: 0.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-timeline-highlight='true'] {
+  background-color: oklch(0.94 0.025 255 / 0.55);
+  border-radius: 0.625rem;
+  margin-inline: -0.5rem;
+  padding-inline: 0.5rem;
+  padding-block: 0.5rem;
+}
+
+/* Three physical matters: Paper Artifact | Borderless Stone Aparté | Whisper AI Aparté | Muted */
+[data-timeline-surface='paper'] {
+  background-color: var(--tl-paper);
+  border: 1px solid var(--tl-paper-border);
+  border-radius: 0.625rem;
+  box-shadow: 0 1px 2px oklch(0.18 0.01 60 / 0.045);
+  overflow: hidden;
+}
+
+[data-timeline-surface='note'] {
+  background-color: var(--tl-note-bg);
+  border-radius: 0.625rem;
+  overflow: hidden;
+}
+
+[data-timeline-surface='ai'] {
+  background-color: var(--tl-ai-bg);
+  border: 1px solid var(--tl-ai-border);
+  border-radius: 0.625rem;
+  box-shadow: inset 3px 0 0 var(--tl-ai-bar);
+  overflow: hidden;
+}
+
+[data-timeline-surface='muted'] {
+  background-color: var(--tl-muted-bg);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+[data-timeline-surface='overdue'] {
+  background-color: oklch(0.975 0.016 22);
+  border: 1px solid oklch(0.905 0.045 22);
+  border-radius: 0.625rem;
+  box-shadow: inset 3px 0 0 #dc2626;
+  overflow: hidden;
+}
+
+[data-timeline-surface='delegated'] {
+  background-color: oklch(0.964 0.004 75);
+  border: 1px dashed var(--tl-paper-border);
+  border-radius: 0.625rem;
+  overflow: hidden;
+}
+
+[data-timeline-pill='delegated'] {
+  border: 1px dashed oklch(0.76 0.008 75);
+  color: var(--tl-ink-3);
+}
+
+[data-timeline-surface='overdue'] [data-timeline-pill='delegated'] {
+  border-color: oklch(0.76 0.08 22);
+  color: #8f1818;
+}
+
+[data-timeline-register='quiet'] {
+  --tl-paper: oklch(0.988 0.003 75);
+  --tl-paper-border: oklch(0.922 0.005 75);
+  --tl-note-bg: oklch(0.955 0.004 75);
+  --tl-ink-1: oklch(0.32 0.008 60);
+  --tl-ink-2: oklch(0.46 0.008 60);
+  --tl-ink-3: oklch(0.57 0.008 60);
+}
+
+[data-timeline-register='quiet'] [data-timeline-surface='paper'] {
+  box-shadow: none;
+}
+
+[data-timeline-register='quiet'] [data-timeline-wash] {
+  opacity: 0.72;
+  filter: saturate(0.55);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-timeline-register='quiet'] [data-timeline-row] {
+    transition:
+      background-color 160ms var(--ease-pierre-out),
+      border-color 160ms var(--ease-pierre-out);
+  }
+
+  [data-timeline-register='quiet'] [data-timeline-wash] {
+    transition:
+      opacity 160ms var(--ease-pierre-out),
+      filter 160ms var(--ease-pierre-out);
+  }
+
+  [data-timeline-register='quiet'] [data-timeline-row]:hover {
+    --tl-paper: oklch(1 0 0);
+    --tl-paper-border: oklch(0.88 0.006 75);
+    --tl-note-bg: oklch(0.94 0.005 75);
+    --tl-ink-1: oklch(0.165 0.007 60);
+    --tl-ink-2: oklch(0.35 0.009 60);
+    --tl-ink-3: oklch(0.51 0.009 60);
+  }
+
+  [data-timeline-register='quiet'] [data-timeline-row]:hover [data-timeline-wash] {
+    opacity: 1;
+    filter: saturate(1);
+  }
+}
+
+[data-timeline-divider] {
+  border-top: 1px solid var(--tl-hairline);
+}
+
+[data-timeline-divider='dashed'] {
+  border-top: 1px dashed var(--tl-paper-border);
+}
+
+[data-timeline-footer] {
+  background-color: var(--tl-footer-bg);
+  border-top: 1px solid var(--tl-hairline);
+}
+
+/* Four calibrated inks */
+[data-timeline-ink='primary'] {
+  color: var(--tl-ink-1);
+}
+
+[data-timeline-ink='prose'] {
+  color: var(--tl-ink-2);
+}
+
+[data-timeline-ink='meta'] {
+  color: var(--tl-ink-3);
+}
+
+[data-timeline-ink='whisper'] {
+  color: var(--tl-ink-4);
+}
+
+/* Five typographic voices (Geist Sans + Geist Serif + Geist Mono) */
+[data-timeline-voice='hero'] {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-timeline-voice='title'] {
+  font-family: var(--font-sans);
+  font-size: 0.90625rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--tl-ink-1);
+}
+
+[data-timeline-voice='prose'] {
+  font-family: var(--font-serif);
+  font-size: 0.9375rem;
+  line-height: 1.4375rem;
+  font-weight: 400;
+  color: var(--tl-ink-2);
+  text-wrap: pretty;
+}
+
+[data-timeline-voice='data'] {
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-timeline-voice='kicker'] {
+  font-family: var(--font-sans);
+  font-size: 0.65625rem;
+  line-height: 0.875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.065em;
+  color: var(--tl-ink-4);
+}
+
+[data-timeline-voice='code'] {
+  font-family: var(--font-mono);
+  font-size: 0.71875rem;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Five bijective semantic washes (L ~ 0.97) for verdict banners & diff highlights */
+[data-timeline-wash='emerald'] {
+  background-color: oklch(0.972 0.02 155);
+  border-bottom: 1px solid oklch(0.905 0.045 155);
+  color: #065f46;
+}
+
+[data-timeline-wash='cobalt'] {
+  background-color: oklch(0.972 0.018 255);
+  border-bottom: 1px solid oklch(0.905 0.04 255);
+  color: #1e3a8a;
+}
+
+[data-timeline-wash='amber'] {
+  background-color: oklch(0.976 0.03 82);
+  border-bottom: 1px solid oklch(0.91 0.06 82);
+  color: #78350f;
+}
+
+[data-timeline-wash='crimson'] {
+  background-color: oklch(0.973 0.02 22);
+  border-bottom: 1px solid oklch(0.91 0.045 22);
+  color: #8f1818;
+}
+
+[data-timeline-wash='stone'] {
+  background-color: oklch(0.962 0.005 75);
+  border-bottom: 1px solid oklch(0.91 0.006 75);
+  color: #33302d;
+}
+
+/* Semantic accent inks (icons, divergent diff values, signed financial deltas) */
+[data-timeline-accent='emerald'] {
+  color: #047857;
+}
+
+[data-timeline-accent='cobalt'] {
+  color: #1d4ed8;
+}
+
+[data-timeline-accent='amber'] {
+  color: #b45309;
+}
+
+[data-timeline-accent='crimson'] {
+  color: #b91c1c;
+}
+
+[data-timeline-accent='stone'] {
+  color: #57534e;
+}
+
+/* Status dots & 5-segment verdict micro-gauge */
+[data-timeline-dot='emerald'] {
+  background-color: #10b981;
+}
+
+[data-timeline-dot='cobalt'] {
+  background-color: #3b82f6;
+}
+
+[data-timeline-dot='amber'] {
+  background-color: #f59e0b;
+}
+
+[data-timeline-dot='crimson'] {
+  background-color: #dc2626;
+}
+
+[data-timeline-dot='stone'] {
+  background-color: #a8a29e;
+}
+
+/* Unified diff-matrix 3-column grid (Critère | Lu | Attendu) */
+[data-timeline-diff] {
+  display: grid;
+  grid-template-columns: 5.75rem minmax(0, 1.15fr) minmax(0, 1fr);
+  column-gap: 0.75rem;
+  row-gap: 0.5rem;
+  align-items: baseline;
+}
+
+[data-timeline-diff-chip='crimson'] {
+  background-color: oklch(0.968 0.025 22);
+  color: #991b1b;
+  border-radius: 0.25rem;
+  padding: 0.0625rem 0.375rem;
+}
+
+[data-timeline-diff-chip='amber'] {
+  background-color: oklch(0.972 0.035 82);
+  color: #92400e;
+  border-radius: 0.25rem;
+  padding: 0.0625rem 0.375rem;
+}
+
+/* Tactile attachment tile inside paper envelopes */
+[data-timeline-attachment] {
+  background-color: var(--tl-footer-bg);
+  border: 1px solid var(--tl-paper-border);
+  border-radius: 0.5rem;
+  transition:
+    background-color 140ms var(--ease-pierre-out),
+    border-color 140ms var(--ease-pierre-out);
+}
+
+[data-timeline-attachment]:hover {
+  background-color: var(--tl-note-bg);
+  border-color: oklch(0.84 0.008 75);
+}
+
+/* Top radar alert banner */
+[data-timeline-radar] {
+  background-color: oklch(0.978 0.022 82);
+  border: 1px solid oklch(0.91 0.05 82);
+  border-radius: 0.5rem;
+  color: #78350f;
+}
+
+[data-timeline-radar='critical'] {
+  background-color: oklch(0.975 0.018 22);
+  border-color: oklch(0.905 0.045 22);
+  color: #8f1818;
+}
+
 /* TitleBar gutter 8. End uses overlay env when present; mac falls back to 8. */
 [data-pierre-titlebar] {
   padding-inline-start: 0.5rem;
   padding-inline-end: calc(
     0.5rem + 100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%)
   );
-}
-
-/* One métier tile, same ratio as HomeDoor. Unlayered so it wins over InputGroup h-auto. */
-.home-composer {
-  aspect-ratio: 1.618;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.home-composer > form,
-.home-composer [data-slot='input-group'] {
-  height: 100%;
-  min-height: 0;
-}
-
-.home-composer textarea {
-  field-sizing: fixed;
-  min-height: 0;
-  max-height: none;
-  flex: 1 1 auto;
-  overflow-y: auto;
 }
 
 /* Dictation: each AudioLines bar follows the voice. Reduced motion keeps the glyph still. */

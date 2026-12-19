@@ -68,7 +68,7 @@ describe('échéancier', () => {
       '2027-01-09',
       '2027-02-09'
     ])
-    const removed = applyInstallmentEdit(100, previous, [previous[0]!, previous[2]!], today, 1)
+    const removed = applyInstallmentEdit(100, previous, [previous[0], previous[2]], today, 1)
     expect(removed.map((item) => item.date_echeance)).toEqual(['2026-11-09', '2026-12-09'])
     expect(removed.map((item) => item.montant_en_euros)).toEqual([50, 50])
   })

@@ -1,3 +1,5 @@
+import { DEFAULT_INSURANCE_CONFIG } from '@pierre/shared/insurance'
+
 export function jsonSyntaxError(text: string): string | null {
   try {
     JSON.parse(text)
@@ -49,3 +51,9 @@ export const TICKETS_JSON_EXAMPLE = `{
   "actions": { "dossier": ["Analyser le dossier"] },
   "tags": ["Urgent"]
 }`
+
+const INSURANCE_JSON_DEFAULT = JSON.stringify(DEFAULT_INSURANCE_CONFIG, null, 2)
+
+export function insuranceConfigOrDefault(text: string): string {
+  return text.trim() ? text : INSURANCE_JSON_DEFAULT
+}

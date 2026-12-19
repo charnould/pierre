@@ -3,18 +3,6 @@ import { describe, expect, test } from 'bun:test'
 import { shouldNavigateHomeOnEscape } from './app-escape-home'
 
 describe('shouldNavigateHomeOnEscape', () => {
-  test('navigates from the chat page when the quick chat is closed', () => {
-    expect(
-      shouldNavigateHomeOnEscape({
-        activeTab: 'chat',
-        isLoggedIn: true,
-        isTypingInField: false,
-        hasOpenDialog: false,
-        hasOpenChatWindow: false
-      })
-    ).toBe(true)
-  })
-
   test('navigates from a métier when logged in', () => {
     expect(
       shouldNavigateHomeOnEscape({

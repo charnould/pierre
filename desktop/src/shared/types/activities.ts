@@ -1,14 +1,18 @@
 export type {
   ActivitiesListResponse,
   Activity,
-  ActivityContext,
   ActivityFeedSyncData,
   ActivityFeedSyncResult,
   ActivityListItem,
+  ActivityModule,
   ActivityPatch,
   ActivityResponse,
   ActivityType,
-  ActivityValue,
+  AiDraftActivity,
+  AutomationActivity,
+  CampaignActivity,
+  CaseFileStatus,
+  ChangeActivity,
   CommunicationChannel,
   CreateActivityBody,
   CreateActivityPayload,
@@ -16,49 +20,27 @@ export type {
   DeleteActivityResponse,
   GetActivitiesParams,
   GetActivityFeedSyncParams,
+  InboundMessageActivity,
+  IntakeActivity,
   MailDocument,
-  Mention,
+  NoteActivity,
+  OutboundMessageActivity,
+  OutboundStatus,
   PatchActivityPayload,
   PostalAddress,
   RecordExternalCommunicationPayload,
+  RepaymentCaseFileActivity,
   SendCommunicationPayload,
   SendCommunicationResponse,
-  TaskState
+  TaskActivity,
+  TaskStatus
 } from '@pierre/shared/activities'
 
-export type { IntakeSubmittedContent, TaskContent } from '@pierre/shared/activity-content'
-
 export {
-  ACTIVITY_CONTENT_VERSION,
   activityTimestamp,
   communicationChannelLabel,
-  isActivityMetaType,
-  isCaseChangeType,
-  isCommunicationOpenedType,
-  isCommunicationStatusType,
-  isHiddenTimelineType,
-  isNoteType,
-  isSignatureType,
-  isTaskType,
+  isHumanActor,
+  isMessageType,
+  loginFromEmail,
   mentionOf
 } from '@pierre/shared/activities'
-
-export {
-  activityPayload,
-  activityText,
-  caseChangeContent,
-  completedTaskContent,
-  parseActivityContent,
-  parseActivityMetaContent,
-  parseCaseChangeContent,
-  parseCommunicationOpenedContent,
-  parseCommunicationStatusContent,
-  parseContentJson,
-  parseIntakeSubmittedContent,
-  parseNoteContent,
-  parseSignatureContent,
-  parseTaskContent,
-  parseTitledContent
-} from '@pierre/shared/activity-content'
-
-export { parseRepaymentCaseFileContent } from '@pierre/shared/repayment-case-file'

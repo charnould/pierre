@@ -1,5 +1,6 @@
 import { ipcMain, session, shell, systemPreferences } from 'electron'
 
+import { assertHttpUrl } from '../../lib/assert-http-url'
 import { netFetch } from '../../lib/net-fetch'
 import { IpcChannel } from '../channels'
 
@@ -11,7 +12,7 @@ const PRIVACY = {
 } as const
 
 function endpoint(url: string): string {
-  return `${url.replace(/\/$/, '')}/speech/transcribe`
+  return `${assertHttpUrl(url)}/speech/transcribe`
 }
 
 export function registerDictationHandlers(partition: string): void {
@@ -19,7 +20,7 @@ export function registerDictationHandlers(partition: string): void {
     const response = await netFetch(endpoint(params.url), {
       method: 'POST',
       headers: { 'content-type': 'application/octet-stream' },
-      body: Buffer.from(params.pcm),
+      body: new Uint8Array(params.pcm),
       session: session.fromPartition(partition)
     })
     const body = (await response.json().catch(() => null)) as {

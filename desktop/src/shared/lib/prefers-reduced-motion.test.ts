@@ -12,8 +12,8 @@ setupDesktopTestDom()
 
 describe('prefers-reduced-motion', () => {
   test('uses instant scroll when the user prefers reduced motion', () => {
-    const original = window.matchMedia
-    window.matchMedia = ((query: string) => ({
+    const original: typeof window.matchMedia = Reflect.get(window, 'matchMedia')
+    window.matchMedia = (query: string) => ({
       matches: query.includes('prefers-reduced-motion'),
       media: query,
       onchange: null,
@@ -24,7 +24,7 @@ describe('prefers-reduced-motion', () => {
       dispatchEvent() {
         return false
       }
-    })) as unknown as typeof window.matchMedia
+    })
 
     try {
       expect(prefersReducedMotion()).toBe(true)
@@ -35,8 +35,8 @@ describe('prefers-reduced-motion', () => {
   })
 
   test('keeps smooth scroll when motion is allowed', () => {
-    const original = window.matchMedia
-    window.matchMedia = ((query: string) => ({
+    const original: typeof window.matchMedia = Reflect.get(window, 'matchMedia')
+    window.matchMedia = (query: string) => ({
       matches: false,
       media: query,
       onchange: null,
@@ -47,7 +47,7 @@ describe('prefers-reduced-motion', () => {
       dispatchEvent() {
         return false
       }
-    })) as typeof window.matchMedia
+    })
 
     try {
       expect(prefersReducedMotion()).toBe(false)
@@ -58,7 +58,7 @@ describe('prefers-reduced-motion', () => {
   })
 
   test('reacts when the media preference changes', async () => {
-    const original = window.matchMedia
+    const original: typeof window.matchMedia = Reflect.get(window, 'matchMedia')
     const listeners = new Set<() => void>()
     let matches = false
     window.matchMedia = ((query: string) => ({

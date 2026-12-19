@@ -49,6 +49,10 @@ function updateAt<T>(items: readonly T[], index: number, patch: Partial<T>): T[]
 }
 
 const HOUSEHOLD_OPTION = 'foyer'
+const MONTHLY_INCOME_ITEMS = Object.fromEntries(
+  MONTHLY_INCOME.flatMap(([, rows]) => rows.map(([code, label]) => [code, label]))
+)
+const OTHER_MONTHLY_EXPENSES = MONTHLY_EXPENSES.filter(([code]) => code !== HOUSING_COST)
 
 export function BudgetSection({
   household,
@@ -69,244 +73,70 @@ export function BudgetSection({
           Sommes perçues par le foyer, régulièrement ou une seule fois. Laissez les dates vides si
           la ligne s’applique tout le temps.
         </FieldDescription>
-        <TableFieldSet
+        <BudgetLinesFieldSet
+          kind="monthly"
           addId="ressources_mensuelles_ajouter"
           title="Mensuelles"
           description="Revenus perçus chaque mois."
-          onAdd={() =>
-            onChange({
-              ressources_mensuelles: [...budget.ressources_mensuelles, blankMonthlyLine()]
-            })
-          }
-        >
-          <BudgetTable caption="Ressources mensuelles" dates="range">
-            {budget.ressources_mensuelles.map((monthly, index) => (
-              <TableRow key={`monthly-income-${index}`}>
-                <TableCell>
-                  <Select
-                    value={monthly.type}
-                    onValueChange={(type) =>
-                      onChange({
-                        ressources_mensuelles: updateAt(budget.ressources_mensuelles, index, {
-                          type: typeof type === 'string' ? type : null
-                        })
-                      })
-                    }
-                    items={Object.fromEntries(
-                      MONTHLY_INCOME.flatMap(([, rows]) =>
-                        rows.map(([code, label]) => [code, label])
-                      )
-                    )}
-                  >
-                    <SelectTrigger
-                      id={`ressource_mensuelle_${index}_type`}
-                      aria-label="Type de ressource"
-                      className="w-full"
-                    >
-                      <SelectValue placeholder="Ressource" />
-                    </SelectTrigger>
-                    <SelectContent alignItemWithTrigger={false} className="w-96">
-                      {MONTHLY_INCOME.map(([group, rows]) => (
-                        <SelectGroup key={group}>
-                          <SelectLabel>{group}</SelectLabel>
-                          {rows.map(([code, label, detail]) => (
-                            <SelectItem key={code} value={code} description={detail}>
-                              {label}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </TableCell>
-                <TableCell>
-                  <BudgetPersonSelect
-                    id={`ressource_mensuelle_${index}_personne`}
-                    people={people}
-                    value={monthly.id_personne}
-                    onValueChange={(id_personne) =>
-                      onChange({
-                        ressources_mensuelles: updateAt(budget.ressources_mensuelles, index, {
-                          id_personne
-                        })
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <EuroInput
-                    id={`ressource_mensuelle_${index}_montant`}
-                    className="w-full"
-                    label="Montant de la ressource"
-                    value={monthly.montant_en_euros}
-                    onChange={(montant_en_euros) =>
-                      onChange({
-                        ressources_mensuelles: updateAt(budget.ressources_mensuelles, index, {
-                          montant_en_euros
-                        })
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <ProofLevelSelect
-                    id={`ressource_mensuelle_${index}_preuve`}
-                    line={monthly}
-                    onChange={(next) =>
-                      onChange({
-                        ressources_mensuelles: budget.ressources_mensuelles.map(
-                          (item, itemIndex) => (itemIndex === index ? next : item)
-                        )
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <DateField
-                    id={`ressource_mensuelle_${index}_debut`}
-                    className="w-fit justify-self-start"
-                    label="Début"
-                    value={monthly.date_debut}
-                    onChange={(date_debut) =>
-                      onChange({
-                        ressources_mensuelles: updateAt(budget.ressources_mensuelles, index, {
-                          date_debut
-                        })
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <DateField
-                    id={`ressource_mensuelle_${index}_fin`}
-                    className="w-fit justify-self-start"
-                    label="Fin"
-                    value={monthly.date_fin}
-                    onChange={(date_fin) =>
-                      onChange({
-                        ressources_mensuelles: updateAt(budget.ressources_mensuelles, index, {
-                          date_fin
-                        })
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell className="text-center">
-                  <RemoveButton
-                    label="Retirer la ressource"
-                    onClick={() =>
-                      onChange({
-                        ressources_mensuelles: budget.ressources_mensuelles.filter(
-                          (_, itemIndex) => itemIndex !== index
-                        )
-                      })
-                    }
-                  />
-                </TableCell>
-              </TableRow>
-            ))}
-          </BudgetTable>
-        </TableFieldSet>
-        <TableFieldSet
+          caption="Ressources mensuelles"
+          rowKeyPrefix="monthly-income"
+          idPrefix="ressource_mensuelle"
+          amountLabel="Montant de la ressource"
+          removeLabel="Retirer la ressource"
+          people={people}
+          lines={budget.ressources_mensuelles}
+          onChange={(ressources_mensuelles) => onChange({ ressources_mensuelles })}
+          renderType={(line, index, patchLine) => (
+            <Select
+              value={line.type}
+              onValueChange={(type) => patchLine({ type: typeof type === 'string' ? type : null })}
+              items={MONTHLY_INCOME_ITEMS}
+            >
+              <SelectTrigger
+                id={`ressource_mensuelle_${index}_type`}
+                aria-label="Type de ressource"
+                className="w-full"
+              >
+                <SelectValue placeholder="Ressource" />
+              </SelectTrigger>
+              <SelectContent alignItemWithTrigger={false} className="w-96">
+                {MONTHLY_INCOME.map(([group, rows]) => (
+                  <SelectGroup key={group}>
+                    <SelectLabel>{group}</SelectLabel>
+                    {rows.map(([code, label, detail]) => (
+                      <SelectItem key={code} value={code} description={detail}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        />
+        <BudgetLinesFieldSet
+          kind="one-off"
           title="Ponctuelles"
           description="Revenus perçus une seule fois, imputés à un mois."
-          onAdd={() =>
-            onChange({
-              ressources_ponctuelles: [...budget.ressources_ponctuelles, blankOneOffLine()]
-            })
-          }
-        >
-          <BudgetTable caption="Ressources ponctuelles" dates="month">
-            {budget.ressources_ponctuelles.map((oneOff, index) => (
-              <TableRow key={`one-off-income-${index}`}>
-                <TableCell>
-                  <CodeSelect
-                    id={`ressource_ponctuelle_${index}_type`}
-                    className="w-full"
-                    label="Ressource"
-                    value={oneOff.type}
-                    options={ONE_OFF_INCOME}
-                    onValueChange={(type) =>
-                      onChange({
-                        ressources_ponctuelles: updateAt(budget.ressources_ponctuelles, index, {
-                          type
-                        })
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <BudgetPersonSelect
-                    id={`ressource_ponctuelle_${index}_personne`}
-                    people={people}
-                    value={oneOff.id_personne}
-                    onValueChange={(id_personne) =>
-                      onChange({
-                        ressources_ponctuelles: updateAt(budget.ressources_ponctuelles, index, {
-                          id_personne
-                        })
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <EuroInput
-                    id={`ressource_ponctuelle_${index}_montant`}
-                    className="w-full"
-                    label="Montant ponctuel"
-                    value={oneOff.montant_en_euros}
-                    onChange={(montant_en_euros) =>
-                      onChange({
-                        ressources_ponctuelles: updateAt(budget.ressources_ponctuelles, index, {
-                          montant_en_euros
-                        })
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <ProofLevelSelect
-                    id={`ressource_ponctuelle_${index}_preuve`}
-                    line={oneOff}
-                    onChange={(next) =>
-                      onChange({
-                        ressources_ponctuelles: budget.ressources_ponctuelles.map(
-                          (item, itemIndex) => (itemIndex === index ? next : item)
-                        )
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <ImputationMonthField
-                    id={`ressource_ponctuelle_${index}_mois`}
-                    value={oneOff.mois_imputation}
-                    onChange={(mois_imputation) =>
-                      onChange({
-                        ressources_ponctuelles: updateAt(budget.ressources_ponctuelles, index, {
-                          mois_imputation
-                        })
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell />
-                <TableCell className="text-center">
-                  <RemoveButton
-                    label="Retirer la ressource ponctuelle"
-                    onClick={() =>
-                      onChange({
-                        ressources_ponctuelles: budget.ressources_ponctuelles.filter(
-                          (_, itemIndex) => itemIndex !== index
-                        )
-                      })
-                    }
-                  />
-                </TableCell>
-              </TableRow>
-            ))}
-          </BudgetTable>
-        </TableFieldSet>
+          caption="Ressources ponctuelles"
+          rowKeyPrefix="one-off-income"
+          idPrefix="ressource_ponctuelle"
+          amountLabel="Montant ponctuel"
+          removeLabel="Retirer la ressource ponctuelle"
+          people={people}
+          lines={budget.ressources_ponctuelles}
+          onChange={(ressources_ponctuelles) => onChange({ ressources_ponctuelles })}
+          renderType={(line, index, patchLine) => (
+            <CodeSelect
+              id={`ressource_ponctuelle_${index}_type`}
+              className="w-full"
+              label="Ressource"
+              value={line.type}
+              options={ONE_OFF_INCOME}
+              onValueChange={(type) => patchLine({ type })}
+            />
+          )}
+        />
       </FieldSet>
 
       <FieldSet>
@@ -315,231 +145,186 @@ export function BudgetSection({
           Le coût net du logement est une charge : loyer et charges, déduction faite des aides au
           logement.
         </FieldDescription>
-        <TableFieldSet
+        <BudgetLinesFieldSet
+          kind="monthly"
           addId="charges_mensuelles_ajouter"
           title="Mensuelles"
           description="Dépenses dues chaque mois."
-          onAdd={() =>
-            onChange({ charges_mensuelles: [...budget.charges_mensuelles, blankMonthlyLine()] })
+          caption="Charges mensuelles"
+          rowKeyPrefix="monthly-expense"
+          idPrefix="charge_mensuelle"
+          amountLabel="Montant de la charge"
+          removeLabel="Retirer la charge"
+          people={people}
+          lines={budget.charges_mensuelles}
+          onChange={(charges_mensuelles) => onChange({ charges_mensuelles })}
+          canRemove={(line, index) => !(index === 0 && line.type === HOUSING_COST)}
+          renderType={(line, index, patchLine) =>
+            index === 0 && line.type === HOUSING_COST ? (
+              <Input
+                id={`charge_mensuelle_${index}_type`}
+                aria-label="Loyer net"
+                value="Loyer net"
+                disabled
+              />
+            ) : (
+              <CodeSelect
+                id={`charge_mensuelle_${index}_type`}
+                className="w-full"
+                label="Charge"
+                value={line.type}
+                options={OTHER_MONTHLY_EXPENSES}
+                onValueChange={(type) => patchLine({ type })}
+              />
+            )
           }
-        >
-          <BudgetTable caption="Charges mensuelles" dates="range">
-            {budget.charges_mensuelles.map((charge, index) => {
-              const netRent = index === 0 && charge.type === HOUSING_COST
-              return (
-                <TableRow key={`monthly-expense-${index}`}>
-                  <TableCell>
-                    {netRent ? (
-                      <Input
-                        id={`charge_mensuelle_${index}_type`}
-                        aria-label="Loyer net"
-                        value="Loyer net"
-                        disabled
-                      />
-                    ) : (
-                      <CodeSelect
-                        id={`charge_mensuelle_${index}_type`}
-                        className="w-full"
-                        label="Charge"
-                        value={charge.type}
-                        options={MONTHLY_EXPENSES.filter(([code]) => code !== HOUSING_COST)}
-                        onValueChange={(type) =>
-                          onChange({
-                            charges_mensuelles: updateAt(budget.charges_mensuelles, index, { type })
-                          })
-                        }
-                      />
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <BudgetPersonSelect
-                      id={`charge_mensuelle_${index}_personne`}
-                      people={people}
-                      value={charge.id_personne}
-                      onValueChange={(id_personne) =>
-                        onChange({
-                          charges_mensuelles: updateAt(budget.charges_mensuelles, index, {
-                            id_personne
-                          })
-                        })
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <EuroInput
-                      id={`charge_mensuelle_${index}_montant`}
-                      className="w-full"
-                      label="Montant de la charge"
-                      value={charge.montant_en_euros}
-                      onChange={(montant_en_euros) =>
-                        onChange({
-                          charges_mensuelles: updateAt(budget.charges_mensuelles, index, {
-                            montant_en_euros
-                          })
-                        })
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <ProofLevelSelect
-                      id={`charge_mensuelle_${index}_preuve`}
-                      line={charge}
-                      onChange={(next) =>
-                        onChange({
-                          charges_mensuelles: budget.charges_mensuelles.map((item, itemIndex) =>
-                            itemIndex === index ? next : item
-                          )
-                        })
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <DateField
-                      id={`charge_mensuelle_${index}_debut`}
-                      className="w-fit justify-self-start"
-                      label="Début"
-                      value={charge.date_debut}
-                      onChange={(date_debut) =>
-                        onChange({
-                          charges_mensuelles: updateAt(budget.charges_mensuelles, index, {
-                            date_debut
-                          })
-                        })
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <DateField
-                      id={`charge_mensuelle_${index}_fin`}
-                      className="w-fit justify-self-start"
-                      label="Fin"
-                      value={charge.date_fin}
-                      onChange={(date_fin) =>
-                        onChange({
-                          charges_mensuelles: updateAt(budget.charges_mensuelles, index, {
-                            date_fin
-                          })
-                        })
-                      }
-                    />
-                  </TableCell>
-                  <TableCell className="text-center">
-                    {netRent ? null : (
-                      <RemoveButton
-                        label="Retirer la charge"
-                        onClick={() =>
-                          onChange({
-                            charges_mensuelles: budget.charges_mensuelles.filter(
-                              (_, itemIndex) => itemIndex !== index
-                            )
-                          })
-                        }
-                      />
-                    )}
-                  </TableCell>
-                </TableRow>
-              )
-            })}
-          </BudgetTable>
-        </TableFieldSet>
-        <TableFieldSet
+        />
+        <BudgetLinesFieldSet
+          kind="one-off"
           title="Ponctuelles"
           description="Dépenses limitées à un mois donné."
-          onAdd={() =>
-            onChange({ charges_ponctuelles: [...budget.charges_ponctuelles, blankOneOffLine()] })
-          }
-        >
-          <BudgetTable caption="Charges ponctuelles" dates="month">
-            {budget.charges_ponctuelles.map((oneOff, index) => (
-              <TableRow key={`one-off-expense-${index}`}>
+          caption="Charges ponctuelles"
+          rowKeyPrefix="one-off-expense"
+          idPrefix="charge_ponctuelle"
+          amountLabel="Montant de la charge ponctuelle"
+          removeLabel="Retirer la charge ponctuelle"
+          people={people}
+          lines={budget.charges_ponctuelles}
+          onChange={(charges_ponctuelles) => onChange({ charges_ponctuelles })}
+          renderType={(line, index, patchLine) => (
+            <CodeSelect
+              id={`charge_ponctuelle_${index}_type`}
+              className="w-full"
+              label="Charge"
+              value={line.type}
+              options={ONE_OFF_EXPENSES}
+              onValueChange={(type) => patchLine({ type })}
+            />
+          )}
+        />
+      </FieldSet>
+    </FormSection>
+  )
+}
+
+type BudgetLinesProps<T extends MonthlyLine | OneOffLine> = {
+  kind: T extends MonthlyLine ? 'monthly' : 'one-off'
+  addId?: string
+  title: string
+  description: string
+  caption: string
+  rowKeyPrefix: string
+  idPrefix: string
+  amountLabel: string
+  removeLabel: string
+  people: PersonChoice[]
+  lines: readonly T[]
+  onChange: (next: T[]) => void
+  canRemove?: (line: T, index: number) => boolean
+  renderType: (line: T, index: number, patch: (delta: Partial<T>) => void) => ReactNode
+}
+
+function BudgetLinesFieldSet<T extends MonthlyLine | OneOffLine>({
+  kind,
+  addId,
+  title,
+  description,
+  caption,
+  rowKeyPrefix,
+  idPrefix,
+  amountLabel,
+  removeLabel,
+  people,
+  lines,
+  onChange,
+  canRemove,
+  renderType
+}: BudgetLinesProps<T>) {
+  const isMonthly = kind === 'monthly'
+  const replaceLine = (index: number, next: T) =>
+    onChange(lines.map((item, itemIndex) => (itemIndex === index ? next : item)))
+  const patchLine = (index: number, delta: Partial<T>) => onChange(updateAt(lines, index, delta))
+
+  return (
+    <TableFieldSet
+      addId={addId}
+      title={title}
+      description={description}
+      onAdd={() => onChange([...lines, (isMonthly ? blankMonthlyLine() : blankOneOffLine()) as T])}
+    >
+      <BudgetTable caption={caption} dates={isMonthly ? 'range' : 'month'}>
+        {lines.map((line, index) => (
+          <TableRow key={`${rowKeyPrefix}-${index}`}>
+            <TableCell>{renderType(line, index, (delta) => patchLine(index, delta))}</TableCell>
+            <TableCell>
+              <BudgetPersonSelect
+                id={`${idPrefix}_${index}_personne`}
+                people={people}
+                value={line.id_personne}
+                onValueChange={(id_personne) => replaceLine(index, { ...line, id_personne })}
+              />
+            </TableCell>
+            <TableCell>
+              <EuroInput
+                id={`${idPrefix}_${index}_montant`}
+                className="w-full"
+                label={amountLabel}
+                value={line.montant_en_euros}
+                onChange={(montant_en_euros) => replaceLine(index, { ...line, montant_en_euros })}
+              />
+            </TableCell>
+            <TableCell>
+              <ProofLevelSelect
+                id={`${idPrefix}_${index}_preuve`}
+                line={line}
+                onChange={(next) => replaceLine(index, next)}
+              />
+            </TableCell>
+            {'date_debut' in line ? (
+              <>
                 <TableCell>
-                  <CodeSelect
-                    id={`charge_ponctuelle_${index}_type`}
-                    className="w-full"
-                    label="Charge"
-                    value={oneOff.type}
-                    options={ONE_OFF_EXPENSES}
-                    onValueChange={(type) =>
-                      onChange({
-                        charges_ponctuelles: updateAt(budget.charges_ponctuelles, index, { type })
-                      })
-                    }
+                  <DateField
+                    id={`${idPrefix}_${index}_debut`}
+                    className="w-fit justify-self-start"
+                    label="Début"
+                    value={line.date_debut}
+                    onChange={(date_debut) => replaceLine(index, { ...line, date_debut })}
                   />
                 </TableCell>
                 <TableCell>
-                  <BudgetPersonSelect
-                    id={`charge_ponctuelle_${index}_personne`}
-                    people={people}
-                    value={oneOff.id_personne}
-                    onValueChange={(id_personne) =>
-                      onChange({
-                        charges_ponctuelles: updateAt(budget.charges_ponctuelles, index, {
-                          id_personne
-                        })
-                      })
-                    }
+                  <DateField
+                    id={`${idPrefix}_${index}_fin`}
+                    className="w-fit justify-self-start"
+                    label="Fin"
+                    value={line.date_fin}
+                    onChange={(date_fin) => replaceLine(index, { ...line, date_fin })}
                   />
                 </TableCell>
-                <TableCell>
-                  <EuroInput
-                    id={`charge_ponctuelle_${index}_montant`}
-                    className="w-full"
-                    label="Montant de la charge ponctuelle"
-                    value={oneOff.montant_en_euros}
-                    onChange={(montant_en_euros) =>
-                      onChange({
-                        charges_ponctuelles: updateAt(budget.charges_ponctuelles, index, {
-                          montant_en_euros
-                        })
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <ProofLevelSelect
-                    id={`charge_ponctuelle_${index}_preuve`}
-                    line={oneOff}
-                    onChange={(next) =>
-                      onChange({
-                        charges_ponctuelles: budget.charges_ponctuelles.map((item, itemIndex) =>
-                          itemIndex === index ? next : item
-                        )
-                      })
-                    }
-                  />
-                </TableCell>
+              </>
+            ) : (
+              <>
                 <TableCell>
                   <ImputationMonthField
-                    id={`charge_ponctuelle_${index}_mois`}
-                    value={oneOff.mois_imputation}
-                    onChange={(mois_imputation) =>
-                      onChange({
-                        charges_ponctuelles: updateAt(budget.charges_ponctuelles, index, {
-                          mois_imputation
-                        })
-                      })
-                    }
+                    id={`${idPrefix}_${index}_mois`}
+                    value={line.mois_imputation}
+                    onChange={(mois_imputation) => replaceLine(index, { ...line, mois_imputation })}
                   />
                 </TableCell>
                 <TableCell />
-                <TableCell className="text-center">
-                  <RemoveButton
-                    label="Retirer la charge ponctuelle"
-                    onClick={() =>
-                      onChange({
-                        charges_ponctuelles: budget.charges_ponctuelles.filter(
-                          (_, itemIndex) => itemIndex !== index
-                        )
-                      })
-                    }
-                  />
-                </TableCell>
-              </TableRow>
-            ))}
-          </BudgetTable>
-        </TableFieldSet>
-      </FieldSet>
-    </FormSection>
+              </>
+            )}
+            <TableCell className="text-center">
+              {canRemove && !canRemove(line, index) ? null : (
+                <RemoveButton
+                  label={removeLabel}
+                  onClick={() => onChange(lines.filter((_, itemIndex) => itemIndex !== index))}
+                />
+              )}
+            </TableCell>
+          </TableRow>
+        ))}
+      </BudgetTable>
+    </TableFieldSet>
   )
 }
 

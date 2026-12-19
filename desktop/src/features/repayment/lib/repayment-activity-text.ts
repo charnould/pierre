@@ -1,13 +1,7 @@
 import type { RepaymentCaseFile } from '@pierre/shared/repayment-case-file'
 
 import { formatTimelineCommunicationPlain } from '@/shared/lib/timeline/timeline-communication'
-import type { Activity } from '@/shared/types/activities'
-import {
-  activityPayload,
-  activityText,
-  parseCaseChangeContent,
-  parseRepaymentCaseFileContent
-} from '@/shared/types/activities'
+import type { Activity, RepaymentCaseFileActivity } from '@/shared/types/activities'
 
 import type { RepaymentBucketId } from './repayment-bucket'
 import {
@@ -37,7 +31,8 @@ function formatStatusChangeValue(champ: string, value: unknown): string {
     if (champ === 'gestionnaire') return 'Non renseigné'
     return getRepaymentBucketMeta(resolveRepaymentBucket(undefined)).label
   }
-  if (typeof value !== 'string') return String(value)
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (typeof value !== 'string') return ''
 
   if (champ === 'bucket' && isRepaymentBucketId(value)) {
     return getRepaymentBucketMeta(value).label
@@ -45,53 +40,8 @@ function formatStatusChangeValue(champ: string, value: unknown): string {
   return value
 }
 
-export function parseRepaymentStatusChange(row: Activity): RepaymentStatusChangeDisplay | null {
-  if (
-    (row.type !== 'case.group_changed' && row.type !== 'case.assignee_changed') ||
-    !row.rattachement.startsWith('repayment:')
-  ) {
-    return null
-  }
-
-  if (row.type === 'case.group_changed') {
-    const change = parseCaseChangeContent(row.contenu)
-    const apresRaw = typeof change?.after === 'string' ? change.after : null
-    if (typeof apresRaw !== 'string' || !isRepaymentBucketId(apresRaw)) return null
-    const avantRaw = change?.before
-    const avant =
-      typeof avantRaw === 'string' && isRepaymentBucketId(avantRaw)
-        ? avantRaw
-        : resolveRepaymentBucket(typeof avantRaw === 'string' ? avantRaw : undefined)
-    return { champ: 'bucket', avant, apres: apresRaw, avantUnset: false }
-  }
-
-  const change = parseCaseChangeContent(row.contenu)
-  const apresRaw =
-    change?.after && typeof change.after === 'object' && !Array.isArray(change.after)
-      ? change.after
-      : null
-  if (apresRaw) {
-    const avantRaw =
-      change?.before && typeof change.before === 'object' && !Array.isArray(change.before)
-        ? change.before.id
-        : null
-    const avantUnset = avantRaw == null || avantRaw === ''
-    const avant = !avantUnset ? avantRaw.trim() : null
-    const email = apresRaw.id.trim().toLowerCase()
-    return {
-      champ: 'gestionnaire',
-      avant,
-      apres: email,
-      login: apresRaw.label.trim() || loginFromIdentity(email),
-      avantUnset
-    }
-  }
-
-  return null
-}
-
 function loginFromIdentity(raw: string): string {
-  const trimmed = raw.trim()
+  const trimmed = raw.trim().replace(/^@/, '')
   const at = trimmed.indexOf('@')
   return at > 0 ? trimmed.slice(0, at) : trimmed
 }
@@ -100,6 +50,44 @@ function capitalizeLogin(raw: string): string {
   const login = loginFromIdentity(raw)
   if (!login) return raw
   return login.charAt(0).toUpperCase() + login.slice(1)
+}
+
+export function parseRepaymentStatusChange(row: Activity): RepaymentStatusChangeDisplay | null {
+  if (row.type !== 'changement' || row.module !== 'impayes') return null
+
+  if (row.subject === 'etape') {
+    const apresRaw = typeof row.details.apres === 'string' ? row.details.apres : null
+    if (!apresRaw || !isRepaymentBucketId(apresRaw)) return null
+    const avantRaw = typeof row.details.avant === 'string' ? row.details.avant : undefined
+    const avant =
+      avantRaw && isRepaymentBucketId(avantRaw) ? avantRaw : resolveRepaymentBucket(avantRaw)
+    return { champ: 'bucket', avant, apres: apresRaw, avantUnset: false }
+  }
+
+  if (row.subject === 'referents') {
+    const apres = Array.isArray(row.details.apres)
+      ? row.details.apres[0]
+      : typeof row.details.apres === 'string'
+        ? row.details.apres
+        : null
+    if (!apres?.trim()) return null
+    const avantRaw = Array.isArray(row.details.avant)
+      ? row.details.avant[0]
+      : typeof row.details.avant === 'string'
+        ? row.details.avant
+        : null
+    const avantUnset = !avantRaw?.trim()
+    const handle = apres.trim().toLowerCase()
+    return {
+      champ: 'gestionnaire',
+      avant: avantUnset ? null : avantRaw!.trim().toLowerCase(),
+      apres: handle,
+      login: loginFromIdentity(handle),
+      avantUnset
+    }
+  }
+
+  return null
 }
 
 export type StatusChangeSentencePart =
@@ -135,10 +123,7 @@ export function statusChangeTimelineSentence(
 
 export function parseRepaymentStatusChangeComment(row: Activity): string | null {
   if (parseRepaymentStatusChange(row) == null) return null
-  const payload = activityPayload(row.type, row.contenu)
-  const comment = payload['note']
-  if (typeof comment !== 'string') return null
-  const trimmed = comment.trim()
+  const trimmed = row.content?.trim() ?? ''
   return trimmed || null
 }
 
@@ -170,11 +155,11 @@ export function formatRepaymentStatusChangeText(row: Activity): string | null {
   return `${quote(avant)} → ${quote(apres)}`
 }
 
-/** Newest case file that still carries its content, or null. */
-export function latestCaseFileActivity(rows: Activity[]): Activity | null {
-  let latest: Activity | null = null
+/** Newest active case file that still carries its content, or null. */
+export function latestCaseFileActivity(rows: Activity[]): RepaymentCaseFileActivity | null {
+  let latest: RepaymentCaseFileActivity | null = null
   for (const row of rows) {
-    if (!parseRepaymentCaseFile(row)) continue
+    if (row.type !== 'dossier_impayes' || row.status === 'cloture') continue
     if (latest == null || row.id > latest.id) latest = row
   }
   return latest
@@ -182,59 +167,38 @@ export function latestCaseFileActivity(rows: Activity[]): Activity | null {
 
 /** Case file restored from the activity, or null when the row does not carry one. */
 export function parseRepaymentCaseFile(row: Activity): RepaymentCaseFile | null {
-  if (!row.type.startsWith('repayment_plan.')) return null
-  return parseRepaymentCaseFileContent(row.type, row.contenu)
+  if (row.type !== 'dossier_impayes') return null
+  return row.caseFile
 }
 
 export function formatRepaymentActivityBody(row: Activity): string {
-  const bulkPayload = activityPayload(row.type, row.contenu)
-  if (row.type === 'bulk.applied') {
-    const action =
-      typeof bulkPayload['action'] === 'string' ? bulkPayload['action'] : 'Action de masse'
-    const phase =
-      typeof bulkPayload['phase'] === 'string' && isRepaymentBucketId(bulkPayload['phase'])
-        ? getRepaymentBucketMeta(bulkPayload['phase']).label
-        : null
-    return [
-      `L’action « ${action} » a été appliquée sans envoi.`,
-      phase ? `Le dossier a été déplacé vers « ${phase} ».` : null,
-      typeof bulkPayload['referent_notification'] === 'string'
-        ? bulkPayload['referent_notification']
-        : null
-    ]
-      .filter(Boolean)
-      .join(' ')
+  if (row.type === 'message_sortant' && row.status === 'hors_envoi') {
+    const action = row.details.action ?? row.subject ?? 'Action de masse'
+    return `L’action « ${action} » a été appliquée sans envoi.`
   }
-  if (row.type === 'bulk.no_route') {
-    return [
-      'Aucun envoi n’a pu être tenté.',
-      typeof bulkPayload['referent_notification'] === 'string'
-        ? bulkPayload['referent_notification']
-        : null
-    ]
-      .filter(Boolean)
-      .join(' ')
+  if (row.type === 'message_sortant' && row.status === 'impossible') {
+    return row.details.motif_echec
+      ? `Aucun envoi n’a pu être tenté : ${row.details.motif_echec}.`
+      : 'Aucun envoi n’a pu être tenté.'
   }
+
   const statusChange = formatRepaymentStatusChangeText(row)
   if (statusChange) return statusChange
 
-  const tagChange = row.type === 'case.tags_changed' ? parseCaseChangeContent(row.contenu) : null
-  if (tagChange && Array.isArray(tagChange.after)) {
-    const tags = canonicalizeRepaymentTags(
-      tagChange.after.map((entry) => (typeof entry === 'string' ? entry : entry.label))
-    )
+  if (row.type === 'changement' && row.subject === 'etiquettes') {
+    const tags = Array.isArray(row.details.apres)
+      ? canonicalizeRepaymentTags(row.details.apres)
+      : []
     const snapshot = tags.length > 0 ? tags.join(' · ') : 'Aucun tag'
-    return tagChange.note ? `${snapshot}\n${tagChange.note}` : snapshot
+    return row.content ? `${snapshot}\n${row.content}` : snapshot
   }
 
-  if (parseRepaymentCaseFile(row)) return 'Plan d’apurement'
+  if (row.type === 'dossier_impayes') return 'Plan d’apurement'
 
   const message = formatTimelineCommunicationPlain(row)
   if (message) return message
 
-  const text = activityText(row.type, row.contenu)
-  if (text) return text
-  const payload = activityPayload(row.type, row.contenu)
-  if (typeof payload['titre'] === 'string') return payload['titre']
+  if (row.content?.trim()) return row.content.trim()
+  if (row.subject?.trim()) return row.subject.trim()
   return row.type
 }

@@ -7,7 +7,6 @@ import {
   emptyRepaymentCaseFile
 } from '@pierre/shared/repayment-case-file'
 import { setupDesktopTestDom } from '@test/dom-harness'
-import { JSDOM } from 'jsdom'
 import { act, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -127,11 +126,10 @@ describe('HouseholdSection', () => {
       throw new Error('Champ adresse introuvable')
     }
     await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(
-        inputWindow.HTMLInputElement.prototype,
-        'value'
-      )?.set
-      setter?.call(address, '2 rue Basse')
+      Object.getOwnPropertyDescriptor(inputWindow.HTMLInputElement.prototype, 'value')?.set?.call(
+        address,
+        '2 rue Basse'
+      )
       address.dispatchEvent(new InputEvent('input', { bubbles: true }))
     })
     expect(mounted.current().foyer.adultes[1]?.adresse_correspondance?.adresse).toBe('2 rue Basse')
@@ -186,11 +184,11 @@ describe('HouseholdSection', () => {
     expect(patchAdult(adult, { mode_residence: null }).adresse_correspondance).toBeNull()
 
     const caseFile = emptyRepaymentCaseFile()
-    const savedAdult = caseFile.donnees_communes.foyer.adultes[0]!
+    const savedAdult = caseFile.donnees_communes.foyer.adultes[0]
     savedAdult.mode_residence = 'occasionnelle'
     savedAdult.date_fin_solidarite = '2020-01-01'
     savedAdult.adresse_correspondance = { adresse: '  ', code_postal: null, commune: 'Dijon' }
-    const saved = normalizeCaseFile(caseFile).donnees_communes.foyer.adultes[0]!
+    const saved = normalizeCaseFile(caseFile).donnees_communes.foyer.adultes[0]
     expect(saved.date_fin_solidarite).toBe('2020-01-01')
     expect(saved.adresse_correspondance).toEqual({
       adresse: null,
@@ -205,9 +203,10 @@ describe('HouseholdSection', () => {
 })
 
 function staticDocument(value: CommonData) {
-  return new JSDOM(
-    renderToStaticMarkup(<HouseholdSection household={value.foyer} onChange={() => {}} />)
-  ).window.document
+  return new DOMParser().parseFromString(
+    renderToStaticMarkup(<HouseholdSection household={value.foyer} onChange={() => {}} />),
+    'text/html'
+  )
 }
 
 async function mountHousehold(initial: CommonData) {

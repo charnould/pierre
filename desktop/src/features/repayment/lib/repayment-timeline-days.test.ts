@@ -25,14 +25,12 @@ describe('daysElapsedBetweenIsoDates', () => {
     expect(daysElapsedBetweenIsoDates('2026-06-29T18:40:00', 'invalid')).toBe(0)
   })
 
-  test('compte les jours entre deux dates comptables DD/MM/YYYY', () => {
-    // Du 28 février au 10 mars 2024 : 29 février inclus (année bissextile),
-    // soit 11 jours. `new Date('28/02/2024')` est invalide et donnait 0.
-    expect(daysElapsedBetweenIsoDates('10/03/2024', '28/02/2024')).toBe(11)
+  test('compte les jours entre deux dates comptables ISO incluant une année bissextile', () => {
+    // Du 28 février au 10 mars 2024 : 29 février inclus (année bissextile), soit 11 jours.
+    expect(daysElapsedBetweenIsoDates('2024-03-10', '2024-02-28')).toBe(11)
 
-    // Du 5 janvier au 10 mars 2024 : 26 + 29 + 10 = 65 jours. Une lecture
-    // mois/jour (1er mai → 3 octobre) donnerait 155.
-    expect(daysElapsedBetweenIsoDates('10/03/2024', '05/01/2024')).toBe(65)
+    // Du 5 janvier au 10 mars 2024 : 26 + 29 + 10 = 65 jours.
+    expect(daysElapsedBetweenIsoDates('2024-03-10', '2024-01-05')).toBe(65)
   })
 
   test('compte un jour entier malgré le passage à l’heure d’été', () => {

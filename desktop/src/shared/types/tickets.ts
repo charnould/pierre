@@ -40,5 +40,6 @@ export type TicketsListResponse = {
     offset: number
     columns: TicketsColumnMeta[]
     default_sort: string
+    bucket_counts?: Record<string, number>
   }
 }

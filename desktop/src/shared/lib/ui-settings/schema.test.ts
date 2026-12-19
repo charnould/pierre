@@ -2,24 +2,18 @@ import { describe, expect, it } from 'bun:test'
 
 import { clearColumnValueStyles } from './column-value-palette'
 import {
-  AUTOMATIONS_SPLIT_DEFAULT_LIST,
-  DEFAULT_HOME_SETTINGS,
   DEFAULT_MASCOT_SETTINGS,
   DEFAULT_WINDOW_BOUNDS,
-  HOME_EXCERPT_RANGE,
   listDroppedUiSettingsKeys,
   LOGIN_WINDOW_BOUNDS,
   MASCOT_SIZE_RANGE,
   mergeUiSettings,
   parseUiSettings,
-  resolveHomeSettings,
-  resolveTicketColumnLabel,
   resolveUiSettingsFromRaw,
   SESSION_WINDOW_MIN_SIZE,
   TICKET_COLUMN_VALUES_DEFAULTS,
   UI_SETTINGS_DEFAULTS,
   UI_SETTINGS_EXAMPLE,
-  UPDATES_SPLIT_DEFAULT_LIST,
   WORKFLOW_SPLIT_DEFAULT_CONTEXTE
 } from './schema'
 
@@ -92,11 +86,6 @@ describe('parseUiSettings', () => {
       { workflow: { aboutOutputSplit: { contextePercent: 35 } } }
     ],
     [
-      'tickets.table.columnLabels',
-      { tickets: { table: { columnLabels: { id_reclamation: "N° d'affaire", ignored: 42 } } } },
-      { tickets: { table: { columnLabels: { id_reclamation: "N° d'affaire" } } } }
-    ],
-    [
       'window bounds clamped to minimum',
       { window: { width: 200, height: 300, x: 10.5, y: -5, extra: true } },
       {
@@ -134,14 +123,7 @@ describe('parseUiSettings', () => {
       'known mascot shape, body colour, and badge colour',
       { mascot: { shape: 'goutte', color: '#5b8c5a', badgeColor: '#2496e8' } },
       { mascot: { shape: 'goutte', color: '#5b8c5a', badgeColor: '#2496e8' } }
-    ],
-    ['valid home excerpt section', { home: { mine: 8, extra: true } }, { home: { mine: 8 } }],
-    [
-      'home excerpts clamped to 2–20',
-      { home: { notifications: 4, mine: 30, delegated: 10.4, activities: 0 } },
-      { home: { notifications: 4, mine: 20, delegated: 10, activities: 2 } }
-    ],
-    ['invalid home section', { home: { notifications: 'many' } }, {}]
+    ]
   ])('normalizes %s', (_label, input, expected) => {
     expect(parseUiSettings(input)).toEqual(expected)
   })
@@ -181,23 +163,6 @@ describe('mergeUiSettings', () => {
     })
   })
 
-  it('falls back to default home excerpts when the section is missing', () => {
-    expect(mergeUiSettings({})).toMatchObject({
-      home: { ...DEFAULT_HOME_SETTINGS }
-    })
-    expect(resolveHomeSettings(undefined)).toEqual(DEFAULT_HOME_SETTINGS)
-    expect(HOME_EXCERPT_RANGE).toEqual({ min: 2, max: 20, default: 10 })
-  })
-
-  it('merges a partial home section onto the defaults', () => {
-    expect(mergeUiSettings({ home: { mine: 12 } }).home).toEqual({
-      notifications: 10,
-      mine: 12,
-      delegated: 10,
-      activities: 10
-    })
-  })
-
   it('preserves mascot enabled and position', () => {
     expect(
       mergeUiSettings({
@@ -213,9 +178,7 @@ describe('mergeUiSettings', () => {
       workflow: {
         ticketsOutputSplit: { contextePercent: WORKFLOW_SPLIT_DEFAULT_CONTEXTE },
         aboutOutputSplit: { contextePercent: WORKFLOW_SPLIT_DEFAULT_CONTEXTE }
-      },
-      automations: { panelSplit: { listPercent: AUTOMATIONS_SPLIT_DEFAULT_LIST } },
-      updates: { panelSplit: { listPercent: UPDATES_SPLIT_DEFAULT_LIST } }
+      }
     })
   })
 
@@ -233,33 +196,11 @@ describe('mergeUiSettings', () => {
     })
   })
 
-  it('merges defaults with user overrides', () => {
-    expect(
-      mergeUiSettings({
-        tickets: {
-          table: {
-            columnLabels: {
-              motif: 'Motif'
-            }
-          }
-        }
-      })
-    ).toMatchObject({
-      tickets: {
-        table: {
-          columnLabels: {
-            motif: 'Motif'
-          }
-        }
-      }
-    })
-  })
-
   it('drops unknown keys while filling known defaults', () => {
     const merged = mergeUiSettings({ chat: { fontSize: 14 } })
     expect((merged as Record<string, unknown>).chat).toBeUndefined()
-    expect(merged.tickets?.table?.columnLabels).toEqual(
-      UI_SETTINGS_DEFAULTS.tickets!.table!.columnLabels
+    expect(merged.tickets?.table?.columnValues).toEqual(
+      UI_SETTINGS_DEFAULTS.tickets!.table!.columnValues
     )
   })
 })
@@ -336,27 +277,6 @@ describe('ticket columnValues defaults', () => {
     }
 
     expect(columnValues).toEqual({})
-  })
-})
-
-describe('resolveTicketColumnLabel', () => {
-  it('uses the business dictionary then humanizes an unknown field', () => {
-    expect(resolveTicketColumnLabel('motif')).toBe('Motif')
-    expect(resolveTicketColumnLabel('champ_personnalise')).toBe('Champ personnalise')
-  })
-
-  it('returns a custom label when configured', () => {
-    expect(
-      resolveTicketColumnLabel('motif', {
-        tickets: {
-          table: {
-            columnLabels: {
-              motif: 'Motif de réclamation'
-            }
-          }
-        }
-      })
-    ).toBe('Motif de réclamation')
   })
 })
 

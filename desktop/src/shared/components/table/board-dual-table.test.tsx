@@ -1,55 +1,83 @@
 import { describe, expect, test } from 'bun:test'
 
-import { type SortingState, useTable } from '@tanstack/react-table'
+import { type ColumnPinningState, type SortingState, useTable } from '@tanstack/react-table'
 import { useState } from 'react'
 
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger
-} from '../ui/dropdown-menu'
 import { BOARD_DATA_COLUMN_MIN_WIDTH, BoardDualTable } from './board-dual-table'
 import { BoardTableDataRow } from './board-table-data-row'
-import { type AnyPierreColumn, ColumnHeaderOptionsTrigger } from './column-header-options-menu'
-import { DataColumnHeader } from './DataColumnHeader'
+import {
+  type AnyPierreColumn,
+  type AnyPierreTable,
+  ColumnHeaderPopover
+} from './column-header-popover'
+import { DataColumnHeader } from './data-column-header'
 import { pierreTableFeatures } from './table-features'
 
 function BoardHarness({
   onActivate,
+  onCommitColumnSize,
   scrollRef
 }: {
   onActivate: (name: string) => void
+  onCommitColumnSize?: (columnId: string, size: number) => void
   scrollRef: { current: HTMLDivElement }
 }) {
   const [sorting, setSorting] = useState<SortingState>([])
+  const [columnPinning, setColumnPinning] = useState<ColumnPinningState>({
+    start: ['id_reclamation'],
+    end: []
+  })
+  const [openCol, setOpenCol] = useState<string | null>(null)
   const table = useTable({
     features: pierreTableFeatures,
-    data: [{ id: '1', nom: 'Ada' }],
+    data: [{ id: '1', id_reclamation: 'REC-1', sous_domaine: 'Plomberie' }],
     columns: [
       {
-        accessorKey: 'nom',
-        header: ({ column }) => (
+        accessorKey: 'id_reclamation',
+        enablePinning: true,
+        header: ({ column, table: tbl }) => (
           <DataColumnHeader
-            title="Nom"
-            column={column as unknown as AnyPierreColumn}
-            optionsMenu={
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger render={<ColumnHeaderOptionsTrigger columnLabel="Nom" />} />
-                <DropdownMenuContent>
-                  <DropdownMenuItem>Filtrer</DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+            title="id_reclamation"
+            popover={
+              <ColumnHeaderPopover
+                open={openCol === 'id_reclamation'}
+                onOpenChange={(next) => setOpenCol(next ? 'id_reclamation' : null)}
+                column={column as unknown as AnyPierreColumn}
+                table={tbl as unknown as AnyPierreTable}
+                columnLabel="id_reclamation"
+                badgeCount={0}
+                enableFacets={false}
+                search=""
+                onSearchChange={() => {}}
+                showColorize={false}
+                colorizeLabel="Coloriser les valeurs"
+                colorizing={false}
+                onColorize={() => {}}
+                showValueList={false}
+                displayedValues={[]}
+                selectedSet={new Set()}
+                onSelectAll={() => {}}
+                onClear={() => {}}
+                onToggleValue={() => {}}
+                renderValueLabel={(v) => v}
+              />
             }
           />
         ),
-        size: 60
+        size: 140
+      },
+      {
+        accessorKey: 'sous_domaine',
+        enablePinning: true,
+        header: () => <DataColumnHeader title="sous_domaine" />,
+        size: 140
       }
     ],
     defaultColumn: { minSize: BOARD_DATA_COLUMN_MIN_WIDTH },
     getRowId: (row) => row.id,
     onSortingChange: setSorting,
-    state: { sorting }
+    onColumnPinningChange: setColumnPinning,
+    state: { sorting, columnPinning }
   })
   const headerGroups = table.getHeaderGroups()
 
@@ -60,14 +88,15 @@ function BoardHarness({
       rows={table.getRowModel().rows}
       scrollRef={scrollRef}
       emptyMessage="Vide"
+      onCommitColumnSize={onCommitColumnSize}
       renderRow={(row, meta) => (
         <BoardTableDataRow
           key={row.id}
           row={row}
           index={meta.index}
           measureRef={meta.measureRef}
-          selected={row.original.nom === 'Ada'}
-          onActivate={(entry) => onActivate(entry.nom)}
+          selected={row.original.id_reclamation === 'REC-1'}
+          onActivate={(entry) => onActivate(entry.id_reclamation)}
         />
       )}
     />
@@ -75,10 +104,105 @@ function BoardHarness({
 }
 
 describe('BoardDualTable', () => {
-  test('remplit la largeur disponible et garde l’en-tête mono', async () => {
+  test('affiche les noms BDD, épingle à gauche et ouvre le popover de colonne au clic', async () => {
     const { act } = await import('react')
     const { createRoot } = await import('react-dom/client')
     const activated: string[] = []
+    const prevClientHeight = Object.getOwnPropertyDescriptor(
+      window.HTMLDivElement.prototype,
+      'clientHeight'
+    )
+    const prevClientWidth = Object.getOwnPropertyDescriptor(
+      window.HTMLDivElement.prototype,
+      'clientWidth'
+    )
+    Object.defineProperty(window.HTMLDivElement.prototype, 'clientHeight', {
+      configurable: true,
+      get: () => 600
+    })
+    Object.defineProperty(window.HTMLDivElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: () => 800
+    })
+    const scroller = document.createElement('div')
+    const container = document.createElement('div')
+    document.body.append(scroller, container)
+    const root = createRoot(container)
+
+    try {
+      await act(async () => {
+        root.render(
+          <BoardHarness
+            scrollRef={{ current: scroller }}
+            onActivate={(name) => activated.push(name)}
+          />
+        )
+      })
+
+      const tables = [...container.querySelectorAll('table')]
+      expect(tables).toHaveLength(2)
+      for (const table of tables) {
+        expect(table.classList.contains('min-w-full')).toBe(true)
+        expect(table.style.width).toBe('280px')
+        expect(table.querySelector('col[data-col-filler=""]')).not.toBeNull()
+      }
+      const bodyScroller = container.querySelector<HTMLElement>('[data-board-body=""]')
+      expect(bodyScroller?.className).toContain('overflow-auto')
+
+      const heads = [...container.querySelectorAll<HTMLElement>('[data-slot="table-head"]')]
+      expect(heads[0]?.dataset.variant).toBe('board')
+      expect(heads[0]?.dataset.pinned).toBe('start')
+      expect(heads[0]?.dataset.pinEdge).toBe('true')
+      expect(heads[0]?.classList.contains('font-mono')).toBe(true)
+      expect(heads[0]?.textContent).toContain('id_reclamation')
+      expect(heads[1]?.dataset.pinned).toBeUndefined()
+      expect(heads[1]?.textContent).toContain('sous_domaine')
+
+      const trigger = container.querySelector<HTMLButtonElement>('[aria-label="id_reclamation"]')
+      expect(trigger).not.toBeNull()
+      await act(async () => {
+        trigger?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+        await new Promise((resolve) => window.setTimeout(resolve, 50))
+      })
+      const popover = document.querySelector('[data-slot="popover-content"]')
+      expect(popover?.textContent).toContain('Trier croissant')
+      expect(popover?.textContent).toContain('Détacher la colonne')
+      expect(activated).toEqual([])
+
+      const cells = [...container.querySelectorAll<HTMLElement>('[data-slot="table-cell"]')]
+      expect(cells[0]?.dataset.mono).toBe('true')
+      expect(cells[0]?.className).toContain('data-[mono=true]:font-mono')
+      expect(cells[1]?.dataset.mono).toBeUndefined()
+
+      const row = container.querySelector<HTMLTableRowElement>(
+        '[data-slot="table-row"][tabindex="0"]'
+      )
+      expect(row?.getAttribute('aria-selected')).toBe('true')
+      await act(async () => {
+        row?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      })
+      expect(activated).toEqual(['REC-1'])
+    } finally {
+      await act(async () => root.unmount())
+      container.remove()
+      scroller.remove()
+      if (prevClientHeight) {
+        Object.defineProperty(window.HTMLDivElement.prototype, 'clientHeight', prevClientHeight)
+      } else {
+        delete (window.HTMLDivElement.prototype as unknown as Record<string, unknown>).clientHeight
+      }
+      if (prevClientWidth) {
+        Object.defineProperty(window.HTMLDivElement.prototype, 'clientWidth', prevClientWidth)
+      } else {
+        delete (window.HTMLDivElement.prototype as unknown as Record<string, unknown>).clientWidth
+      }
+    }
+  })
+
+  test('redimensionne en DOM direct et committe une seule fois au pointerup', async () => {
+    const { act } = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    const committed: Array<[string, number]> = []
     const scroller = document.createElement('div')
     Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 600 })
     Object.defineProperty(scroller, 'clientWidth', { configurable: true, value: 800 })
@@ -90,83 +214,22 @@ describe('BoardDualTable', () => {
       root.render(
         <BoardHarness
           scrollRef={{ current: scroller }}
-          onActivate={(name) => activated.push(name)}
+          onActivate={() => {}}
+          onCommitColumnSize={(id, size) => committed.push([id, size])}
         />
       )
     })
 
-    const tables = [...container.querySelectorAll('table')]
-    expect(tables).toHaveLength(2)
-    for (const table of tables) {
-      expect(table.classList.contains('min-w-full')).toBe(true)
-      expect(table.style.width).toBe(`${BOARD_DATA_COLUMN_MIN_WIDTH}px`)
-    }
-    const headScroller = container.querySelector<HTMLElement>('.sticky')
-    expect(headScroller?.classList.contains('top-0')).toBe(true)
-    expect(headScroller?.classList.contains('z-20')).toBe(true)
-    expect(headScroller?.getAttribute('style') ?? '').not.toContain('board-table-section')
-    const bodyScroller = container.querySelector<HTMLElement>('.relative.z-0')
-    expect(bodyScroller).not.toBeNull()
-    const head = container.querySelector<HTMLElement>('[data-slot="table-head"]')
-    expect(head?.dataset.variant).toBe('board')
-    expect(head?.classList.contains('font-mono')).toBe(true)
-    expect(head?.textContent).toContain('Nom')
-    expect(head?.classList.contains('overflow-hidden')).toBe(false)
-    const controls = head?.querySelector<HTMLElement>('.z-20')
-    expect(controls?.textContent).toBe('')
-
-    const sortButton = container.querySelector<HTMLButtonElement>('[aria-label="Trier Nom"]')
-    expect(sortButton).not.toBeNull()
+    const handle = container.querySelector<HTMLElement>('[aria-label="Redimensionner la colonne"]')
+    expect(handle).not.toBeNull()
     await act(async () => {
-      sortButton?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+      handle?.dispatchEvent(
+        new window.PointerEvent('pointerdown', { button: 0, clientX: 140, bubbles: true })
+      )
+      window.dispatchEvent(new window.PointerEvent('pointermove', { clientX: 185, bubbles: true }))
+      window.dispatchEvent(new window.PointerEvent('pointerup', { clientX: 185, bubbles: true }))
     })
-    expect(
-      container.querySelector('[aria-label="Tri croissant de Nom. Passer au tri décroissant"]')
-    ).not.toBeNull()
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Tri croissant de Nom. Passer au tri décroissant"]'
-        )
-        ?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-    })
-    expect(
-      container.querySelector('[aria-label="Tri décroissant de Nom. Retirer le tri"]')
-    ).not.toBeNull()
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Tri décroissant de Nom. Retirer le tri"]')
-        ?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-    })
-    expect(container.querySelector('[aria-label="Trier Nom"]')).not.toBeNull()
-
-    const optionsButton = container.querySelector<HTMLButtonElement>('[aria-label="Options Nom"]')
-    expect(optionsButton).not.toBeNull()
-    await act(async () => {
-      optionsButton?.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }))
-      await new Promise((resolve) => window.setTimeout(resolve, 50))
-    })
-    expect(optionsButton?.getAttribute('aria-expanded')).toBe('true')
-    expect(document.querySelector('[data-slot="dropdown-menu-content"]')?.textContent).toContain(
-      'Filtrer'
-    )
-    expect(activated).toEqual([])
-
-    const cell = [...container.querySelectorAll<HTMLElement>('[data-slot="table-cell"]')].find(
-      (element) => element.textContent?.includes('Ada')
-    )
-    expect(cell?.dataset.variant).toBe('board')
-    expect(cell?.classList.contains('font-sans')).toBe(true)
-    expect(cell?.textContent).toContain('Ada')
-
-    const row = container.querySelector<HTMLTableRowElement>(
-      '[data-slot="table-row"][tabindex="0"]'
-    )
-    expect(row?.getAttribute('aria-selected')).toBe('true')
-    await act(async () => {
-      row?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-    })
-    expect(activated).toEqual(['Ada'])
+    expect(committed).toEqual([['id_reclamation', 185]])
 
     await act(async () => root.unmount())
     container.remove()

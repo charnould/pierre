@@ -17,11 +17,11 @@ function normalizeCorrespondenceAddress(
   value: Adult['adresse_correspondance']
 ): Adult['adresse_correspondance'] {
   if (!value) return null
-  const adresse = trimToNull(value.adresse)
-  const code_postal = trimToNull(value.code_postal)
-  const commune = trimToNull(value.commune)
-  if (adresse == null && code_postal == null && commune == null) return null
-  return { adresse, code_postal, commune }
+  const street = trimToNull(value.adresse)
+  const postalCode = trimToNull(value.code_postal)
+  const city = trimToNull(value.commune)
+  if (street == null && postalCode == null && city == null) return null
+  return { adresse: street, code_postal: postalCode, commune: city }
 }
 
 function roundEuros(value: number | null): number | null {
@@ -47,16 +47,14 @@ export function normalizeCaseFile(caseFile: RepaymentCaseFile): RepaymentCaseFil
         : {
             montant_conteste_en_euros: roundEuros(account.montant_conteste_en_euros),
             motifs_contestation: account.motifs_contestation
-              .map((motive) => motive.trim())
-              .filter(Boolean)
           }
-  const diagnosis = caseFile.diagnostic_social_financier
+  const diagnosis = caseFile.diagnostic
   return {
     donnees_communes: {
       ...common,
       identification: {
         id_client: trimToNull(common.identification.id_client),
-        id_locataire: trimToNull(common.identification.id_locataire),
+        id_bail: trimToNull(common.identification.id_bail),
         id_lot: trimToNull(common.identification.id_lot)
       },
       logement: {
@@ -65,7 +63,7 @@ export function normalizeCaseFile(caseFile: RepaymentCaseFile): RepaymentCaseFil
         commune: trimToNull(common.logement.commune)
       },
       bail: {
-        debut_bail: trimToNull(common.bail.debut_bail),
+        debut_bail_le: trimToNull(common.bail.debut_bail_le),
         contentieux_anterieur: common.bail.contentieux_anterieur,
         situation_banque_de_france: common.bail.situation_banque_de_france,
         date_fin_moratoire:
@@ -136,23 +134,20 @@ export function normalizeCaseFile(caseFile: RepaymentCaseFile): RepaymentCaseFil
         : null,
       aides_mobilisables: common.aides_mobilisables.map((aid) => aid.trim()).filter(Boolean)
     },
-    diagnostic_social_financier: {
+    diagnostic: {
       ...diagnosis,
-      position_et_solutions_proposees_par_menage: trimToNull(
-        diagnosis.position_et_solutions_proposees_par_menage
-      ),
+      position_menage: trimToNull(diagnosis.position_menage),
       observations_bailleur: trimToNull(diagnosis.observations_bailleur),
       vulnerabilites: diagnosis.vulnerabilites.map((item) => item.trim()).filter(Boolean),
-      risques_expulsion: diagnosis.risques_expulsion.map((item) => item.trim()).filter(Boolean),
+      risques_expulsion: diagnosis.risques_expulsion,
       orientation_logement: diagnosis.orientation_logement,
       motif_non_soutenabilite: normalizeUnsustainabilityMotive(
         diagnosis.appreciation_echeancier,
         diagnosis.motif_non_soutenabilite
       )
     },
-    plan_apurement: caseFile.plan_apurement,
-    protocole_cohesion_sociale: caseFile.protocole_cohesion_sociale,
-    echeancier: caseFile.echeancier == null ? null : normalizeSchedule(caseFile.echeancier)
+    echeancier: caseFile.echeancier == null ? null : normalizeSchedule(caseFile.echeancier),
+    chronologie: caseFile.chronologie
   }
 }
 

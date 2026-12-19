@@ -9,19 +9,19 @@ import {
   buildCaseTagChangeActivity
 } from '@/shared/lib/activities/case-activities'
 import { parseEmlFile } from '@/shared/lib/activities/parse-eml'
-import { ACTIVITY_CONTENT_VERSION, type ActivityContext } from '@/shared/types/activities'
+import { type ActivityModule, loginFromEmail } from '@/shared/types/activities'
 import type { OrgUser } from '@/shared/types/users'
 
 export type CaseSubmissionKind = 'note' | 'action' | 'assignment' | 'bucket' | 'eml' | 'tags'
 
 export function useCaseActivityActions(params: {
   url: string | undefined
-  contexte: ActivityContext
+  module: ActivityModule
   ref: string
   userLogin: string
   refresh: () => Promise<void>
 }) {
-  const { url, contexte, ref, userLogin, refresh } = params
+  const { url, module, ref, userLogin, refresh } = params
   const [submitting, setSubmitting] = useState<CaseSubmissionKind | null>(null)
   const submissionRef = useRef<CaseSubmissionKind | null>(null)
 
@@ -51,36 +51,33 @@ export function useCaseActivityActions(params: {
         if (!url || !serverApi.createActivity) return false
         const response = await serverApi.createActivity({
           url,
-          ...buildActionActivity(contexte, ref, draft)
+          ...buildActionActivity(module, ref, draft)
         })
         if (!response?.data?.id) return false
-        toast.add({
-          title: draft.mode === 'planifier' ? 'Action planifiée' : 'Action enregistrée',
-          type: 'success'
-        })
+        toast.add({ title: 'Tâche créée', type: 'success' })
         return true
       }),
-    [contexte, ref, run, url]
+    [module, ref, run, url]
   )
 
   const patchAction = useCallback(
     async (
       id: number,
       patch:
-        | { operation: 'complete_action'; resultat?: string }
-        | { operation: 'ignore_action'; motif?: string }
+        | { operation: 'completeTask'; result?: string }
+        | { operation: 'ignoreTask'; reason?: string }
         | {
-            operation: 'update_action'
-            action: string
-            assigneA: string
-            dateEcheance: string
-            note?: string
+            operation: 'updateTask'
+            subject: string
+            assignees: string[]
+            dueOn: string
+            content?: string | null
           }
         | {
-            operation: 'reopen_action'
-            assigneA: string
-            dateEcheance: string
-            note?: string
+            operation: 'reopenTask'
+            assignees: string[]
+            dueOn: string
+            content?: string | null
           }
     ) =>
       run('action', async () => {
@@ -96,7 +93,7 @@ export function useCaseActivityActions(params: {
       run('tags', async () => {
         if (!url || !serverApi.createActivity) return false
         const activity = buildCaseTagChangeActivity({
-          contexte,
+          module,
           ref,
           tags,
           previousTags,
@@ -108,17 +105,17 @@ export function useCaseActivityActions(params: {
         const response = await serverApi.createActivity({
           url,
           ...(activity ?? {
-            contexte,
-            ref,
-            type: 'note.published',
-            contenu: JSON.stringify({ version: ACTIVITY_CONTENT_VERSION, text: note })
+            module,
+            targetRef: ref,
+            type: 'note' as const,
+            content: note
           })
         })
         if (!response?.data?.id) return false
         toast.add({ title: activity ? 'Tags enregistrés' : 'Note enregistrée', type: 'success' })
         return true
       }),
-    [contexte, ref, run, url]
+    [module, ref, run, url]
   )
 
   const saveBucket = useCallback(
@@ -126,38 +123,38 @@ export function useCaseActivityActions(params: {
       run('bucket', async () => {
         if (!url || !serverApi.createActivity) return false
         const activity = buildCaseBucketChangeActivity({
-          contexte,
+          module,
           ref,
           bucket,
           previousBucket,
           comment
         })
         const note = comment.trim()
+        if (!activity && !note) return false
         const response = await serverApi.createActivity({
           url,
           ...(activity ?? {
-            contexte,
-            ref,
-            type: 'note.published',
-            contenu: JSON.stringify({ version: ACTIVITY_CONTENT_VERSION, text: note })
+            module,
+            targetRef: ref,
+            type: 'note' as const,
+            content: note
           })
         })
         if (!response?.data?.id) return false
         toast.add({ title: activity ? 'Panier enregistré' : 'Note enregistrée', type: 'success' })
         return true
       }),
-    [contexte, ref, run, url]
+    [module, ref, run, url]
   )
 
   const assignReferent = useCallback(
-    (user: OrgUser, previousEmail: string | null, comment: string) =>
+    (user: OrgUser, comment: string) =>
       run('assignment', async () => {
         if (!url || !serverApi.createActivity) return false
         const activity = buildCaseAssignmentActivity({
-          contexte,
+          module,
           ref,
           user,
-          previousEmail,
           comment
         })
         if (!activity) return false
@@ -166,7 +163,7 @@ export function useCaseActivityActions(params: {
         toast.add({ title: 'Référent affecté', type: 'success' })
         return true
       }),
-    [contexte, ref, run, url]
+    [module, ref, run, url]
   )
 
   const importEml = useCallback(
@@ -181,26 +178,25 @@ export function useCaseActivityActions(params: {
           return false
         }
         const to = email.to.trim()
-        const sender = email.from.trim()
         const response = await serverApi.recordExternalCommunication({
           url,
           idempotencyKey: crypto.randomUUID(),
+          direction: 'sortante',
           channel: 'email',
-          imported: true,
-          contexte,
-          ref,
-          ...(to ? { destinataire: to } : {}),
-          contenu: {
+          module,
+          targetRef: ref,
+          ...(email.sentAt ? { occurredAt: email.sentAt } : {}),
+          ...(to ? { recipient: to } : {}),
+          content: {
             ...(subject ? { subject } : {}),
-            body,
-            ...(sender ? { sender } : {})
+            body
           }
         })
         if (!response?.data?.id) return false
         toast.add({ title: 'Courriel importé', type: 'success' })
         return true
       }),
-    [contexte, ref, run, url]
+    [module, ref, run, url]
   )
 
   const editNote = useCallback(
@@ -210,10 +206,7 @@ export function useCaseActivityActions(params: {
         const response = await serverApi.patchActivity({
           url,
           id,
-          patch: {
-            operation: 'edit_content',
-            contenu: JSON.stringify({ version: 1, note: note.trim() })
-          }
+          patch: { operation: 'editNote', content: note.trim() }
         })
         return Boolean(response?.data?.id)
       }),
@@ -231,6 +224,39 @@ export function useCaseActivityActions(params: {
     [refresh, url]
   )
 
+  const boostActivity = useCallback(
+    async (id: number, emoji: string | null) => {
+      if (!url || !serverApi.patchActivity) return
+      const response = await serverApi.patchActivity({
+        url,
+        id,
+        patch: { operation: 'setBoost', emoji }
+      })
+      if (response?.data) await refresh()
+    },
+    [refresh, url]
+  )
+
+  const reportAiNote = useCallback(
+    async (id: number, reason?: string): Promise<boolean> => {
+      if (!url || !serverApi.patchActivity) return false
+      const trimmed = reason?.trim()
+      const response = await serverApi.patchActivity({
+        url,
+        id,
+        patch: { operation: 'reportAiNote', ...(trimmed ? { reason: trimmed } : {}) }
+      })
+      if (!response?.data?.id) {
+        toast.add({ title: 'Impossible de signaler cette réponse', type: 'error' })
+        return false
+      }
+      toast.add({ title: 'Réponse signalée', type: 'success' })
+      await refresh()
+      return true
+    },
+    [refresh, url]
+  )
+
   return {
     submitting,
     createAction,
@@ -241,6 +267,8 @@ export function useCaseActivityActions(params: {
     importEml,
     editNote,
     deleteActivity,
-    author: `user:${userLogin}`
+    boostActivity,
+    reportAiNote,
+    author: userLogin ? `@${loginFromEmail(userLogin)}` : ''
   }
 }

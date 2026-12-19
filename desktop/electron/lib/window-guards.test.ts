@@ -43,4 +43,15 @@ describe('isAllowedNavigation', () => {
   it('rejects about:blank', () => {
     expect(isAllowedNavigation('about:blank', [DEV, 'file:'])).toBe(false)
   })
+
+  it('locks navigation to exact file URLs via allowedUrls without enabling all file: URLs', () => {
+    const reportUrl = 'file:///tmp/pierre-report-123/report.html'
+    expect(isAllowedNavigation(reportUrl, [], [reportUrl])).toBe(true)
+    expect(isAllowedNavigation('file:///tmp/pierre-report-123/other.html', [], [reportUrl])).toBe(
+      false
+    )
+    expect(isAllowedNavigation('file:///etc/passwd', [], [reportUrl])).toBe(false)
+    expect(isAllowedNavigation(`${reportUrl}?x=1`, [], [reportUrl])).toBe(false)
+    expect(isAllowedNavigation(`${reportUrl}#hash`, [], [reportUrl])).toBe(false)
+  })
 })

@@ -88,6 +88,8 @@ export async function buildRenderer({ outdir, minify = false }: BundleOptions) {
     target: 'browser',
     minify,
     splitting: true,
+    minChunkSize: 16 * 1024,
+    reactCompiler: true,
     plugins: [plugin],
     tsconfig: TSCONFIG,
     root: DESKTOP,
@@ -103,6 +105,9 @@ export async function buildRenderer({ outdir, minify = false }: BundleOptions) {
     // file:// rejects crossorigin module scripts. Electron loads these pages that way.
     await Bun.write(path, html.replaceAll(' crossorigin', ''))
   }
+  const pdfWorker = Bun.resolveSync('pdfjs-dist/build/pdf.worker.min.mjs', DESKTOP)
+  await mkdir(join(outdir, 'assets'), { recursive: true })
+  await Bun.write(join(outdir, 'assets/pdf.worker.mjs'), Bun.file(pdfWorker))
 }
 
 type WebManifestEntry = {
@@ -119,6 +124,8 @@ async function buildWebEntry(entry: string, outdir: string): Promise<WebManifest
     target: 'browser',
     minify: true,
     splitting: true,
+    minChunkSize: 16 * 1024,
+    reactCompiler: true,
     plugins: [webPlugin],
     tsconfig: TSCONFIG,
     root: DESKTOP,

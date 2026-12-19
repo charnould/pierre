@@ -3,61 +3,44 @@ import { describe, expect, it } from 'bun:test'
 import type { Activity } from '@/shared/types/activities'
 
 import {
-  activityActorDestinataire,
+  activityActorHandle,
   activityBoostPatch,
   canBoostActivity,
   currentActivityBoost
 } from './activity-boost'
 
-function sampleActivity(overrides: Partial<Activity> = {}): Activity {
+function sampleActivity(
+  overrides: Partial<Pick<Activity, 'author' | 'type'>> = {}
+): Pick<Activity, 'author' | 'type'> {
   return {
-    id: 1,
-    createdAt: '2026-08-17T10:00:00',
-    rattachement: 'repayment:LOC-1',
-    auteur: 'user:bob@exemple.fr',
-    id_client: 'CLI-1',
-    id_locataire: 'LOC-1',
-    id_lot: null,
-    type: 'note.published',
-    channel: null,
-    mentions: [],
-    contenu: JSON.stringify({ version: 1, text: 'Relance' }),
+    type: 'note',
+    author: '@bob',
     ...overrides
   }
 }
 
-describe('activityActorDestinataire', () => {
-  it('prefixes a bare email', () => {
-    expect(activityActorDestinataire('Alice@Exemple.fr')).toBe('user:alice@exemple.fr')
+describe('activityActorHandle', () => {
+  it('derives a prefix-free @login handle from an email or login', () => {
+    expect(activityActorHandle('Alice@Exemple.fr')).toBe('@alice')
+    expect(activityActorHandle('bob')).toBe('@bob')
   })
 
-  it('keeps an already prefixed actor', () => {
-    expect(activityActorDestinataire('user:bob@exemple.fr')).toBe('user:bob@exemple.fr')
+  it('keeps an already normalized @handle', () => {
+    expect(activityActorHandle('@bob')).toBe('@bob')
   })
 })
 
 describe('canBoostActivity', () => {
   it('allows boosting another collaborator’s action', () => {
     expect(canBoostActivity(sampleActivity(), 'alice@exemple.fr')).toBe(true)
-    expect(canBoostActivity(sampleActivity({ type: 'task.created' }), 'alice@exemple.fr')).toBe(
-      true
-    )
-    expect(
-      canBoostActivity(sampleActivity({ type: 'bulk.ran', bulkId: 'bulk-r1' }), 'alice@exemple.fr')
-    ).toBe(true)
+    expect(canBoostActivity(sampleActivity({ type: 'tache' }), 'alice@exemple.fr')).toBe(true)
+    expect(canBoostActivity(sampleActivity({ type: 'campagne' }), 'alice@exemple.fr')).toBe(true)
   })
 
-  it('rejects own actions, system authors and boost notifications', () => {
+  it('rejects own actions and non-human authors', () => {
     expect(canBoostActivity(sampleActivity(), 'bob@exemple.fr')).toBe(false)
-    expect(
-      canBoostActivity(sampleActivity({ auteur: 'agent:ticket.write-memo' }), 'alice@exemple.fr')
-    ).toBe(false)
-    expect(
-      canBoostActivity(sampleActivity({ type: 'activity.reaction_changed' }), 'alice@exemple.fr')
-    ).toBe(false)
-    expect(canBoostActivity(sampleActivity({ type: 'activity.unread' }), 'alice@exemple.fr')).toBe(
-      false
-    )
+    expect(canBoostActivity(sampleActivity({ author: '@agent' }), 'alice@exemple.fr')).toBe(false)
+    expect(canBoostActivity(sampleActivity({ author: 'systeme' }), 'alice@exemple.fr')).toBe(false)
   })
 })
 
@@ -69,8 +52,8 @@ describe('currentActivityBoost', () => {
 })
 
 describe('activityBoostPatch', () => {
-  it('builds set_boost', () => {
-    expect(activityBoostPatch('👏')).toEqual({ operation: 'set_boost', emoji: '👏' })
-    expect(activityBoostPatch(null)).toEqual({ operation: 'set_boost', emoji: null })
+  it('builds setBoost', () => {
+    expect(activityBoostPatch('👏')).toEqual({ operation: 'setBoost', emoji: '👏' })
+    expect(activityBoostPatch(null)).toEqual({ operation: 'setBoost', emoji: null })
   })
 })

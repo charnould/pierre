@@ -69,12 +69,12 @@ export function LeaseAccountSection({
         <FieldRow
           title="Début du bail"
           description="Date de prise d’effet du bail."
-          htmlFor="debut_bail"
+          htmlFor="debut_bail_le"
         >
           <DateField
-            id="debut_bail"
-            value={lease.debut_bail}
-            onChange={(debut_bail) => patchLease({ debut_bail })}
+            id="debut_bail_le"
+            value={lease.debut_bail_le}
+            onChange={(debut_bail_le) => patchLease({ debut_bail_le })}
             captionLayout="dropdown"
           />
         </FieldRow>
@@ -242,7 +242,14 @@ export function LeaseAccountSection({
                 value={account.motifs_contestation}
                 query={contestQuery}
                 onQueryChange={setContestQuery}
-                onValueChange={(motifs_contestation) => patchAccount({ motifs_contestation })}
+                onValueChange={(motifs_contestation) =>
+                  patchAccount({
+                    motifs_contestation: motifs_contestation.filter(
+                      (item): item is (typeof CONTEST_MOTIVES)[number] =>
+                        (CONTEST_MOTIVES as readonly string[]).includes(item)
+                    )
+                  })
+                }
               />
             </FieldRow>
           </ConditionalFields>

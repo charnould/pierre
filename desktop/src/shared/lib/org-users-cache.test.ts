@@ -95,11 +95,11 @@ describe('org-users-cache', () => {
     const second = fetchOrgUsers('https://two.test')
 
     resolvers.get('https://two.test')?.({
-      data: [{ ...USERS[0]!, displayName: 'Serveur deux' }, USERS[1]!]
+      data: [{ ...USERS[0], displayName: 'Serveur deux' }, USERS[1]]
     })
     await second
     resolvers.get('https://one.test')?.({
-      data: [{ ...USERS[0]!, displayName: 'Serveur un' }, USERS[1]!]
+      data: [{ ...USERS[0], displayName: 'Serveur un' }, USERS[1]]
     })
     await first
 
@@ -132,7 +132,7 @@ describe('org-users-cache', () => {
       )
       expect(getSettings).not.toHaveBeenCalled()
     } finally {
-      if (hadWindow) globalThis.window.api = prevApi as typeof window.api
+      if (hadWindow) globalThis.window.api = prevApi
       else delete (globalThis as { window?: Window }).window
     }
   })
@@ -146,7 +146,7 @@ describe('org-users-cache', () => {
     try {
       await expect(resolveOrgUsersUrl(undefined)).resolves.toBe('https://from-settings.test')
     } finally {
-      if (hadWindow) globalThis.window.api = prevApi as typeof window.api
+      if (hadWindow) globalThis.window.api = prevApi
       else delete (globalThis as { window?: Window }).window
     }
   })
@@ -157,9 +157,9 @@ describe('org-users-cache', () => {
     await fetchOrgUsers('https://pierre.test')
 
     expect(resolveOrgUserByLoginOrEmail('cdubois@exemple.fr')?.login).toBe('cdubois')
-    expect(resolveOrgUserByLoginOrEmail('user:cdubois@exemple.fr')?.login).toBe('cdubois')
+    expect(resolveOrgUserByLoginOrEmail('@cdubois')?.login).toBe('cdubois')
     expect(formatOrgCollaboratorLabel('cdubois@exemple.fr')).toBe('Camille Dubois')
-    expect(formatOrgCollaboratorLabel('user:cdubois@exemple.fr')).toBe('Camille Dubois')
+    expect(formatOrgCollaboratorLabel('@cdubois')).toBe('Camille Dubois')
     expect(formatOrgCollaboratorLabel('amartin@exemple.fr')).toBe('amartin')
     expect(formatOrgCollaboratorLabel('amartin')).toBe('amartin')
     expect(formatOrgCollaboratorLabel('inconnu@exemple.fr')).toBe('inconnu@exemple.fr')
@@ -227,7 +227,7 @@ describe('org-users-cache', () => {
     stubWindowApi({
       getUsers: mock(() =>
         Promise.resolve({
-          data: [{ ...USERS[1]!, avatarVersion: version }]
+          data: [{ ...USERS[1], avatarVersion: version }]
         })
       ),
       getAvatar
@@ -247,8 +247,8 @@ describe('org-users-cache', () => {
 
   test('isole les comptes qui partagent le même local-part', async () => {
     const users = [
-      { ...USERS[1]!, login: 'alice', email: 'alice@one.test', avatarVersion: 1 },
-      { ...USERS[1]!, login: 'alice', email: 'alice@two.test', avatarVersion: 2 }
+      { ...USERS[1], login: 'alice', email: 'alice@one.test', avatarVersion: 1 },
+      { ...USERS[1], login: 'alice', email: 'alice@two.test', avatarVersion: 2 }
     ]
     const getAvatar = mock(({ email }: { email: string }) =>
       Promise.resolve(new TextEncoder().encode(email).buffer)
@@ -295,17 +295,17 @@ describe('org-users-cache', () => {
 
     applyLocalAvatar('cdubois', PHOTO)
     expect(resolveUserAvatar('cdubois@exemple.fr')).toBe(PHOTO)
-    expect(resolveUserAvatar('user:cdubois@exemple.fr')).toBe(PHOTO)
+    expect(resolveUserAvatar('@cdubois')).toBe(PHOTO)
     expect(resolveUserAvatar('CDubois@Exemple.fr')).toBe(PHOTO)
     expect(resolveOrgUser('cdubois@exemple.fr')?.login).toBe('cdubois')
     expect(resolveOrgUserDisplayName('cdubois@exemple.fr')).toBe('Camille Dubois')
-    expect(resolveOrgUserDisplayName('user:cdubois@exemple.fr')).toBe('Camille Dubois')
+    expect(resolveOrgUserDisplayName('@cdubois')).toBe('Camille Dubois')
     expect(resolveOrgUserDisplayName('cdubois')).toBe('Camille Dubois')
     expect(resolveUserAvatar('inconnu@exemple.fr')).toBeNull()
     expect(resolveUserAvatar('')).toBeNull()
   })
 
-  test('applyLocalAvatar reste visible via l’email d’activité (user:email)', async () => {
+  test('applyLocalAvatar reste visible via le jeton d’activité (@login) et l’email', async () => {
     const getUsers = mock(() => Promise.resolve({ data: USERS }))
     stubWindowApi({ getUsers })
     await fetchOrgUsers('https://pierre.test')

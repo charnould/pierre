@@ -7,46 +7,61 @@ import {
 } from '@/shared/lib/timeline/parse-activity-author'
 
 describe('parseActivityAuthor', () => {
-  test('parses each known kind and strips the prefix', () => {
-    expect(parseActivityAuthor('user:alice')).toEqual({
+  test('parses each canonical prefix-free actor token', () => {
+    expect(parseActivityAuthor('@alice')).toEqual({
       kind: 'user',
       id: 'alice',
       label: 'alice'
     })
-    expect(parseActivityAuthor('user:alice.martin@bailleur.fr')).toEqual({
+    expect(parseActivityAuthor('@alice.martin')).toEqual({
       kind: 'user',
-      id: 'alice.martin@bailleur.fr',
-      label: 'alice.martin@bailleur.fr'
+      id: 'alice.martin',
+      label: 'alice.martin'
     })
-    expect(parseActivityAuthor('agent:repayment.create-plan')).toEqual({
+    expect(parseActivityAuthor('@agent')).toEqual({
       kind: 'agent',
-      id: 'repayment.create-plan',
+      id: 'agent',
       label: 'Bot'
     })
-    expect(parseActivityAuthor('automation:daily')).toEqual({
+    expect(parseActivityAuthor('automatisation')).toEqual({
       kind: 'automation',
-      id: 'daily',
-      label: 'daily'
+      id: 'automatisation',
+      label: 'Automatisation'
     })
-    expect(parseActivityAuthor('system:cleanup')).toEqual({
+    expect(parseActivityAuthor('campagne')).toEqual({
+      kind: 'automation',
+      id: 'campagne',
+      label: 'Campagne'
+    })
+    expect(parseActivityAuthor('systeme')).toEqual({
       kind: 'system',
-      id: 'cleanup',
-      label: 'cleanup'
+      id: 'systeme',
+      label: 'Système'
     })
-    expect(parseActivityAuthor('tenant:LOC-1')).toEqual({
+    expect(parseActivityAuthor('erp')).toEqual({
+      kind: 'database',
+      id: 'erp',
+      label: 'ERP'
+    })
+    expect(parseActivityAuthor('locataire')).toEqual({
       kind: 'tenant',
-      id: 'LOC-1',
-      label: 'LOC-1'
+      id: 'locataire',
+      label: 'Locataire'
     })
-    expect(parseActivityAuthor('external:partner')).toEqual({
-      kind: 'external',
-      id: 'partner',
-      label: 'partner'
-    })
-    expect(parseActivityAuthor('candidate:jean')).toEqual({
+    expect(parseActivityAuthor('candidat')).toEqual({
       kind: 'candidate',
-      id: 'jean',
-      label: 'jean'
+      id: 'candidat',
+      label: 'Candidat'
+    })
+    expect(parseActivityAuthor('prestataire')).toEqual({
+      kind: 'external',
+      id: 'prestataire',
+      label: 'Prestataire'
+    })
+    expect(parseActivityAuthor('caf')).toEqual({
+      kind: 'external',
+      id: 'caf',
+      label: 'CAF'
     })
   })
 

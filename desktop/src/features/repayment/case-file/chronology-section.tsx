@@ -1,5 +1,3 @@
-import type { CaseFileChronologyAction, CaseFileChronologyPhase } from '@pierre/shared/activities'
-
 import { ActionCombobox } from '@/shared/components/inspector/action-combobox'
 import { CaseBucketBadge } from '@/shared/components/inspector/case-bucket-badge'
 import { CaseBucketSelect } from '@/shared/components/inspector/case-bucket-form'
@@ -16,7 +14,12 @@ import {
 } from '@/shared/components/ui/table'
 import type { ColumnValuesConfig } from '@/shared/lib/ui-settings/tickets-table'
 
-import { type ChronologyEntry, sortChronology } from '../lib/case-file-chronology'
+import {
+  type ChronologyActionItem,
+  type ChronologyEntry,
+  type ChronologyPhaseItem,
+  sortChronology
+} from '../lib/case-file-chronology'
 import { repaymentActionOptions } from '../lib/repayment-action'
 import { repaymentBucketOptions } from '../lib/repayment-bucket'
 import {
@@ -199,9 +202,8 @@ export function ChronologySection({
           id="chronologie_ajouter_action"
           onClick={() => {
             const id = crypto.randomUUID()
-            const item: CaseFileChronologyAction = {
+            const item: ChronologyActionItem = {
               kind: 'action',
-              id,
               action: '',
               date_realisation: toLocalIsoDate(new Date()),
               commentaire: null
@@ -214,7 +216,7 @@ export function ChronologySection({
         <AddButton
           disabled={phaseDisabled}
           onClick={() => {
-            const item: CaseFileChronologyPhase = {
+            const item: ChronologyPhaseItem = {
               kind: 'phase',
               phase: '',
               date_realisation: toLocalIsoDate(new Date()),

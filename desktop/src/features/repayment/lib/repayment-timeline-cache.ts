@@ -1,9 +1,5 @@
 import { serverApi } from '@/shared/api'
-import {
-  type Activity,
-  type ActivityListItem,
-  parseActivityMetaContent
-} from '@/shared/types/activities'
+import type { Activity, ActivityListItem } from '@/shared/types/activities'
 import type { LedgerMovementRow } from '@/shared/types/ledger'
 
 export type RepaymentTimelineCacheEntry = {
@@ -13,6 +9,7 @@ export type RepaymentTimelineCacheEntry = {
   movementsError: boolean
   notificationsError: boolean
   openActionsError: boolean
+  agentBusy?: boolean
 }
 
 type CacheRecord = RepaymentTimelineCacheEntry & {
@@ -43,9 +40,9 @@ export function clearRepaymentTimelineCache(): void {
 export function repaymentTimelineCacheKey(
   url: string,
   id_client: string | undefined,
-  id_locataire: string | undefined
+  id_bail: string | undefined
 ): string {
-  return JSON.stringify([url, id_client ?? null, id_locataire ?? null])
+  return JSON.stringify([url, id_client ?? null, id_bail ?? null])
 }
 
 export function getRepaymentTimelineCache(key: string): RepaymentTimelineCacheEntry | null {
@@ -57,7 +54,8 @@ export function getRepaymentTimelineCache(key: string): RepaymentTimelineCacheEn
     openActionEvents: entry.openActionEvents,
     movementsError: entry.movementsError,
     notificationsError: entry.notificationsError,
-    openActionsError: entry.openActionsError
+    openActionsError: entry.openActionsError,
+    ...(entry.agentBusy !== undefined ? { agentBusy: entry.agentBusy } : {})
   }
 }
 
@@ -74,32 +72,20 @@ export function setRepaymentTimelineCache(key: string, entry: RepaymentTimelineC
 export function invalidateRepaymentTimelineCache(
   url: string,
   id_client: string | undefined,
-  id_locataire: string | undefined
+  id_bail: string | undefined
 ): void {
-  const key = repaymentTimelineCacheKey(url, id_client, id_locataire)
+  const key = repaymentTimelineCacheKey(url, id_client, id_bail)
   generations.set(key, (generations.get(key) ?? 0) + 1)
   cache.delete(key)
 }
 
-function replaceActivityById(
+export function replaceActivityById(
   rows: ActivityListItem[],
   activity: Activity | ActivityListItem
 ): ActivityListItem[] {
-  if (activity.type === 'activity.reaction_changed') {
-    const reaction = parseActivityMetaContent(activity.contenu)
-    if (!reaction) return rows
-    return rows.map((row) =>
-      row.id === reaction.source_activity_id ? { ...row, reaction: reaction.emoji ?? null } : row
-    )
-  }
   let found = false
   const next = rows.map((row) => {
-    const sameActivity = row.id === activity.id
-    const sameNoteThread =
-      activity.type === 'note.updated' &&
-      activity.threadId != null &&
-      row.threadId === activity.threadId
-    if (!sameActivity && !sameNoteThread) return row
+    if (row.id !== activity.id) return row
     found = true
     return { ...row, ...activity }
   })
@@ -127,10 +113,10 @@ export function patchRepaymentTimelineActivity(
 export function prefetchRepaymentTimeline(params: {
   url: string
   id_client?: string
-  id_locataire?: string
+  id_bail?: string
   force?: boolean
 }): Promise<RepaymentTimelineCacheEntry> {
-  const key = repaymentTimelineCacheKey(params.url, params.id_client, params.id_locataire)
+  const key = repaymentTimelineCacheKey(params.url, params.id_client, params.id_bail)
   const existing = cache.get(key)
   if (!params.force && existing?.promise) return existing.promise
 
@@ -142,7 +128,8 @@ export function prefetchRepaymentTimeline(params: {
     openActionEvents: existing?.openActionEvents ?? [],
     movementsError: existing?.movementsError ?? false,
     notificationsError: existing?.notificationsError ?? false,
-    openActionsError: existing?.openActionsError ?? false
+    openActionsError: existing?.openActionsError ?? false,
+    agentBusy: existing?.agentBusy ?? false
   }
   const promise = fetchRepaymentTimeline(params, fallback).then((entry) => {
     if (cache.get(key)?.generation === generation) {
@@ -164,12 +151,12 @@ async function fetchRepaymentTimeline(
   params: {
     url: string
     id_client?: string
-    id_locataire?: string
+    id_bail?: string
   },
   fallback: RepaymentTimelineCacheEntry
 ): Promise<RepaymentTimelineCacheEntry> {
-  const { url, id_locataire } = params
-  if (!id_locataire) {
+  const { url, id_bail } = params
+  if (!id_bail) {
     return {
       movements: [],
       notifications: [],
@@ -189,7 +176,7 @@ async function fetchRepaymentTimeline(
   }
 
   try {
-    const response = await serverApi.getRepaymentTimeline({ url, id_locataire })
+    const response = await serverApi.getRepaymentTimeline({ url, id_bail })
     if (!response) {
       return {
         ...fallback,
@@ -208,7 +195,8 @@ async function fetchRepaymentTimeline(
         : response.data.openActionEvents,
       movementsError: response.errors.movements,
       notificationsError: response.errors.notifications,
-      openActionsError: response.errors.openActions
+      openActionsError: response.errors.openActions,
+      agentBusy: Boolean(response.agentBusy)
     }
   } catch {
     return {

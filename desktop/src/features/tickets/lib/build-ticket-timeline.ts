@@ -1,63 +1,58 @@
 import { getTicketCellText } from '@/shared/lib/ticket-row'
-import { projectTimelineItems } from '@/shared/lib/timeline/project-timeline'
-import type { TicketRow } from '@/shared/types'
-import type { Activity } from '@/shared/types/activities'
+import type { Activity, InboundMessageActivity } from '@/shared/types/activities'
+import type { TicketRow } from '@/shared/types/tickets'
 
 export type TicketTimelineItem = {
   source: 'activity' | 'initial-reception'
   id: string
   date: string
   row: Activity
-  statuses: Activity[]
 }
 
-function mapActivityToEntry(row: Activity, statuses: Activity[]): TicketTimelineItem {
+function mapActivityToEntry(row: Activity): TicketTimelineItem {
   return {
     source: 'activity',
     id: `activity:${row.id}`,
-    date: row.createdAt,
-    row,
-    statuses
+    date: row.occurredAt,
+    row
   }
 }
 
 function initialReception(ticket: TicketRow): TicketTimelineItem {
   const id = getTicketCellText(ticket, 'id_reclamation')
-  const locataire =
-    getTicketCellText(ticket, 'id_locataire') ||
-    getTicketCellText(ticket, 'ids_locataires_concernes')
-  const message =
-    getTicketCellText(ticket, 'message_initial') || getTicketCellText(ticket, 'message')
-  const date =
-    getTicketCellText(ticket, 'cree_le') ||
-    getTicketCellText(ticket, 'date_creation') ||
-    getTicketCellText(ticket, 'date_reclamation') ||
-    getTicketCellText(ticket, 'dernier_evenement_le') ||
-    '1970-01-01T00:00:00Z'
-  const row: Activity = {
+  const leaseId = getTicketCellText(ticket, 'id_bail')
+  const message = getTicketCellText(ticket, 'message_initial')
+  const date = getTicketCellText(ticket, 'date_heure_creation')
+  const row: InboundMessageActivity = {
     id: -1,
-    createdAt: date,
-    rattachement: `tickets:${id}`,
-    auteur: 'tenant:Locataire',
-    id_client: null,
-    id_locataire: locataire || null,
+    threadId: null,
+    module: 'reclamations',
+    type: 'message_entrant',
+    targetRef: id,
+    id_bail: leaseId || null,
     id_lot: getTicketCellText(ticket, 'id_lot') || null,
-    type: 'communication.received',
+    id_reclamation: id || null,
+    id_client: getTicketCellText(ticket, 'id_client_declarant') || null,
+    occurredAt: date,
+    updatedAt: null,
+    author: 'locataire',
+    updatedBy: null,
+    dueOn: null,
     channel: 'email',
+    recipient: null,
+    status: null,
+    subject: `Réclamation ${id}`,
+    content: message,
+    details: {},
     mentions: [],
-    contenu: JSON.stringify({
-      version: 1,
-      sender: 'Locataire',
-      subject: `Réclamation ${id}`,
-      body: message
-    })
+    idempotencyKey: null,
+    externalId: null
   }
   return {
     source: 'initial-reception',
     id: `initial-reception:${id}`,
     date,
-    row,
-    statuses: []
+    row
   }
 }
 
@@ -65,9 +60,7 @@ export function buildTicketTimeline(
   activities: Activity[],
   ticket?: TicketRow | null
 ): TicketTimelineItem[] {
-  const items = projectTimelineItems(activities).map((item) =>
-    mapActivityToEntry(item.row, item.kind === 'communication' ? item.statuses : [])
-  )
+  const items = activities.map(mapActivityToEntry)
   if (ticket) items.push(initialReception(ticket))
   return items.sort((a, b) => {
     const dateCmp = b.date.localeCompare(a.date)

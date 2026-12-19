@@ -1,9 +1,7 @@
 import {
-  type AutomationsSettings,
   type MascotSettings,
   parseUiSettings,
   type TicketsTableSettings,
-  type UpdatesSettings,
   type WindowSettings,
   type WorkflowSettings
 } from '../../src/shared/lib/ui-settings/schema'
@@ -67,20 +65,6 @@ export function parseAndPatchWorkflow(
   partial: Partial<WorkflowSettings>
 ): Record<string, unknown> {
   return parseAndPatchSection(raw, 'workflow', partial)
-}
-
-export function parseAndPatchAutomations(
-  raw: unknown,
-  partial: Partial<AutomationsSettings>
-): Record<string, unknown> {
-  return parseAndPatchSection(raw, 'automations', partial)
-}
-
-export function parseAndPatchUpdates(
-  raw: unknown,
-  partial: Partial<UpdatesSettings>
-): Record<string, unknown> {
-  return parseAndPatchSection(raw, 'updates', partial)
 }
 
 export function parseAndPatchWindow(

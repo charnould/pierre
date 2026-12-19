@@ -11,6 +11,8 @@ const DESKTOP = import.meta.dir
 
 export async function startRenderer(port = 0) {
   await mkdir(DEV_ASSETS, { recursive: true })
+  const pdfWorker = Bun.resolveSync('pdfjs-dist/build/pdf.worker.min.mjs', DESKTOP)
+  await Bun.write(join(DEV_ASSETS, 'pdf.worker.mjs'), Bun.file(pdfWorker))
   return Bun.serve({
     port,
     routes: {
@@ -95,7 +97,7 @@ async function main() {
     stopping = true
     clearTimeout(timer)
     child?.kill()
-    server.stop(true)
+    void server.stop(true)
     process.exit(0)
   }
   process.on('SIGINT', shutdown)

@@ -1,9 +1,9 @@
-import { restoreSession } from '@/features/auth'
+import { restoreSession } from '@/features/auth/credentials'
 import { hydrateCustomizationFromServer } from '@/shared/lib/instance-customization'
 import { readStoredTab, tabAfterAutoLogin } from '@/shared/lib/session-tab'
 import { isSettingsConfigured } from '@/shared/lib/settings-configured'
 import { canAccessTab, type Tab } from '@/shared/lib/tab-registry'
-import type { Settings } from '@/shared/types'
+import type { Settings } from '@/shared/types/settings'
 import type { UserPrincipal } from '@/shared/types/users'
 
 export type DesktopStartup =

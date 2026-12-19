@@ -7,7 +7,7 @@ import { householdPersonOptions, personSelectOptions } from './budget-section'
 describe('householdPersonOptions', () => {
   test('prend le prénom seul, le nom seul, ignore une ligne vide, adultes puis enfants', () => {
     const caseFile = emptyRepaymentCaseFile()
-    const adult = caseFile.donnees_communes.foyer.adultes[0]!
+    const adult = caseFile.donnees_communes.foyer.adultes[0]
     caseFile.donnees_communes.foyer.adultes = [
       { ...adult, prenom: 'Ada', nom: null },
       { ...adult, id_personne: 'personne_2', prenom: null, nom: null }

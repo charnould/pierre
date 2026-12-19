@@ -1,11 +1,11 @@
 import { useId, useState } from 'react'
 
-import { CollaboratorPopoverPicker } from '@/shared/components/CollaboratorPopoverPicker'
+import { CollaboratorPopoverPicker } from '@/shared/components/collaborator-popover-picker'
 import { InspectorComposeField } from '@/shared/components/inspector/inspector-compose-field'
 import { InspectorComposeFooter } from '@/shared/components/inspector/inspector-compose-shell'
 import { MentionTextarea } from '@/shared/components/inspector/mention-textarea'
 import { Button } from '@/shared/components/ui/button'
-import { useOrgUsers } from '@/shared/hooks/useOrgUsers'
+import { useOrgUsers } from '@/shared/hooks/use-org-users'
 import type { OrgUser } from '@/shared/types/users'
 
 export function ReferentAssignmentForm({

@@ -21,13 +21,13 @@ describe('tab-registry', () => {
   test('panel tabs exclude utility footer tabs', () => {
     expect(PANEL_NAV_TABS).not.toContain('settings')
     expect(PANEL_NAV_TABS).not.toContain('home')
-    expect(PANEL_NAV_TABS).toContain('chat')
+    expect(PANEL_NAV_TABS).not.toContain('chat' as never)
     expect(PANEL_NAV_TABS).toContain('automations')
     expect(PANEL_NAV_TABS).toContain('bulk')
   })
 
   test('placeholder doors follow PANEL_FLAGS', () => {
-    expect(Object.keys(PANEL_FLAGS)).toEqual(['insurance', 'relocation', 'attributions', 'ventes'])
+    expect(Object.keys(PANEL_FLAGS)).toEqual(['attributions', 'ventes'])
     for (const tab of Object.keys(PANEL_FLAGS) as (keyof typeof PANEL_FLAGS)[]) {
       expect(isTab(tab)).toBe(true)
       expect(isPanelTabVisible(tab)).toBe(PANEL_FLAGS[tab])
@@ -63,7 +63,6 @@ describe('tab-registry', () => {
 
   test('maps business tabs to their access ids', () => {
     expect(moduleIdForTab('tickets')).toBe('tickets')
-    expect(moduleIdForTab('chat')).toBeNull()
     expect(moduleIdForTab('administration')).toBeNull()
   })
 
@@ -73,14 +72,10 @@ describe('tab-registry', () => {
       moduleIds: ['tickets'] as const
     }
     expect(canAccessTab('home', collaborator)).toBe(true)
-    expect(canAccessTab('chat', collaborator)).toBe(true)
-    expect(canAccessTab('chat', null)).toBe(false)
     expect(canAccessTab('tickets', collaborator)).toBe(true)
     expect(canAccessTab('repayment', collaborator)).toBe(false)
     expect(canAccessTab('relocation', collaborator)).toBe(false)
-    expect(canAccessTab('relocation', { ...collaborator, moduleIds: ['relocation'] })).toBe(
-      PANEL_FLAGS.relocation
-    )
+    expect(canAccessTab('relocation', { ...collaborator, moduleIds: ['relocation'] })).toBe(true)
     expect(canAccessTab('administration', collaborator)).toBe(false)
     expect(canAccessTab('administration', { ...collaborator, isAdministrator: true })).toBe(true)
     expect(canAccessTab('settings', null)).toBe(true)

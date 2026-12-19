@@ -5,7 +5,6 @@ import { loadCustomizationFixture } from '@test/instance-customization-fixture'
 import {
   buildRepaymentAdvancementOperations,
   buildRepaymentAssignmentActivity,
-  buildRepaymentEmailImportActivity,
   buildRepaymentMessageActivity,
   buildRepaymentTagChangeOperations,
   executeRepaymentAdvancementOperations,
@@ -19,7 +18,7 @@ beforeEach(() => {
 describe('buildRepaymentMessageActivity', () => {
   test('délègue les communications aux API communication', () => {
     const activity = buildRepaymentMessageActivity('LOC-1', 'Merci de rétablir l’APL.', 'email', {
-      objet: 'Dossier APL',
+      subject: 'Dossier APL',
       action: 'Contacter la CAF'
     })
     const rcs = buildRepaymentMessageActivity('LOC-1', 'Bonjour', 'rcs', {
@@ -30,7 +29,9 @@ describe('buildRepaymentMessageActivity', () => {
   })
 
   test('rejette un courriel ou un RCS sans action', () => {
-    expect(buildRepaymentMessageActivity('LOC-1', 'Corps', 'email', { objet: 'Objet' })).toBeNull()
+    expect(
+      buildRepaymentMessageActivity('LOC-1', 'Corps', 'email', { subject: 'Objet' })
+    ).toBeNull()
     expect(buildRepaymentMessageActivity('LOC-1', 'Bonjour', 'rcs')).toBeNull()
   })
 
@@ -45,38 +46,14 @@ describe('buildRepaymentMessageActivity', () => {
       buildRepaymentMessageActivity('LOC-1', '  ', 'email', { action: 'Contacter la CAF' })
     ).toBeNull()
   })
-})
 
-describe('buildRepaymentEmailImportActivity', () => {
-  test('écrit un courriel importé depuis un .eml', () => {
-    const activity = buildRepaymentEmailImportActivity('LOC-1', {
-      from: 'Alice <alice@bailleur.fr>',
-      to: 'Bob <bob@locataire.fr>',
-      subject: 'Relance loyer',
-      body: 'Merci de régulariser.',
-      sentAt: '2026-08-12T08:00:00Z'
+  test('construit une note impayes', () => {
+    expect(buildRepaymentMessageActivity('LOC-1', '  À relancer  ', 'note')).toEqual({
+      module: 'impayes',
+      targetRef: 'LOC-1',
+      type: 'note',
+      content: 'À relancer'
     })
-    expect(activity?.type).toBe('communication.imported')
-    expect(activity?.channel).toBe('email')
-    expect(activity?.destinataire).toBe('Bob <bob@locataire.fr>')
-    expect(JSON.parse(activity?.contenu ?? '{}')).toEqual({
-      version: 1,
-      sender: 'Alice <alice@bailleur.fr>',
-      subject: 'Relance loyer',
-      body: 'Merci de régulariser.'
-    })
-  })
-
-  test('rejette un import sans objet ni corps', () => {
-    expect(
-      buildRepaymentEmailImportActivity('LOC-1', {
-        from: 'a@b.fr',
-        to: 'c@d.fr',
-        subject: '  ',
-        body: '  ',
-        sentAt: null
-      })
-    ).toBeNull()
   })
 })
 
@@ -112,11 +89,13 @@ describe('buildRepaymentAdvancementOperations', () => {
     })
 
     expect(operations).toHaveLength(1)
-    expect(JSON.parse(operations[0]?.activity.contenu ?? '{}')).toMatchObject({
-      version: 1,
-      before: 'amiable',
+    expect(operations[0]?.activity).toEqual({
+      module: 'impayes',
+      targetRef: 'LOC-1',
+      type: 'changement',
+      field: 'etape',
       after: 'pre_contentieux',
-      note: 'Échec des relances amiables.'
+      content: 'Échec des relances amiables.'
     })
   })
 })
@@ -131,12 +110,13 @@ describe('buildRepaymentTagChangeOperations', () => {
     })
     expect(operations).toHaveLength(1)
     expect(operations[0]?.kind).toBe('tags')
-    expect(operations[0]?.activity.recipients).toEqual(['bob'])
-    expect(JSON.parse(operations[0]?.activity.contenu ?? '{}')).toEqual({
-      version: 1,
-      before: ['décès'],
+    expect(operations[0]?.activity).toEqual({
+      module: 'impayes',
+      targetRef: 'LOC-1',
+      type: 'changement',
+      field: 'etiquettes',
       after: ['décès', '+65 ans'],
-      note: 'Relance avec @bob'
+      content: 'Relance avec @bob'
     })
   })
 
@@ -168,9 +148,11 @@ describe('buildRepaymentTagChangeOperations', () => {
       previousTags: ['inconnu'],
       comment: ''
     })
-    expect(JSON.parse(operations[0]?.activity.contenu ?? '{}')).toEqual({
-      version: 1,
-      before: [],
+    expect(operations[0]?.activity).toEqual({
+      module: 'impayes',
+      targetRef: 'LOC-1',
+      type: 'changement',
+      field: 'etiquettes',
       after: ['décès']
     })
   })
@@ -182,9 +164,11 @@ describe('buildRepaymentTagChangeOperations', () => {
       previousTags: ['décès'],
       comment: ''
     })
-    expect(JSON.parse(operations[0]?.activity.contenu ?? '{}')).toEqual({
-      version: 1,
-      before: ['décès'],
+    expect(operations[0]?.activity).toEqual({
+      module: 'impayes',
+      targetRef: 'LOC-1',
+      type: 'changement',
+      field: 'etiquettes',
       after: []
     })
   })
@@ -195,48 +179,19 @@ describe('buildRepaymentAssignmentActivity', () => {
     const activity = buildRepaymentAssignmentActivity(
       'LOC-1',
       { login: 'Alice', email: ' alice@bailleur.fr ' },
-      'bob@bailleur.fr',
+      '@bob',
       'manual'
     )
-    expect(activity?.recipients).toEqual(['alice'])
-    expect(JSON.parse(activity?.contenu ?? '{}')).toEqual({
-      version: 1,
-      before: { id: 'bob@bailleur.fr', label: 'bob@bailleur.fr' },
-      after: { id: 'alice@bailleur.fr', label: 'alice' }
+    expect(activity).toEqual({
+      module: 'impayes',
+      targetRef: 'LOC-1',
+      type: 'changement',
+      field: 'referents',
+      after: ['@alice']
     })
   })
 
-  test('omet origine depuis Activity', () => {
-    const activity = buildRepaymentAssignmentActivity(
-      'LOC-1',
-      { login: 'alice', email: 'alice@bailleur.fr' },
-      null
-    )
-    expect(JSON.parse(activity?.contenu ?? '{}')).toEqual({
-      version: 1,
-      before: null,
-      after: { id: 'alice@bailleur.fr', label: 'alice' }
-    })
-  })
-
-  test('porte le commentaire et notifie les mentions', () => {
-    const activity = buildRepaymentAssignmentActivity(
-      'LOC-1',
-      { login: 'alice', email: 'alice@bailleur.fr' },
-      null,
-      'manual',
-      '  Relance avec @bob  '
-    )
-    expect(activity?.recipients).toEqual(['alice', 'bob'])
-    expect(JSON.parse(activity?.contenu ?? '{}')).toEqual({
-      version: 1,
-      before: null,
-      after: { id: 'alice@bailleur.fr', label: 'alice' },
-      note: 'Relance avec @bob'
-    })
-  })
-
-  test('omet un commentaire vide', () => {
+  test('omet le commentaire quand il est absent ou vide', () => {
     const activity = buildRepaymentAssignmentActivity(
       'LOC-1',
       { login: 'alice', email: 'alice@bailleur.fr' },
@@ -244,27 +199,47 @@ describe('buildRepaymentAssignmentActivity', () => {
       undefined,
       '   '
     )
-    expect(JSON.parse(activity?.contenu ?? '{}')).toEqual({
-      version: 1,
-      before: null,
-      after: { id: 'alice@bailleur.fr', label: 'alice' }
+    expect(activity).toEqual({
+      module: 'impayes',
+      targetRef: 'LOC-1',
+      type: 'changement',
+      field: 'referents',
+      after: ['@alice']
+    })
+  })
+
+  test('porte le commentaire avec mentions', () => {
+    const activity = buildRepaymentAssignmentActivity(
+      'LOC-1',
+      { login: 'alice', email: 'alice@bailleur.fr' },
+      null,
+      'manual',
+      '  Relance avec @bob  '
+    )
+    expect(activity).toEqual({
+      module: 'impayes',
+      targetRef: 'LOC-1',
+      type: 'changement',
+      field: 'referents',
+      after: ['@alice'],
+      content: 'Relance avec @bob'
     })
   })
 })
 
 describe('resolveAdvancementTenant', () => {
   test('cible le locataire explicite même si un autre dossier est sélectionné', () => {
-    const a = { id_locataire: 'LOC-A' }
-    const b = { id_locataire: 'LOC-B' }
+    const a = { id_bail: 'LOC-A' }
+    const b = { id_bail: 'LOC-B' }
     expect(resolveAdvancementTenant([a, b], a, 'LOC-B')).toEqual({
-      id_locataire: 'LOC-B',
+      id_bail: 'LOC-B',
       row: b
     })
   })
 
   test('retombe sur la sélection du Board sans id explicite', () => {
-    const a = { id_locataire: 'LOC-A' }
-    expect(resolveAdvancementTenant([a], a)).toEqual({ id_locataire: 'LOC-A', row: a })
+    const a = { id_bail: 'LOC-A' }
+    expect(resolveAdvancementTenant([a], a)).toEqual({ id_bail: 'LOC-A', row: a })
   })
 
   test('retourne null sans sélection ni id', () => {

@@ -1,12 +1,12 @@
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 
-import { useAgentIdentity } from '@/contexts/AgentIdentityContext'
-import { OrgUserListItem } from '@/shared/components/OrgUserListItem'
+import { useAgentIdentity } from '@/contexts/agent-identity-context'
+import { OrgUserListItem } from '@/shared/components/org-user-list-item'
 import { AgentAvatar } from '@/shared/components/timeline/timeline-actor-avatar'
 import { Command, CommandGroup, CommandItem, CommandList } from '@/shared/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/components/ui/popover'
 import { Textarea } from '@/shared/components/ui/textarea'
-import { useOrgUsers } from '@/shared/hooks/useOrgUsers'
+import { useOrgUsers } from '@/shared/hooks/use-org-users'
 import {
   filterMentionSuggestions,
   getMentionTriggerAtCaret,
@@ -16,7 +16,7 @@ import {
 import { isComposingEnter } from '@/shared/lib/ime-enter'
 import { cn } from '@/shared/lib/utils'
 
-interface Props {
+type MentionTextareaProps = {
   id?: string
   'aria-label'?: string
   value: string
@@ -39,7 +39,7 @@ export function MentionTextarea({
   rows = 3,
   disabled,
   url
-}: Props) {
+}: MentionTextareaProps) {
   const listboxId = useId()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const listRef = useRef<HTMLDivElement>(null)

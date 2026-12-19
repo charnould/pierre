@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useReducer } from 'react'
 
-import type { RepaymentComposeMode } from '../components/RepaymentComposeBlock'
+import type { RepaymentComposeMode } from '../components/repayment-compose-block'
 import type { RepaymentAdvancement } from '../lib/repayment-advancement'
 import type { RepaymentBucketId } from '../lib/repayment-bucket'
 import { sameRepaymentTagSet } from '../lib/repayment-tags'

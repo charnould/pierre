@@ -1,16 +1,11 @@
 import createDOMPurify, { type Config, type DOMPurify } from 'dompurify'
 
-export type MarkdownSanitizeProfile = 'prose' | 'auto-report'
+export type MarkdownSanitizeProfile = 'prose'
 
 const SANITIZE_PROFILES: Record<MarkdownSanitizeProfile, Config> = {
   prose: {
     USE_PROFILES: { html: true },
     ADD_ATTR: ['target', 'rel']
-  },
-  'auto-report': {
-    USE_PROFILES: { html: true, svg: true, svgFilters: true },
-    ADD_ATTR: ['target', 'rel', 'data-callout', 'align'],
-    ADD_TAGS: ['figure', 'figcaption']
   }
 }
 

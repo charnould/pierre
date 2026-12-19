@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 
-import { SelectItems } from '@/shared/components/SelectItems'
+import { SelectItems } from '@/shared/components/select-items'
 import { Button } from '@/shared/components/ui/button'
 import {
   Dialog,
@@ -31,6 +31,7 @@ type PierreMission = Extract<CaseBulkAction, { kind: 'pierre' }>['mission']
 
 export function CaseBulkActionDialog({
   open,
+  initialKind = 'phase',
   countLabel,
   description,
   phaseChoiceLabel,
@@ -46,6 +47,7 @@ export function CaseBulkActionDialog({
   onSubmit
 }: {
   open: boolean
+  initialKind?: Kind
   countLabel: string
   description: string
   phaseChoiceLabel: string
@@ -61,14 +63,30 @@ export function CaseBulkActionDialog({
   onSubmit: (action: CaseBulkAction) => Promise<void>
 }) {
   const formId = useId()
-  const [kind, setKind] = useState<Kind>('phase')
+  const hasPhases = phases.length > 0
+  const resolveKind = (requested: Kind): Kind =>
+    requested === 'phase' && !hasPhases ? 'tag' : requested
+  const [kind, setKind] = useState<Kind>(() => resolveKind(initialKind))
+  const [seenOpen, setSeenOpen] = useState(open)
+  if (open !== seenOpen) {
+    setSeenOpen(open)
+    if (open) setKind(resolveKind(initialKind))
+  }
+  const effectiveKind = resolveKind(kind)
   const [phase, setPhase] = useState('')
   const [tagOperation, setTagOperation] = useState<'add' | 'remove'>('add')
   const [tag, setTag] = useState('')
   const [mission, setMission] = useState<PierreMission>('reponse')
   const [instruction, setInstruction] = useState('')
   const running = progress != null
-  const action = currentAction({ kind, phase, tagOperation, tag, mission, instruction })
+  const action = currentAction({
+    kind: effectiveKind,
+    phase,
+    tagOperation,
+    tag,
+    mission,
+    instruction
+  })
   const phaseItems = phases.map((entry) => ({ value: entry.id, label: entry.label }))
   const tagItems = tags.map((entry) => ({ value: entry, label: entry }))
   const submit = () => {
@@ -97,20 +115,22 @@ export function CaseBulkActionDialog({
           <Field>
             <FieldLabel id={`${formId}-kind`}>Action</FieldLabel>
             <RadioGroup
-              value={kind}
+              value={effectiveKind}
               aria-labelledby={`${formId}-kind`}
               disabled={running}
-              onValueChange={(next) => {
+              onValueChange={(next: unknown) => {
                 if (next === 'phase' || next === 'tag' || next === 'pierre') setKind(next)
               }}
             >
-              <Choice id={`${formId}-phase`} value="phase" label={phaseChoiceLabel} />
+              {hasPhases ? (
+                <Choice id={`${formId}-phase`} value="phase" label={phaseChoiceLabel} />
+              ) : null}
               <Choice id={`${formId}-tag`} value="tag" label="Changer un tag" />
               <Choice id={`${formId}-pierre`} value="pierre" label="Demander à Pierre" />
             </RadioGroup>
           </Field>
 
-          {kind === 'phase' ? (
+          {effectiveKind === 'phase' ? (
             <Field>
               <FieldLabel htmlFor={`${formId}-phase-value`}>{phaseFieldLabel}</FieldLabel>
               <Select
@@ -129,7 +149,7 @@ export function CaseBulkActionDialog({
             </Field>
           ) : null}
 
-          {kind === 'tag' ? (
+          {effectiveKind === 'tag' ? (
             <>
               <Field>
                 <FieldLabel id={`${formId}-tag-operation`}>Opération</FieldLabel>
@@ -137,7 +157,7 @@ export function CaseBulkActionDialog({
                   value={tagOperation}
                   aria-labelledby={`${formId}-tag-operation`}
                   disabled={running}
-                  onValueChange={(next) => {
+                  onValueChange={(next: unknown) => {
                     if (next === 'add' || next === 'remove') setTagOperation(next)
                   }}
                 >
@@ -164,7 +184,7 @@ export function CaseBulkActionDialog({
             </>
           ) : null}
 
-          {kind === 'pierre' ? (
+          {effectiveKind === 'pierre' ? (
             <>
               <Field>
                 <FieldLabel id={`${formId}-mission`}>Mission</FieldLabel>
@@ -173,7 +193,7 @@ export function CaseBulkActionDialog({
                   value={mission}
                   aria-labelledby={`${formId}-mission`}
                   disabled={running}
-                  onValueChange={(next) => {
+                  onValueChange={(next: unknown) => {
                     if (next === 'reponse' || next === 'synthese' || next === 'autre')
                       setMission(next)
                   }}
@@ -216,7 +236,7 @@ export function CaseBulkActionDialog({
           )}
           <Button type="button" disabled={running || action == null} onClick={submit}>
             {running ? <Spinner data-icon="inline-start" /> : null}
-            {kind === 'pierre' ? 'Demander à Pierre' : 'Appliquer'}
+            {effectiveKind === 'pierre' ? 'Demander à Pierre' : 'Appliquer'}
           </Button>
         </DialogFooter>
       </DialogContent>

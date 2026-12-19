@@ -14,12 +14,7 @@ import type {
   HttpRequestParams,
   HttpResponse
 } from './ipc'
-import type {
-  KnowledgeUploadResponse,
-  PickedKnowledgeFile,
-  WorkbookInspectResponse,
-  WorkbookSheetConfig
-} from './knowledge'
+import type { KnowledgeUploadResponse, PickedKnowledgeFile } from './knowledge'
 import type { Settings } from './settings'
 import type {
   ImportAdminUsersResponse,
@@ -28,7 +23,7 @@ import type {
   UploadMyAvatarResponse
 } from './users'
 
-export interface DesktopApi {
+export type DesktopApi = {
   /** Authenticated HTTP bridge through main process using Electron session partition. */
   httpRequest: (params: HttpRequestParams) => Promise<HttpResponse>
   /** Authenticated binary download with native Save dialog. */
@@ -49,9 +44,9 @@ export interface DesktopApi {
   patchUiSettingsTicketsTable: (partial: Partial<TicketsTableSettings>) => Promise<UiSettings>
   /** Atomically patch only `workflow` settings in main process. */
   patchUiSettingsWorkflow: (partial: Partial<WorkflowSettings>) => Promise<UiSettings>
-  /** Better Auth email/password login through the main process. */
+  /** Email/password login through the main process. */
   login: (params: { url: string; email: string; password: string }) => Promise<LoginResult>
-  /** Restore the Better Auth session held by the Electron partition. */
+  /** Restore the session held by the Electron partition. */
   restoreSession: () => Promise<LoginResult>
   logout: () => Promise<boolean>
   /** `GET /chat/config` — chat session metadata. */
@@ -94,15 +89,9 @@ export interface DesktopApi {
   /** `POST /me/avatar` — upload cropped WebP. */
   uploadMyAvatar: (params: UploadMyAvatarPayload) => Promise<UploadMyAvatarResponse | null>
   pickKnowledgeFiles: () => Promise<PickedKnowledgeFile[]>
-  inspectKnowledgeWorkbook: (params: {
-    url: string
-    filePath: string
-    maxRows?: number
-  }) => Promise<WorkbookInspectResponse | null>
   uploadKnowledgeFiles: (params: {
     url: string
     filePaths: string[]
-    sheet?: WorkbookSheetConfig
   }) => Promise<KnowledgeUploadResponse | null>
   transcribeDictation: (params: { url: string; pcm: Uint8Array }) => Promise<{ text: string }>
   getMicrophoneAccessStatus: () => Promise<

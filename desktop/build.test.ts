@@ -147,9 +147,8 @@ describe('electron bundles', () => {
       ]
       expect(styles).toHaveLength(1)
       expect(styles[0]).toContain('globals-')
-      expect((await stat(join(outdir, styles[0]!))).size).toBeLessThanOrEqual(
-        COLD_GLOBALS_MAX_BYTES
-      )
+      expect((await stat(join(outdir, styles[0]))).size).toBeLessThanOrEqual(COLD_GLOBALS_MAX_BYTES)
+      expect(coldJs).toContain('react.memo_cache_sentinel')
       expect(coldJs).not.toContain('Fermer les notifications')
       expect(coldJs).not.toContain('Mes tâches et tâches assignées')
       expect(coldJs).not.toContain('Copier le texte')

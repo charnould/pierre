@@ -1,15 +1,9 @@
-import {
-  isNotificationDeliveryStatus,
-  notificationDeliveryStatusLabel
-} from '@pierre/shared/notification-delivery'
-
 import { parseActivityAuthor } from '@/shared/lib/timeline/parse-activity-author'
 import {
   type Activity,
   type CommunicationChannel,
-  isCommunicationOpenedType,
-  parseCommunicationOpenedContent,
-  parseCommunicationStatusContent
+  isMessageType,
+  type OutboundStatus
 } from '@/shared/types/activities'
 
 export const TIMELINE_COMMUNICATION_PREVIEW_LIMIT = 240
@@ -17,7 +11,7 @@ export const TIMELINE_COMMUNICATION_PREVIEW_LIMIT = 240
 type TimelineCommunicationDirection = 'inbound' | 'outbound' | 'unknown'
 
 export type TimelineCommunication = {
-  channel: CommunicationChannel
+  channel: CommunicationChannel | null
   direction: TimelineCommunicationDirection
   imported: boolean
   action: string | null
@@ -33,53 +27,71 @@ export type TimelineCommunication = {
 }
 
 export function isTimelineCommunicationType(type: string): boolean {
-  return isCommunicationOpenedType(type)
+  return isMessageType(type)
 }
 
-export function parseTimelineCommunication(
-  row: Activity,
-  statuses: Activity[] = []
-): TimelineCommunication | null {
-  if (!isCommunicationOpenedType(row.type) || !row.channel) return null
-  const payload = parseCommunicationOpenedContent(row.contenu)
-  if (!payload) return null
-  const imported = row.type === 'communication.imported'
-  const inbound = /^(tenant|candidate|external):/.test(row.auteur)
-  const latest = statuses.at(-1)
-  const status = latest ? parseCommunicationStatusContent(latest.contenu) : null
-  let statusLine: string | null = null
-  let statusFailed = false
-  if (latest?.type === 'communication.ok') {
-    statusLine =
-      status?.result === 'sent'
-        ? 'Envoyé'
-        : status?.result === 'opened'
-          ? 'Réussi · Ouvert'
-          : status?.result === 'read'
-            ? 'Réussi · Lu'
-            : 'Réussi · Livré'
-  } else if (latest?.type === 'communication.failed') {
-    statusLine =
-      status?.reason && isNotificationDeliveryStatus(status.reason)
-        ? `Échoué · ${notificationDeliveryStatusLabel(status.reason)}`
-        : 'Échoué'
-    statusFailed = true
+const OUTBOUND_STATUS_LABELS: Record<OutboundStatus, { label: string; failed: boolean }> = {
+  soumis: { label: 'Soumis', failed: false },
+  envoye: { label: 'Envoyé', failed: false },
+  distribue: { label: 'Réussi · Livré', failed: false },
+  lu: { label: 'Réussi · Lu', failed: false },
+  echoue: { label: 'Échoué', failed: true },
+  impossible: { label: 'Impossible', failed: true },
+  importe: { label: 'Importé', failed: false },
+  hors_envoi: { label: 'Hors envoi', failed: false }
+}
+
+export function parseTimelineCommunication(row: Activity): TimelineCommunication | null {
+  if (row.type === 'message_entrant') {
+    return {
+      channel: row.channel,
+      direction: 'inbound',
+      imported: Boolean(row.details?.importe_par),
+      action: null,
+      subject: row.channel === 'rcs' || row.channel === 'sms' ? null : row.subject,
+      subjectLabel: row.channel === 'email' ? 'Objet' : 'Document',
+      body: row.content,
+      choices: [],
+      from: senderFromAuthor(row.author),
+      to: null,
+      sentAt: null,
+      statusLine: null,
+      statusFailed: false
+    }
   }
+
+  if (row.type !== 'message_sortant') return null
+
+  const imported = row.status === 'importe'
+  const meta = OUTBOUND_STATUS_LABELS[row.status]
+  const statusLine =
+    row.status === 'echoue' || row.status === 'impossible'
+      ? row.details.motif_echec
+        ? `${meta.label} · ${row.details.motif_echec}`
+        : meta.label
+      : row.status === 'soumis'
+        ? null
+        : meta.label
+
+  const subject =
+    row.channel === 'rcs' || row.channel === 'sms'
+      ? null
+      : (row.details.document?.nom ?? row.subject)
 
   return {
     channel: row.channel,
-    direction: imported ? 'unknown' : inbound ? 'inbound' : 'outbound',
+    direction: imported ? 'unknown' : 'outbound',
     imported,
-    action: payload.action ?? null,
-    subject: row.channel === 'rcs' || row.channel === 'sms' ? null : (payload.subject ?? null),
+    action: row.details.action ?? null,
+    subject,
     subjectLabel: row.channel === 'email' ? 'Objet' : 'Document',
-    body: payload.body,
-    choices: payload.choices?.map((choice) => choice.label) ?? [],
-    from: payload.sender || senderFromAuthor(row.auteur),
-    to: imported ? null : inbound ? null : (row.destinataire ?? null),
-    sentAt: imported ? null : null,
+    body: row.content ?? '',
+    choices: row.details.choix_rcs?.map((choice) => choice.label) ?? [],
+    from: senderFromAuthor(row.author),
+    to: imported ? null : row.recipient,
+    sentAt: null,
     statusLine,
-    statusFailed
+    statusFailed: meta.failed
   }
 }
 
@@ -98,7 +110,7 @@ export function displayTimelineCommunicationBody(body: string, subject: string |
   const bare = first === 'Objet :' || first === 'Objet:'
   if (!sameSubject && !bare) return body
   let index = 1
-  while (index < lines.length && lines[index]!.trim() === '') index += 1
+  while (index < lines.length && lines[index].trim() === '') index += 1
   return lines.slice(index).join('\n')
 }
 
@@ -150,19 +162,19 @@ function cutAtWord(text: string): string {
   const window = Array.from(text).slice(0, TIMELINE_COMMUNICATION_PREVIEW_LIMIT)
   let end = 0
   for (let index = window.length - 1; index >= 0; index--) {
-    if (/\s/u.test(window[index]!)) {
+    if (/\s/u.test(window[index])) {
       end = index
       break
     }
   }
   if (end === 0) end = window.length
-  while (end > 0 && /\s/u.test(window[end - 1]!)) end -= 1
+  while (end > 0 && /\s/u.test(window[end - 1])) end -= 1
   if (end === 0) end = window.length
   return window.slice(0, end).join('')
 }
 
-function senderFromAuthor(auteur: string): string | null {
-  const author = parseActivityAuthor(auteur)
-  const value = author.id.trim() || author.label.trim()
+function senderFromAuthor(author: string): string | null {
+  const parsed = parseActivityAuthor(author)
+  const value = parsed.label.trim() || parsed.id.trim()
   return value || null
 }

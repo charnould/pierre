@@ -1,6 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 
-import { chronologyFromActivities, sortChronology } from './case-file-chronology'
+import { emptyRepaymentCaseFile } from '@pierre/shared/repayment-case-file'
+
+import type { Activity, ChangeActivity, TaskActivity } from '@/shared/types/activities'
+
+import {
+  chronologyFromActivities,
+  prepareChronologyForSave,
+  sortChronology,
+  toDocumentChronologyRows
+} from './case-file-chronology'
 
 const entry = (key: string, date: string, origin: number, editable = true) => ({
   key,
@@ -8,12 +17,30 @@ const entry = (key: string, date: string, origin: number, editable = true) => ({
   editable,
   item: {
     kind: 'action' as const,
-    id: key,
     action: 'Visiter à domicile',
     date_realisation: date,
     commentaire: null
   }
 })
+
+const baseActivity = {
+  threadId: null,
+  module: 'impayes' as const,
+  targetRef: 'LOC-1',
+  id_bail: 'LOC-1',
+  id_lot: null,
+  id_reclamation: null,
+  id_client: 'CLI-1',
+  updatedAt: null,
+  author: '@alice',
+  updatedBy: null,
+  dueOn: null,
+  channel: null,
+  recipient: null,
+  externalId: null,
+  idempotencyKey: null,
+  mentions: []
+}
 
 describe('case file chronology', () => {
   test('trie du plus ancien au plus récent et garde l’ordre d’insertion à date égale', () => {
@@ -27,76 +54,43 @@ describe('case file chronology', () => {
   })
 
   test('reconstruit les actions du plan et fige le reste du dossier', () => {
-    const plan = '019a0000-0000-7000-8000-000000000001'
-    const item = '11111111-1111-4111-8111-111111111111'
-    const thread = `${plan}:${item}`
-    const drawer = '33333333-3333-4333-8333-333333333333'
-    const rows = chronologyFromActivities(plan, [
+    const caseFile = emptyRepaymentCaseFile()
+    caseFile.chronologie = [
       {
-        id: 2,
-        threadId: thread,
-        type: 'task.updated',
-        revision: 2,
-        contenu: JSON.stringify({
-          version: 1,
-          task: { title: 'Saisir la CTESI', state: 'completed' },
-          completed_on: '2026-04-02',
-          result: 'Envoyé'
-        })
-      },
-      {
-        id: 1,
-        threadId: thread,
-        type: 'task.completed',
-        revision: 1,
-        contenu: JSON.stringify({
-          version: 1,
-          task: { title: 'Visiter à domicile', state: 'completed' },
-          completed_on: '2026-03-01'
-        })
-      },
-      {
-        id: 4,
-        threadId: `${plan}:22222222-2222-4222-8222-222222222222`,
-        type: 'task.deleted',
-        revision: 2,
-        contenu: JSON.stringify({
-          version: 1,
-          task: { title: 'Saisir la CCPAPEX', state: 'deleted' },
-          completed_on: '2026-01-01'
-        })
-      },
-      {
-        id: 5,
-        threadId: drawer,
-        type: 'task.completed',
-        revision: 1,
-        createdAt: '2026-02-01T09:00:00Z',
-        contenu: JSON.stringify({
-          version: 1,
-          task: { title: 'Joindre le locataire', state: 'completed' }
-        })
-      },
-      {
-        id: 6,
-        type: 'case.group_changed',
-        createdAt: '2026-02-15T12:00:00Z',
-        contenu: JSON.stringify({
-          version: 1,
-          before: 'Non traités',
-          after: 'Amiable',
-          note: 'Accord oral'
-        })
+        realisee_le: '2026-04-02',
+        libelle_action: 'Saisir la CTESI',
+        commentaire: 'Envoyé'
       }
-    ])
+    ]
+    const task: TaskActivity = {
+      ...baseActivity,
+      id: 5,
+      type: 'tache',
+      status: 'termine',
+      occurredAt: '2026-02-01T09:00:00Z',
+      subject: 'Joindre le locataire',
+      content: null,
+      details: { assignes: [] }
+    }
+    const phaseChange: ChangeActivity = {
+      ...baseActivity,
+      id: 6,
+      type: 'changement',
+      status: null,
+      occurredAt: '2026-02-15T12:00:00Z',
+      subject: 'etape',
+      content: 'Accord oral',
+      details: { avant: 'Non traités', apres: 'Amiable' }
+    }
+    const rows = chronologyFromActivities(caseFile, [task, phaseChange] satisfies Activity[])
+
     expect(rows).toEqual([
       {
-        key: `task:${drawer}`,
+        key: 'task:5',
         origin: 5,
         editable: false,
         item: {
           kind: 'action',
-          id: drawer,
           action: 'Joindre le locataire',
           date_realisation: '2026-02-01',
           commentaire: null
@@ -115,17 +109,95 @@ describe('case file chronology', () => {
         }
       },
       {
-        key: item,
-        origin: 1,
+        key: 'case-file-action:0:2026-04-02',
+        origin: 0,
         editable: true,
         item: {
           kind: 'action',
-          id: item,
           action: 'Saisir la CTESI',
           date_realisation: '2026-04-02',
           commentaire: 'Envoyé'
         }
       }
     ])
+
+    expect(toDocumentChronologyRows(rows)).toEqual([
+      {
+        key: 'task:5',
+        kind: 'action',
+        label: 'Joindre le locataire',
+        date: '2026-02-01',
+        commentaire: null
+      },
+      {
+        key: 'phase:6',
+        kind: 'phase',
+        label: 'Amiable',
+        date: '2026-02-15',
+        commentaire: 'Accord oral'
+      },
+      {
+        key: 'case-file-action:0:2026-04-02',
+        kind: 'action',
+        label: 'Saisir la CTESI',
+        date: '2026-04-02',
+        commentaire: 'Envoyé'
+      }
+    ])
+  })
+
+  test('prépare les entrées éditables pour la sauvegarde', () => {
+    const prepared = prepareChronologyForSave([
+      {
+        key: 'task:5',
+        origin: 5,
+        editable: false,
+        item: {
+          kind: 'action',
+          action: 'Déjà enregistrée',
+          date_realisation: '2026-02-01',
+          commentaire: null
+        }
+      },
+      {
+        key: 'new-action',
+        origin: 1,
+        editable: true,
+        item: {
+          kind: 'action',
+          action: '  Saisir la CTESI ',
+          date_realisation: '2026-04-02',
+          commentaire: '  Envoyé '
+        }
+      },
+      {
+        key: 'new-phase',
+        origin: 2,
+        editable: true,
+        item: {
+          kind: 'phase',
+          phase: ' Amiable ',
+          date_realisation: '2026-03-10',
+          commentaire: ' Accord oral '
+        }
+      }
+    ])
+    expect(prepared).toEqual({
+      ok: true,
+      actions: [
+        {
+          realisee_le: '2026-04-02',
+          libelle_action: 'Saisir la CTESI',
+          commentaire: 'Envoyé'
+        }
+      ],
+      historicalStages: [
+        {
+          etape: 'Amiable',
+          date: '2026-03-10',
+          note: 'Accord oral'
+        }
+      ]
+    })
   })
 })

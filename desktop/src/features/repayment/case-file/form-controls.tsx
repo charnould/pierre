@@ -1,4 +1,3 @@
-import { cn } from 'cn'
 import { Plus, Trash2 } from 'lucide-react'
 import { type ChangeEvent, type ReactNode, useState } from 'react'
 import { fr } from 'react-day-picker/locale'
@@ -40,6 +39,7 @@ import {
 } from '@/shared/components/ui/select'
 import { Switch } from '@/shared/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/components/ui/tooltip'
+import { cn } from '@/shared/lib/utils'
 
 const euroNumberFormat = new Intl.NumberFormat('fr-FR', {
   minimumFractionDigits: 2,
@@ -320,7 +320,7 @@ export function CodeSelect<T extends string>({
   return (
     <Select
       value={value}
-      onValueChange={(next) => onValueChange(typeof next === 'string' ? (next as T) : null)}
+      onValueChange={(next) => onValueChange(typeof next === 'string' ? next : null)}
       items={Object.fromEntries(options.map(([code, text]) => [code, text]))}
     >
       <SelectTrigger

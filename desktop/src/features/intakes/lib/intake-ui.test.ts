@@ -223,9 +223,9 @@ describe('intake-ui helpers', () => {
     expect(added.locked).toBe(false)
     expect(new Set([...publishedEntries.map((e) => e.key), added.key]).size).toBe(3)
 
-    const duplicated = duplicateDraftIntakeField(publishedEntries[1]!)
+    const duplicated = duplicateDraftIntakeField(publishedEntries[1])
     expect(duplicated.locked).toBe(false)
-    expect(duplicated.key).not.toBe(publishedEntries[1]!.key)
+    expect(duplicated.key).not.toBe(publishedEntries[1].key)
     expect(duplicated.field.label).toBe('Nom (copie)')
   })
 })

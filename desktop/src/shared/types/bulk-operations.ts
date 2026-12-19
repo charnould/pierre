@@ -25,7 +25,7 @@ export {
   emptyBulkOperationDefinition,
   lastBulkOperationEdit
 } from '@pierre/shared/bulk-operations'
-export { collect_rich_rcs_replies, rich_rcs_graph_issues } from '@pierre/shared/bulk-rich-rcs'
+export { collectRichRcsReplies, richRcsGraphIssues } from '@pierre/shared/bulk-rich-rcs'
 
 import type {
   BulkOperationDefinition,
@@ -69,6 +69,6 @@ export type PreviewBulkOperationQueryPayload = {
   offset?: number
 }
 export type PreviewBulkOperationMessagePayload = PreviewBulkOperationQueryPayload & {
-  id_locataire: string
+  id_bail: string
   nodeId?: string
 }

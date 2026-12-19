@@ -1,0 +1,114 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+
+import { renderToStaticMarkup } from 'react-dom/server'
+
+import type { UserPrincipal } from '@/shared/types/users'
+
+import { installDesktopTestDom, mockServerApi } from '../../../test/dom-harness'
+import { AdministrationView } from './administration-view'
+
+const user: UserPrincipal = {
+  email: 'admin@example.org',
+  isAdministrator: true,
+  moduleIds: ['tickets'],
+  chatbotIds: ['default'],
+  preferredName: null
+}
+
+function view(hidden = false) {
+  return (
+    <AdministrationView
+      hidden={hidden}
+      url="https://pierre.test"
+      user={user}
+      onHome={() => {}}
+      onCurrentUserPasswordChange={async () => {}}
+      onUserChange={() => {}}
+    />
+  )
+}
+
+describe('AdministrationView', () => {
+  test('opens on the administration form', () => {
+    const html = renderToStaticMarkup(view())
+    expect(html).toContain('max-w-document')
+    expect(html).not.toContain('max-w-7xl')
+    expect(html.match(/data-slot="card"(?=[\s>])/g)?.length).toBe(3)
+    expect(html.match(/bg-control/g)?.length).toBe(13)
+    expect(html).toContain('data-admin-entry="insurance"')
+    expect(html).toContain('border-border')
+    expect(html).toContain('border-border/60')
+    expect(html).not.toContain('text-primary underline-offset-4')
+    expect(html).not.toContain('bg-muted')
+    expect(html).not.toContain('home-door')
+  })
+
+  test('uses the tab-panel hiding contract', () => {
+    const html = renderToStaticMarkup(view(true))
+    expect(html).toContain('data-tab-panel="true"')
+    expect(html).toContain('hidden')
+  })
+})
+
+describe('AdministrationView readiness', () => {
+  let cleanupDom: () => void
+
+  beforeAll(() => {
+    cleanupDom = installDesktopTestDom()
+  })
+
+  afterAll(() => {
+    cleanupDom()
+  })
+
+  test('shows the server state only on setup modules', async () => {
+    const { act } = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    const restoreApi = mockServerApi({
+      getAdminSetup: async () => ({
+        texts: {},
+        binaries: [],
+        ready: {
+          email: false,
+          'chatbots/default': true,
+          tickets: false,
+          repayment: true,
+          'about/AGENTS.md': false
+        }
+      })
+    })
+
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(view())
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    function row(id: string) {
+      return document.querySelector(`[data-admin-entry="${id}"]`)
+    }
+
+    for (const id of ['users', 'knowledge', 'conversations', 'statistics', 'providers']) {
+      expect(row(id)?.querySelector('svg')).toBeNull()
+    }
+
+    expect(row('chatbots/default')?.querySelector('.lucide-check')).not.toBeNull()
+    expect(row('tickets')?.querySelector('.lucide-circle')).not.toBeNull()
+    expect(row('tickets')?.querySelector('.lucide-check')).toBeNull()
+    expect(row('repayment')?.querySelector('.lucide-check')).not.toBeNull()
+    expect(row('about/AGENTS.md')?.querySelector('.lucide-circle')).not.toBeNull()
+    expect(row('about/AGENTS.md')?.querySelector('.lucide-check')).toBeNull()
+    expect(row('automations/AGENTS.md')).toBeNull()
+    expect(document.querySelector('[data-slot="badge"]')).toBeNull()
+
+    restoreApi()
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+  })
+})

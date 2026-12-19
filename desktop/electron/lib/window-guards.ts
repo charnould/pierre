@@ -11,7 +11,12 @@ const ORIGIN_SCHEMES = new Set(['http:', 'https:'])
  * Gating on the scheme first is what rejects `blob:`, whose origin is inherited
  * from the URL it wraps and would otherwise match the allowlist.
  */
-export function isAllowedNavigation(targetUrl: string, allowedOrigins: string[]): boolean {
+export function isAllowedNavigation(
+  targetUrl: string,
+  allowedOrigins: string[],
+  allowedUrls?: string[]
+): boolean {
+  if (allowedUrls?.includes(targetUrl)) return true
   let parsed: URL
   try {
     parsed = new URL(targetUrl)
@@ -46,10 +51,11 @@ export function appWindowAllowedOrigins(): string[] {
  */
 export function attachWindowGuards(
   contents: Electron.WebContents,
-  options: { allowedOrigins: string[]; onExternal?: (url: string) => void }
+  options: { allowedOrigins?: string[]; allowedUrls?: string[]; onExternal?: (url: string) => void }
 ): void {
+  const allowedOrigins = options.allowedOrigins ?? []
   contents.on('will-navigate', (event, url) => {
-    if (isAllowedNavigation(url, options.allowedOrigins)) return
+    if (isAllowedNavigation(url, allowedOrigins, options.allowedUrls)) return
     event.preventDefault()
     logMainError('blocked-navigation', new Error('navigation denied'))
   })

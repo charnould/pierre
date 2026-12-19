@@ -1,4 +1,4 @@
-import type { Tab } from '@/shared/lib/tabs'
+import type { Tab } from '@/shared/lib/tab-registry'
 
 const WORKFLOW_TABS = new Set<Tab>(['tickets', 'about'])
 

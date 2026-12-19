@@ -128,25 +128,6 @@ describe('createSettingsStore integration', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  it('persists automations panel split across read/write', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pierre-ui-settings-'))
-    const uiPath = join(dir, 'ui-settings.json')
-    const store = createSettingsStore(join(dir, 'settings.json'), uiPath)
-
-    const settings = await store.patchAutomationsSerialized({
-      panelSplit: { listPercent: 40 }
-    })
-
-    expect(settings.automations?.panelSplit).toEqual({ listPercent: 40 })
-
-    const raw = JSON.parse(readFileSync(uiPath, 'utf-8')) as {
-      automations?: { panelSplit?: { listPercent?: number } }
-    }
-    expect(raw.automations?.panelSplit).toEqual({ listPercent: 40 })
-
-    rmSync(dir, { recursive: true, force: true })
-  })
-
   it('persists window bounds without dropping other sections', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pierre-ui-settings-'))
     const uiPath = join(dir, 'ui-settings.json')
@@ -178,30 +159,6 @@ describe('createSettingsStore integration', () => {
       y: 80
     })
     expect(raw.tickets?.table?.columnOrder).toEqual(['id_reclamation'])
-
-    rmSync(dir, { recursive: true, force: true })
-  })
-
-  it('persists updates panel split without dropping other sections', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pierre-ui-settings-'))
-    const uiPath = join(dir, 'ui-settings.json')
-    const store = createSettingsStore(join(dir, 'settings.json'), uiPath)
-
-    await store.patchWorkflowSerialized({
-      ticketsOutputSplit: { contextePercent: 28 }
-    })
-    const settings = await store.patchUpdatesSerialized({
-      panelSplit: { listPercent: 28 }
-    })
-
-    expect(settings.updates?.panelSplit).toEqual({ listPercent: 28 })
-
-    const raw = JSON.parse(readFileSync(uiPath, 'utf-8')) as {
-      updates?: { panelSplit?: { listPercent?: number } }
-      workflow?: { ticketsOutputSplit?: { contextePercent?: number } }
-    }
-    expect(raw.updates?.panelSplit).toEqual({ listPercent: 28 })
-    expect(raw.workflow?.ticketsOutputSplit).toEqual({ contextePercent: 28 })
 
     rmSync(dir, { recursive: true, force: true })
   })
@@ -309,7 +266,6 @@ const ROUND_TRIP_CASES: RoundTripCase[] = [
         pinnedColumns: ['id_reclamation'],
         columnWidths: { motif: 240 },
         columnFilters: { motif: ['fuite'] },
-        columnLabels: { motif: 'Motif' },
         columnValueBadge: { fontWeight: 600, textColor: '#FFFFFF' },
         columnValues: CUSTOM_COLUMN_VALUES
       }),
@@ -319,7 +275,6 @@ const ROUND_TRIP_CASES: RoundTripCase[] = [
       pinnedColumns: ['id_reclamation'],
       columnWidths: { motif: 240 },
       columnFilters: { motif: ['fuite'] },
-      columnLabels: { motif: 'Motif' },
       columnValueBadge: { fontWeight: 600, textColor: '#FFFFFF' },
       columnValues: CUSTOM_COLUMN_VALUES
     },
@@ -339,20 +294,6 @@ const ROUND_TRIP_CASES: RoundTripCase[] = [
     },
     read: (settings) => settings.workflow,
     fileKeys: ['workflow']
-  },
-  {
-    section: 'automations',
-    patch: (store) => store.patchAutomationsSerialized({ panelSplit: { listPercent: 40 } }),
-    persisted: { panelSplit: { listPercent: 40 } },
-    read: (settings) => settings.automations,
-    fileKeys: ['automations']
-  },
-  {
-    section: 'updates',
-    patch: (store) => store.patchUpdatesSerialized({ panelSplit: { listPercent: 42 } }),
-    persisted: { panelSplit: { listPercent: 42 } },
-    read: (settings) => settings.updates,
-    fileKeys: ['updates']
   },
   {
     section: 'window',
@@ -381,22 +322,19 @@ const POPULATED_DOCUMENT: Record<string, unknown> = {
   mascot: { enabled: true, x: 33, y: 44 },
   tickets: {
     table: {
-      columnLabels: { motif: 'Motif' },
       columnOrder: ['id_reclamation', 'motif'],
       hiddenColumns: ['description'],
       pinnedColumns: ['id_reclamation'],
       columnWidths: { motif: 200 },
       columnFilters: { motif: ['fuite'] },
       columnValueBadge: { fontWeight: 500, textColor: '#FFFFFF' },
-      columnValues: { avancement: { 'en cours': { bgColor: '#B5C2F4', textColor: '#2A40A0' } } }
+      columnValues: { avancement: { 'en cours': { bgColor: '#ECF1FE', textColor: '#2347B8' } } }
     }
   },
   workflow: {
     ticketsOutputSplit: { contextePercent: 30 },
     aboutOutputSplit: { contextePercent: 31 }
-  },
-  automations: { panelSplit: { listPercent: 32 } },
-  updates: { panelSplit: { listPercent: 34 } }
+  }
 }
 
 function setupUiSettings() {
@@ -470,8 +408,6 @@ describe('ui-settings persistence round-trip', () => {
 
     await store.patchTicketsTableSerialized({ columnOrder: ['id_reclamation'] })
     await store.patchWorkflowSerialized({ ticketsOutputSplit: { contextePercent: 44 } })
-    await store.patchAutomationsSerialized({ panelSplit: { listPercent: 45 } })
-    await store.patchUpdatesSerialized({ panelSplit: { listPercent: 44 } })
     await store.patchWindowSerialized({ width: 1300, height: 910 })
     await store.patchMascotSerialized({ enabled: false, x: 7 })
 
@@ -479,8 +415,6 @@ describe('ui-settings persistence round-trip', () => {
 
     expect(reloaded.tickets?.table?.columnOrder).toEqual(['id_reclamation'])
     expect(reloaded.workflow?.ticketsOutputSplit).toEqual({ contextePercent: 44 })
-    expect(reloaded.automations?.panelSplit).toEqual({ listPercent: 45 })
-    expect(reloaded.updates?.panelSplit).toEqual({ listPercent: 44 })
     expect(reloaded.window).toEqual({ width: 1300, height: 910 })
     expect(reloaded.mascot).toEqual({
       ...DEFAULT_MASCOT_SETTINGS,
@@ -505,21 +439,18 @@ describe('ui-settings persistence round-trip', () => {
       y: 44
     })
     expect(reloaded.tickets?.table).toEqual({
-      columnLabels: { motif: 'Motif' },
       columnOrder: ['id_reclamation', 'motif'],
       hiddenColumns: ['description'],
       pinnedColumns: ['id_reclamation'],
       columnWidths: { motif: 200 },
       columnFilters: { motif: ['fuite'] },
       columnValueBadge: { fontWeight: 500, textColor: '#FFFFFF' },
-      columnValues: { avancement: { 'en cours': { bgColor: '#B5C2F4', textColor: '#2A40A0' } } }
+      columnValues: { avancement: { 'en cours': { bgColor: '#ECF1FE', textColor: '#2347B8' } } }
     })
     expect(reloaded.workflow).toEqual({
       ticketsOutputSplit: { contextePercent: 30 },
       aboutOutputSplit: { contextePercent: 31 }
     })
-    expect(reloaded.automations).toEqual({ panelSplit: { listPercent: 32 } })
-    expect(reloaded.updates).toEqual({ panelSplit: { listPercent: 34 } })
 
     cleanup()
   })

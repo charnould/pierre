@@ -1,12 +1,5 @@
-import { deriveCaseAssignment } from '@/shared/lib/activities/case-activities'
-import {
-  type Activity,
-  activityPayload,
-  parseActivityContent,
-  parseCaseChangeContent,
-  parseCommunicationOpenedContent,
-  parseTaskContent
-} from '@/shared/types/activities'
+import { type CaseAssignment, deriveCaseAssignment } from '@/shared/lib/activities/case-activities'
+import type { Activity } from '@/shared/types/activities'
 
 import type { RepaymentActionId } from './repayment-action'
 import { sortRepaymentActivitiesDesc } from './repayment-activity-order'
@@ -17,10 +10,7 @@ export type RepaymentAdvancement = {
   action: RepaymentActionId | null
 }
 
-export type RepaymentGestionnaireAssignment = {
-  email: string | null
-  login: string | null
-}
+export type RepaymentGestionnaireAssignment = CaseAssignment
 
 export function deriveRepaymentAdvancementFromSorted(
   activities: readonly Activity[]
@@ -29,32 +19,14 @@ export function deriveRepaymentAdvancementFromSorted(
   let action: RepaymentActionId | null = null
 
   for (const row of activities) {
-    if (parseActivityContent(row.type, row.contenu) == null) continue
-    const payload = activityPayload(row.type, row.contenu)
-    if (bucket === null && row.type === 'case.group_changed') {
-      const change = parseCaseChangeContent(row.contenu)
-      const value = typeof change?.after === 'string' ? change.after : null
+    if (bucket === null && row.type === 'changement' && row.subject === 'etape') {
+      const value = typeof row.details.apres === 'string' ? row.details.apres : null
       if (value && isRepaymentBucketId(value)) bucket = value
     }
-    if (bucket === null && row.type === 'bulk.applied') {
-      const phase =
-        payload['values'] && typeof payload['values'] === 'object'
-          ? (payload['values'] as Record<string, unknown>)['phase']
-          : payload['phase']
-      if (typeof phase === 'string' && isRepaymentBucketId(phase)) bucket = phase
-    }
-    const task = parseTaskContent(row.contenu)
-    if (action === null && row.type === 'task.completed' && task) {
-      action = task.task.title
-    } else if (
-      action === null &&
-      row.type === 'bulk.applied' &&
-      typeof payload['title'] === 'string'
-    ) {
-      action = payload['title']
-    } else if (action === null && row.type === 'communication.sent') {
-      const opened = parseCommunicationOpenedContent(row.contenu)
-      if (opened?.action) action = opened.action
+    if (action === null && row.type === 'tache' && row.status === 'termine') {
+      action = row.subject
+    } else if (action === null && row.type === 'message_sortant' && row.details.action) {
+      action = row.details.action
     }
     if (bucket !== null && action !== null) break
   }

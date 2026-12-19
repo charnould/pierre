@@ -5,18 +5,19 @@ import { BrowserWindow, dialog, ipcMain, session } from 'electron'
 
 import type {
   KnowledgeUploadResponse,
-  PickedKnowledgeFile,
-  WorkbookInspectResponse,
-  WorkbookSheetConfig
+  PickedKnowledgeFile
 } from '../../../src/shared/types/knowledge'
+import { assertHttpUrl } from '../../lib/assert-http-url'
 import { netFetch } from '../../lib/net-fetch'
 import { logMainError } from '../../services/logging'
 import { IpcChannel } from '../channels'
 
 const windowForDialog = () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-const endpoint = (url: string, path = '') => `${url.replace(/\/$/, '')}/knowledge${path}`
+const endpoint = (url: string, path = '') => `${assertHttpUrl(url)}/knowledge${path}`
 
 export function registerKnowledgeHandlers(partition: string): void {
+  const pickedPaths = new Set<string>()
+
   ipcMain.handle(IpcChannel.knowledge.pick, async (): Promise<PickedKnowledgeFile[]> => {
     const win = windowForDialog()
     const options = {
@@ -24,8 +25,8 @@ export function registerKnowledgeHandlers(partition: string): void {
       properties: ['openFile', 'multiSelections'] as Array<'openFile' | 'multiSelections'>,
       filters: [
         {
-          name: 'Documents',
-          extensions: ['csv', 'md', 'docx', 'xlsx', 'xls', 'xlsm', 'xlsb']
+          name: 'Sources Encyclopédie',
+          extensions: ['zip', 'csv', 'md', 'docx', 'xlsx', 'xls', 'xlsm', 'xlsb']
         }
       ]
     }
@@ -33,41 +34,22 @@ export function registerKnowledgeHandlers(partition: string): void {
       ? await dialog.showOpenDialog(win, options)
       : await dialog.showOpenDialog(options)
     if (result.canceled || result.filePaths.length === 0) return []
+    for (const path of result.filePaths) pickedPaths.add(path)
     return result.filePaths.map((path) => ({ path, name: basename(path) }))
   })
 
   ipcMain.handle(
-    IpcChannel.knowledge.inspect,
-    async (_, { url, filePath, maxRows }: { url: string; filePath: string; maxRows?: number }) => {
-      try {
-        const form = new FormData()
-        form.append('file', await openAsBlob(filePath), basename(filePath))
-        if (maxRows !== undefined) form.append('maxRows', String(maxRows))
-        const response = await netFetch(endpoint(url, '/sources/inspect'), {
-          session: session.fromPartition(partition),
-          method: 'POST',
-          body: form
-        })
-        return (await response.json()) as WorkbookInspectResponse
-      } catch (error) {
-        logMainError('inspect-knowledge-workbook', error)
-        return null
-      }
-    }
-  )
-
-  ipcMain.handle(
     IpcChannel.knowledge.upload,
-    async (
-      _,
-      { url, filePaths, sheet }: { url: string; filePaths: string[]; sheet?: WorkbookSheetConfig }
-    ) => {
+    async (_, { url, filePaths }: { url: string; filePaths: string[] }) => {
       try {
+        if (!Array.isArray(filePaths) || filePaths.some((path) => !pickedPaths.has(path))) {
+          return null
+        }
         const form = new FormData()
         for (const path of filePaths) {
           form.append('files[]', await openAsBlob(path), basename(path))
+          pickedPaths.delete(path)
         }
-        if (sheet) form.append('sheet', JSON.stringify(sheet))
         const response = await netFetch(endpoint(url, '/sources'), {
           session: session.fromPartition(partition),
           method: 'POST',

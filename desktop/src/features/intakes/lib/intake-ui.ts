@@ -1,4 +1,4 @@
-import { normalize_knowledge_name } from '@pierre/shared/knowledge'
+import { normalizeKnowledgeName } from '@pierre/shared/knowledge'
 
 import {
   INTAKE_ALLOWED_MIMES,
@@ -11,12 +11,15 @@ import {
   type IntakeField,
   intakeFieldColumnName,
   type IntakeFieldType,
+  type IntakeLifecycleAction,
   type IntakeRecord,
   type IntakeStatus,
   isIntakeInputField,
   isReservedIntakeColumn,
   validateIntakeTableName
 } from '@/shared/types/intakes'
+
+export type IntakeMenuAction = IntakeLifecycleAction | 'delete'
 
 export type IntakeSortKey = 'recent' | 'name' | 'submissions' | 'status'
 
@@ -231,7 +234,7 @@ export function validateIntakeDraft(params: {
   sessionMinutes?: string
 }): string | null {
   if (!params.name.trim()) return 'Le nom de la collecte est obligatoire.'
-  const normalizedTable = normalize_knowledge_name(params.tableName)
+  const normalizedTable = normalizeKnowledgeName(params.tableName)
   if (!normalizedTable) return 'Le nom de table est obligatoire.'
   if (!params.isPublished && !validateIntakeTableName(params.tableName)) {
     return `Le nom de table « ${normalizedTable} » est réservé.`

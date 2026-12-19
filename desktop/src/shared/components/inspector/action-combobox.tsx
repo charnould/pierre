@@ -46,7 +46,7 @@ export function ActionCombobox({
       <ComboboxContent>
         <ComboboxEmpty>Aucune action</ComboboxEmpty>
         <ComboboxList>
-          {(label) => (
+          {(label: string) => (
             <ComboboxItem key={label} value={label}>
               {label}
             </ComboboxItem>

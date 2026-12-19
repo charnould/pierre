@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 
 import { mockServerApi } from '@test/dom-harness'
 
-import type { Activity, ActivityListItem } from '@/shared/types/activities'
+import type { ActivityListItem } from '@/shared/types/activities'
 
 import {
   clearRepaymentTimelineCache,
@@ -29,19 +29,32 @@ afterEach(() => {
 function activity(id: number, text = String(id)): ActivityListItem {
   return {
     id,
-    createdAt: '2026-06-10T14:00:00',
-    rattachement: 'repayment:LOC-1',
-    auteur: 'user:test@exemple.fr',
-    id_client: 'CLI-1',
-    id_locataire: 'LOC-1',
+    threadId: null,
+    module: 'impayes',
+    type: 'note',
+    targetRef: 'LOC-1',
+    id_bail: 'LOC-1',
     id_lot: null,
-    type: 'note.published',
+    id_reclamation: null,
+    id_client: 'CLI-1',
+    occurredAt: '2026-06-10T14:00:00Z',
+    updatedAt: null,
+    author: '@test',
+    updatedBy: null,
+    dueOn: null,
     channel: null,
+    recipient: null,
+    status: null,
+    subject: null,
+    content: text,
+    details: null,
     mentions: [],
-    contenu: JSON.stringify({ version: 1, text }),
+    idempotencyKey: null,
+    externalId: null,
     my: null,
     read: true,
-    reaction: null
+    reaction: null,
+    reactions: {}
   }
 }
 
@@ -145,35 +158,35 @@ describe('repayment-timeline-cache', () => {
     ]
     let request = 0
     stubWindowApi({
-      getRepaymentTimeline: async (params: { id_locataire: string }) => {
-        expect(params.id_locataire).toBe('LOC-1')
-        return requests[request++]!.promise
+      getRepaymentTimeline: async (params: { id_bail: string }) => {
+        expect(params.id_bail).toBe('LOC-1')
+        return requests[request++].promise
       }
     })
 
     const stale = prefetchRepaymentTimeline({
       url,
       id_client: 'CLI-1',
-      id_locataire: 'LOC-1'
+      id_bail: 'LOC-1'
     })
     const fresh = prefetchRepaymentTimeline({
       url,
       id_client: 'CLI-1',
-      id_locataire: 'LOC-1',
+      id_bail: 'LOC-1',
       force: true
     })
 
     expect(request).toBe(2)
-    requests[1]!.resolve(
+    requests[1].resolve(
       timelineResponse({
-        movements: [{ date_exigibilite: '2026-06-02' }],
+        movements: [{ exigible_le: '2026-06-02' }],
         notifications: [activity(2, 'fresh')]
       })
     )
     await fresh
-    requests[0]!.resolve(
+    requests[0].resolve(
       timelineResponse({
-        movements: [{ date_exigibilite: '2026-06-01' }],
+        movements: [{ exigible_le: '2026-06-01' }],
         notifications: [activity(1, 'stale')]
       })
     )
@@ -182,7 +195,7 @@ describe('repayment-timeline-cache', () => {
     expect(
       getRepaymentTimelineCache(repaymentTimelineCacheKey(url, 'CLI-1', 'LOC-1'))
     ).toMatchObject({
-      movements: [{ date_exigibilite: '2026-06-02' }],
+      movements: [{ exigible_le: '2026-06-02' }],
       notifications: [activity(2, 'fresh')],
       notificationsError: false
     })
@@ -203,7 +216,7 @@ describe('repayment-timeline-cache', () => {
     stubWindowApi({
       getRepaymentTimeline: async () =>
         timelineResponse({
-          movements: [{ date_exigibilite: '2026-06-01' }],
+          movements: [{ exigible_le: '2026-06-01' }],
           notificationsError: true
         })
     })
@@ -211,7 +224,7 @@ describe('repayment-timeline-cache', () => {
     const entry = await prefetchRepaymentTimeline({
       url,
       id_client: 'CLI-1',
-      id_locataire: 'LOC-1',
+      id_bail: 'LOC-1',
       force: true
     })
 
@@ -228,7 +241,7 @@ describe('repayment-timeline-cache', () => {
       getRepaymentTimeline: async () => {
         requests += 1
         return timelineResponse({
-          movements: [{ date_exigibilite: '2026-06-01' }],
+          movements: [{ exigible_le: '2026-06-01' }],
           notifications: [activity(1)],
           openActionEvents: [activity(2, 'todo')]
         })
@@ -238,12 +251,12 @@ describe('repayment-timeline-cache', () => {
     const entry = await prefetchRepaymentTimeline({
       url,
       id_client: 'CLI-1',
-      id_locataire: 'LOC-1',
+      id_bail: 'LOC-1',
       force: true
     })
 
     expect(requests).toBe(1)
-    expect(entry.movements).toEqual([{ date_exigibilite: '2026-06-01' }])
+    expect(entry.movements).toEqual([{ exigible_le: '2026-06-01' }])
     expect(entry.notifications).toEqual([activity(1)])
     expect(entry.openActionEvents).toEqual([activity(2, 'todo')])
   })
@@ -267,7 +280,7 @@ describe('repayment-timeline-cache', () => {
     const entry = await prefetchRepaymentTimeline({
       url,
       id_client: 'CLI-1',
-      id_locataire: 'LOC-1',
+      id_bail: 'LOC-1',
       force: true
     })
 
@@ -280,7 +293,7 @@ describe('repayment-timeline-cache', () => {
     const key = repaymentTimelineCacheKey(url, 'CLI-1', 'LOC-1')
     invalidateRepaymentTimelineCache(url, 'CLI-1', 'LOC-1')
     setRepaymentTimelineCache(key, {
-      movements: [{ date_exigibilite: '2026-06-01', montant_en_euros: 40 }],
+      movements: [{ exigible_le: '2026-06-01', variation_dette_ttc_en_euros: 40 }],
       notifications: [activity(4, 'cached')],
       openActionEvents: [activity(5, 'todo')],
       movementsError: false,
@@ -299,11 +312,13 @@ describe('repayment-timeline-cache', () => {
     const entry = await prefetchRepaymentTimeline({
       url,
       id_client: 'CLI-1',
-      id_locataire: 'LOC-1',
+      id_bail: 'LOC-1',
       force: true
     })
 
-    expect(entry.movements).toEqual([{ date_exigibilite: '2026-06-01', montant_en_euros: 40 }])
+    expect(entry.movements).toEqual([
+      { exigible_le: '2026-06-01', variation_dette_ttc_en_euros: 40 }
+    ])
     expect(entry.movementsError).toBe(true)
     expect(entry.openActionEvents).toEqual([activity(5, 'todo')])
   })
@@ -328,29 +343,21 @@ describe('repayment-timeline-cache', () => {
     const stale = prefetchRepaymentTimeline({
       url,
       id_client: 'CLI-1',
-      id_locataire: 'LOC-1',
+      id_bail: 'LOC-1',
       force: true
     })
-    const reaction: Activity = {
-      id: 10,
-      createdAt: '2026-06-10T14:01:00',
-      rattachement: 'repayment:LOC-1',
-      auteur: 'user:test@exemple.fr',
-      id_client: 'CLI-1',
-      id_locataire: 'LOC-1',
-      id_lot: null,
-      type: 'activity.reaction_changed',
-      channel: null,
-      mentions: [],
-      contenu: JSON.stringify({ version: 1, source_activity_id: 9, emoji: '👍' })
+    const updated: ActivityListItem = {
+      ...activity(9, 'before'),
+      reaction: '👍',
+      reactions: { '@test': '👍' }
     }
-    patchRepaymentTimelineActivity(key, reaction)
+    patchRepaymentTimelineActivity(key, updated)
     pending.resolve(timelineResponse({ notifications: [activity(9, 'stale')] }))
     await stale
 
     expect(getRepaymentTimelineCache(key)?.notifications[0]).toMatchObject({
       id: 9,
-      contenu: JSON.stringify({ version: 1, text: 'before' }),
+      content: 'before',
       reaction: '👍'
     })
   })

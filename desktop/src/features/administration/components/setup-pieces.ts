@@ -1,10 +1,19 @@
+import { type InsuranceWorkflowStep, postalWorkflowSteps } from '@pierre/shared/insurance'
+
 export type SetupPiece = {
   id: string
   done: boolean
   label: string
 }
 
-export const REPAYMENT_DOCUMENTS = [
+export type ModuleDocumentSpec = {
+  id: string
+  fieldId: string
+  label: string
+  description: string
+}
+
+export const REPAYMENT_DOCUMENTS: readonly ModuleDocumentSpec[] = [
   {
     id: 'repayment/plan.docx',
     fieldId: 'setup-document-plan',
@@ -29,7 +38,21 @@ export const REPAYMENT_DOCUMENTS = [
     label: 'Courrier standard',
     description: 'Modèle Word du courrier postal du dossier.'
   }
-] as const
+]
+
+export function insuranceDocumentsFromWorkflow(
+  workflow: readonly InsuranceWorkflowStep[]
+): ModuleDocumentSpec[] {
+  return postalWorkflowSteps(workflow).map((step) => ({
+    id: `insurance/letters/${step.id}.docx`,
+    fieldId: `setup-document-insurance-${step.id}`,
+    label: step.label,
+    description:
+      step.channel === 'lrar'
+        ? 'Modèle Word de la mise en demeure LRAR.'
+        : 'Modèle Word du courrier postal de relance.'
+  }))
+}
 
 export function recordedPhrase(label: string): string {
   if (label === 'Messages') return 'Messages, enregistrés'
@@ -75,30 +98,30 @@ export function setupPieces(
 ): SetupPiece[] {
   if (entry === 'chatbots/default') {
     const id = chatbotId.trim() || 'default'
-    if (id === 'default') {
-      return [
-        configuration('chatbots/default', texts),
-        consigne('chatbots/default/AGENTS.md', texts),
-        binary('chatbots/icons/icon.svg', binaries, 'Icône')
-      ]
-    }
     return [configuration(`chatbots/${id}`, texts), consigne(`chatbots/${id}/AGENTS.md`, texts)]
   }
   if (entry === 'tickets') {
-    return [
-      configuration('tickets', texts),
-      consigne('tickets/AGENTS.md', texts),
-      binary('tickets/letter.docx', binaries, 'Courrier')
-    ]
+    return [configuration('tickets', texts), binary('tickets/letter.docx', binaries, 'Courrier')]
   }
   if (entry === 'repayment') {
     return [
       configuration('repayment', texts),
-      consigne('repayment/AGENTS.md', texts),
       ...REPAYMENT_DOCUMENTS.map((document) => binary(document.id, binaries, document.label)),
       piece('repayment/messages', stored(texts, 'repayment/messages'), 'Messages')
     ]
   }
-  if (entry === 'about/AGENTS.md') return [consigne('about/AGENTS.md', texts)]
+  if (entry === 'relocation') {
+    return [
+      configuration('relocation', texts),
+      piece('relocation/messages', stored(texts, 'relocation/messages'), 'Messages')
+    ]
+  }
+  if (entry === 'insurance') {
+    return [
+      configuration('insurance', texts),
+      piece('insurance/messages', stored(texts, 'insurance/messages'), 'Messages')
+    ]
+  }
+  if (entry === 'about/AGENTS.md' || entry === 'report/AGENTS.md') return []
   return []
 }

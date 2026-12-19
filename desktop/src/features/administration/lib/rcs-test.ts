@@ -1,14 +1,14 @@
 import { serverApi } from '@/shared/api'
-import type { ActivityContext, ActivityListItem } from '@/shared/types/activities'
+import type { ActivityListItem, ActivityModule } from '@/shared/types/activities'
 
 function channelLine(items: ActivityListItem[], channel: 'rcs' | 'sms'): string | null {
-  const sent = items.some((item) => item.type === 'communication.sent' && item.channel === channel)
-  if (!sent) return null
+  const sent = items.find((item) => item.type === 'message_sortant' && item.channel === channel)
+  if (!sent || sent.type !== 'message_sortant') return null
   const name = channel === 'rcs' ? 'RCS' : 'SMS'
-  if (items.some((item) => item.type === 'communication.ok' && item.channel === channel)) {
+  if (sent.status === 'distribue' || sent.status === 'lu') {
     return `${name} envoyé, webhook ok`
   }
-  if (items.some((item) => item.type === 'communication.failed' && item.channel === channel)) {
+  if (sent.status === 'echoue') {
     return `${name} envoyé, webhook échec`
   }
   return `${name} envoyé`
@@ -16,9 +16,9 @@ function channelLine(items: ActivityListItem[], channel: 'rcs' | 'sms'): string 
 
 function rcsReply(items: ActivityListItem[]): 'Oui' | 'Non' | null {
   for (const item of items) {
-    if (item.type !== 'communication.received') continue
-    if (item.contenu.includes('« Oui »')) return 'Oui'
-    if (item.contenu.includes('« Non »')) return 'Non'
+    if (item.type !== 'message_entrant') continue
+    if (item.content.includes('« Oui »')) return 'Oui'
+    if (item.content.includes('« Non »')) return 'Non'
   }
   return null
 }
@@ -32,7 +32,7 @@ function rcsTestReport(items: ActivityListItem[]): { text: string; done: boolean
 
 export async function followRcsTest(params: {
   url: string
-  contexte: ActivityContext
+  module: ActivityModule
   ref: string
   isCurrent: () => boolean
   onStatus: (text: string) => void
@@ -42,8 +42,8 @@ export async function followRcsTest(params: {
     if (!params.isCurrent()) return
     const listed = await serverApi.getActivities({
       url: params.url,
-      contexte: params.contexte,
-      ref: params.ref,
+      module: params.module,
+      targetRef: params.ref,
       limit: 20
     })
     const report = rcsTestReport(listed?.data ?? [])

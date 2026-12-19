@@ -1,4 +1,12 @@
-import type { RepaymentMessage } from '@pierre/shared/repayment-messages'
+import type { ActivityModule } from '@pierre/shared/activities'
+import { DEFAULT_INSURANCE_CONFIG, type InsuranceConfig } from '@pierre/shared/insurance'
+import { EMPTY_MODULE_ACTIONS, type ModuleActions } from '@pierre/shared/module-actions'
+import type {
+  InsuranceMessage,
+  RelocationMessage,
+  RepaymentMessage
+} from '@pierre/shared/module-messages'
+import { DEFAULT_RELOCATION_CONFIG, type RelocationConfig } from '@pierre/shared/relocation'
 import { useSyncExternalStore } from 'react'
 
 import { serverApi } from '@/shared/api'
@@ -10,15 +18,14 @@ export type InstanceCustomization = {
   name: string
   tickets: {
     buckets: readonly { id: string; label: string }[]
-    actions: { dossier: string[] }
+    actions: ModuleActions
     tags: readonly string[]
     external_application?: unknown
     prompt?: string
   } | null
   repayments: {
     phases: readonly string[]
-    caseActions: readonly string[]
-    batchActions: readonly string[]
+    actions: ModuleActions
     tags: readonly string[]
     senderEmail?: string
     messages: RepaymentMessage[]
@@ -38,6 +45,18 @@ export type InstanceCustomization = {
   } | null
   docxSkillIds: string[]
   repaymentGaps?: string[]
+  relocation?: {
+    config: RelocationConfig
+    messages: RelocationMessage[]
+    instructions: string
+    senderEmail: string | null
+  }
+  insurance?: {
+    config: InsuranceConfig
+    messages: InsuranceMessage[]
+    instructions: string
+    senderEmail: string | null
+  }
   about: { prompt: string } | null
   chatbot: boolean
 }
@@ -97,6 +116,43 @@ export function repaymentSetup() {
   const repayments = instanceCustomization().repayments
   if (!repayments) throw new Error('repayment not ready')
   return repayments
+}
+
+export function relocationSetup() {
+  return (
+    data?.relocation ?? {
+      config: DEFAULT_RELOCATION_CONFIG,
+      messages: [],
+      instructions: '',
+      senderEmail: null
+    }
+  )
+}
+
+export function insuranceSetup() {
+  return (
+    data?.insurance ?? {
+      config: DEFAULT_INSURANCE_CONFIG,
+      messages: [],
+      instructions: '',
+      senderEmail: DEFAULT_INSURANCE_CONFIG.senderEmail
+    }
+  )
+}
+
+export function moduleActionsFor(module: ActivityModule): ModuleActions {
+  if (!data) {
+    if (module === 'relocation') return DEFAULT_RELOCATION_CONFIG.actions
+    if (module === 'assurances') return DEFAULT_INSURANCE_CONFIG.actions
+    return EMPTY_MODULE_ACTIONS
+  }
+  if (module === 'reclamations') return data.tickets?.actions ?? EMPTY_MODULE_ACTIONS
+  if (module === 'impayes') return data.repayments?.actions ?? EMPTY_MODULE_ACTIONS
+  if (module === 'relocation')
+    return data.relocation?.config.actions ?? DEFAULT_RELOCATION_CONFIG.actions
+  if (module === 'assurances')
+    return data.insurance?.config.actions ?? DEFAULT_INSURANCE_CONFIG.actions
+  return EMPTY_MODULE_ACTIONS
 }
 export function instanceCustomization(): InstanceCustomization {
   if (!data) throw new Error('setup not ready')

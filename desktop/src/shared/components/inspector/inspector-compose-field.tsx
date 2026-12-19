@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 import { cn } from '@/shared/lib/utils'
 
-interface Props {
+type InspectorComposeFieldProps = {
   htmlFor?: string
   label: string
   children: ReactNode
@@ -20,7 +20,7 @@ export function InspectorComposeField({
   error,
   className,
   contentClassName
-}: Props) {
+}: InspectorComposeFieldProps) {
   return (
     <div className={cn('flex flex-col gap-2', className)}>
       <label htmlFor={htmlFor} className="text-xs leading-4 font-medium">

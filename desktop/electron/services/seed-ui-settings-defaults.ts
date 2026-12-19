@@ -1,7 +1,5 @@
 import {
-  parseAutomationsPanelSplit,
   parseUiSettings,
-  parseUpdatesPanelSplit,
   parseWorkflowTicketsOutputSplit,
   UI_SETTINGS_DEFAULTS
 } from '../../src/shared/lib/ui-settings/schema'
@@ -33,18 +31,6 @@ export function seedUiSettingsDocument(
     workflow.aboutOutputSplit = UI_SETTINGS_DEFAULTS.workflow!.aboutOutputSplit
   }
   if (Object.keys(workflow).length > 0) next.workflow = workflow
-
-  const automations = isRecord(next.automations) ? { ...next.automations } : {}
-  if (!parseAutomationsPanelSplit(automations.panelSplit)) {
-    automations.panelSplit = UI_SETTINGS_DEFAULTS.automations!.panelSplit
-  }
-  if (Object.keys(automations).length > 0) next.automations = automations
-
-  const updates = isRecord(next.updates) ? { ...next.updates } : {}
-  if (!parseUpdatesPanelSplit(updates.panelSplit)) {
-    updates.panelSplit = UI_SETTINGS_DEFAULTS.updates!.panelSplit
-  }
-  if (Object.keys(updates).length > 0) next.updates = updates
 
   return next
 }

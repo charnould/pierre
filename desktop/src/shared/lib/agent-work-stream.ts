@@ -1,6 +1,6 @@
 import type { AiMessageContent, AiStreamEvent } from '@pierre/shared/ai-stream-events'
 
-import type { AgentToolPart, AgentWorkPart } from '@/shared/components/AgentWorkTrace'
+import type { AgentToolPart, AgentWorkPart } from '@/shared/components/agent-work-trace'
 
 export type AgentWorkStreamState = {
   parts: AgentWorkPart[]
@@ -30,7 +30,7 @@ function upsertPart(
 ) {
   const absoluteIndex = state.contentBase + contentIndex
   const existing = state.parts.findIndex((part) => part.contentIndex === absoluteIndex)
-  if (existing >= 0) state.parts[existing] = update(state.parts[existing]!)
+  if (existing >= 0) state.parts[existing] = update(state.parts[existing])
   else state.parts.push({ ...create(), contentIndex: absoluteIndex })
   state.parts.sort((a, b) => a.contentIndex - b.contentIndex)
 }

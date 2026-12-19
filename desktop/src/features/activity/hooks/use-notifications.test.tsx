@@ -23,19 +23,32 @@ afterAll(() => cleanupDom())
 function activityRow(id: number): ActivityListItem {
   return {
     id,
-    createdAt: '2026-07-26T10:00:00.000Z',
-    rattachement: 'tickets:REC-1',
-    auteur: 'agent:alice',
-    id_client: null,
-    id_locataire: null,
+    threadId: null,
+    module: 'reclamations',
+    type: 'note',
+    targetRef: 'REC-1',
+    id_bail: null,
     id_lot: null,
-    type: 'note.published',
+    id_reclamation: 'REC-1',
+    id_client: null,
+    occurredAt: '2026-07-26T10:00:00Z',
+    updatedAt: null,
+    author: '@agent',
+    updatedBy: null,
+    dueOn: null,
     channel: null,
-    mentions: [{ destinataire: 'user:alice@pierre.test' }],
-    contenu: JSON.stringify({ version: 1, text: 'coucou' }),
-    my: { destinataire: 'user:alice@pierre.test' },
+    recipient: null,
+    status: null,
+    subject: null,
+    content: 'coucou',
+    details: null,
+    mentions: [{ actor: '@alice', role: 'mention' }],
+    idempotencyKey: null,
+    externalId: null,
+    my: { actor: '@alice', role: 'mention' },
     read: false,
-    reaction: null
+    reaction: null,
+    reactions: {}
   }
 }
 
@@ -79,14 +92,14 @@ async function renderNotifications(rows: ActivityListItem[], unreadOnly = false)
 
   await render()
   await act(async () => {
-    await renders[renders.length - 1]!.refresh()
+    await renders[renders.length - 1].refresh()
   })
 
   return {
     renders,
     requests,
     render,
-    last: () => renders[renders.length - 1]!,
+    last: () => renders[renders.length - 1],
     cleanup: async () => {
       await act(async () => {
         root.unmount()
@@ -174,7 +187,7 @@ describe('useNotifications markAllRead', () => {
 })
 
 describe('useNotifications toggleBoost', () => {
-  test('patches set_boost even without an existing mention row match', async () => {
+  test('patches setBoost even without an existing mention row match', async () => {
     const harness = await renderNotifications([activityRow(1)])
     const patchActivity = mock(async () => ({ data: activityRow(1) }))
     restoreApi?.()
@@ -191,7 +204,7 @@ describe('useNotifications toggleBoost', () => {
     expect(patchActivity).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 1,
-        patch: { operation: 'set_boost', emoji: '👍' }
+        patch: { operation: 'setBoost', emoji: '👍' }
       })
     )
 

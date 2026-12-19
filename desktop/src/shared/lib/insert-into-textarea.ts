@@ -5,8 +5,7 @@ function needsSpace(before: string, text: string): boolean {
 }
 
 function writeValue(field: HTMLTextAreaElement, value: string, caret: number) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
-  setter?.call(field, value)
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(field, value)
   field.dispatchEvent(new Event('input', { bubbles: true }))
   field.setSelectionRange(caret, caret)
 }

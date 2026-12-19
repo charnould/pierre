@@ -2,8 +2,6 @@ import { mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 
-import { transformSync } from 'oxc-transform-react'
-
 const DESKTOP = import.meta.dir
 const REPO = join(DESKTOP, '..')
 export const DEV_ASSETS = join(tmpdir(), 'pierre-desktop-dev-assets')
@@ -12,10 +10,6 @@ const assetPaths = new Map<string, string>()
 
 function inNodeModules(path: string): boolean {
   return /[/\\]node_modules[/\\]/.test(path)
-}
-
-function langOf(path: string): 'jsx' | 'tsx' {
-  return path.endsWith('.tsx') ? 'tsx' : 'jsx'
 }
 
 /** Tailwind 4.3.3 via its CLI, so @theme, @source and package CSS stay intact. */
@@ -155,22 +149,6 @@ function createPierrePlugin(mode: 'document' | 'external') {
           await Bun.write(join(assetDir, asset.name), asset.bytes)
         }
         return { contents: linkModule(`./assets/${cssName}`), loader: 'js' }
-      })
-
-      build.onLoad({ filter: /\.[jt]sx$/ }, async (args) => {
-        if (inNodeModules(args.path)) return undefined
-        const source = await Bun.file(args.path).text()
-        const lang = langOf(args.path)
-        const result = transformSync(args.path, source, {
-          lang,
-          jsx: 'preserve',
-          reactCompiler: true
-        })
-        if (result.fatal) {
-          const detail = result.errors.map((error) => error.message).join('\n')
-          throw new Error(detail || `React compiler failed for ${args.path}`)
-        }
-        return { contents: result.code, loader: lang }
       })
     }
   }

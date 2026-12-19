@@ -79,16 +79,15 @@ export function DiagnosisSection({
         <FieldRow
           title="Consentement"
           description="Le ménage autorise-t-il les analyses et recherches nécessaires à la réalisation du diagnostic ?"
-          htmlFor="consentement_recherche_pour_dsf"
+          htmlFor="consentement_dsf"
         >
           <CodeSelect
-            id="consentement_recherche_pour_dsf"
+            id="consentement_dsf"
             label="Consentement"
-            value={diagnosis.consentement_recherche_pour_dsf}
+            value={diagnosis.consentement_dsf}
             options={CONSENTS}
-            onValueChange={(consentement_recherche_pour_dsf) => {
-              if (consentement_recherche_pour_dsf)
-                onDiagnosisChange({ ...diagnosis, consentement_recherche_pour_dsf })
+            onValueChange={(consentement_dsf) => {
+              if (consentement_dsf) onDiagnosisChange({ ...diagnosis, consentement_dsf })
             }}
           />
         </FieldRow>
@@ -124,7 +123,13 @@ export function DiagnosisSection({
             query={evictionQuery}
             onQueryChange={setEvictionQuery}
             onValueChange={(risques_expulsion) =>
-              onDiagnosisChange({ ...diagnosis, risques_expulsion })
+              onDiagnosisChange({
+                ...diagnosis,
+                risques_expulsion: risques_expulsion.filter(
+                  (item): item is (typeof EVICTION_RISKS)[number] =>
+                    (EVICTION_RISKS as readonly string[]).includes(item)
+                )
+              })
             }
           />
         </FieldRow>
@@ -219,10 +224,10 @@ export function DiagnosisSection({
         >
           <Textarea
             id="position_menage"
-            {...bindNullableText(diagnosis.position_et_solutions_proposees_par_menage, (position) =>
+            {...bindNullableText(diagnosis.position_menage, (position_menage) =>
               onDiagnosisChange({
                 ...diagnosis,
-                position_et_solutions_proposees_par_menage: position
+                position_menage
               })
             )}
           />
@@ -247,13 +252,13 @@ export function DiagnosisSection({
           <CodeSelect
             id="orientation"
             label="Orientation"
-            value={diagnosis.orientation_logement.orientation}
+            value={diagnosis.orientation_logement}
             options={HOUSING_ORIENTATIONS}
-            onValueChange={(orientation) => {
-              if (orientation) {
+            onValueChange={(orientation_logement) => {
+              if (orientation_logement) {
                 onDiagnosisChange({
                   ...diagnosis,
-                  orientation_logement: { ...diagnosis.orientation_logement, orientation }
+                  orientation_logement
                 })
               }
             }}

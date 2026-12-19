@@ -24,7 +24,7 @@ export function subscribeCaseFileEditor(listener: Listener): () => void {
 /** Case file with nothing prefilled from the ledger. */
 export function blankCaseFileEditorRequest(): CaseFileEditorRequest {
   return {
-    tenant: { id_locataire: '', id_client: '', solde_locataire: 0 },
+    tenant: { id_bail: '', id_client: '', solde_locataire: 0 },
     caseFile: emptyRepaymentCaseFile()
   }
 }

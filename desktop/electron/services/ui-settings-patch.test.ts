@@ -4,10 +4,8 @@ import { SESSION_WINDOW_MIN_SIZE } from '../../src/shared/lib/ui-settings/schema
 import {
   mergeSectionPatch,
   mergeTicketsTablePatch,
-  parseAndPatchAutomations,
   parseAndPatchMascot,
   parseAndPatchTicketsTable,
-  parseAndPatchUpdates,
   parseAndPatchWindow,
   parseAndPatchWorkflow
 } from './ui-settings-patch'
@@ -51,7 +49,7 @@ describe('mergeSectionPatch', () => {
     [
       string,
       Record<string, unknown>,
-      'workflow' | 'automations' | 'updates' | 'window' | 'mascot',
+      'workflow' | 'window' | 'mascot',
       Record<string, unknown>,
       Record<string, unknown>
     ]
@@ -84,26 +82,6 @@ describe('mergeSectionPatch', () => {
       }
     ],
     [
-      'automations without dropping other sections',
-      { tickets: { table: { columnOrder: ['a'] } } },
-      'automations',
-      { panelSplit: { listPercent: 40 } },
-      {
-        tickets: { table: { columnOrder: ['a'] } },
-        automations: { panelSplit: { listPercent: 40 } }
-      }
-    ],
-    [
-      'updates without dropping other sections',
-      { tickets: { table: { columnOrder: ['a'] } } },
-      'updates',
-      { panelSplit: { listPercent: 28 } },
-      {
-        tickets: { table: { columnOrder: ['a'] } },
-        updates: { panelSplit: { listPercent: 28 } }
-      }
-    ],
-    [
       'window without dropping other sections',
       { tickets: { table: { columnOrder: ['a'] } }, window: { width: 1200, height: 800 } },
       'window',
@@ -128,15 +106,6 @@ describe('mergeSectionPatch', () => {
 describe('parseAndPatch section normalizers', () => {
   it.each<[string, () => Record<string, unknown>, Record<string, unknown>]>([
     [
-      'updates normalizes invalid split values',
-      () =>
-        parseAndPatchUpdates(
-          { updates: { panelSplit: { listPercent: 5 } } },
-          { panelSplit: { listPercent: 28 } }
-        ),
-      { updates: { panelSplit: { listPercent: 28 } } }
-    ],
-    [
       'window normalizes invalid dimensions while applying patch',
       () =>
         parseAndPatchWindow({ window: { width: 100, height: 200, x: 10, y: 20 } }, { width: 1280 }),
@@ -146,22 +115,16 @@ describe('parseAndPatch section normalizers', () => {
       'mascot merges without dropping other sections',
       () =>
         parseAndPatchMascot(
-          { updates: { panelSplit: { listPercent: 28 } }, mascot: { enabled: true, x: 10 } },
+          {
+            workflow: { ticketsOutputSplit: { contextePercent: 28 } },
+            mascot: { enabled: true, x: 10 }
+          },
           { enabled: false, y: 40 }
         ),
       {
-        updates: { panelSplit: { listPercent: 28 } },
+        workflow: { ticketsOutputSplit: { contextePercent: 28 } },
         mascot: { enabled: false, x: 10, y: 40 }
       }
-    ],
-    [
-      'automations normalizes invalid split values',
-      () =>
-        parseAndPatchAutomations(
-          { automations: { panelSplit: { listPercent: 5 } } },
-          { panelSplit: { listPercent: 40 } }
-        ),
-      { automations: { panelSplit: { listPercent: 40 } } }
     ],
     [
       'workflow normalizes invalid split values',
@@ -178,7 +141,7 @@ describe('parseAndPatch section normalizers', () => {
 })
 
 /**
- * Characterization of the six section patch paths, written to pin the current
+ * Characterization of the four section patch paths, written to pin the current
  * behaviour before it is deduplicated. Every expectation below was captured from
  * the code as it stood; none of it is aspirational. If one of these fails, the
  * patcher changed what it persists.
@@ -213,9 +176,7 @@ const FULL_DOCUMENT: Record<string, unknown> = {
   workflow: {
     ticketsOutputSplit: { contextePercent: 30 },
     aboutOutputSplit: { contextePercent: 31 }
-  },
-  automations: { panelSplit: { listPercent: 32 } },
-  updates: { panelSplit: { listPercent: 34 } }
+  }
 }
 
 /**
@@ -251,22 +212,6 @@ const SECTION_CASES: SectionCase[] = [
       ticketsOutputSplit: { contextePercent: 30 },
       aboutOutputSplit: { contextePercent: 55 }
     }
-  },
-  {
-    owns: 'automations',
-    read: (doc) => doc.automations,
-    apply: (raw) => parseAndPatchAutomations(raw, { panelSplit: { listPercent: 40 } }),
-    fromEmpty: { panelSplit: { listPercent: 40 } },
-    existing: { automations: { panelSplit: { listPercent: 32 }, legacyKey: 'drop-me' } },
-    merged: { panelSplit: { listPercent: 40 } }
-  },
-  {
-    owns: 'updates',
-    read: (doc) => doc.updates,
-    apply: (raw) => parseAndPatchUpdates(raw, { panelSplit: { listPercent: 42 } }),
-    fromEmpty: { panelSplit: { listPercent: 42 } },
-    existing: { updates: { panelSplit: { listPercent: 34 }, legacyKey: 'drop-me' } },
-    merged: { panelSplit: { listPercent: 42 } }
   },
   {
     owns: 'window',

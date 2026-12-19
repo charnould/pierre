@@ -1,27 +1,28 @@
 import type { ColumnDef } from '@tanstack/react-table'
 
-import { BoardSelectionCell } from '@/shared/components/board/board-selection'
+import {
+  BoardSelectionCell,
+  BoardSelectionHeaderCell
+} from '@/shared/components/board/board-selection'
+import { isBoardIdColumn } from '@/shared/components/table/board-table-data-row'
 import type {
   AnyPierreColumn,
   AnyPierreTable
-} from '@/shared/components/table/column-header-options-menu'
+} from '@/shared/components/table/column-header-popover'
 import type { PierreTableFeatures } from '@/shared/components/table/table-features'
-import { UnreadPingIndicator } from '@/shared/components/table/UnreadPingIndicator'
 import { getTicketCell, getTicketId } from '@/shared/lib/ticket-row'
-import { resolveTicketColumnLabel, type UiSettings } from '@/shared/lib/ui-settings/schema'
+import type { UiSettings } from '@/shared/lib/ui-settings/schema'
 import type { ColumnFilters } from '@/shared/lib/ui-settings/tickets-table'
 import {
-  TICKET_TABLE_ALERT_COLUMN_ID,
-  TICKET_TABLE_ALERT_COLUMN_WIDTH,
   TICKET_TABLE_SELECTION_COLUMN_ID,
   TICKET_TABLE_SELECTION_COLUMN_WIDTH
 } from '@/shared/lib/ui-settings/tickets-table'
-import type { TicketRow, TicketsColumnMeta } from '@/shared/types'
+import type { TicketRow, TicketsColumnMeta } from '@/shared/types/tickets'
 
-import { TicketCellValue } from './TicketCellValue'
-import { TicketsColumnHeader } from './TicketsColumnHeader'
+import { TicketCellValue } from './ticket-cell-value'
+import { TicketsColumnHeader } from './tickets-column-header'
 
-/** SQLite type affinity used to right-align amounts (not identifiers). */
+/** SQLite type affinity used for tabular alignment (not identifiers). */
 export function isSqlNumericType(type: string): boolean {
   const t = type.toUpperCase()
   return (
@@ -34,17 +35,13 @@ export function isSqlNumericType(type: string): boolean {
   )
 }
 
-function isTicketsIdColumn(name: string): boolean {
-  return name === 'id_reclamation' || name.startsWith('id_')
-}
-
 function isTicketsDateColumn(name: string): boolean {
   return name === 'date' || name.startsWith('date_')
 }
 
 export function isTicketsNumericColumn(columnId: string, columns: TicketsColumnMeta[]): boolean {
   const column = columns.find((entry) => entry.name === columnId)
-  if (!column || isTicketsIdColumn(column.name) || isTicketsDateColumn(column.name)) return false
+  if (!column || isBoardIdColumn(column.name) || isTicketsDateColumn(column.name)) return false
   return isSqlNumericType(column.type)
 }
 
@@ -54,51 +51,32 @@ export type BuildTicketsColumnsOptions = {
   url?: string
   onColumnFiltersChange?: (filters: ColumnFilters) => void
   hasUnread?: (row: TicketRow) => boolean
+  visibleRowIds?: readonly string[]
 }
 
-function buildSelectionColumn(): ColumnDef<PierreTableFeatures, TicketRow> {
+function buildSelectionColumn(
+  hasUnread: NonNullable<BuildTicketsColumnsOptions['hasUnread']>,
+  visibleRowIds: readonly string[]
+): ColumnDef<PierreTableFeatures, TicketRow> {
   return {
     id: TICKET_TABLE_SELECTION_COLUMN_ID,
     enableHiding: false,
     enableSorting: false,
     enableResizing: false,
+    enablePinning: false,
     minSize: TICKET_TABLE_SELECTION_COLUMN_WIDTH,
     maxSize: TICKET_TABLE_SELECTION_COLUMN_WIDTH,
     size: TICKET_TABLE_SELECTION_COLUMN_WIDTH,
-    header: () => <span className="sr-only">Sélection</span>,
+    header: () => <BoardSelectionHeaderCell visibleIds={visibleRowIds} />,
     cell: ({ row }) => {
       const id = getTicketId(row.original)
       if (!id) return null
-      return <BoardSelectionCell id={id} label={`Sélectionner la réclamation ${id}`} />
-    }
-  }
-}
-
-function buildAlertColumn(
-  hasUnread: NonNullable<BuildTicketsColumnsOptions['hasUnread']>
-): ColumnDef<PierreTableFeatures, TicketRow> {
-  return {
-    id: TICKET_TABLE_ALERT_COLUMN_ID,
-    accessorFn: (row) => (hasUnread(row) ? 1 : 0),
-    enableHiding: false,
-    enableSorting: false,
-    enableResizing: false,
-    minSize: TICKET_TABLE_ALERT_COLUMN_WIDTH,
-    maxSize: TICKET_TABLE_ALERT_COLUMN_WIDTH,
-    size: TICKET_TABLE_ALERT_COLUMN_WIDTH,
-    header: () => <span className="sr-only">Notifications non lues</span>,
-    cell: ({ row }) => {
-      const unread = hasUnread(row.original)
-      const label = unread ? 'Notification non lue' : 'Aucune notification'
       return (
-        <div
-          className="flex items-center justify-center"
-          role={unread ? 'img' : undefined}
-          aria-label={label}
-          title={label}
-        >
-          {unread ? <UnreadPingIndicator /> : null}
-        </div>
+        <BoardSelectionCell
+          id={id}
+          label={`Sélectionner la réclamation ${id}`}
+          unread={hasUnread(row.original)}
+        />
       )
     }
   }
@@ -109,20 +87,19 @@ export function buildTicketsColumns(
   options: BuildTicketsColumnsOptions = {}
 ): ColumnDef<PierreTableFeatures, TicketRow>[] {
   const dataColumns: ColumnDef<PierreTableFeatures, TicketRow>[] = columns.map(({ name }) => {
-    const title = resolveTicketColumnLabel(name, options.settings)
     const numeric = isTicketsNumericColumn(name, columns)
     const date = isTicketsDateColumn(name)
-    const tabular = numeric || date || isTicketsIdColumn(name)
+    const tabular = numeric || date || isBoardIdColumn(name)
 
     return {
       accessorKey: name,
       id: name,
       enableHiding: true,
+      enablePinning: true,
       header: ({ column, table }) => (
         <TicketsColumnHeader
           column={column as AnyPierreColumn}
           table={table as AnyPierreTable}
-          title={title}
           columnName={name}
           url={options.url}
           columnFilters={options.columnFilters}
@@ -144,8 +121,7 @@ export function buildTicketsColumns(
   })
 
   return [
-    buildSelectionColumn(),
-    buildAlertColumn(options.hasUnread ?? (() => false)),
+    buildSelectionColumn(options.hasUnread ?? (() => false), options.visibleRowIds ?? []),
     ...dataColumns
   ]
 }

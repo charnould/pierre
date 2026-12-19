@@ -4,13 +4,13 @@ export type {
   KnowledgeBuildsResponse,
   KnowledgeData,
   KnowledgeProfile,
+  KnowledgeProfileSourcesResponse,
   KnowledgeResponse,
   KnowledgeSource,
+  KnowledgeSourcePreviewResponse,
   KnowledgeSourceResponse,
   KnowledgeUploadResponse,
-  WorkbookInspectResponse,
-  WorkbookInspectSheet,
-  WorkbookSheetConfig
+  WorkbookInspectSheet
 } from '@pierre/shared/knowledge'
 
 export type PickedKnowledgeFile = {

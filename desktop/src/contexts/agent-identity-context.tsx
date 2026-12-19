@@ -1,0 +1,32 @@
+import { desktopAgentMentionHandle } from '@pierre/shared/agent-identity'
+import { createContext, type ReactNode, use, useMemo } from 'react'
+
+export type AgentIdentity = {
+  name: string
+  handle: string
+}
+
+export const DEFAULT_AGENT_NAME = 'Pierre'
+
+const DEFAULT_AGENT_IDENTITY: AgentIdentity = {
+  name: DEFAULT_AGENT_NAME,
+  handle: desktopAgentMentionHandle(DEFAULT_AGENT_NAME)
+}
+
+const AgentIdentityContext = createContext<AgentIdentity>(DEFAULT_AGENT_IDENTITY)
+
+export function AgentIdentityProvider({ name, children }: { name: string; children: ReactNode }) {
+  const identity = useMemo(
+    () => ({
+      name: name.trim() || DEFAULT_AGENT_IDENTITY.name,
+      handle: desktopAgentMentionHandle(name)
+    }),
+    [name]
+  )
+
+  return <AgentIdentityContext value={identity}>{children}</AgentIdentityContext>
+}
+
+export function useAgentIdentity(): AgentIdentity {
+  return use(AgentIdentityContext)
+}

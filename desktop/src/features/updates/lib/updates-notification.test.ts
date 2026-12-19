@@ -96,9 +96,9 @@ describe('latestUnreadEntry', () => {
 describe('isUpdateEntryUnread', () => {
   test('tracks each slug independently', () => {
     const read = ['2026-05-27-rag']
-    expect(isUpdateEntryUnread(read, entries[0]!)).toBe(true)
-    expect(isUpdateEntryUnread(read, entries[1]!)).toBe(false)
-    expect(isUpdateEntryUnread(read, entries[2]!)).toBe(true)
+    expect(isUpdateEntryUnread(read, entries[0])).toBe(true)
+    expect(isUpdateEntryUnread(read, entries[1])).toBe(false)
+    expect(isUpdateEntryUnread(read, entries[2])).toBe(true)
   })
 })
 

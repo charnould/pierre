@@ -3,9 +3,9 @@ import type { ActivityListItem } from './activities'
 export type LedgerRow = Record<string, unknown>
 
 export type LedgerMovementRow = LedgerRow & {
-  date_exigibilite?: string | null
-  montant_en_euros?: number | null
-  categorie?: string | null
+  exigible_le?: string | null
+  variation_dette_ttc_en_euros?: number | null
+  categorie_ecriture?: string | null
   mois_concerne?: string | null
 }
 
@@ -26,7 +26,6 @@ export type LedgerListResponse = {
     total: number
     limit: number
     offset: number
-    snapshot_date: string | null
     columns: LedgerColumnMeta[]
     default_sort: string
     /** True when CSV `gestionnaire` is unused — Pierre may assign. */
@@ -38,7 +37,7 @@ export type LedgerMetaResponse = Pick<LedgerListResponse, 'meta'>
 
 export type RepaymentTimelineQueryParams = {
   url: string
-  id_locataire: string
+  id_bail: string
 }
 
 export type RepaymentTimelineResponse = {
@@ -52,4 +51,5 @@ export type RepaymentTimelineResponse = {
     notifications: boolean
     openActions: boolean
   }
+  agentBusy?: boolean
 }

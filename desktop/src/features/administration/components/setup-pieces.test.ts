@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { recordedPhrase, setupPieces } from './setup-pieces'
 
 describe('setupPieces', () => {
-  test('asks for the public icon until the svg is stored', () => {
+  test('requires configuration and system prompt for the public agent (default icon built in)', () => {
     const pieces = setupPieces(
       'chatbots/default',
       {
@@ -16,12 +16,11 @@ describe('setupPieces', () => {
 
     expect(pieces.map((item) => [item.done, item.label])).toEqual([
       [true, 'Configuration'],
-      [true, 'Prompt système'],
-      [false, 'Icône']
+      [true, 'Prompt système']
     ])
   })
 
-  test('ignores a blank value and skips the icon for an internal agent', () => {
+  test('ignores a blank value for default and internal agents', () => {
     expect(
       setupPieces(
         'chatbots/default',
@@ -29,7 +28,7 @@ describe('setupPieces', () => {
         ['chatbots/icons/icon.svg'],
         'default'
       ).map((item) => item.done)
-    ).toEqual([false, false, true])
+    ).toEqual([false, false])
 
     expect(
       setupPieces('chatbots/default', {}, ['chatbots/icons/icon.svg'], 'cadre').map(
@@ -46,7 +45,6 @@ describe('setupPieces', () => {
     )
     expect(pieces.map((item) => [item.done, item.label])).toEqual([
       [true, 'Configuration'],
-      [false, 'Prompt système'],
       [true, 'Plan d’apurement'],
       [false, 'Protocole de cohésion sociale'],
       [false, 'Diagnostic social et financier'],
@@ -62,12 +60,9 @@ describe('setupPieces', () => {
   test('lists the remaining entries', () => {
     expect(setupPieces('tickets', {}, []).map((item) => item.id)).toEqual([
       'tickets',
-      'tickets/AGENTS.md',
       'tickets/letter.docx'
     ])
-    expect(setupPieces('about/AGENTS.md', { 'about/AGENTS.md': 'Synthèse.' }, [])[0]?.done).toBe(
-      true
-    )
-    expect(setupPieces('automations/AGENTS.md', {}, [])).toEqual([])
+    expect(setupPieces('about/AGENTS.md', { 'about/AGENTS.md': 'Synthèse.' }, [])).toEqual([])
+    expect(setupPieces('report/AGENTS.md', {}, [])).toEqual([])
   })
 })

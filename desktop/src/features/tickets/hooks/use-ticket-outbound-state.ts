@@ -1,19 +1,19 @@
-import { empty_rcs_compose, type RcsComposeValue } from '@pierre/shared/rcs-message'
+import { emptyRcsCompose, type RcsComposeValue } from '@pierre/shared/rcs-message'
 import { useCallback, useState } from 'react'
 
-import type { TicketRow } from '@/shared/types'
+import type { TicketRow } from '@/shared/types/tickets'
 
-function ticketField(ticket: TicketRow | null, ...keys: string[]): string {
+function ticketField(ticket: TicketRow | null, key: string): string {
   if (!ticket) return ''
-  for (const key of keys) {
-    if (ticket[key] != null) return String(ticket[key])
-  }
+  const value = ticket[key]
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   return ''
 }
 
 function seedRcsCompose(ticket: TicketRow | null, current?: RcsComposeValue): RcsComposeValue {
-  const phone = ticketField(ticket, 'telephone_locataire', 'telephone')
-  if (!current) return empty_rcs_compose(phone)
+  const phone = ticketField(ticket, 'pierre_telephone')
+  if (!current) return emptyRcsCompose(phone)
   return {
     ...current,
     destinataire: current.destinataire.trim() ? current.destinataire : phone
@@ -32,7 +32,7 @@ export function useTicketOutboundState(ticket: TicketRow | null) {
     applicationName: string
     subject: string
     message: string
-    destinataire?: string
+    recipient?: string
   } | null>(null)
 
   const reset = useCallback(() => {
@@ -51,8 +51,8 @@ export function useTicketOutboundState(ticket: TicketRow | null) {
   }, [ticket])
 
   return {
-    destinataireAddress: ticketField(ticket, 'adresse_locataire', 'adresse', 'adresse_reclamation'),
-    destinataireEmail: ticketField(ticket, 'email_locataire', 'email'),
+    recipientAddress: ticketField(ticket, 'pierre_adresse'),
+    recipientEmail: ticketField(ticket, 'pierre_email'),
     emailBody,
     emailSubject,
     externalBody,

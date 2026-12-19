@@ -26,7 +26,7 @@ const TELEPHONE_STATUS: Record<TelephoneStatus, ContactStatusBadge> = {
 }
 
 function asNonEmptyString(value: unknown): string | null {
-  if (value == null) return null
+  if (typeof value !== 'string' && typeof value !== 'number') return null
   const s = String(value).trim()
   return s === '' ? null : s
 }

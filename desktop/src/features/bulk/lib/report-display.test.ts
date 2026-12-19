@@ -14,14 +14,13 @@ import type { BulkReportItem, BulkReportSummary, PreviewRow } from '@/shared/typ
 
 function previewRow(route: PreviewRow['route']): PreviewRow {
   return {
-    id_locataire: 'LOC-1',
+    id_bail: 'BAIL-1',
     id_client: null,
     nom: null,
     email: null,
     telephone: null,
     adresse: null,
     gestionnaire: null,
-    gestionnaire_email: null,
     values: {},
     status: 'eligible',
     route,
@@ -33,8 +32,8 @@ function item(overrides: Partial<BulkReportItem> = {}): BulkReportItem {
   return {
     id: 'job-1',
     executionId: 'run-1',
-    itemId: 'LOC-1',
-    source: 'comptes',
+    itemId: 'BAIL-1',
+    source: 'ecritures_locataires',
     mode: 'send',
     reportStatus: 'ok',
     outcome: { code: 'delivered', medium: 'email', activityId: 42 },
@@ -106,7 +105,7 @@ describe('affichage des rapports de traitements de masse', () => {
     const report: BulkReportSummary = {
       bulkOperationId: 'bulk-1',
       executionId: 'run-1',
-      source: 'comptes',
+      source: 'ecritures_locataires',
       mode: 'send',
       status: 'partial',
       counts: { total: 3, inProgress: 1, ok: 1, ko: 1 },

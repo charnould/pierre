@@ -7,12 +7,7 @@ import { getRepaymentBucketMeta, type RepaymentBucketId } from './repayment-buck
 import type { TenantLastAction } from './repayment-last-action'
 
 const COLORIZABLE_UI_COLUMN_IDS = ['derniere_action_realisee', 'bucket'] as const
-const COLORIZABLE_LEDGER_COLUMN_IDS = new Set([
-  'statut',
-  'categorie',
-  'gestionnaire',
-  'ratio_dette_loyer'
-])
+const COLORIZABLE_LEDGER_COLUMN_IDS = new Set(['statut', 'gestionnaire', 'ratio_dette_loyer'])
 
 export function isRepaymentColorizableColumn(columnId: string): boolean {
   if (COLORIZABLE_UI_COLUMN_IDS.includes(columnId as (typeof COLORIZABLE_UI_COLUMN_IDS)[number])) {
@@ -47,13 +42,14 @@ export function cellValueForColumn(
     }
     case 'gestionnaire': {
       const value = row['gestionnaire']
-      if (value == null || value === '') return ''
-      return formatOrgCollaboratorLabel(String(value))
+      if (typeof value !== 'string' || value === '') return ''
+      return formatOrgCollaboratorLabel(value)
     }
     default: {
       const value = row[columnId]
-      if (value == null || value === '') return ''
-      return String(value)
+      if (typeof value === 'string') return value
+      if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+      return ''
     }
   }
 }

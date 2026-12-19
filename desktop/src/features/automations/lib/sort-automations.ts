@@ -2,6 +2,7 @@ import {
   type Automation,
   AUTOMATION_TYPE_LABELS
 } from '@/features/automations/lib/automation-types'
+import { compareLocale, timeOrFallback } from '@/shared/lib/sort-directory'
 
 export type AutomationSortKey =
   'last_run_desc' | 'last_run_asc' | 'owner_asc' | 'name_asc' | 'next_run_asc' | 'type_asc'
@@ -16,16 +17,6 @@ export const AUTOMATION_SORT_OPTIONS: { value: AutomationSortKey; label: string 
 ]
 
 export const DEFAULT_AUTOMATION_SORT: AutomationSortKey = 'last_run_desc'
-
-function timeOrFallback(iso: string | undefined, fallback: number): number {
-  if (!iso) return fallback
-  const t = new Date(iso).getTime()
-  return Number.isFinite(t) ? t : fallback
-}
-
-function compareLocale(a: string, b: string): number {
-  return a.localeCompare(b, 'fr', { sensitivity: 'base' })
-}
 
 function compareAutomations(a: Automation, b: Automation, sortKey: AutomationSortKey): number {
   switch (sortKey) {

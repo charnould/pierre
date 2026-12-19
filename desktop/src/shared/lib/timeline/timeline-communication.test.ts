@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 
-import type { Activity, CommunicationChannel } from '@/shared/types/activities'
+import type {
+  CommunicationChannel,
+  InboundMessageActivity,
+  NoteActivity,
+  OutboundMessageActivity
+} from '@/shared/types/activities'
 
 import {
   communicationBodyParagraphs,
@@ -16,39 +21,76 @@ const CHANNELS: CommunicationChannel[] = [
   'rcs',
   'sms',
   'email',
-  'postal_letter',
-  'postal_registered_letter_with_acknowledgement',
-  'electronic_registered_delivery',
-  'electronic_registered_letter'
+  'courrier_simple',
+  'lettre_recommandee_avec_accuse_de_reception',
+  'envoi_recommande_electronique',
+  'lettre_recommandee_electronique'
 ]
 
-function activity(partial: Partial<Activity> = {}): Activity {
+function outbound(partial: Partial<OutboundMessageActivity> = {}): OutboundMessageActivity {
   return {
     id: 1,
-    createdAt: '2026-06-10T10:00:00Z',
-    rattachement: 'repayment:LOC-1',
-    auteur: 'user:alice@exemple.fr',
-    id_client: null,
-    id_locataire: 'LOC-1',
+    threadId: null,
+    module: 'impayes',
+    type: 'message_sortant',
+    targetRef: 'LOC-1',
+    id_bail: 'LOC-1',
     id_lot: null,
-    type: 'communication.sent',
+    id_reclamation: null,
+    id_client: null,
+    occurredAt: '2026-06-10T10:00:00Z',
+    updatedAt: null,
+    author: '@alice',
+    updatedBy: null,
+    dueOn: null,
     channel: 'email',
+    recipient: 'bob@locataire.fr',
+    status: 'soumis',
+    subject: null,
+    content: 'Bonjour',
+    details: { destinataire: 'locataire' },
     mentions: [],
-    destinataire: 'bob@locataire.fr',
-    contenu: JSON.stringify({ version: 1, sender: 'alice@exemple.fr', body: 'Bonjour' }),
-    threadId: 'mail-1',
-    revision: 1,
+    idempotencyKey: null,
+    externalId: null,
+    ...partial
+  }
+}
+
+function inbound(partial: Partial<InboundMessageActivity> = {}): InboundMessageActivity {
+  return {
+    id: 2,
+    threadId: null,
+    module: 'impayes',
+    type: 'message_entrant',
+    targetRef: 'LOC-1',
+    id_bail: 'LOC-1',
+    id_lot: null,
+    id_reclamation: null,
+    id_client: null,
+    occurredAt: '2026-06-10T11:00:00Z',
+    updatedAt: null,
+    author: 'locataire',
+    updatedBy: null,
+    dueOn: null,
+    channel: 'rcs',
+    recipient: null,
+    status: null,
+    subject: null,
+    content: 'Oui',
+    details: null,
+    mentions: [],
+    idempotencyKey: null,
+    externalId: null,
     ...partial
   }
 }
 
 describe('isTimelineCommunicationType', () => {
-  test('reconnaît seulement les événements d’ouverture', () => {
-    expect(isTimelineCommunicationType('communication.sent')).toBe(true)
-    expect(isTimelineCommunicationType('communication.received')).toBe(true)
-    expect(isTimelineCommunicationType('communication.imported')).toBe(true)
-    expect(isTimelineCommunicationType('communication.ok')).toBe(false)
-    expect(isTimelineCommunicationType('note.published')).toBe(false)
+  test('reconnaît seulement les messages sortants et entrants', () => {
+    expect(isTimelineCommunicationType('message_sortant')).toBe(true)
+    expect(isTimelineCommunicationType('message_entrant')).toBe(true)
+    expect(isTimelineCommunicationType('note')).toBe(false)
+    expect(isTimelineCommunicationType('tache')).toBe(false)
   })
 })
 
@@ -56,20 +98,16 @@ describe('parseTimelineCommunication', () => {
   test('couvre chaque canal sortant', () => {
     for (const channel of CHANNELS) {
       const parsed = parseTimelineCommunication(
-        activity({
+        outbound({
           channel,
-          contenu: JSON.stringify({
-            version: 1,
-            sender: 'alice@exemple.fr',
-            subject: 'Titre',
-            body: 'Corps'
-          })
+          subject: 'Titre',
+          content: 'Corps'
         })
       )
       expect(parsed?.channel).toBe(channel)
       expect(parsed?.direction).toBe('outbound')
       expect(parsed?.imported).toBe(false)
-      expect(parsed?.from).toBe('alice@exemple.fr')
+      expect(parsed?.from).toBe('alice')
       expect(parsed?.to).toBe('bob@locataire.fr')
       expect(parsed?.subject).toBe(channel === 'rcs' || channel === 'sms' ? null : 'Titre')
       expect(parsed?.body).toBe('Corps')
@@ -78,134 +116,124 @@ describe('parseTimelineCommunication', () => {
 
   test('ignores subjects outside email and document channels', () => {
     const rcs = parseTimelineCommunication(
-      activity({
+      outbound({
         channel: 'rcs',
-        contenu: JSON.stringify({
-          version: 1,
-          sender: 'alice@exemple.fr',
-          subject: 'Objet interdit',
-          body: 'Bonjour'
-        })
+        subject: 'Objet interdit',
+        content: 'Bonjour'
       })
     )
     expect(rcs?.subject).toBeNull()
   })
 
-  test('lit un RCS entrant et ses choix', () => {
-    const parsed = parseTimelineCommunication(
-      activity({
-        type: 'communication.received',
+  test('lit un message entrant et les choix RCS sortants', () => {
+    const received = parseTimelineCommunication(
+      inbound({
         channel: 'rcs',
-        auteur: 'external:+33612345678',
-        destinataire: null,
-        contenu: JSON.stringify({
-          version: 1,
-          sender: '+33612345678',
-          body: 'Oui',
-          choices: [
+        content: 'Oui'
+      })
+    )
+    expect(received).toMatchObject({
+      channel: 'rcs',
+      direction: 'inbound',
+      from: 'Locataire',
+      to: null,
+      body: 'Oui',
+      statusLine: null
+    })
+
+    const sentWithChoices = parseTimelineCommunication(
+      outbound({
+        channel: 'rcs',
+        content: 'Confirmez-vous ?',
+        details: {
+          destinataire: 'locataire',
+          choix_rcs: [
             { type: 'reply', label: 'Oui' },
             { type: 'reply', label: 'Non' }
           ]
-        })
+        }
       })
     )
-    expect(parsed).toMatchObject({
-      channel: 'rcs',
-      direction: 'inbound',
-      from: '+33612345678',
-      to: null,
-      choices: ['Oui', 'Non']
-    })
+    expect(sentWithChoices?.choices).toEqual(['Oui', 'Non'])
   })
 
   test('garde un import honnêtement inconnu', () => {
     const parsed = parseTimelineCommunication(
-      activity({
-        type: 'communication.imported',
+      outbound({
+        status: 'importe',
         channel: 'email',
-        contenu: JSON.stringify({
-          version: 1,
-          sender: 'Alice <alice@bailleur.fr>',
-          subject: 'Relance loyer',
-          body: 'Merci de régulariser.'
-        })
+        subject: 'Relance loyer',
+        content: 'Merci de régulariser.'
       })
     )
     expect(parsed).toMatchObject({
       channel: 'email',
       direction: 'unknown',
       imported: true,
-      from: 'Alice <alice@bailleur.fr>',
-      statusLine: null
+      from: 'alice',
+      to: null,
+      statusLine: 'Importé'
     })
   })
 
-  test('rejette un payload sans version et un type hors communication', () => {
-    expect(
-      parseTimelineCommunication(activity({ contenu: JSON.stringify({ body: 'Ancien' }) }))
-    ).toBeNull()
-    expect(
-      parseTimelineCommunication(activity({ type: 'note.published', channel: null }))
-    ).toBeNull()
+  test('rejette un type hors communication', () => {
+    const note: NoteActivity = {
+      id: 3,
+      threadId: null,
+      module: 'impayes',
+      type: 'note',
+      targetRef: 'LOC-1',
+      id_bail: 'LOC-1',
+      id_lot: null,
+      id_reclamation: null,
+      id_client: null,
+      occurredAt: '2026-06-10T10:00:00Z',
+      updatedAt: null,
+      author: '@alice',
+      updatedBy: null,
+      dueOn: null,
+      channel: null,
+      recipient: null,
+      status: null,
+      subject: null,
+      content: 'Note',
+      details: null,
+      mentions: [],
+      idempotencyKey: null,
+      externalId: null
+    }
+    expect(parseTimelineCommunication(note)).toBeNull()
   })
 
-  test('attache le statut réussi ou échoué du thread', () => {
-    const opened = activity({ threadId: 'mail-1' })
+  test('expose le statut réussi ou échoué porté par le message sortant', () => {
+    expect(parseTimelineCommunication(outbound({ status: 'soumis' }))?.statusLine).toBeNull()
+    expect(parseTimelineCommunication(outbound({ status: 'envoye' }))?.statusLine).toBe('Envoyé')
+    expect(parseTimelineCommunication(outbound({ status: 'distribue' }))?.statusLine).toBe(
+      'Réussi · Livré'
+    )
+    expect(parseTimelineCommunication(outbound({ status: 'lu' }))?.statusLine).toBe('Réussi · Lu')
     expect(
-      parseTimelineCommunication(opened, [
-        activity({
-          type: 'communication.ok',
-          contenu: JSON.stringify({ version: 1, result: 'sent' })
+      parseTimelineCommunication(
+        outbound({
+          status: 'echoue',
+          details: { destinataire: 'locataire', motif_echec: 'Rebond' }
         })
-      ])?.statusLine
-    ).toBe('Envoyé')
-    expect(
-      parseTimelineCommunication(opened, [
-        activity({
-          type: 'communication.ok',
-          contenu: JSON.stringify({ version: 1, result: 'read' })
-        })
-      ])?.statusLine
-    ).toBe('Réussi · Lu')
-    expect(
-      parseTimelineCommunication(opened, [
-        activity({
-          type: 'communication.ok',
-          contenu: JSON.stringify({ version: 1, result: 'opened' })
-        })
-      ])?.statusLine
-    ).toBe('Réussi · Ouvert')
-    expect(
-      parseTimelineCommunication(opened, [
-        activity({
-          type: 'communication.failed',
-          contenu: JSON.stringify({ version: 1, reason: 'bounced' })
-        })
-      ])
+      )
     ).toMatchObject({
       statusFailed: true,
       statusLine: 'Échoué · Rebond'
     })
     expect(
-      parseTimelineCommunication(opened, [
-        activity({
-          type: 'communication.failed',
-          contenu: JSON.stringify({ version: 1, reason: 'undelivered' })
+      parseTimelineCommunication(
+        outbound({
+          status: 'echoue',
+          details: { destinataire: 'locataire' }
         })
-      ])?.statusLine
-    ).toBe('Échoué · Non délivré')
-  })
-
-  test('masque une raison technique inconnue derrière un échec générique', () => {
-    const parsed = parseTimelineCommunication(activity(), [
-      activity({
-        type: 'communication.failed',
-        contenu: JSON.stringify({ version: 1, reason: 'smtp_550 mailbox unavailable' })
-      })
-    ])
-
-    expect(parsed?.statusLine).toBe('Échoué')
-    expect(parsed?.statusLine).not.toContain('smtp_550')
+      )
+    ).toMatchObject({
+      statusFailed: true,
+      statusLine: 'Échoué'
+    })
   })
 })
 
@@ -285,8 +313,9 @@ describe('formatTimelineCommunicationPlain', () => {
   test('formate objet et corps', () => {
     expect(
       formatTimelineCommunicationPlain(
-        activity({
-          contenu: JSON.stringify({ version: 1, sender: 'Alice', subject: 'Sujet', body: 'Corps' })
+        outbound({
+          subject: 'Sujet',
+          content: 'Corps'
         })
       )
     ).toBe('Objet : Sujet\n\nCorps')

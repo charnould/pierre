@@ -10,8 +10,8 @@ import { sampleRepaymentRow } from './repayment-test-fixtures'
 
 describe('repayment-column-filters', () => {
   const rows = [
-    sampleRepaymentRow({ id_locataire: 'LOC-1', id_site: 'SITE-A', id_batiment: 'BAT-A' }),
-    sampleRepaymentRow({ id_locataire: 'LOC-2', id_site: 'SITE-B', id_batiment: 'BAT-B' })
+    sampleRepaymentRow({ id_bail: 'LOC-1', id_site: 'SITE-A', batiment: 'BAT-A' }),
+    sampleRepaymentRow({ id_bail: 'LOC-2', id_site: 'SITE-B', batiment: 'BAT-B' })
   ]
 
   test('filterRepaymentRows filtre par id_site', () => {
@@ -23,10 +23,10 @@ describe('repayment-column-filters', () => {
   test('combine plusieurs colonnes en ET', () => {
     const filtered = filterRepaymentRows(rows, {
       id_site: ['SITE-A'],
-      id_batiment: ['BAT-A']
+      batiment: ['BAT-A']
     })
     expect(filtered).toHaveLength(1)
-    expect(filtered[0]?.id_locataire).toBe('LOC-1')
+    expect(filtered[0]?.id_bail).toBe('LOC-1')
   })
 
   test('collectFilterFacets agrège les valeurs uniques', () => {
@@ -49,15 +49,15 @@ describe('repayment-column-filters', () => {
   test('date_derniere_action_realisee filtre sur jours depuis aujourd’hui', () => {
     const dated = [
       sampleRepaymentRow({
-        id_locataire: 'LOC-OLD',
+        id_bail: 'LOC-OLD',
         derniere_action_realisee: 'Envoyer un SMS de relance',
         date_derniere_action_realisee: '2026-07-08'
-      } as never),
+      }),
       sampleRepaymentRow({
-        id_locataire: 'LOC-NEW',
+        id_bail: 'LOC-NEW',
         derniere_action_realisee: 'Envoyer un SMS de relance',
         date_derniere_action_realisee: '2026-08-10'
-      } as never)
+      })
     ]
     const getters = {
       getLastAction: (row: (typeof dated)[number]) => {

@@ -43,7 +43,7 @@ export async function performHttpRequest(
 
     if (binaryBody !== undefined && binaryBody.byteLength > 0) {
       headers['Content-Type'] ??= 'application/octet-stream'
-      requestBody = new Uint8Array(binaryBody) as unknown as BodyInit
+      requestBody = new Uint8Array(binaryBody)
     } else if (rawBody !== undefined) {
       headers['Content-Type'] ??= 'text/plain; charset=utf-8'
       requestBody = rawBody

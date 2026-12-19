@@ -10,7 +10,6 @@ import {
 import { dirname } from 'path'
 
 import {
-  type AutomationsSettings,
   buildFactoryUiSettingsDocument,
   formatUiSettingsFileContent,
   type MascotSettings,
@@ -18,16 +17,13 @@ import {
   resolveUiSettingsFromRaw,
   type TicketsTableSettings,
   type UiSettings,
-  type UpdatesSettings,
   type WindowSettings,
   type WorkflowSettings
 } from '../../src/shared/lib/ui-settings/schema'
 import { logMainError } from './logging'
 import {
-  parseAndPatchAutomations,
   parseAndPatchMascot,
   parseAndPatchTicketsTable,
-  parseAndPatchUpdates,
   parseAndPatchWindow,
   parseAndPatchWorkflow
 } from './ui-settings-patch'
@@ -52,10 +48,6 @@ export type SettingsStore = {
   patchTicketsTableSerialized: (partial: Partial<TicketsTableSettings>) => Promise<UiSettings>
   /** Serialized patch of `workflow` only. */
   patchWorkflowSerialized: (partial: Partial<WorkflowSettings>) => Promise<UiSettings>
-  /** Serialized patch of `automations` only. */
-  patchAutomationsSerialized: (partial: Partial<AutomationsSettings>) => Promise<UiSettings>
-  /** Serialized patch of `updates` only. */
-  patchUpdatesSerialized: (partial: Partial<UpdatesSettings>) => Promise<UiSettings>
   /** Serialized patch of `window` only. */
   patchWindowSerialized: (partial: Partial<WindowSettings>) => Promise<UiSettings>
   /** Serialized patch of `mascot` only. */
@@ -168,7 +160,7 @@ export function createSettingsStore(settingsPath: string, uiSettingsPath: string
         mtimeMs: stat.mtimeMs,
         size: stat.size,
         raw,
-        parsed: normalized as unknown as Record<string, unknown>
+        parsed: normalized
       }
     } catch {
       uiSettingsCache.current = null
@@ -177,7 +169,7 @@ export function createSettingsStore(settingsPath: string, uiSettingsPath: string
   }
 
   /**
-   * Shared scaffolding for the six section patches: serialize against the other
+   * Shared scaffolding for the four section patches: serialize against the other
    * writers, patch what is on disk, write the patched document as a replace, and
    * on failure log under the section's own tag and hand back the unchanged
    * document rather than propagating.
@@ -239,16 +231,6 @@ export function createSettingsStore(settingsPath: string, uiSettingsPath: string
     patchWorkflowSerialized: (partial) =>
       patchUiSettingsSection('patch-ui-settings-workflow', (raw) =>
         parseAndPatchWorkflow(raw, partial)
-      ),
-
-    patchAutomationsSerialized: (partial) =>
-      patchUiSettingsSection('patch-ui-settings-automations', (raw) =>
-        parseAndPatchAutomations(raw, partial)
-      ),
-
-    patchUpdatesSerialized: (partial) =>
-      patchUiSettingsSection('patch-ui-settings-updates', (raw) =>
-        parseAndPatchUpdates(raw, partial)
       ),
 
     patchWindowSerialized: (partial) =>

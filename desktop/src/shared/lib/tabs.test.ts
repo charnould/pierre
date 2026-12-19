@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { isTab } from './tabs'
+import { isTab } from './tab-registry'
 
 describe('isTab', () => {
   test('accepts current tab ids', () => {

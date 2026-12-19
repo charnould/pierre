@@ -47,7 +47,7 @@ function upsertPart(
   const existing = message.parts.findIndex((part) => part.contentIndex === absoluteIndex)
   const parts = [...message.parts]
   if (existing >= 0) {
-    parts[existing] = update(parts[existing]!)
+    parts[existing] = update(parts[existing])
   } else {
     parts.push({ ...create(), contentIndex: absoluteIndex })
     parts.sort((a, b) => a.contentIndex - b.contentIndex)

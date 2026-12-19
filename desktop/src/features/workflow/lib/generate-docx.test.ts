@@ -8,7 +8,8 @@ const TEMPLATE_PATH = join(
   import.meta.dir,
   '../../../../..',
   'docs',
-  '04-core-intelligence-hlm',
+  'public',
+  'core-intelligence-hlm',
   'templates',
   'Global - docx - Courrier postal type.docx'
 )
@@ -30,7 +31,7 @@ describe('generateDocxFilename', () => {
 
 describe('generateDocxFromTemplate', () => {
   it('génère un fichier docx valide à partir du template', async () => {
-    const buffer = readFileSync(TEMPLATE_PATH).buffer as ArrayBuffer
+    const buffer = readFileSync(TEMPLATE_PATH).buffer
     const result = await generateDocxFromTemplate(buffer, {
       SUBJECT: 'Objet test',
       BODY: 'Bonjour, voici le courrier.',
@@ -57,7 +58,7 @@ describe('generateDocxFromTemplate', () => {
 
   it('gère un contenu multi-lignes', async () => {
     const body = 'Ligne 1\nLigne 2\nLigne 3'
-    const buffer = readFileSync(TEMPLATE_PATH).buffer as ArrayBuffer
+    const buffer = readFileSync(TEMPLATE_PATH).buffer
     const result = await generateDocxFromTemplate(buffer, {
       SUBJECT: 'Objet',
       BODY: body,

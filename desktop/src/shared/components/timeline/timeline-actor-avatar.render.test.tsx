@@ -12,8 +12,8 @@ let realUiSettingsContext: Record<string, unknown>
 let restoreDom: (() => void) | undefined
 
 beforeAll(async () => {
-  realUiSettingsContext = { ...(await import('@/contexts/UiSettingsContext')) }
-  mock.module('@/contexts/UiSettingsContext', () => ({
+  realUiSettingsContext = { ...(await import('@/contexts/ui-settings-context')) }
+  await mock.module('@/contexts/ui-settings-context', () => ({
     ...realUiSettingsContext,
     useUiSettings: () => ({
       settings: { mascot: { shape: 'galet', color: MASCOT_COLOR } }
@@ -25,8 +25,8 @@ beforeAll(async () => {
   restoreDom = installDesktopTestDom()
 })
 
-afterAll(() => {
-  mock.module('@/contexts/UiSettingsContext', () => realUiSettingsContext)
+afterAll(async () => {
+  await mock.module('@/contexts/ui-settings-context', () => realUiSettingsContext)
   restoreDom?.()
 })
 
@@ -52,7 +52,7 @@ async function renderActor(kind: TimelineActorKind, size: 'default' | 'lg' = 'lg
 
   return {
     host,
-    async unmount() {
+    unmount: async () => {
       await act(async () => {
         root.unmount()
       })

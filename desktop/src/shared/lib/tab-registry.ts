@@ -2,7 +2,6 @@ import type { BusinessModuleId } from '@pierre/shared/modules'
 import {
   Activity,
   ArrowRightLeft,
-  Bot,
   ClipboardList,
   ClipboardPen,
   Handshake,
@@ -17,14 +16,14 @@ import {
 } from 'lucide-react'
 import type { ComponentType } from 'react'
 
-interface TabIdentity {
+type TabIdentity = {
   icon: ComponentType<{ className?: string; size?: number; strokeWidth?: number }>
   label: string
 }
 
 type TabNavGroup = 'home' | 'panel' | 'footer'
 
-interface TabDefinition {
+type TabDefinition = {
   id: string
   navGroup: TabNavGroup
   identity: TabIdentity
@@ -39,11 +38,6 @@ export const TAB_REGISTRY = [
     id: 'home',
     navGroup: 'home',
     identity: { icon: House, label: 'Accueil' }
-  },
-  {
-    id: 'chat',
-    navGroup: 'panel',
-    identity: { icon: Bot, label: 'Discuter' }
   },
   {
     id: 'tickets',
@@ -130,8 +124,6 @@ const registryById = Object.fromEntries(TAB_REGISTRY.map((entry) => [entry.id, e
 
 /** Placeholder métiers. Set a value to false to hide its door. */
 export const PANEL_FLAGS = {
-  insurance: true,
-  relocation: true,
   attributions: false,
   ventes: false
 } as const satisfies Partial<Record<Tab, boolean>>
@@ -146,15 +138,15 @@ export const TABS = TAB_REGISTRY.map((entry) => entry.id)
 /** Visible feature panels in home tiles (excluding home and settings). */
 export const PANEL_NAV_TABS = TAB_REGISTRY.filter(
   (entry) => entry.navGroup === 'panel' && isPanelTabVisible(entry.id)
-).map((entry) => entry.id) as Tab[]
+).map<Tab>((entry) => entry.id)
 
 /** Tabs reachable without logging in. */
 export const GUEST_ACCESSIBLE_TABS = TAB_REGISTRY.filter(
   (entry): entry is (typeof TAB_REGISTRY)[number] & { guestAccessible: true } =>
     'guestAccessible' in entry && entry.guestAccessible === true
-).map((entry) => entry.id) as Tab[]
+).map<Tab>((entry) => entry.id)
 
-export interface PanelIdentity {
+export type PanelIdentity = {
   icon: TabIdentity['icon']
   label: string
 }

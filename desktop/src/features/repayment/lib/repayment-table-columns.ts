@@ -1,11 +1,9 @@
 import type { ColumnSizingState } from '@tanstack/react-table'
 
-import { resolveFieldLabel } from '@/shared/lib/field-label'
 import type { LedgerColumnMeta } from '@/shared/types/ledger'
 
 const REPAYMENT_UI_COLUMN_IDS = [
   'selection',
-  'alertes',
   'bucket',
   'derniere_action_realisee',
   'date_derniere_action_realisee'
@@ -17,15 +15,16 @@ export type RepaymentUiColumnId = (typeof REPAYMENT_UI_COLUMN_IDS)[number]
 export type RepaymentColumnId = RepaymentUiColumnId | (string & {})
 
 export const LOCKED_REPAYMENT_COLUMN_IDS = [
-  'selection',
-  'alertes'
+  'selection'
 ] as const satisfies readonly RepaymentUiColumnId[]
+
+export const DEFAULT_REPAYMENT_PINNED_COLUMNS = ['id_bail'] as const
 
 /** Never shown in tables or the Colonnes menu. */
 const ALWAYS_HIDDEN_REPAYMENT_COLUMN_IDS = ['bucket', 'statut', 'evolution_solde'] as const
 
 const CORE_REPAYMENT_LEDGER_COLUMN_IDS = [
-  'id_locataire',
+  'id_bail',
   'id_client',
   'solde_locataire',
   'ratio_dette_loyer',
@@ -34,33 +33,14 @@ const CORE_REPAYMENT_LEDGER_COLUMN_IDS = [
   'gestionnaire'
 ] as const
 
-const REPAYMENT_COLUMN_LABELS: Readonly<Record<string, string>> = {
-  alertes: 'Alertes',
-  bucket: 'Phase',
-  derniere_action_realisee: 'Dernière action',
-  date_derniere_action_realisee: 'Date dernière action',
-  id_locataire: 'Locataire',
-  id_client: 'Client',
-  prenom: 'Prénom',
-  nom: 'Nom',
-  solde_locataire: 'Dette',
-  ratio_dette_loyer: 'Dette / loyer',
-  email_status: 'Courriel',
-  telephone_status: 'Téléphone',
-  gestionnaire: 'Référent',
-  categorie: 'Catégorie',
-  montant_en_euros: 'Montant'
-}
-
 export const DEFAULT_LEDGER_COLUMN_WIDTH = 120
 
 export const DEFAULT_REPAYMENT_COLUMN_SIZING: ColumnSizingState = {
-  selection: 40,
-  alertes: 40,
+  selection: 44,
   bucket: 160,
   derniere_action_realisee: 200,
-  date_derniere_action_realisee: 120,
-  solde_locataire: 96,
+  date_derniere_action_realisee: 140,
+  solde_locataire: 112,
   ratio_dette_loyer: 148,
   gestionnaire: 160
 }
@@ -69,11 +49,7 @@ const UI_COLUMN_ID_SET = new Set<string>(REPAYMENT_UI_COLUMN_IDS)
 const LOCKED_COLUMN_ID_SET = new Set<string>(LOCKED_REPAYMENT_COLUMN_IDS)
 const ALWAYS_HIDDEN_COLUMN_ID_SET = new Set<string>(ALWAYS_HIDDEN_REPAYMENT_COLUMN_IDS)
 
-const NUMERIC_REPAYMENT_COLUMN_IDS = new Set([
-  'solde_locataire',
-  'montant_en_euros',
-  'ratio_dette_loyer'
-])
+const NUMERIC_REPAYMENT_COLUMN_IDS = new Set(['solde_locataire', 'ratio_dette_loyer'])
 
 export function isRepaymentUiColumnId(id: string): id is RepaymentUiColumnId {
   return UI_COLUMN_ID_SET.has(id)
@@ -92,10 +68,6 @@ export function isRepaymentColumnId(
 
 export function ledgerColumnIdsFromMeta(meta: LedgerColumnMeta[] | undefined): string[] {
   return meta?.map((column) => column.name) ?? []
-}
-
-export function resolveRepaymentColumnLabel(id: string): string {
-  return resolveFieldLabel(id, REPAYMENT_COLUMN_LABELS)
 }
 
 export function resolveRepaymentTableColumnIds(ledgerColumnIds: readonly string[]): string[] {

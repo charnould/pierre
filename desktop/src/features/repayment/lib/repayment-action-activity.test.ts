@@ -3,81 +3,76 @@ import { describe, expect, test } from 'bun:test'
 import {
   actionTimelineDate,
   buildActionActivity,
-  indexTodoRevisions,
   listOpenActions,
   mapDoneActionForm,
   mapTodoForm,
-  parseActionActivity,
-  previousTodoContent
+  parseActionActivity
 } from '@/shared/lib/activities/action-activity'
-import { type Activity, type ActivityType, parseTaskContent } from '@/shared/types/activities'
+import type { NoteActivity, TaskActivity, TaskStatus } from '@/shared/types/activities'
 
 function taskRow({
   id,
-  type,
-  state,
-  title,
-  threadId,
-  revision,
-  dueDate,
-  assignee
+  status,
+  subject,
+  dueOn = null,
+  assignees = []
 }: {
   id: number
-  type: ActivityType
-  state: 'open' | 'completed' | 'ignored' | 'deleted'
-  title: string
-  threadId: string
-  revision: number
-  dueDate?: string
-  assignee?: string
-}): Activity {
+  status: TaskStatus
+  subject: string
+  dueOn?: string | null
+  assignees?: string[]
+}): TaskActivity {
+  const ts = `2026-08-${String(20 + id).padStart(2, '0')}T10:00:00Z`
   return {
     id,
-    createdAt: `2026-08-${String(20 + id).padStart(2, '0')}T10:00:00`,
-    rattachement: 'repayment:LOC-1',
-    auteur: 'user:charles@example.org',
-    id_client: 'CLI-1',
-    id_locataire: 'LOC-1',
+    threadId: null,
+    module: 'impayes',
+    type: 'tache',
+    targetRef: 'LOC-1',
+    id_bail: 'LOC-1',
     id_lot: null,
-    type,
+    id_reclamation: null,
+    id_client: 'CLI-1',
+    occurredAt: ts,
+    updatedAt: null,
+    author: '@charles',
+    updatedBy: null,
+    dueOn,
     channel: null,
+    recipient: null,
+    status,
+    subject,
+    content: null,
+    details: { assignes: assignees },
     mentions: [],
-    contenu: JSON.stringify({
-      version: 1,
-      task: {
-        title,
-        state,
-        ...(assignee ? { assignee: { id: assignee, label: assignee } } : {}),
-        ...(dueDate ? { due_date: dueDate } : {})
-      }
-    }),
-    threadId: threadId,
-    revision
+    idempotencyKey: null,
+    externalId: null
   }
 }
 
-describe('action-activity v2', () => {
+describe('action-activity', () => {
   test('mappe les formulaires de création et de réalisation', () => {
     expect(
       mapTodoForm({
         action: '',
-        assigneA: 'alice',
-        dateEcheance: '2026-08-24',
+        assignee: 'alice',
+        dueOn: '2026-08-24',
         note: 'note'
       })
     ).toBeNull()
     expect(
       mapTodoForm({
         action: 'Joindre le locataire',
-        assigneA: 'bob@example.org',
-        dateEcheance: '2026-08-24',
+        assignee: 'bob@example.org',
+        dueOn: '2026-08-24',
         note: 'relance'
       })
     ).toEqual({
       mode: 'planifier',
       action: 'Joindre le locataire',
-      assigneA: 'bob@example.org',
-      dateEcheance: '2026-08-24',
+      assignee: 'bob@example.org',
+      dueOn: '2026-08-24',
       note: 'relance'
     })
     expect(mapDoneActionForm({ action: '', commentaire: 'appel ok' })).toBeNull()
@@ -88,129 +83,113 @@ describe('action-activity v2', () => {
     })
   })
 
-  test('construit une tâche ouverte avec EntityRef et échéance', () => {
-    const activity = buildActionActivity('repayment', 'LOC-1', {
+  test('construit une tâche ouverte avec assigné normalisé et échéance', () => {
+    const activity = buildActionActivity('impayes', 'LOC-1', {
       mode: 'planifier',
       action: 'Contacter le garant',
-      assigneA: 'alice@example.org',
-      dateEcheance: '2026-08-30',
+      assignee: 'alice@example.org',
+      dueOn: '2026-08-30',
       note: 'Le garant est joignable le matin.'
     })
 
-    expect(activity.type).toBe('task.created')
-    expect(parseTaskContent(activity.contenu ?? '')).toEqual({
-      version: 1,
-      task: {
-        title: 'Contacter le garant',
-        state: 'open',
-        assignee: { id: 'alice@example.org', label: 'alice@example.org' },
-        due_date: '2026-08-30'
-      },
-      note: 'Le garant est joignable le matin.'
+    expect(activity).toEqual({
+      module: 'impayes',
+      targetRef: 'LOC-1',
+      type: 'tache',
+      status: 'ouvert',
+      subject: 'Contacter le garant',
+      dueOn: '2026-08-30',
+      assignees: ['@alice'],
+      content: 'Le garant est joignable le matin.'
     })
   })
 
   test('construit une tâche déjà réalisée', () => {
-    const activity = buildActionActivity('repayment', 'LOC-1', {
+    const activity = buildActionActivity('impayes', 'LOC-1', {
       mode: 'enregistrer',
       action: 'Contacter le garant',
       resultat: 'Garant joint'
     })
-    expect(activity.type).toBe('task.completed')
-    expect(parseTaskContent(activity.contenu ?? '')).toEqual({
-      version: 1,
-      task: { title: 'Contacter le garant', state: 'completed' },
+    expect(activity).toEqual({
+      module: 'impayes',
+      targetRef: 'LOC-1',
+      type: 'tache',
+      status: 'termine',
+      subject: 'Contacter le garant',
       result: 'Garant joint'
     })
   })
 
-  test('ne garde que le dernier snapshot ouvert de chaque thread, trié par échéance', () => {
+  test('filtre les tâches ouvertes et trie par échéance', () => {
     const later = taskRow({
       id: 1,
-      type: 'task.created',
-      state: 'open',
-      title: 'Plus tard',
-      threadId: 'task-later',
-      revision: 1,
-      dueDate: '2026-09-10'
+      status: 'ouvert',
+      subject: 'Plus tard',
+      dueOn: '2026-09-10'
     })
     const sooner = taskRow({
       id: 2,
-      type: 'task.created',
-      state: 'open',
-      title: 'Plus tôt',
-      threadId: 'task-sooner',
-      revision: 1,
-      dueDate: '2026-08-25'
+      status: 'ouvert',
+      subject: 'Plus tôt',
+      dueOn: '2026-08-25'
     })
     const completed = taskRow({
       id: 3,
-      type: 'task.completed',
-      state: 'completed',
-      title: 'Plus tard',
-      threadId: 'task-later',
-      revision: 2
+      status: 'termine',
+      subject: 'Déjà faite'
     })
 
-    expect(
-      listOpenActions([later, sooner, completed]).map((item) => item.contenu.task.title)
-    ).toEqual(['Plus tôt'])
+    expect(listOpenActions([later, sooner, completed]).map((item) => item.row.subject)).toEqual([
+      'Plus tôt',
+      'Plus tard'
+    ])
   })
 
-  test('parse le thread, la révision et le créateur de la tâche', () => {
+  test('parse le statut et le créateur de la tâche', () => {
     const created = taskRow({
       id: 4,
-      type: 'task.created',
-      state: 'open',
-      title: 'Analyser le rejet',
-      threadId: 'task-4',
-      revision: 1
+      status: 'ouvert',
+      subject: 'Analyser le rejet'
     })
     expect(parseActionActivity(created)).toMatchObject({
-      event: 'task.created',
-      state: 'open',
-      threadId: 'task-4',
-      revision: 1,
-      createdBy: 'user:charles@example.org'
+      event: 'tache',
+      state: 'ouvert',
+      createdBy: '@charles'
     })
-    expect(parseActionActivity({ ...created, type: 'note.published' })).toBeNull()
-    expect(parseActionActivity({ ...created, revision: null })).toBeNull()
-  })
-
-  test('indexe les révisions et retrouve le snapshot précédent', () => {
-    const created = taskRow({
+    const note: NoteActivity = {
       id: 5,
-      type: 'task.created',
-      state: 'open',
-      title: 'Analyser le rejet',
-      threadId: 'task-5',
-      revision: 1,
-      assignee: 'alice@example.org'
-    })
-    const updated = taskRow({
-      id: 6,
-      type: 'task.updated',
-      state: 'open',
-      title: 'Analyser le rejet',
-      threadId: 'task-5',
-      revision: 2,
-      assignee: 'bob@example.org'
-    })
-    const index = indexTodoRevisions([created, updated])
-
-    expect(previousTodoContent(index, 'task-5', 2)).toEqual(parseTaskContent(created.contenu))
-    expect(previousTodoContent(index, 'task-5', 1)).toBeNull()
+      threadId: null,
+      module: 'impayes',
+      type: 'note',
+      targetRef: 'LOC-1',
+      id_bail: 'LOC-1',
+      id_lot: null,
+      id_reclamation: null,
+      id_client: 'CLI-1',
+      occurredAt: '2026-08-24T10:00:00Z',
+      updatedAt: null,
+      author: '@charles',
+      updatedBy: null,
+      dueOn: null,
+      channel: null,
+      recipient: null,
+      status: null,
+      subject: null,
+      content: 'Une note',
+      details: null,
+      mentions: [],
+      idempotencyKey: null,
+      externalId: null
+    }
+    expect(parseActionActivity(note)).toBeNull()
   })
 
   test('date chaque événement avec la date de sa ligne', () => {
     const row = taskRow({
       id: 7,
-      type: 'task.completed',
-      state: 'completed',
-      title: 'Analyser le dossier',
-      threadId: 'task-7',
-      revision: 2
+      status: 'termine',
+      subject: 'Analyser le dossier'
     })
-    expect(actionTimelineDate(row)).toBe(row.createdAt)
+    expect(actionTimelineDate(row)).toBe(row.occurredAt)
   })
 })

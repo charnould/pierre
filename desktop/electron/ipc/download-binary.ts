@@ -1,4 +1,5 @@
 import { createWriteStream } from 'node:fs'
+import { basename } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
@@ -21,11 +22,13 @@ type DownloadBinaryOptions = {
   filters?: FileFilter[]
 }
 
-function filenameFromDisposition(header: string | null, fallback: string): string {
+export function filenameFromDisposition(header: string | null, fallback: string): string {
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header ?? '')?.[1]
   if (!encoded) return fallback
   try {
-    return decodeURIComponent(encoded) || fallback
+    const decoded = decodeURIComponent(encoded).replaceAll('\\', '/')
+    const safe = basename(decoded).trim()
+    return safe && safe !== '.' && safe !== '..' ? safe : fallback
   } catch {
     return fallback
   }

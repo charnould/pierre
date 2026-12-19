@@ -5,7 +5,7 @@ import {
 } from '@/shared/lib/activities/case-workflow-config'
 import { repaymentSetup } from '@/shared/lib/instance-customization'
 import type { ColumnValueStyle } from '@/shared/lib/ui-settings/tickets-table'
-import { type Activity, parseCaseChangeContent } from '@/shared/types/activities'
+import type { Activity } from '@/shared/types/activities'
 
 import { sortRepaymentActivitiesDesc } from './repayment-activity-order'
 
@@ -35,12 +35,9 @@ export function getRepaymentTagMeta(label: string): RepaymentTagOption {
 /** Latest tag snapshot from shared case tag activities. */
 export function deriveRepaymentTagsFromSorted(activities: readonly Activity[]): string[] {
   for (const row of activities) {
-    if (row.type !== 'case.tags_changed') continue
-    const parsed = parseCaseChangeContent(row.contenu)
-    if (!parsed || !Array.isArray(parsed.after)) continue
-    return canonicalizeRepaymentTags(
-      parsed.after.map((entry) => (typeof entry === 'string' ? entry : entry.label))
-    )
+    if (row.type !== 'changement' || row.subject !== 'etiquettes') continue
+    if (!Array.isArray(row.details.apres)) continue
+    return canonicalizeRepaymentTags(row.details.apres)
   }
   return []
 }

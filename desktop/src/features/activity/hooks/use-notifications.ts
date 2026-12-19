@@ -1,20 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { activityActorHandle } from '@/features/activity/lib/activity-boost'
 import type { ActivityBoostEmoji } from '@/features/activity/lib/activity-boosts'
-import {
-  contextLabelForNotification,
-  moduleLabelForType
-} from '@/features/activity/lib/notification-labels'
-import {
-  type ActivityNotificationItem,
-  mapActivityRow
-} from '@/features/activity/lib/notification-types'
+import { activityRowKey } from '@/features/activity/lib/feed-entry'
 import { serverApi } from '@/shared/api'
 import { toast } from '@/shared/components/ui/toast'
 import { warnRenderer } from '@/shared/lib/renderer-log'
 import type {
-  ActivityContext,
   ActivityListItem,
+  ActivityModule,
   CreateActivityBody
 } from '@/shared/types/activities'
 import { mentionOf } from '@/shared/types/activities'
@@ -26,13 +20,6 @@ import {
   refreshWindowLimit
 } from './activity-page'
 
-/**
- * Component-local state, despite looking like a shared store: calling this twice
- * gives you two independent copies of the same server data, two fetches, and two
- * `refresh` functions that cannot see each other's writes. Call it once and
- * thread the result. The app-wide instance lives in `useActivityFeed` and is
- * reachable as `feed.notifications`.
- */
 export function useNotifications(
   url: string | undefined,
   userLogin: string,
@@ -123,21 +110,6 @@ export function useNotifications(
     setHasMore(pageIsFull(nextRows.length, limit))
   }, [])
 
-  const items = useMemo((): ActivityNotificationItem[] => {
-    return rows.map((row) =>
-      mapActivityRow(
-        row,
-        contextLabelForNotification(
-          row.rattachement.slice(0, row.rattachement.indexOf(':')) as ActivityContext,
-          row.rattachement.slice(row.rattachement.indexOf(':') + 1)
-        ),
-        moduleLabelForType(
-          row.rattachement.slice(0, row.rattachement.indexOf(':')) as ActivityContext
-        )
-      )
-    )
-  }, [rows])
-
   const createActivity = useCallback(
     async (body: CreateActivityBody) => {
       if (!url || !serverApi.createActivity) return null
@@ -152,45 +124,55 @@ export function useNotifications(
     [refresh, url]
   )
 
-  const destinataire = userLogin.includes(':') ? userLogin : `user:${userLogin}`
+  const actorHandle = activityActorHandle(userLogin)
 
-  const patchMention = useCallback(
-    async (row: ActivityListItem, patch: { lu?: boolean }, options?: { refresh?: boolean }) => {
-      if (!url || !serverApi.patchActivity || !mentionOf(row.mentions, destinataire)) return null
+  const patchReadState = useCallback(
+    async (row: ActivityListItem, read: boolean, options?: { refresh?: boolean }) => {
+      if (!url || !serverApi.patchActivity) return null
+      if (row.boost) {
+        const res = await serverApi.patchActivity({
+          url,
+          id: row.id,
+          patch: { operation: 'setBoostRead', reactor: row.boost.reactor, read }
+        })
+        if (res && options?.refresh !== false) await refresh()
+        return res
+      }
+      if (!mentionOf(row.mentions, actorHandle)) return null
       const res = await serverApi.patchActivity({
         url,
         id: row.id,
-        patch: { operation: 'set_mention', ...patch }
+        patch: { operation: 'setMentionRead', read }
       })
       if (res && options?.refresh !== false) await refresh()
       return res
     },
-    [destinataire, refresh, url]
+    [actorHandle, refresh, url]
   )
 
   const markRead = useCallback(
-    async (id: number) => {
-      const row = rows.find((entry) => entry.id === id)
+    async (id: number | string) => {
+      const row = rows.find((entry) => activityRowKey(entry) === id || entry.id === id)
       if (!row) return null
-      return patchMention(row, { lu: true })
+      return patchReadState(row, true)
     },
-    [patchMention, rows]
+    [patchReadState, rows]
   )
 
   const markUnread = useCallback(
-    async (id: number) => {
-      const row = rows.find((entry) => entry.id === id)
+    async (id: number | string) => {
+      const row = rows.find((entry) => activityRowKey(entry) === id || entry.id === id)
       if (!row) return null
-      return patchMention(row, { lu: false })
+      return patchReadState(row, false)
     },
-    [patchMention, rows]
+    [patchReadState, rows]
   )
 
   const markAllRead = useCallback(async () => {
     const unread = rows.filter((row) => row.read === false)
-    await Promise.all(unread.map((row) => patchMention(row, { lu: true }, { refresh: false })))
+    await Promise.all(unread.map((row) => patchReadState(row, true, { refresh: false })))
     await refresh()
-  }, [patchMention, refresh, rows])
+  }, [patchReadState, refresh, rows])
 
   const toggleBoost = useCallback(
     async (id: number, emoji: ActivityBoostEmoji) => {
@@ -201,7 +183,7 @@ export function useNotifications(
       const res = await serverApi.patchActivity({
         url,
         id,
-        patch: { operation: 'set_boost', emoji: nextEmoji }
+        patch: { operation: 'setBoost', emoji: nextEmoji }
       })
       if (res) await refresh()
       return res
@@ -220,27 +202,28 @@ export function useNotifications(
   )
 
   const hasUnreadFor = useCallback(
-    (type: ActivityContext, ref: string) =>
-      rows.some((row) => row.rattachement === `${type}:${ref}` && row.read === false),
+    (module: ActivityModule, targetRef: string) =>
+      rows.some(
+        (row) => row.module === module && row.targetRef === targetRef && row.read === false
+      ),
     [rows]
   )
 
   const markAllReadForRef = useCallback(
-    async (type: ActivityContext, ref: string) => {
+    async (module: ActivityModule, targetRef: string) => {
       const unread = rows.filter(
-        (row) => row.rattachement === `${type}:${ref}` && row.read === false
+        (row) => row.module === module && row.targetRef === targetRef && row.read === false
       )
-      await Promise.all(unread.map((row) => patchMention(row, { lu: true }, { refresh: false })))
+      await Promise.all(unread.map((row) => patchReadState(row, true, { refresh: false })))
       await refresh()
     },
-    [patchMention, refresh, rows]
+    [patchReadState, refresh, rows]
   )
 
   const unreadCount = useMemo(() => rows.filter((row) => row.read === false).length, [rows])
 
   return useMemo(
     () => ({
-      items,
       rows,
       replaceRows,
       loading,
@@ -258,7 +241,6 @@ export function useNotifications(
       markAllReadForRef
     }),
     [
-      items,
       rows,
       replaceRows,
       loading,

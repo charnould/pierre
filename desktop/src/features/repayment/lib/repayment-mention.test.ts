@@ -38,14 +38,14 @@ describe('agent mention identity', () => {
 
 describe('replyAuthorMentionSeed', () => {
   test('seeds @login from user auteur', () => {
-    expect(replyAuthorMentionSeed('user:bob', 'alice')).toBe('@bob ')
-    expect(replyAuthorMentionSeed('user:bob@exemple.fr', 'alice@exemple.fr')).toBe('@bob ')
+    expect(replyAuthorMentionSeed('@bob', 'alice')).toBe('@bob ')
+    expect(replyAuthorMentionSeed('@bob', 'alice@exemple.fr')).toBe('@bob ')
   })
 
   test('skips self case-insensitively', () => {
-    expect(replyAuthorMentionSeed('user:Alice', 'alice')).toBe('')
-    expect(replyAuthorMentionSeed('user:alice@exemple.fr', 'alice@exemple.fr')).toBe('')
-    expect(replyAuthorMentionSeed('user:alice@exemple.fr', 'alice')).toBe('')
+    expect(replyAuthorMentionSeed('@Alice', 'alice')).toBe('')
+    expect(replyAuthorMentionSeed('@alice', 'alice@exemple.fr')).toBe('')
+    expect(replyAuthorMentionSeed('@alice', '@alice')).toBe('')
   })
 
   test('seeds unknown/unprefixed auteur id', () => {
@@ -53,8 +53,9 @@ describe('replyAuthorMentionSeed', () => {
   })
 
   test('skips non-user authors', () => {
-    expect(replyAuthorMentionSeed('agent:bot', 'alice')).toBe('')
-    expect(replyAuthorMentionSeed('tenant:LOC-1', 'alice')).toBe('')
+    expect(replyAuthorMentionSeed('@agent', 'alice')).toBe('')
+    expect(replyAuthorMentionSeed('locataire', 'alice')).toBe('')
+    expect(replyAuthorMentionSeed('systeme', 'alice')).toBe('')
     expect(replyAuthorMentionSeed('', 'alice')).toBe('')
   })
 })
@@ -67,7 +68,7 @@ describe('formatMentionDisplay', () => {
 
   test('capitalise le login si le collaborateur est inconnu', () => {
     expect(formatMentionDisplay('cdubois')).toBe('Cdubois')
-    expect(formatMentionDisplay('user:cdubois@exemple.fr')).toBe('Cdubois')
+    expect(formatMentionDisplay('@cdubois')).toBe('Cdubois')
   })
 
   test('affiche le nom custom depuis un login ou un email', async () => {
@@ -91,7 +92,7 @@ describe('formatMentionDisplay', () => {
       await fetchOrgUsers('https://pierre.test')
       expect(formatMentionDisplay('cdubois')).toBe('Camille Dubois')
       expect(formatMentionDisplay('cdubois@exemple.fr')).toBe('Camille Dubois')
-      expect(formatMentionDisplay('user:cdubois@exemple.fr')).toBe('Camille Dubois')
+      expect(formatMentionDisplay('@cdubois')).toBe('Camille Dubois')
     } finally {
       restore()
     }

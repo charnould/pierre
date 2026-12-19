@@ -1,6 +1,14 @@
 import { type AvatarHex, parseAvatarHex } from '@pierre/shared/avatar'
 
-import { createRng } from './profiles'
+export function createRng(seed: number) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
 
 export const MASCOT_SHAPES = [
   'cercle',
@@ -36,7 +44,7 @@ export const MASCOT_REST_GAZE = { x: -0.34, y: 0.28 } as const
 
 const SHAPE_SET = new Set<string>(MASCOT_SHAPES)
 
-function isMascotShape(value: unknown): value is MascotShape {
+export function isMascotShape(value: unknown): value is MascotShape {
   return typeof value === 'string' && SHAPE_SET.has(value)
 }
 
@@ -50,7 +58,7 @@ export function parseMascotColor(value: unknown): MascotColor | undefined {
 }
 
 function pick<T>(items: readonly T[], random: () => number): T {
-  return items[Math.min(items.length - 1, Math.floor(random() * items.length))]!
+  return items[Math.min(items.length - 1, Math.floor(random() * items.length))]
 }
 
 export function mascotLooksEqual(a: MascotLook, b: MascotLook): boolean {
@@ -104,10 +112,8 @@ function hexToHsl(hex: string): [number, number, number] {
   if (max === min) return [0, 0, l]
   const d = max - min
   const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-  let h = 0
-  if (max === r) h = (g - b) / d + (g < b ? 6 : 0)
-  else if (max === g) h = (b - r) / d + 2
-  else h = (r - g) / d + 4
+  const h =
+    max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4
   return [h * 60, s, l]
 }
 

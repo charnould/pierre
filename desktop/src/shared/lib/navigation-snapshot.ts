@@ -1,8 +1,10 @@
 import type { AboutSubject, WorkflowStep } from '@/shared/lib/navigation-model'
-import type { Tab } from '@/shared/lib/tabs'
+import type { Tab } from '@/shared/lib/tab-registry'
 
 export type ActivityTarget =
-  | { view: 'repayment'; tenantId: string; idClient?: string | null; activityId?: number }
+  | { view: 'repayment'; tenantId: string; clientId?: string | null; activityId?: number }
+  | { view: 'insurance'; id_bail: string; activityId?: number }
+  | { view: 'relocation'; id_lot: string; rotationId?: string; activityId?: number }
   | { view: 'tickets'; id_reclamation: string; activityId?: number }
   | { view: 'automations'; automationId: string; activityId?: number }
   | { view: 'updates'; slug: string; title: string; date: string }
@@ -44,7 +46,17 @@ function activityTargetEqual(
     return (
       a.tenantId === b.tenantId &&
       a.activityId === b.activityId &&
-      (a.idClient ?? null) === (b.idClient ?? null)
+      (a.clientId ?? null) === (b.clientId ?? null)
+    )
+  }
+  if (a.view === 'insurance' && b.view === 'insurance') {
+    return a.id_bail === b.id_bail && a.activityId === b.activityId
+  }
+  if (a.view === 'relocation' && b.view === 'relocation') {
+    return (
+      a.id_lot === b.id_lot &&
+      (a.rotationId ?? null) === (b.rotationId ?? null) &&
+      a.activityId === b.activityId
     )
   }
   if (a.view === 'tickets' && b.view === 'tickets') {

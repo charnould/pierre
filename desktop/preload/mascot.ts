@@ -3,9 +3,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { readMascotUnreadCount } from '../src/mascot/unread-count'
 import type { DesktopApi } from '../src/shared/types/window-api'
 
-// Must match `electron/ipc/channels.ts`. Do not import that module: two preload
-// entries sharing it makes Rolldown emit `require('./chunks/…')`, which sandboxed
-// Electron cannot load.
+// Must match `electron/ipc/channels.ts`. Kept inline so the sandboxed mascot
+// preload stays self-contained without pulling main-process IPC definitions.
 const activate = 'mascot-activate'
 const setBounds = 'mascot-set-bounds'
 const showMenu = 'mascot-show-menu'

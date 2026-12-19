@@ -1,21 +1,16 @@
-export const RECLAMATIONS_PAGE_SIZE = 150
+export const TICKETS_PAGE_SIZE = 150
 
 /** Must match `MAX_COLUMN_FILTER_DISTINCT_VALUES` in `utils/tickets-query.ts`. */
 
 export const facetFilterUnavailableMessage = (totalDistinct: number): string =>
   `Cette colonne compte ${totalDistinct} valeurs distinctes. Saisissez une recherche pour filtrer.`
 
-/** Locked first columns: selection, then the unread notification signal. */
+/** Locked first column: selection checkbox + inline left-margin unread dot. */
 export const TICKET_TABLE_SELECTION_COLUMN_ID = '__selection__'
-export const TICKET_TABLE_ALERT_COLUMN_ID = '__alertes__'
 
-export const TICKET_TABLE_SELECTION_COLUMN_WIDTH = 40
-export const TICKET_TABLE_ALERT_COLUMN_WIDTH = 40
+export const TICKET_TABLE_SELECTION_COLUMN_WIDTH = 44
 
-const TICKET_TABLE_SYSTEM_COLUMN_IDS = new Set<string>([
-  TICKET_TABLE_SELECTION_COLUMN_ID,
-  TICKET_TABLE_ALERT_COLUMN_ID
-])
+const TICKET_TABLE_SYSTEM_COLUMN_IDS = new Set<string>([TICKET_TABLE_SELECTION_COLUMN_ID])
 
 export const isTicketTableSystemColumn = (columnId: string): boolean =>
   TICKET_TABLE_SYSTEM_COLUMN_IDS.has(columnId)
@@ -39,13 +34,12 @@ export const stripTicketTableSystemColumnWidths = (
 }
 
 export const ticketTableSystemColumnSizing = (): Record<string, number> => ({
-  [TICKET_TABLE_SELECTION_COLUMN_ID]: TICKET_TABLE_SELECTION_COLUMN_WIDTH,
-  [TICKET_TABLE_ALERT_COLUMN_ID]: TICKET_TABLE_ALERT_COLUMN_WIDTH
+  [TICKET_TABLE_SELECTION_COLUMN_ID]: TICKET_TABLE_SELECTION_COLUMN_WIDTH
 })
 const COLUMN_WIDTH_MIN = 60
 const COLUMN_WIDTH_MAX = 800
 
-const CORE_TICKET_COLUMN_ORDER = ['id_reclamation', 'id_locataire', 'id_lot'] as const
+const CORE_TICKET_COLUMN_ORDER = ['id_reclamation', 'id_bail', 'id_lot'] as const
 
 export type ColumnFilters = Record<string, string[]>
 
@@ -65,7 +59,7 @@ export const parseHiddenColumns = (value: unknown): string[] | undefined => {
   return hidden.length > 0 ? hidden : undefined
 }
 
-export const DEFAULT_PINNED_COLUMNS = [...CORE_TICKET_COLUMN_ORDER]
+export const DEFAULT_PINNED_COLUMNS = ['id_reclamation'] as const
 
 export const parsePinnedColumns = (value: unknown): string[] | undefined => {
   if (!Array.isArray(value)) return undefined
@@ -233,7 +227,6 @@ export type TicketValueDisplay = {
   badgeStyle?: {
     background: string
     color: string
-    border: string
     fontWeight?: number
   }
 }
@@ -271,24 +264,14 @@ export const resolveColumnValueBadgeDefaults = (
   textColor: defaults?.textColor ?? DEFAULT_COLUMN_VALUE_BADGE.textColor
 })
 
-export const colorizeBadgeBorder = (background: string, color: string): string =>
-  `color-mix(in oklch, ${background} 72%, ${color})`
-
 export const columnValueStyleToBadge = (
   style: ColumnValueStyle,
   defaults: Required<ColumnValueBadgeDefaults>
 ): NonNullable<TicketValueDisplay['badgeStyle']> => ({
   background: style.bgColor,
   color: style.textColor,
-  border: colorizeBadgeBorder(style.bgColor, style.textColor),
   fontWeight: defaults.fontWeight
 })
-
-const formatBadgeText = (text: string): string => {
-  if (text === '—') return text
-  const normalized = text.normalize('NFC').trim().toLocaleLowerCase('fr-FR')
-  return normalized.charAt(0).toLocaleUpperCase('fr-FR') + normalized.slice(1)
-}
 
 const HEX_COLOR = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/
 
@@ -347,7 +330,7 @@ export const parseColumnValues = (value: unknown): ColumnValuesConfig | undefine
   for (const [column, rawValues] of Object.entries(value)) {
     if (typeof rawValues !== 'object' || rawValues === null || Array.isArray(rawValues)) continue
     const values: Record<string, ColumnValueStyle> = {}
-    for (const [rawKey, rawStyle] of Object.entries(rawValues)) {
+    for (const [rawKey, rawStyle] of Object.entries(rawValues as Record<string, unknown>)) {
       const style = parseColumnValueStyle(rawStyle)
       if (style) values[normalizeColumnValueKey(rawKey)] = style
     }
@@ -356,15 +339,21 @@ export const parseColumnValues = (value: unknown): ColumnValuesConfig | undefine
   return Object.keys(config).length > 0 ? config : undefined
 }
 
+const scalarText = (value: unknown): string => {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return ''
+}
+
 /** Maps a SQLite cell value to the `columnValues` JSON lookup key. */
 const columnValueLookupKey = (value: unknown): string => {
-  if (value === null || value === undefined) return ''
-  return normalizeColumnValueKey(String(value))
+  const text = scalarText(value)
+  return text === '' ? '' : normalizeColumnValueKey(text)
 }
 
 const cellDisplayText = (value: unknown): string => {
-  if (value === null || value === undefined || value === '') return '—'
-  return String(value)
+  const text = scalarText(value)
+  return text === '' ? '—' : text
 }
 
 export const resolveTicketValueDisplay = (
@@ -382,7 +371,7 @@ export const resolveTicketValueDisplay = (
   const resolvedDefaults = resolveColumnValueBadgeDefaults(badgeDefaults)
 
   return {
-    text: formatBadgeText(rawText),
+    text: rawText,
     badgeStyle: columnValueStyleToBadge(style, resolvedDefaults)
   }
 }

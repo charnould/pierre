@@ -173,7 +173,7 @@ function DrawerHeader({
       data-slot="drawer-header"
       data-variant={variant}
       className={cn(
-        'no-drag flex shrink-0 flex-row items-center gap-2 text-start data-[variant=chrome]:border-b data-[variant=chrome]:px-4 data-[variant=chrome]:py-2 data-[variant=default]:px-6 data-[variant=default]:pt-4 data-[variant=default]:pb-4',
+        'no-drag flex shrink-0 flex-row items-center gap-2 text-start data-[variant=chrome]:px-4 data-[variant=chrome]:pt-3.5 data-[variant=chrome]:pb-2.5 data-[variant=default]:px-6 data-[variant=default]:pt-4 data-[variant=default]:pb-4',
         className
       )}
       {...props}

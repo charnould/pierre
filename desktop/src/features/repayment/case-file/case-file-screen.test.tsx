@@ -16,7 +16,7 @@ describe('CaseFileScreen', () => {
     loadCustomizationFixture()
     const html = renderToStaticMarkup(
       <CaseFileScreen
-        tenant={{ id_locataire: 'LOC-1', id_client: 'CLI-1', solde_locataire: 1200 }}
+        tenant={{ id_bail: 'LOC-1', id_client: 'CLI-1', solde_locataire: 1200 }}
         onClose={() => {}}
       />
     )
@@ -73,30 +73,45 @@ describe('CaseFileScreen', () => {
     expect(html).toContain('<footer class="flex items-center justify-between gap-2">')
   })
 
-  test('verrouille l’identifiant locataire d’un dossier déjà rattaché', () => {
+  test('verrouille les identifiants d’un dossier existant et laisse client/lot éditables à la création', () => {
     loadCustomizationFixture()
     const locked = renderToStaticMarkup(
       <CaseFileScreen
-        tenant={{ id_locataire: 'LOC-1', id_client: 'CLI-1', solde_locataire: 0 }}
+        tenant={{ id_bail: 'LOC-1', id_client: 'CLI-1', solde_locataire: 0 }}
         existingActivityId={4}
         onClose={() => {}}
       />
     )
-    expect(isDisabled(inputTag(locked, 'id_locataire'))).toBe(true)
-    const open = renderToStaticMarkup(
+    expect(isDisabled(inputTag(locked, 'id_client'))).toBe(true)
+    expect(isDisabled(inputTag(locked, 'id_bail'))).toBe(true)
+    expect(isDisabled(inputTag(locked, 'id_lot'))).toBe(true)
+
+    const creatingFromTenant = renderToStaticMarkup(
       <CaseFileScreen
-        tenant={{ id_locataire: '', id_client: '', solde_locataire: 0 }}
+        tenant={{ id_bail: 'LOC-1', id_client: 'CLI-1', solde_locataire: 0 }}
         onClose={() => {}}
       />
     )
-    expect(isDisabled(inputTag(open, 'id_locataire'))).toBe(false)
+    expect(isDisabled(inputTag(creatingFromTenant, 'id_client'))).toBe(false)
+    expect(isDisabled(inputTag(creatingFromTenant, 'id_bail'))).toBe(true)
+    expect(isDisabled(inputTag(creatingFromTenant, 'id_lot'))).toBe(false)
+
+    const open = renderToStaticMarkup(
+      <CaseFileScreen
+        tenant={{ id_bail: '', id_client: '', solde_locataire: 0 }}
+        onClose={() => {}}
+      />
+    )
+    expect(isDisabled(inputTag(open, 'id_client'))).toBe(false)
+    expect(isDisabled(inputTag(open, 'id_bail'))).toBe(false)
+    expect(isDisabled(inputTag(open, 'id_lot'))).toBe(false)
   })
 
   test('fige une phase déjà enregistrée et laisse l’action du plan éditable', () => {
     loadCustomizationFixture()
     const html = renderToStaticMarkup(
       <CaseFileScreen
-        tenant={{ id_locataire: 'LOC-1', id_client: 'CLI-1', solde_locataire: 1200 }}
+        tenant={{ id_bail: 'LOC-1', id_client: 'CLI-1', solde_locataire: 1200 }}
         initialChronology={[
           {
             key: 'phase:1',
@@ -115,7 +130,6 @@ describe('CaseFileScreen', () => {
             editable: true,
             item: {
               kind: 'action',
-              id: '11111111-1111-4111-8111-111111111111',
               action: 'Visiter à domicile',
               date_realisation: '2026-05-02',
               commentaire: null
@@ -136,7 +150,7 @@ describe('CaseFileScreen', () => {
     loadCustomizationFixture()
     const html = renderToStaticMarkup(
       <CaseFileScreen
-        tenant={{ id_locataire: 'LOC-1', id_client: 'CLI-1', solde_locataire: 1200 }}
+        tenant={{ id_bail: 'LOC-1', id_client: 'CLI-1', solde_locataire: 1200 }}
         onClose={() => {}}
       />
     )
@@ -174,7 +188,7 @@ describe('CaseFileScreen', () => {
     dossier.echeancier = blankSchedule()
     const html = renderToStaticMarkup(
       <CaseFileScreen
-        tenant={{ id_locataire: 'LOC-1', id_client: 'CLI-1', solde_locataire: 1200 }}
+        tenant={{ id_bail: 'LOC-1', id_client: 'CLI-1', solde_locataire: 1200 }}
         initialCaseFile={dossier}
         onClose={() => {}}
       />
@@ -220,7 +234,7 @@ describe('CaseFileScreen', () => {
             label: 'Adresse'
           },
           {
-            targetId: 'debut_bail',
+            targetId: 'debut_bail_le',
             section: 'Bail et compte locataire',
             label: 'Début du bail'
           }
@@ -237,7 +251,7 @@ describe('CaseFileScreen', () => {
     expect(html.split('>Identification<')).toHaveLength(2)
     expect(html).toContain('href="#id_client"')
     expect(html).toContain('href="#adresse"')
-    expect(html).toContain('href="#debut_bail"')
+    expect(html).toContain('href="#debut_bail_le"')
     expect(html).toContain('w-fit')
     expect(html).not.toContain('>Compléter<')
   })

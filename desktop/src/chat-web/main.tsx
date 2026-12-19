@@ -1,7 +1,7 @@
 import './theme.css'
 import { createRoot } from 'react-dom/client'
 
-import { ChatWebApp } from './ChatWebApp'
+import { ChatWebApp } from './chat-web-app'
 
 document.documentElement.dataset.chatChrome = 'public'
 

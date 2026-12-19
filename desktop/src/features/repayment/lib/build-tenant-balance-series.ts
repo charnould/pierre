@@ -1,6 +1,7 @@
 import type { LedgerMovementRow } from '@/shared/types/ledger'
 
 import { isSettledBalance, roundToCents } from './euro-amount'
+import { parseLedgerDate } from './ledger-date'
 
 export type TenantBalancePoint = {
   period: string
@@ -8,36 +9,19 @@ export type TenantBalancePoint = {
   balance: number
 }
 
-function movementMontant(row: LedgerMovementRow): number | null {
-  const raw = row.montant_en_euros
+export function movementAmount(row: LedgerMovementRow): number | null {
+  const raw = row.variation_dette_ttc_en_euros
   if (raw == null) return null
   const amount = typeof raw === 'number' ? raw : Number(raw)
   return Number.isFinite(amount) ? amount : null
 }
 
 function movementPeriod(row: LedgerMovementRow): string | null {
-  const raw = row.date_exigibilite
-  if (raw == null || raw === '') return null
-  const text = typeof raw === 'string' ? raw.trim() : String(raw).trim()
-  if (!text) return null
-
-  const isoMonth = text.match(/^(\d{4})-(\d{2})/)
-  if (isoMonth) return `${isoMonth[1]}-${isoMonth[2]}`
-
-  const slashMonth = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/)
-  if (slashMonth) {
-    const month = slashMonth[2]!.padStart(2, '0')
-    return `${slashMonth[3]}-${month}`
-  }
-
-  const parsed = new Date(text)
-  if (!Number.isNaN(parsed.getTime())) {
-    const y = parsed.getFullYear()
-    const m = String(parsed.getMonth() + 1).padStart(2, '0')
-    return `${y}-${m}`
-  }
-
-  return null
+  const date = parseLedgerDate(row.exigible_le)
+  if (!date) return null
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  return `${y}-${m}`
 }
 
 export function formatTenantBalancePeriodLabel(period: string): string {
@@ -83,16 +67,16 @@ function buildDebtEpisodes(points: TenantBalancePoint[]): TenantBalancePoint[][]
   let index = 0
 
   while (index < points.length) {
-    while (index < points.length && isSettledBalance(points[index]!.balance)) index += 1
+    while (index < points.length && isSettledBalance(points[index].balance)) index += 1
     if (index >= points.length) break
 
     const episode: TenantBalancePoint[] = []
-    const firstDebt = points[index]!
+    const firstDebt = points[index]
     const priorPeriod = previousCalendarMonth(firstDebt.period)
     episode.push(pointForPeriod(points, priorPeriod, 0))
 
     while (index < points.length) {
-      const point = points[index]!
+      const point = points[index]
       episode.push(point)
       index += 1
       if (isSettledBalance(point.balance)) break
@@ -137,7 +121,7 @@ export function debtEpisodeTrend(
   episode: TenantBalancePoint[] | null | undefined
 ): DebtEpisodeTrend {
   if (!episode || episode.length < 2) return 'flat'
-  const first = episode[0]!.balance
+  const first = episode[0].balance
   const last = episode.at(-1)!.balance
   if (last > first) return 'up'
   if (last < first) return 'down'
@@ -201,7 +185,7 @@ export function buildTenantBalanceSeries(
 
   for (const row of movements) {
     const period = movementPeriod(row)
-    const amount = movementMontant(row)
+    const amount = movementAmount(row)
     if (!period || amount == null) continue
     deltasByPeriod.set(period, (deltasByPeriod.get(period) ?? 0) + amount)
   }

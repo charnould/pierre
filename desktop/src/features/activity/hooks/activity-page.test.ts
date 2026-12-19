@@ -12,19 +12,32 @@ import {
 function row(id: number): ActivityListItem {
   return {
     id,
-    createdAt: '2026-07-26T10:00:00.000Z',
-    rattachement: 'tickets:REC-1',
-    auteur: 'agent:alice',
-    id_client: null,
-    id_locataire: null,
+    threadId: null,
+    module: 'reclamations',
+    type: 'note',
+    targetRef: 'REC-1',
+    id_bail: null,
     id_lot: null,
-    type: 'note.published',
+    id_reclamation: 'REC-1',
+    id_client: null,
+    occurredAt: '2026-07-26T10:00:00Z',
+    updatedAt: null,
+    author: '@alice',
+    updatedBy: null,
+    dueOn: null,
     channel: null,
+    recipient: null,
+    status: null,
+    subject: null,
+    content: '',
+    details: null,
     mentions: [],
-    contenu: JSON.stringify({ version: 1, text: '' }),
+    idempotencyKey: null,
+    externalId: null,
     my: null,
     read: true,
-    reaction: null
+    reaction: null,
+    reactions: {}
   }
 }
 

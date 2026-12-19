@@ -15,7 +15,7 @@ describe('actorDisplayName', () => {
     restoreApi = undefined
   })
 
-  test('résout le nom custom depuis un auteur user:email', async () => {
+  test('résout le nom custom depuis un auteur @login ou email', async () => {
     restoreApi = mockServerApi({
       getUsers: mock(() =>
         Promise.resolve({

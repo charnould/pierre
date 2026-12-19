@@ -42,17 +42,17 @@ describe('bulk DOCX', () => {
       '<w:r><w:t>{{#items}}</w:t></w:r><w:r><w:t>{{name}}</w:t></w:r><w:r><w:t>{{/items}}</w:t></w:r>'
     )
 
-    expect(inspectBulkDocx('boucle.docx', buffer)).rejects.toThrow(
+    await expect(inspectBulkDocx('boucle.docx', buffer)).rejects.toThrow(
       'Les boucles et conditions ne sont pas autorisées'
     )
   })
 
   test('refuse extension, archive et taille invalides', async () => {
-    expect(inspectBulkDocx('relance.pdf', docxWith('<w:r/>'))).rejects.toThrow('.docx')
-    expect(inspectBulkDocx('relance.docx', new ArrayBuffer(4))).rejects.toThrow(
+    await expect(inspectBulkDocx('relance.pdf', docxWith('<w:r/>'))).rejects.toThrow('.docx')
+    await expect(inspectBulkDocx('relance.docx', new ArrayBuffer(4))).rejects.toThrow(
       'document Word valide'
     )
-    expect(
+    await expect(
       inspectBulkDocx('relance.docx', new ArrayBuffer(MAX_BULK_DOCX_BYTES + 1))
     ).rejects.toThrow('1 Mo')
   })
