@@ -11,10 +11,9 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
-import { latestCarlTag } from '../shared/carl-model.ts'
 import { type ChannelProduct, parseGitHubRelease, type Release } from '../shared/github-releases.ts'
+import { isModelName, latestModelTag } from '../shared/models.ts'
 import { releaseParts, versionGreater } from '../shared/release-tag.ts'
-import { latestSpeechTag } from '../shared/speech-model.ts'
 
 export type Product = 'cli' | 'otto' | 'desktop' | 'server'
 
@@ -46,8 +45,15 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const SHA256_HEX = /^[a-f0-9]{64}$/
 const CHANNELS_TAG = 'channels'
 const CHANNELS_NOTES =
-  'Canaux techniques de découverte des dernières versions stables (otto, cli, server, carl, speech). Ne pas télécharger manuellement.'
-const ALL_CHANNEL_PRODUCTS: readonly ChannelProduct[] = ['cli', 'otto', 'server', 'carl', 'speech']
+  'Canaux techniques de découverte des dernières versions stables (otto, cli, server, carl, mario, speech). Ne pas télécharger manuellement.'
+const ALL_CHANNEL_PRODUCTS: readonly ChannelProduct[] = [
+  'cli',
+  'otto',
+  'server',
+  'carl',
+  'mario',
+  'speech'
+]
 const CHANNEL_INSTALLERS: Partial<Record<ChannelProduct, readonly ChannelInstaller[]>> = {
   cli: [{ asset: 'install.sh', channelName: 'cli-install.sh' }],
   otto: [
@@ -456,6 +462,7 @@ function channelProductFor(value: string): ChannelProduct {
   if (
     value === 'carl' ||
     value === 'cli' ||
+    value === 'mario' ||
     value === 'otto' ||
     value === 'server' ||
     value === 'speech'
@@ -522,12 +529,11 @@ function selectChannelRelease(
   product: ChannelProduct,
   releases: readonly Release[]
 ): Release | null {
-  if (product === 'carl') {
-    const tag = latestCarlTag(releases.filter((r) => !r.draft).map((r) => r.tag))
-    return tag ? (releases.find((r) => !r.draft && r.tag === tag) ?? null) : null
-  }
-  if (product === 'speech') {
-    const tag = latestSpeechTag(releases.filter((r) => !r.draft).map((r) => r.tag))
+  if (isModelName(product)) {
+    const tag = latestModelTag(
+      product,
+      releases.filter((r) => !r.draft).map((r) => r.tag)
+    )
     return tag ? (releases.find((r) => !r.draft && r.tag === tag) ?? null) : null
   }
   const prefix = `${product}-`

@@ -1,8 +1,8 @@
 import { dlopen, FFIType, ptr } from 'bun:ffi'
 import { join } from 'node:path'
 
-import { SPEECH_MODEL_FILE } from '../../shared/speech-model'
-import { SPEECH_DIR } from './paths'
+import { MODEL_SPECS } from '../../shared/models'
+import { modelDir } from './paths'
 import { pcm16ToFloat32, takePcmFrame } from './speech-protocol'
 import { speechLibraryDir, speechLibraryName } from './speech-runtime'
 
@@ -38,7 +38,7 @@ function openLibrary() {
   new DataView(params.buffer).setInt32(8, THREADS, true)
   const slot = new BigUint64Array(1)
   const opened = library.symbols.transcribe_open(
-    join(SPEECH_DIR, SPEECH_MODEL_FILE),
+    join(modelDir('speech'), MODEL_SPECS.speech.asset),
     null,
     ptr(params),
     ptr(slot)

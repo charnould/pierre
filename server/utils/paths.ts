@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 
+import { type ModelName } from '../../shared/models'
 import microvmVersions from '../microvm/versions.json' with { type: 'json' }
 
 // In the compiled executable every module shares the entry directory, and --asset
@@ -18,13 +19,9 @@ export const COMMUNITY_KNOWLEDGE_DIR = existsSync(join(SERVER_ROOT, 'knowledge')
 const PIERRE_HOME = Bun.env['PIERRE_HOME'] || undefined
 const DATASTORES_ROOT = PIERRE_HOME ?? join(SERVER_ROOT, 'datastores')
 
-export const CARL_DIR = PIERRE_HOME
-  ? join(PIERRE_HOME, 'models', 'carl')
-  : join(SERVER_ROOT, 'models', 'carl')
-
-export const SPEECH_DIR = PIERRE_HOME
-  ? join(PIERRE_HOME, 'models', 'speech')
-  : join(SERVER_ROOT, 'models', 'speech')
+export function modelDir(name: ModelName): string {
+  return PIERRE_HOME ? join(PIERRE_HOME, 'models', name) : join(SERVER_ROOT, 'models', name)
+}
 
 let datastoreRoot = DATASTORES_ROOT
 const rootChangeListeners = new Set<() => void>()

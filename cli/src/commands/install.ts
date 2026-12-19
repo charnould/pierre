@@ -11,7 +11,6 @@ import {
 import { dirname } from 'node:path'
 
 import { reloadCaddy, writeCaddy, writeCaddyFile } from '../lib/caddy.ts'
-import { ensureLatestCarl } from '../lib/carl.ts'
 import {
   type ConfigureFlags,
   formatEnv,
@@ -25,6 +24,7 @@ import {
 } from '../lib/config.ts'
 import { withPierreLock } from '../lib/file-lock.ts'
 import { publishFile } from '../lib/fs.ts'
+import { CLI_MODEL_META, CLI_MODELS, ensureLatestModel } from '../lib/models.ts'
 import {
   activateServerRelease,
   findServerRelease,
@@ -33,7 +33,6 @@ import {
 } from '../lib/server-bundle.ts'
 import { waitForBody, writeServerUnit } from '../lib/server-service.ts'
 import { ensureSmolvm } from '../lib/smolvm-runtime.ts'
-import { ensureLatestSpeech } from '../lib/speech.ts'
 import { CommandFailed, type Context, must, requireMachine, runCommand } from '../lib/system.ts'
 import { say, sayError, spin } from '../lib/text.ts'
 
@@ -176,15 +175,9 @@ async function ensureServer(ctx: Context) {
   activateServerRelease(ctx, await publishServerBundle(ctx, tag))
 }
 
-async function ensureCarl(ctx: Context) {
-  if ((await ensureLatestCarl(ctx)).status === 'unavailable') {
-    throw new CommandFailed(1, "Aucune version de carl n'est disponible.")
-  }
-}
-
-async function ensureSpeech(ctx: Context) {
-  if ((await ensureLatestSpeech(ctx)).status === 'unavailable') {
-    throw new CommandFailed(1, "Aucune version de dictée vocale n'est disponible.")
+async function ensureModelStep(ctx: Context, name: (typeof CLI_MODELS)[number]) {
+  if ((await ensureLatestModel(ctx, name)).status === 'unavailable') {
+    throw new CommandFailed(1, CLI_MODEL_META[name].unavailable)
   }
 }
 
@@ -211,8 +204,10 @@ async function runInstallation(ctx: Context): Promise<number> {
     ['Micro-VM', () => ensureSmolvm(ctx)],
     ['Caddy', () => ensureCaddy(ctx)],
     ['Server', () => ensureServer(ctx)],
-    ['Carl', () => ensureCarl(ctx)],
-    ['Speech', () => ensureSpeech(ctx)]
+    ...CLI_MODELS.map((name): [string, () => Promise<void>] => [
+      CLI_MODEL_META[name].step,
+      () => ensureModelStep(ctx, name)
+    ])
   ]
   for (const [label, action] of steps) {
     try {

@@ -1,4 +1,4 @@
-const RELEASE_TAG = /^(?:carl|cli|otto|server|speech)-(\d+)\.(\d+)\.(\d+)$/
+const RELEASE_TAG = /^(?:carl|cli|mario|otto|server|speech)-(\d+)\.(\d+)\.(\d+)$/
 
 export function releaseParts(tag: string): [number, number, number] | null {
   const match = RELEASE_TAG.exec(tag)

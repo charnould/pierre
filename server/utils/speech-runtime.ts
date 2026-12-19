@@ -2,8 +2,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 
-import { SPEECH_MODEL_FILE } from '../../shared/speech-model'
-import { SPEECH_DIR } from './paths'
+import { MODEL_SPECS } from '../../shared/models'
+import { modelDir } from './paths'
 
 const require = createRequire(import.meta.url)
 
@@ -34,7 +34,7 @@ export function speechLibraryDir(executable = process.execPath): string | null {
 
 export function speechReady(): boolean {
   try {
-    if (statSync(join(SPEECH_DIR, SPEECH_MODEL_FILE)).size === 0) return false
+    if (statSync(join(modelDir('speech'), MODEL_SPECS.speech.asset)).size === 0) return false
   } catch {
     return false
   }
@@ -44,7 +44,7 @@ export function speechReady(): boolean {
 
 export function speechVersion(): string {
   try {
-    return readFileSync(join(SPEECH_DIR, 'version'), 'utf8').trim()
+    return readFileSync(join(modelDir('speech'), 'version'), 'utf8').trim()
   } catch {
     return ''
   }

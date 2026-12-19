@@ -7,7 +7,7 @@ export type Release = {
   assets: ReleaseAsset[]
 }
 
-export type ChannelProduct = 'carl' | 'cli' | 'otto' | 'server' | 'speech'
+export type ChannelProduct = 'carl' | 'cli' | 'mario' | 'otto' | 'server' | 'speech'
 
 export type Channel = {
   tag: string

@@ -643,6 +643,12 @@ describe('release reconciliation', () => {
               assets: [{ name: 'model.zip', digest }]
             },
             {
+              tag_name: 'mario-1.0.0',
+              draft: false,
+              prerelease: false,
+              assets: [{ name: 'model.zip', digest }]
+            },
+            {
               tag_name: 'speech-1.1.0',
               draft: false,
               prerelease: false,
@@ -678,6 +684,7 @@ describe('release reconciliation', () => {
       'carl.json',
       'cli-install.sh',
       'cli.json',
+      'mario.json',
       'server.json',
       'speech.json'
     ])
@@ -687,6 +694,10 @@ describe('release reconciliation', () => {
     expect(readChannel('server.json').tag).toBe('server-0.41.0')
     expect(readChannel('carl.json')).toEqual({
       tag: 'carl-2.0.0',
+      assets: { 'model.zip': 'ab'.repeat(32) }
+    })
+    expect(readChannel('mario.json')).toEqual({
+      tag: 'mario-1.0.0',
       assets: { 'model.zip': 'ab'.repeat(32) }
     })
     expect(readChannel('speech.json')).toEqual({

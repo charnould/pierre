@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { CARL_MODEL_FILES } from '../../shared/carl-model.ts'
+import { MODEL_SPECS } from '../../shared/models.ts'
 import { installCliRelease } from '../src/commands/cli-release.ts'
 import { initEnv, printEnv } from '../src/commands/env.ts'
 import { installCommand } from '../src/commands/install.ts'
@@ -20,6 +20,7 @@ import {
   testContext,
   writeCarlZip,
   writeExe,
+  writeMarioZip,
   writeServerBundle,
   writeSpeechModel,
   writeTranscribeArchive
@@ -107,6 +108,7 @@ describe('environment and health', () => {
       request: async (url) => {
         if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         if (url.includes('127.0.0.1:3000/carl')) return { status: 200, body: '{}', url }
+        if (url.includes('127.0.0.1:3000/mario')) return { status: 200, body: '{}', url }
         if (url.includes('api.anthropic.com')) return { status: 200, body: '', url }
         return { status: 200, body: 'ok', url }
       }
@@ -116,6 +118,7 @@ describe('environment and health', () => {
     expect(lines.find((line) => line.label === 'server')?.level).toBe('ok')
     expect(lines.find((line) => line.label === 'server')?.value).toBe('server-0.40.6')
     expect(lines.find((line) => line.label === 'carl')?.level).toBe('ok')
+    expect(lines.find((line) => line.label === 'mario')?.level).toBe('ok')
     expect(
       lines.some((line) => line.label === 'llm' || line.label === 'rcs' || line.label === 'email')
     ).toBe(false)
@@ -139,6 +142,7 @@ describe('environment and health', () => {
     const failed = await collectStatus(down.ctx)
     expect(failed.find((line) => line.label === 'server')?.level).toBe('bad')
     expect(failed.find((line) => line.label === 'carl')?.level).toBe('bad')
+    expect(failed.find((line) => line.label === 'mario')?.level).toBe('bad')
     expect(failed.find((line) => line.label === 'www')?.level).toBe('ok')
   })
 })
@@ -251,6 +255,9 @@ describe('atomic installation', () => {
         if (url.endsWith('/channels/carl.json')) {
           return { status: 200, body: JSON.stringify({ tag: 'carl-1.2.0', assets: {} }), url }
         }
+        if (url.endsWith('/channels/mario.json')) {
+          return { status: 200, body: JSON.stringify({ tag: 'mario-1.0.0', assets: {} }), url }
+        }
         if (url.endsWith('/channels/speech.json')) {
           return { status: 200, body: JSON.stringify({ tag: 'speech-1.0.0', assets: {} }), url }
         }
@@ -262,7 +269,7 @@ describe('atomic installation', () => {
     await writeExe(join(root, 'pierre'), '#!/bin/sh\necho server-0.41.0\n')
     await writeFile(join(root, 'libonnxruntime.so.1'), 'library')
     await writeFile(join(root, 'pierre-linux-amd64.smolmachine'), 'image')
-    await writeCarlZip(root)
+    await writeMarioZip(root)
     await writeSpeechModel(root)
     await writeServerChecksums(root)
     const code = await installCommand(ctx.ctx, ['--host', 'example.org'])
@@ -289,8 +296,12 @@ async function readyInstallation(root: string) {
   await readyCaddy(root)
   const carl = join(root, 'home', 'models', 'carl')
   await mkdir(carl, { recursive: true })
-  for (const name of CARL_MODEL_FILES) await writeFile(join(carl, name), name)
+  for (const name of MODEL_SPECS.carl.files) await writeFile(join(carl, name), name)
   await writeFile(join(carl, 'version'), 'carl-1.0.0\n')
+  const mario = join(root, 'home', 'models', 'mario')
+  await mkdir(mario, { recursive: true })
+  for (const name of MODEL_SPECS.mario.files) await writeFile(join(mario, name), name)
+  await writeFile(join(mario, 'version'), 'mario-1.0.0\n')
   const speech = join(root, 'home', 'models', 'speech')
   await mkdir(speech, { recursive: true })
   await writeFile(join(speech, 'model.gguf'), 'model.gguf')
@@ -532,8 +543,22 @@ describe('configuration', () => {
 async function writeInstalledCarl(root: string, tag: string) {
   const dir = join(root, 'home', 'models', 'carl')
   await mkdir(dir, { recursive: true })
-  for (const name of CARL_MODEL_FILES) await writeFile(join(dir, name), name)
+  for (const name of MODEL_SPECS.carl.files) await writeFile(join(dir, name), name)
   await writeFile(join(dir, 'version'), `${tag}\n`)
+}
+
+function marioReleases(tag: string) {
+  return async (url: string) => {
+    if (url.endsWith('/channels/mario.json')) {
+      return {
+        status: 200,
+        body: JSON.stringify({ tag, assets: { 'model.zip': 'ab'.repeat(32) } }),
+        url
+      }
+    }
+    if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
+    return { status: 200, body: 'ok', url }
+  }
 }
 
 function carlReleases(tag: string) {
@@ -604,6 +629,29 @@ describe('separate updates', () => {
       (call) => call.command === 'systemctl' && call.args[0] === 'restart'
     )
     expect(restarts).toHaveLength(1)
+  })
+
+  it('installs a missing mario with taxonomy and fffd files and restarts once', async () => {
+    const root = await tempRoot('pierre-mario-missing-')
+    const assets = join(root, 'assets')
+    await mkdir(assets)
+    await writeMarioZip(assets)
+    await writeServerBundle(root, 'server-0.40.6')
+    await writeFile(join(root, 'pierre.env'), configuredText())
+    const ctx = testContext(root, {
+      env: { PIERRE_SERVER_TAG: 'server-0.40.6', PIERRE_ASSET_DIR: assets },
+      request: marioReleases('mario-1.0.0')
+    })
+    expect(await updateServer(ctx.ctx)).toBe(0)
+    expect(readFileSync(join(root, 'home', 'models', 'mario', 'version'), 'utf8')).toBe(
+      'mario-1.0.0\n'
+    )
+    expect(ctx.out()).toContain('mario-1.0.0 est installé.')
+    expect(existsSync(join(root, 'home', 'models', 'mario', 'taxonomy.index.json'))).toBe(true)
+    expect(existsSync(join(root, 'home', 'models', 'mario', 'fffd_table.json'))).toBe(true)
+    expect(
+      ctx.calls.filter((call) => call.command === 'systemctl' && call.args[0] === 'restart')
+    ).toHaveLength(1)
   })
 
   it('reinstalls carl when the version matches but a model file is missing', async () => {

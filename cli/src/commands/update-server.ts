@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs'
 
+import { type ModelName } from '../../../shared/models.ts'
 import { syncCaddy } from '../lib/caddy.ts'
-import { type CarlInstall, ensureLatestCarl } from '../lib/carl.ts'
 import { isConfigured } from '../lib/config.ts'
 import { commandVersion, releaseParts, versionGreater } from '../lib/github.ts'
+import { CLI_MODEL_META, CLI_MODELS, ensureLatestModel, type ModelInstall } from '../lib/models.ts'
 import {
   activateServerRelease,
   currentServerRelease,
@@ -13,50 +14,56 @@ import {
 } from '../lib/server-bundle.ts'
 import { printServiceFailure, waitForBody, writeServerUnit } from '../lib/server-service.ts'
 import { ensureSmolvm } from '../lib/smolvm-runtime.ts'
-import { ensureLatestSpeech, type SpeechInstall } from '../lib/speech.ts'
 import { CommandFailed, type Context, must } from '../lib/system.ts'
 import { done, failed, spin } from '../lib/text.ts'
 import { restart } from './restart.ts'
 
-async function refreshCarl(
-  ctx: Context
+async function refreshModel(
+  ctx: Context,
+  name: ModelName
 ): Promise<'current' | 'installed' | 'unchanged' | 'unavailable' | 'failed'> {
+  const meta = CLI_MODEL_META[name]
   try {
-    const result = await spin(ctx, 'Carl', () => ensureLatestCarl(ctx), carlLabel)
+    const result = await spin(
+      ctx,
+      meta.step,
+      () => ensureLatestModel(ctx, name),
+      (install: ModelInstall) => {
+        if (!install.tag) return meta.step
+        return install.status === 'current'
+          ? `${install.tag} est déjà à jour.`
+          : `${install.tag} est installé.`
+      }
+    )
     return result.status
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'L’installation de carl a échoué.'
+    const message = error instanceof Error ? error.message : meta.failed
     failed(ctx, message)
     return 'failed'
   }
 }
 
-function carlLabel(result: CarlInstall): string {
-  if (!result.tag) return 'Carl'
-  return result.status === 'current'
-    ? `${result.tag} est déjà à jour.`
-    : `${result.tag} est installé.`
-}
-
-async function refreshSpeech(
-  ctx: Context
-): Promise<'current' | 'installed' | 'unchanged' | 'unavailable' | 'failed'> {
-  try {
-    const result = await spin(ctx, 'Speech', () => ensureLatestSpeech(ctx), speechLabel)
-    return result.status
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'L’installation de la dictée vocale a échoué.'
-    failed(ctx, message)
-    return 'failed'
+async function refreshAllModels(ctx: Context): Promise<ModelName[] | null> {
+  const installed: ModelName[] = []
+  for (const name of CLI_MODELS) {
+    const status = await refreshModel(ctx, name)
+    if (status === 'failed') return null
+    if (status === 'installed') installed.push(name)
   }
+  return installed
 }
 
-function speechLabel(result: SpeechInstall): string {
-  if (!result.tag) return 'Speech'
-  return result.status === 'current'
-    ? `${result.tag} est déjà à jour.`
-    : `${result.tag} est installé.`
+function formatInstalledSummary(installed: readonly ModelName[]): string {
+  const labels = installed.map((name) => CLI_MODEL_META[name].installedSubject)
+  const first = labels[0]!
+  const capitalized = first.charAt(0).toUpperCase() + first.slice(1)
+  if (labels.length === 1) {
+    const verb = installed[0] === 'speech' ? 'est installée.' : 'est installé.'
+    return `${capitalized} ${verb}`
+  }
+  const rest = labels.slice(1)
+  const joined = [capitalized, ...rest.slice(0, -1)].join(', ') + ` et ${rest.at(-1)}`
+  return `${joined} sont installés.`
 }
 
 async function installedVersion(ctx: Context): Promise<string> {
@@ -65,28 +72,17 @@ async function installedVersion(ctx: Context): Promise<string> {
 }
 
 async function finishCurrent(ctx: Context, current: string): Promise<number> {
-  const carl = await refreshCarl(ctx)
-  if (carl === 'failed') return 1
-  const speech = await refreshSpeech(ctx)
-  if (speech === 'failed') return 1
+  const installed = await refreshAllModels(ctx)
+  if (installed === null) return 1
   try {
     await syncCaddy(ctx)
   } catch {
     failed(ctx, 'La mise à jour de Caddy a échoué.')
     return 1
   }
-  const installed = carl === 'installed' || speech === 'installed'
-  if (installed && isConfigured(ctx.runtime)) return restart(ctx)
-  if (carl === 'installed' && speech === 'installed') {
-    done(ctx, 'Carl et la dictée vocale sont installés.')
-    return 0
-  }
-  if (carl === 'installed') {
-    done(ctx, 'Carl est installé.')
-    return 0
-  }
-  if (speech === 'installed') {
-    done(ctx, 'La dictée vocale est installée.')
+  if (installed.length > 0 && isConfigured(ctx.runtime)) return restart(ctx)
+  if (installed.length > 0) {
+    done(ctx, formatInstalledSummary(installed))
     return 0
   }
   done(ctx, `${current} est déjà à jour.`)
@@ -123,8 +119,7 @@ export async function updateServer(ctx: Context): Promise<number> {
 }
 
 async function installServerRelease(ctx: Context, tag: string): Promise<number> {
-  if ((await refreshCarl(ctx)) === 'failed') return 1
-  if ((await refreshSpeech(ctx)) === 'failed') return 1
+  if ((await refreshAllModels(ctx)) === null) return 1
   try {
     await ensureSmolvm(ctx)
   } catch {

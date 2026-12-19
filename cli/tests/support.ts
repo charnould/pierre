@@ -6,8 +6,7 @@ import { join } from 'node:path'
 import { crc32 } from 'node:zlib'
 
 import microvmVersions from '../../server/microvm/versions.json' with { type: 'json' }
-import { CARL_MODEL_FILES } from '../../shared/carl-model.ts'
-import { SPEECH_MODEL_FILE } from '../../shared/speech-model.ts'
+import { MODEL_SPECS } from '../../shared/models.ts'
 import { TRANSCRIBE_ARCHIVE } from '../src/lib/server-bundle.ts'
 import {
   type CommandResult,
@@ -80,8 +79,9 @@ export async function writeTranscribeArchive(directory: string) {
 }
 
 export async function writeSpeechModel(directory: string) {
-  await writeFile(join(directory, SPEECH_MODEL_FILE), SPEECH_MODEL_FILE)
-  await recordChecksum(directory, SPEECH_MODEL_FILE)
+  const name = MODEL_SPECS.speech.asset
+  await writeFile(join(directory, name), name)
+  await recordChecksum(directory, name)
 }
 
 export async function recordChecksum(directory: string, name: string) {
@@ -141,7 +141,13 @@ function storedZip(files: Array<{ name: string; data: Buffer }>): Buffer {
 }
 
 export async function writeCarlZip(directory: string) {
-  const files = CARL_MODEL_FILES.map((name) => ({ name, data: Buffer.from(name) }))
+  const files = MODEL_SPECS.carl.files.map((name) => ({ name, data: Buffer.from(name) }))
+  await writeFile(join(directory, 'model.zip'), storedZip(files))
+  await recordChecksum(directory, 'model.zip')
+}
+
+export async function writeMarioZip(directory: string) {
+  const files = MODEL_SPECS.mario.files.map((name) => ({ name, data: Buffer.from(name) }))
   await writeFile(join(directory, 'model.zip'), storedZip(files))
   await recordChecksum(directory, 'model.zip')
 }

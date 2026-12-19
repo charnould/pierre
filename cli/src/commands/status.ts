@@ -1,8 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { isModelName, type ModelName } from '../../../shared/models.ts'
 import { isConfigured, readEnvValue } from '../lib/config.ts'
 import { commandVersion, fetchProductChannel, releaseParts, versionGreater } from '../lib/github.ts'
+import { CLI_MODELS } from '../lib/models.ts'
 import { renderStatus, type StatusLine } from '../lib/output.ts'
 import { serverInstalled } from '../lib/server-bundle.ts'
 import { isHealthyResponse } from '../lib/server-service.ts'
@@ -17,19 +19,20 @@ export async function showStatus(ctx: Context): Promise<number> {
 export async function collectStatus(ctx: Context): Promise<StatusLine[]> {
   if (!serverInstalled(ctx)) return []
   const configured = isConfigured(ctx.runtime)
-  const [cliChannel, serverChannel, carlChannel, speechChannel] = await Promise.all([
+  const [cliChannel, serverChannel, ...modelChannels] = await Promise.all([
     fetchProductChannel(ctx, 'cli').catch(() => null),
     fetchProductChannel(ctx, 'server').catch(() => null),
-    fetchProductChannel(ctx, 'carl').catch(() => null),
-    fetchProductChannel(ctx, 'speech').catch(() => null)
+    ...CLI_MODELS.map((name) => fetchProductChannel(ctx, name).catch(() => null))
   ])
   const serverVersion = await installedServer(ctx)
   const serverLatest = serverChannel?.tag ?? ''
-  const carlVersion = installedCarl(ctx)
-  const carlLatest = carlChannel?.tag ?? ''
-  const speechVersion = installedSpeech(ctx)
-  const speechLatest = speechChannel?.tag ?? ''
   const cliLatest = cliChannel?.tag ?? ''
+  const modelVersions = CLI_MODELS.map((name, index) => ({
+    name,
+    installed: installedStamp(ctx, name),
+    latest: modelChannels[index]?.tag ?? ''
+  }))
+
   const lines: StatusLine[] = [versionLine('cli', ctx.version, cliLatest, true)]
   if (!configured) {
     lines.unshift({
@@ -38,14 +41,16 @@ export async function collectStatus(ctx: Context): Promise<StatusLine[]> {
       value: 'absente'
     })
     lines.push(versionLine('server', serverVersion, serverLatest, null))
-    lines.push(versionLine('carl', carlVersion, carlLatest, null))
-    lines.push(versionLine('speech', speechVersion, speechLatest, null))
+    for (const model of modelVersions) {
+      lines.push(versionLine(model.name, model.installed, model.latest, null))
+    }
   } else {
     const host = readEnvValue(ctx.runtime.paths.envFile, 'HOST')
     const local = await serviceUp(ctx)
     const publicUp = host ? await endpointUp(ctx, `https://${host}/up`) : false
-    const carlUp = local ? await carlUpNow(ctx) : false
-    const speechUp = local ? await speechUpNow(ctx) : false
+    const modelsUp = local
+      ? await Promise.all(CLI_MODELS.map((name) => modelUpNow(ctx, name)))
+      : CLI_MODELS.map(() => false)
     lines.unshift({
       level: publicUp ? 'ok' : 'bad',
       label: 'www',
@@ -53,8 +58,9 @@ export async function collectStatus(ctx: Context): Promise<StatusLine[]> {
       hint: publicUp ? undefined : 'Vérifiez le DNS, les ports 80 et 443, puis relancez pierre.'
     })
     lines.push(versionLine('server', serverVersion, serverLatest, local))
-    lines.push(versionLine('carl', carlVersion, carlLatest, carlUp))
-    lines.push(versionLine('speech', speechVersion, speechLatest, speechUp))
+    for (const [index, model] of modelVersions.entries()) {
+      lines.push(versionLine(model.name, model.installed, model.latest, modelsUp[index] ?? false))
+    }
   }
   return lines
 }
@@ -77,10 +83,7 @@ function versionLine(
     label,
     value: installed === 'absent' ? 'indisponible' : value,
     next,
-    hint:
-      label === 'carl' || label === 'speech'
-        ? 'Relancer : pierre update'
-        : 'Voir les journaux : pierre logs'
+    hint: isModelName(label) ? 'Relancer : pierre update' : 'Voir les journaux : pierre logs'
   }
 }
 
@@ -93,15 +96,7 @@ async function installedServer(ctx: Context): Promise<string> {
   }
 }
 
-function installedCarl(ctx: Context): string {
-  return installedStamp(ctx, 'carl')
-}
-
-function installedSpeech(ctx: Context): string {
-  return installedStamp(ctx, 'speech')
-}
-
-function installedStamp(ctx: Context, name: 'carl' | 'speech'): string {
+function installedStamp(ctx: Context, name: ModelName): string {
   const file = join(ctx.runtime.paths.home, 'models', name, 'version')
   if (!existsSync(file)) return 'absent'
   return readFileSync(file, 'utf8').replace(/\s+/g, '') || 'absent'
@@ -118,17 +113,35 @@ async function endpointUp(ctx: Context, url: string): Promise<boolean> {
   return isHealthyResponse(response.status, response.body)
 }
 
-async function carlUpNow(ctx: Context): Promise<boolean> {
-  const response = await ctx.runtime.request('http://127.0.0.1:3000/carl', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
+const MODEL_PROBES: Record<ModelName, { url: string; body?: string; timeoutMs: number }> = {
+  carl: {
+    url: 'http://127.0.0.1:3000/carl',
     body: '{"texte":"la chaudière est en panne"}',
     timeoutMs: 8000
-  })
-  return response.status === 200
+  },
+  mario: {
+    url: 'http://127.0.0.1:3000/mario',
+    body: '{"texte":"Remplacement mitigeur douche"}',
+    timeoutMs: 8000
+  },
+  speech: {
+    url: 'http://127.0.0.1:3000/speech',
+    timeoutMs: 5000
+  }
 }
 
-async function speechUpNow(ctx: Context): Promise<boolean> {
-  const response = await ctx.runtime.request('http://127.0.0.1:3000/speech', { timeoutMs: 5000 })
+async function modelUpNow(ctx: Context, name: ModelName): Promise<boolean> {
+  const probe = MODEL_PROBES[name]
+  const response = await ctx.runtime.request(
+    probe.url,
+    probe.body
+      ? {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: probe.body,
+          timeoutMs: probe.timeoutMs
+        }
+      : { timeoutMs: probe.timeoutMs }
+  )
   return response.status === 200
 }
