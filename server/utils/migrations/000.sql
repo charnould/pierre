@@ -261,7 +261,7 @@ CREATE INDEX idx_bulk_jobs_due
   ON bulk_jobs (run_at, id)
   WHERE report_status = 'in_progress' AND run_at IS NOT NULL;
 
--- Derived balances, contacts, settings & CARL cache
+-- Derived balances, contacts, settings & model qualification cache
 
 CREATE TABLE lease_balances (
   id_bail TEXT PRIMARY KEY,
@@ -285,13 +285,10 @@ CREATE TABLE settings (
   value BLOB NOT NULL
 ) STRICT;
 
-CREATE TABLE carl_qualifications (
-  id_reclamation TEXT PRIMARY KEY NOT NULL,
-  domaine TEXT NOT NULL,
-  sous_domaine TEXT NOT NULL,
-  motif TEXT NOT NULL,
-  integrite_physique TEXT NOT NULL,
-  lieu TEXT NOT NULL,
-  obligation_reglementaire TEXT NOT NULL,
-  ton TEXT NOT NULL
+CREATE TABLE model_qualifications (
+  model TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  model_version TEXT NOT NULL,
+  output TEXT NOT NULL CHECK (json_valid(output) AND json_type(output) = 'object'),
+  PRIMARY KEY (model, item_id)
 ) STRICT, WITHOUT ROWID;

@@ -4,9 +4,13 @@ import { dirname, join } from 'node:path'
 import { type ActivityModule } from '../../../shared/activities'
 import { parseCoreMeta } from '../../../shared/core-data'
 import { intakeTableName } from '../../../shared/intakes'
-import { qualifyMissingReclamations } from '../carl-reclamations'
 import { openDatastore } from '../datastore-db'
 import { datastorePaths } from '../paths'
+import {
+  qualificationFingerprints,
+  qualifyMissingBonsTravaux,
+  qualifyMissingReclamations
+} from '../qualify-model'
 import { timezone } from '../setup-store'
 import {
   assertNoOutputCollisions,
@@ -182,19 +186,10 @@ const activitesModulesForProfile = (
   return modules
 }
 
-const carlQualificationCount = (): number => {
+const readQualificationFingerprints = (): Map<string, string> => {
   const db = openDatastore({ readonly: true })
   try {
-    const hasTable =
-      db
-        .query<{ n: number }, []>(
-          "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'carl_qualifications'"
-        )
-        .get()?.n === 1
-    if (!hasTable) return 0
-    return (
-      db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM carl_qualifications').get()?.n ?? 0
-    )
+    return qualificationFingerprints(db)
   } finally {
     db.close()
   }
@@ -218,7 +213,8 @@ export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePi
     const nextCore = coreDataFingerprint(snapshot.sources)
 
     await qualifyMissingReclamations()
-    const carlCount = carlQualificationCount()
+    await qualifyMissingBonsTravaux()
+    const qualStamps = readQualificationFingerprints()
 
     const needsCommunity = true
     const community = needsCommunity ? await communityDocuments() : []
@@ -231,7 +227,7 @@ export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePi
       kind: 'skill' as const,
       communityKnowledge: true
     }
-    const baseFingerprint = profileBuildFingerprint(baseProfile, [], 0)
+    const baseFingerprint = profileBuildFingerprint(baseProfile, [])
     const baseLivePath = join(paths.knowledge, '_base', 'db.sqlite')
     if (publishedProfileFingerprint(baseLivePath) !== baseFingerprint) {
       const baseCandidate = join(stagingRoot, '_base', 'db.sqlite')
@@ -250,13 +246,15 @@ export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePi
     const profileTimeZone = resolveProfileTimeZone()
     for (const profile of profiles) {
       const assigned = projections.filter((projection) => projection.access === profile.id)
-      const includesReclamations = assigned.some((p) => p.coreDataTable === 'reclamations')
+      const profileQuals: Record<string, string> = {}
+      if (assigned.some((p) => p.coreDataTable === 'reclamations') && qualStamps.has('carl')) {
+        profileQuals['carl'] = qualStamps.get('carl')!
+      }
+      if (assigned.some((p) => p.coreDataTable === 'bons_travaux') && qualStamps.has('mario')) {
+        profileQuals['mario'] = qualStamps.get('mario')!
+      }
       const activitesModules = activitesModulesForProfile(profile.id, assigned)
-      const fingerprint = profileBuildFingerprint(
-        profile,
-        assigned,
-        includesReclamations ? carlCount : 0
-      )
+      const fingerprint = profileBuildFingerprint(profile, assigned, profileQuals)
       const livePath = join(paths.knowledge, profile.id, 'db.sqlite')
       if (publishedProfileFingerprint(livePath) === fingerprint) continue
       const candidate = join(stagingRoot, profile.id, 'db.sqlite')

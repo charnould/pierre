@@ -13,7 +13,7 @@ import {
   type KnowledgeSource
 } from './catalog-schema'
 
-const PROFILE_BUILD_EPOCH = `${version}:direct-import-4`
+const PROFILE_BUILD_EPOCH = `${version}:direct-import-5`
 
 const knowledgeOutputName = (
   source: Pick<KnowledgeSource, 'fileType' | 'originalName' | 'title'>
@@ -142,7 +142,7 @@ export const knowledgeProjections = (
 export const profileBuildFingerprint = (
   profile: { id: string; communityKnowledge: boolean },
   projections: readonly KnowledgeProjection[],
-  carlCount = 0
+  qualifications: Record<string, string> = {}
 ): string => {
   const sources = projections
     .map((projection) => ({
@@ -165,7 +165,7 @@ export const profileBuildFingerprint = (
         epoch: PROFILE_BUILD_EPOCH,
         profileId: profile.id,
         communityKnowledge: profile.communityKnowledge,
-        carlCount,
+        qualifications,
         sources
       })
     )

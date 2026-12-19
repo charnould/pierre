@@ -31,6 +31,8 @@ import type {
 } from '../../shared/timeline'
 import { FIELDS as CARL_FIELDS } from './carl'
 import { readOttoCoreMetaBytesInDb } from './knowledge/knowledge-sources'
+import { FIELDS as MARIO_FIELDS } from './mario'
+import { parseQualificationOutput } from './qualify-model'
 import { queryLotRotationLeaseIds } from './relocation/sql'
 
 export const MAX_TIMELINE_EVENTS = 2_000
@@ -120,6 +122,8 @@ const LEDGER_CATEGORY_EVENT_TYPES: Readonly<Record<string, string>> = {
 const LEDGER_JOURNAL_CATEGORIES = Object.keys(LEDGER_CATEGORY_EVENT_TYPES)
 
 const CARL_FIELD_SET = new Set<string>(CARL_FIELDS)
+const CARL_OMIT = new Set<string>(['sans_objet'])
+const MARIO_FIELD_SET = new Set<string>(MARIO_FIELDS)
 const MULTILINE_LIST_FIELDS = new Set<string>([
   'motifs_refus_candidat',
   'prestations',
@@ -261,12 +265,33 @@ const truncateText = (text: string, maxLength: number): string => {
   return `${normalized.slice(0, maxLength - 1).trimEnd()}…`
 }
 
+const parseJsonStringArray = (raw: unknown): string[] | undefined => {
+  if (Array.isArray(raw)) {
+    const items = raw.map(asText).filter((item): item is string => item !== undefined)
+    return items.length > 0 ? items : undefined
+  }
+  if (typeof raw !== 'string' || !raw.startsWith('[')) return undefined
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return undefined
+    const items = parsed.map(asText).filter((item): item is string => item !== undefined)
+    return items.length > 0 ? items : undefined
+  } catch {
+    return undefined
+  }
+}
+
 const pickErpFields = (row: SqlRow, fields: readonly string[]): Record<string, unknown> => {
   const out: Record<string, unknown> = {}
   for (const field of fields) {
     if (isPiiColumn(field)) continue
     const raw = row[field]
     if (raw === null || raw === undefined) continue
+    if (MARIO_FIELD_SET.has(field)) {
+      const list = parseJsonStringArray(raw)
+      if (list) out[field] = list
+      continue
+    }
     if (MULTILINE_LIST_FIELDS.has(field)) {
       const list = splitMultilineList(raw)
       if (list) out[field] = list
@@ -1170,9 +1195,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
     const recCols = present.has('reclamations')
       ? tableColumns(db, 'reclamations')
       : new Set<string>()
-    const hasCarlTable = present.has('carl_qualifications')
-      ? tableColumns(db, 'carl_qualifications').has('id_reclamation')
-      : false
+    const hasModelQuals = present.has('model_qualifications')
     const travauxCols = present.has('bons_travaux')
       ? tableColumns(db, 'bons_travaux')
       : new Set<string>()
@@ -1249,14 +1272,14 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         'canal_entree',
         'service_en_charge_hierarchie',
         'message_initial',
-        ...(hasCarlTable ? [] : CARL_FIELDS)
+        ...(hasModelQuals ? [] : CARL_FIELDS)
       ])
       const selectSql = [
         ...baseCols.map((col) => `r.${quoteId(col)}`),
-        ...(hasCarlTable ? CARL_FIELDS.map((field) => `q.${quoteId(field)}`) : [])
+        ...(hasModelQuals ? ['q."output" AS "_carl_output"'] : [])
       ].join(', ')
-      const carlJoin = hasCarlTable
-        ? 'LEFT JOIN "carl_qualifications" q ON q."id_reclamation" = r."id_reclamation"'
+      const carlJoin = hasModelQuals
+        ? 'LEFT JOIN "model_qualifications" q ON q."model" = \'carl\' AND q."item_id" = r."id_reclamation"'
         : ''
       return (
         db
@@ -1745,8 +1768,16 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         'debut_travaux_reel_le',
         'fin_travaux_prevue_le',
         'fin_travaux_reelle_le',
-        'facturation_soldee_le'
+        'facturation_soldee_le',
+        ...(hasModelQuals ? [] : MARIO_FIELDS)
       ])
+      const workSelectSql = [
+        ...workCols.map((col) => `b.${quoteId(col)}`),
+        ...(hasModelQuals ? ['m."output" AS "_mario_output"'] : [])
+      ].join(', ')
+      const marioJoin = hasModelQuals
+        ? 'LEFT JOIN "model_qualifications" m ON m."model" = \'mario\' AND m."item_id" = b."id_bon_travaux"'
+        : ''
       const seenWork = new Set<string>()
       const workRows: SqlRow[] = []
       const addWork = (rows: SqlRow[]) => {
@@ -1761,7 +1792,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         addWork(
           db
             .query<SqlRow, [string]>(
-              `SELECT ${workCols.map(quoteId).join(', ')} FROM "bons_travaux" WHERE "id_bail" = ?`
+              `SELECT ${workSelectSql} FROM "bons_travaux" b ${marioJoin} WHERE b."id_bail" = ?`
             )
             .all(leaseId)
         )
@@ -1770,7 +1801,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         addWork(
           db
             .query<SqlRow, [string]>(
-              `SELECT ${workCols.map(quoteId).join(', ')} FROM "bons_travaux" WHERE "id_reclamation" = ?`
+              `SELECT ${workSelectSql} FROM "bons_travaux" b ${marioJoin} WHERE b."id_reclamation" = ?`
             )
             .all(anchor.id)
         )
@@ -1779,7 +1810,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         addWork(
           db
             .query<SqlRow, [string]>(
-              `SELECT ${workCols.map(quoteId).join(', ')} FROM "bons_travaux" WHERE "id_lot" = ?`
+              `SELECT ${workSelectSql} FROM "bons_travaux" b ${marioJoin} WHERE b."id_lot" = ?`
             )
             .all(anchor.id)
         )
@@ -1795,6 +1826,9 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
           workOrderIdsByClaim.set(recRef, list)
         }
 
+        const marioFields = hasModelQuals
+          ? parseQualificationOutput(row['_mario_output'])
+          : pickErpFields(row, MARIO_FIELDS)
         const emisLe = asText(row['bon_emis_le'])
         const debutReel = asText(row['debut_travaux_reel_le'])
         const finReelle = asText(row['fin_travaux_reelle_le'])
@@ -1808,7 +1842,8 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
               type: 'bon_travaux.emis',
               acteur: 'erp',
               ref,
-              ...pickErpFields(row, WORK_ORDER_EMIS_FIELDS)
+              ...pickErpFields(row, WORK_ORDER_EMIS_FIELDS),
+              ...marioFields
             }
           })
         }
@@ -1874,6 +1909,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
               'montant_facture_ttc_en_euros',
               'prestations'
             ]),
+            ...marioFields,
             ...(emisLe ? { bon_emis_le: emisLe } : {}),
             ...(debutPrevu ? { debut_travaux_prevu_le: debutPrevu } : {}),
             ...(debutReel && debutReel.slice(0, 10) <= asOfDate
@@ -1897,14 +1933,14 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         'canal_entree',
         'service_en_charge_hierarchie',
         'message_initial',
-        ...(hasCarlTable ? [] : CARL_FIELDS)
+        ...(hasModelQuals ? [] : CARL_FIELDS)
       ])
       const selectSql = [
         ...baseCols.map((col) => `r.${quoteId(col)}`),
-        ...(hasCarlTable ? CARL_FIELDS.map((field) => `q.${quoteId(field)}`) : [])
+        ...(hasModelQuals ? ['q."output" AS "_carl_output"'] : [])
       ].join(', ')
-      const carlJoin = hasCarlTable
-        ? 'LEFT JOIN "carl_qualifications" q ON q."id_reclamation" = r."id_reclamation"'
+      const carlJoin = hasModelQuals
+        ? 'LEFT JOIN "model_qualifications" q ON q."model" = \'carl\' AND q."item_id" = r."id_reclamation"'
         : ''
 
       const seenClaims = new Set<string>()
@@ -1951,7 +1987,8 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
               type: 'reclamation.creee',
               acteur: 'erp',
               ref,
-              ...pickErpFields(row, CLAIM_EVENT_FIELDS)
+              ...pickErpFields(row, CLAIM_EVENT_FIELDS),
+              ...parseQualificationOutput(row['_carl_output'], CARL_OMIT)
             }
           })
         }
@@ -2298,6 +2335,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
           id_reclamation: id,
           date_heure_creation: createdAt,
           ...pickErpFields(row, CLAIM_EVENT_FIELDS),
+          ...parseQualificationOutput(row['_carl_output'], CARL_OMIT),
           ...(linkedWork && linkedWork.length > 0
             ? { bons_travaux_lies: [...linkedWork].sort(asciiCompare) }
             : {}),

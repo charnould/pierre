@@ -163,6 +163,12 @@ export type TimelineOpenWorkOrder = {
   montant_facture_ht_en_euros?: number
   montant_facture_ttc_en_euros?: number
   prestations?: string[]
+  corps_etat?: string[]
+  acte?: string[]
+  lieu?: string[]
+  espaces?: string[]
+  signaux?: string[]
+  sous_domaines_carl?: string[]
   bon_emis_le?: string
   debut_travaux_prevu_le?: string
   debut_travaux_reel_le?: string

@@ -6,6 +6,7 @@ import { firstListLine } from '../../shared/core-data'
 import { case_states_cte } from './activities/rows'
 import { FIELDS as CARL_FIELDS } from './carl'
 import { readDatastore } from './datastore-db'
+import { qualificationOutputKeys } from './qualify-model'
 import { ticketsReady } from './setup-store'
 import { buildTicketFiltersWhere, type TicketFilterRule } from './ticket-filters'
 
@@ -137,8 +138,11 @@ const get_table_columns = (
     .all()
     .map(({ name, type }) => ({ name, type }))
   const baseNames = new Set(base.map((c) => c.name))
-  const hasCarlTable = sqlite_table_exists(db, 'carl_qualifications')
-  const missingCarl = hasCarlTable ? CARL_FIELDS.filter((field) => !baseNames.has(field)) : []
+  const hasQualTable = sqlite_table_exists(db, 'model_qualifications')
+  const carlKeys = hasQualTable
+    ? qualificationOutputKeys(db, 'carl', { knownOrder: CARL_FIELDS, fallback: CARL_FIELDS })
+    : []
+  const missingCarl = carlKeys.filter((field) => !baseNames.has(field))
   if (missingCarl.length === 0) {
     return { columns: base, joinedCarlFields: new Set() }
   }
@@ -149,7 +153,9 @@ const get_table_columns = (
 }
 
 const qualify_ticket_column = (column: string, joinedCarlFields: ReadonlySet<string>): string =>
-  joinedCarlFields.has(column) ? `q."${column}"` : `reclamations."${column}"`
+  joinedCarlFields.has(column)
+    ? `json_extract(q.output, '$.${column}')`
+    : `reclamations."${column}"`
 
 /**
  * Hydrates 3NF ticket context in one indexed pass:
@@ -531,11 +537,11 @@ export const list_tickets = (input: TicketsListInput): TicketsListResult => {
   const hasCases = sqlite_table_exists(db, 'activites')
   const carlJoin =
     joinedCarlFields.size > 0
-      ? 'LEFT JOIN carl_qualifications q ON q.id_reclamation = reclamations.id_reclamation'
+      ? "LEFT JOIN model_qualifications q ON q.model = 'carl' AND q.item_id = reclamations.id_reclamation"
       : ''
   const carlSelect =
     joinedCarlFields.size > 0
-      ? `, ${[...joinedCarlFields].map((field) => `q."${field}"`).join(', ')}`
+      ? `, ${[...joinedCarlFields].map((field) => `json_extract(q.output, '$.${field}') AS "${field}"`).join(', ')}`
       : ''
 
   const bucket_counts = compute_bucket_counts(
@@ -648,7 +654,7 @@ export const get_ticket_column_facets = (input: TicketsFacetsInput): TicketsFace
 
   const colSql = qualify_ticket_column(input.column, joinedCarlFields)
   const fromSql = joinedCarlFields.has(input.column)
-    ? 'FROM reclamations LEFT JOIN carl_qualifications q ON q.id_reclamation = reclamations.id_reclamation'
+    ? "FROM reclamations LEFT JOIN model_qualifications q ON q.model = 'carl' AND q.item_id = reclamations.id_reclamation"
     : 'FROM reclamations'
 
   const total =

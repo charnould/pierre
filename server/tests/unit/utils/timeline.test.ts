@@ -230,10 +230,14 @@ describe('getTimeline — EXPLAIN QUERY PLAN (zero SCAN, zero TEMP B-TREE)', () 
         ['candidatures lot', 'SELECT * FROM "candidatures" WHERE "id_lot" = ?', ['LOT-10']],
         [
           'reclamations bail + CARL',
-          'SELECT r.id_reclamation, q.domaine FROM "reclamations" r LEFT JOIN "carl_qualifications" q ON q.id_reclamation = r.id_reclamation WHERE r.id_bail = ?',
+          `SELECT r.id_reclamation, q.output FROM "reclamations" r LEFT JOIN "model_qualifications" q ON q.model = 'carl' AND q.item_id = r.id_reclamation WHERE r.id_bail = ?`,
           ['BAIL-10']
         ],
-        ['bons_travaux bail', 'SELECT * FROM "bons_travaux" WHERE "id_bail" = ?', ['BAIL-10']],
+        [
+          'bons_travaux bail + MARIO',
+          `SELECT b.id_bon_travaux, m.output FROM "bons_travaux" b LEFT JOIN "model_qualifications" m ON m.model = 'mario' AND m.item_id = b.id_bon_travaux WHERE b."id_bail" = ?`,
+          ['BAIL-10']
+        ],
         ['bons_travaux rec', 'SELECT * FROM "bons_travaux" WHERE "id_reclamation" = ?', ['REC-10']],
         ['bons_travaux lot', 'SELECT * FROM "bons_travaux" WHERE "id_lot" = ?', ['LOT-10']],
         [
@@ -398,8 +402,28 @@ describe('getTimeline — 3-layer envelope, anchors, alerts, finances, threads &
          VALUES ('REC-42', 'BAIL-412', 'LOT-412', '2026-05-12T08:40:00Z', 'telephone', 'agence_nord', 'Fuite sous évier')`
       )
       db.run(
-        `INSERT INTO carl_qualifications (id_reclamation, domaine, sous_domaine, motif, integrite_physique, lieu, obligation_reglementaire, ton)
-         VALUES ('REC-42', 'plomberie', 'fuite', 'fuite_sous_evier', 'menacee', 'logement', 'bailleur', 'sans_objet')`
+        `INSERT INTO model_qualifications (model, item_id, model_version, output)
+         VALUES ('carl', 'REC-42', 'carl-1.0.1', ?),
+                ('mario', 'BT-210', 'mario-1.0.0', ?)`,
+        [
+          JSON.stringify({
+            domaine: 'plomberie',
+            sous_domaine: 'fuite',
+            motif: 'fuite_sous_evier',
+            integrite_physique: 'menacee',
+            lieu: 'logement',
+            obligation_reglementaire: 'bailleur',
+            ton: 'sans_objet'
+          }),
+          JSON.stringify({
+            corps_etat: ['plomberie'],
+            acte: ['intervention'],
+            lieu: ['logement'],
+            espaces: ['cuisine'],
+            signaux: [],
+            sous_domaines_carl: ['eau', 'sanitaires']
+          })
+        ]
       )
       db.run(
         `INSERT INTO bons_travaux (id_bon_travaux, id_bail, id_lot, id_reclamation, contexte_intervention, nom_prestataire, montant_engage_ht_en_euros, prestations, bon_emis_le, debut_travaux_prevu_le, fin_travaux_prevue_le)
@@ -532,6 +556,14 @@ describe('getTimeline — 3-layer envelope, anchors, alerts, finances, threads &
       // Open claim omits 'sans_objet' CARL field and links work order
       expect(res.en_cours.reclamations[0]?.ton).toBeUndefined()
       expect(res.en_cours.reclamations[0]?.bons_travaux_lies).toEqual(['BT-210'])
+
+      // Open work order & bon_travaux.emis event include MARIO fields and omit empty arrays
+      expect(res.en_cours.bons_travaux[0]?.corps_etat).toEqual(['plomberie'])
+      expect(res.en_cours.bons_travaux[0]?.sous_domaines_carl).toEqual(['eau', 'sanitaires'])
+      expect(res.en_cours.bons_travaux[0]?.signaux).toBeUndefined()
+      const workEmis = res.evenements.find((e) => e.type === 'bon_travaux.emis')
+      expect(workEmis?.['corps_etat']).toEqual(['plomberie'])
+      expect(workEmis?.['sous_domaines_carl']).toEqual(['eau', 'sanitaires'])
 
       // Layer 3 — Chronologie
       expect(res.evenements.some((e) => e.type === 'dossier_impayes.action')).toBe(true)

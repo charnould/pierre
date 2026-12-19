@@ -14,7 +14,9 @@ import {
   updateKnowledgeSourceMetadata
 } from '../../../utils/knowledge/knowledge-sources'
 import { runKnowledgePipeline } from '../../../utils/knowledge/run-pipeline'
+import { FIELDS as MARIO_FIELDS } from '../../../utils/mario'
 import { datastorePaths } from '../../../utils/paths'
+import { installedModelVersion } from '../../../utils/qualify-model'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 
@@ -292,21 +294,46 @@ describe('knowledge pipeline', () => {
     expect(row?.content).toContain('Version valide')
   }, 20_000)
 
-  it('projects cached CARL columns into assigned profiles via pure-SQL LEFT JOIN without rewriting reclamations', async () => {
+  it('projects cached CARL and MARIO JSON columns (including future keys) into assigned profiles via pure-SQL LEFT JOIN', async () => {
+    const carlVersion = installedModelVersion('carl')
+    const marioVersion = installedModelVersion('mario')
     const db = new Database(paths.database)
     db.run(
-      `INSERT INTO carl_qualifications (
-         id_reclamation, domaine, sous_domaine, motif, integrite_physique, lieu,
-         obligation_reglementaire, ton
-       ) VALUES ('req-1', 'cache-preuve', 'sous', 'motif', 'intacte', 'logement', 'bailleur', 'neutre')`
+      `INSERT INTO model_qualifications (model, item_id, model_version, output)
+       VALUES ('carl', 'req-1', ?, ?),
+              ('mario', 'TRV-1', ?, ?)`,
+      [
+        carlVersion,
+        JSON.stringify({
+          domaine: 'cache-preuve',
+          sous_domaine: 'sous',
+          motif: 'motif',
+          integrite_physique: 'intacte',
+          lieu: 'logement',
+          obligation_reglementaire: 'bailleur',
+          ton: 'neutre',
+          future_signal: 'v2'
+        }),
+        marioVersion,
+        JSON.stringify({
+          corps_etat: ['enveloppe', 'platrerie'],
+          acte: ['intervention'],
+          lieu: ['toit_facade', 'logement'],
+          espaces: ['chambre'],
+          signaux: ['sinistre'],
+          sous_domaines_carl: ['enveloppe', 'revetements', 'sinistre']
+        })
+      ]
     )
     db.close()
     await uploadCoreZip(
       {
         'core.reclamations.csv':
-          'id_reclamation,date_heure_creation,message_initial\nreq-1,2026-12-01T08:00:00,fuite\n'
+          'id_reclamation,date_heure_creation,message_initial\nreq-1,2026-12-01T08:00:00,fuite\n',
+        'core.bons_travaux.csv':
+          'id_bon_travaux,bon_emis_le,prestations\nTRV-1,2026-12-01,Reprise plafond placo\n'
       },
-      { reclamations: ['replies'] }
+      { reclamations: ['replies'], bons_travaux: ['replies'] }
     )
 
     await runKnowledgePipeline(Bun.randomUUIDv7())
@@ -314,14 +341,44 @@ describe('knowledge pipeline', () => {
     const knowledge = new Database(`${datastorePaths().knowledge}/replies/db.sqlite`, {
       readonly: true
     })
-    const columns = knowledge
+    const recColumns = knowledge
       .query<{ name: string }, []>('PRAGMA table_info("reclamations")')
       .all()
       .map(({ name }) => name)
-    const row = knowledge.query<{ domaine: string }, []>('SELECT domaine FROM reclamations').get()
+    const recRow = knowledge
+      .query<{ domaine: string; future_signal: string }, []>(
+        'SELECT domaine, future_signal FROM reclamations'
+      )
+      .get()
+    const workColumns = knowledge
+      .query<{ name: string }, []>('PRAGMA table_info("bons_travaux")')
+      .all()
+      .map(({ name }) => name)
+    const workRow = knowledge
+      .query<{ corps_etat: string; sous_domaines_carl: string }, []>(
+        'SELECT corps_etat, sous_domaines_carl FROM bons_travaux'
+      )
+      .get()
+    const readme = knowledge.query<{ content: string }, []>('SELECT content FROM _readme').get()
     knowledge.close()
-    expect(columns).toEqual(['id_reclamation', 'date_heure_creation', 'message_initial', ...FIELDS])
-    expect(row).toEqual({ domaine: 'cache-preuve' })
+
+    expect(recColumns).toEqual([
+      'id_reclamation',
+      'date_heure_creation',
+      'message_initial',
+      ...FIELDS,
+      'future_signal'
+    ])
+    expect(recRow).toEqual({ domaine: 'cache-preuve', future_signal: 'v2' })
+    expect(workColumns).toEqual(['id_bon_travaux', 'bon_emis_le', 'prestations', ...MARIO_FIELDS])
+    expect(JSON.parse(workRow!.corps_etat)).toEqual(['enveloppe', 'platrerie'])
+    expect(JSON.parse(workRow!.sous_domaines_carl)).toEqual([
+      'enveloppe',
+      'revetements',
+      'sinistre'
+    ])
+    expect(readme?.content).toContain('"nature":"json_array"')
+    expect(readme?.content).toContain('"enveloppe"')
   }, 20_000)
 
   it('fails CARL qualification cleanly when message_initial column is missing', async () => {

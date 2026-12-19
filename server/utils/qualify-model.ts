@@ -1,0 +1,290 @@
+import { Database } from 'bun:sqlite'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { type Mention } from './carl'
+import { openDatastore } from './datastore-db'
+import { type MarioResult } from './mario'
+import { migrate_datastore } from './migrations'
+import { datastorePaths, modelDir } from './paths'
+
+const BATCH = 100
+const SAFE_KEY_RE = /^[a-z][a-z0-9_]*$/
+
+export type QualificationModel = 'carl' | 'mario'
+
+export class QualificationError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'QualificationError'
+  }
+}
+
+type ClassifyFn<T extends Record<string, unknown>> = (text: string) => Promise<T>
+type MissingRow = { id: string; text: string | null }
+type FreshRow = { id: string; output: string }
+
+type QualificationSpec<T extends Record<string, unknown>> = {
+  model: QualificationModel
+  label: string
+  table: 'reclamations' | 'bons_travaux'
+  idColumn: 'id_reclamation' | 'id_bon_travaux'
+  textColumn: 'message_initial' | 'prestations'
+  requireTextColumn: boolean
+  loadBatchClassifier: () => Promise<(texts: readonly string[]) => Promise<T[]>>
+}
+
+const CARL_SPEC: QualificationSpec<Mention> = {
+  model: 'carl',
+  label: 'CARL réclamations',
+  table: 'reclamations',
+  idColumn: 'id_reclamation',
+  textColumn: 'message_initial',
+  requireTextColumn: true,
+  loadBatchClassifier: async () => (await import('./carl-session')).classifyBatch
+}
+
+const MARIO_SPEC: QualificationSpec<MarioResult> = {
+  model: 'mario',
+  label: 'MARIO bons de travaux',
+  table: 'bons_travaux',
+  idColumn: 'id_bon_travaux',
+  textColumn: 'prestations',
+  requireTextColumn: false,
+  loadBatchClassifier: async () => (await import('./mario-session')).classifyBatch
+}
+
+const tableExists = (db: Database, name: string): boolean =>
+  db
+    .query<{ n: number }, [string]>(
+      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?"
+    )
+    .get(name)?.n === 1
+
+const tableColumns = (db: Database, name: string): Set<string> =>
+  new Set(
+    db
+      .query<{ name: string }, []>(`PRAGMA table_info("${name}")`)
+      .all()
+      .map((row) => row.name)
+  )
+
+export function installedModelVersion(model: QualificationModel): string {
+  const file = join(modelDir(model), 'version')
+  if (!existsSync(file)) return `${model}-local`
+  return readFileSync(file, 'utf8').trim() || `${model}-local`
+}
+
+/**
+ * O(1) schema discovery for cached model qualification outputs (1 PK seek on `(model, item_id)`).
+ * Orders known keys first and appends any newly introduced keys alphabetically.
+ */
+export function qualificationOutputKeys(
+  db: Database,
+  model: QualificationModel,
+  options: {
+    schema?: 'canonical'
+    knownOrder?: readonly string[]
+    fallback?: readonly string[]
+  } = {}
+): string[] {
+  const prefix = options.schema ? `${options.schema}.` : ''
+  const row = db
+    .query<{ output: string }, [string]>(
+      `SELECT output FROM ${prefix}model_qualifications WHERE model = ? LIMIT 1`
+    )
+    .get(model)
+  if (!row?.output) return options.fallback ? [...options.fallback] : []
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(row.output)
+  } catch {
+    return options.fallback ? [...options.fallback] : []
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return options.fallback ? [...options.fallback] : []
+  }
+
+  const keys = Object.keys(parsed as Record<string, unknown>).filter((key) => SAFE_KEY_RE.test(key))
+  if (keys.length === 0) return options.fallback ? [...options.fallback] : []
+
+  const known = options.knownOrder ?? []
+  const keySet = new Set(keys)
+  const ordered = known.filter((key) => keySet.has(key))
+  const knownSet = new Set(ordered)
+  const extras = keys.filter((key) => !knownSet.has(key)).sort()
+  return [...ordered, ...extras]
+}
+
+/**
+ * Parses one JSON qualification object once, dropping empty strings, empty arrays,
+ * and optional sentinel values (e.g. `'sans_objet'` for CARL).
+ */
+export function parseQualificationOutput(
+  raw: unknown,
+  omitValues?: ReadonlySet<string>
+): Record<string, unknown> {
+  if (typeof raw !== 'string' || !raw) return {}
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return {}
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+    if (value === null || value === undefined) continue
+    if (typeof value === 'string') {
+      const trimmed = value.trim()
+      if (!trimmed || omitValues?.has(trimmed)) continue
+      out[key] = trimmed
+      continue
+    }
+    if (Array.isArray(value)) {
+      const items = value
+        .filter((entry): entry is string => typeof entry === 'string')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0 && !omitValues?.has(entry))
+      if (items.length > 0) out[key] = items
+      continue
+    }
+    if (typeof value === 'number' || typeof value === 'boolean') {
+      out[key] = value
+    }
+  }
+  return out
+}
+
+/** Single-query fingerprint per model (`version:count|...`) for profile cache invalidation. */
+export function qualificationFingerprints(db: Database): Map<string, string> {
+  const result = new Map<string, string>()
+  if (!tableExists(db, 'model_qualifications')) return result
+  const rows = db
+    .query<{ model: string; model_version: string; n: number }, []>(
+      `SELECT model, model_version, COUNT(*) AS n
+       FROM model_qualifications
+       GROUP BY model, model_version
+       ORDER BY model, model_version`
+    )
+    .all()
+  for (const row of rows) {
+    const part = `${row.model_version}:${row.n}`
+    const prev = result.get(row.model)
+    result.set(row.model, prev ? `${prev}|${part}` : part)
+  }
+  return result
+}
+
+/**
+ * Delta-only model qualification: reads rows absent from `model_qualifications` or
+ * qualified with a different `model_version`, classifies in batches, and stores the
+ * raw JSON output without rewriting the canonical Core Data table.
+ */
+async function qualifyModelRows<T extends Record<string, unknown>>(
+  spec: QualificationSpec<T>,
+  classifyText?: ClassifyFn<T>,
+  versionOverride?: string
+): Promise<number> {
+  await migrate_datastore(datastorePaths().database)
+  const db = openDatastore()
+  try {
+    if (!tableExists(db, spec.table)) return 0
+    const cols = tableColumns(db, spec.table)
+    if (!cols.has(spec.idColumn)) {
+      throw new QualificationError(`La colonne ${spec.idColumn} est absente.`)
+    }
+    if (!cols.has(spec.textColumn)) {
+      if (spec.requireTextColumn) {
+        throw new QualificationError(`La colonne ${spec.textColumn} est absente.`)
+      }
+      return 0
+    }
+
+    const version = versionOverride ?? installedModelVersion(spec.model)
+    const total =
+      db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM "${spec.table}"`).get()?.n ?? 0
+    const missing = db
+      .query<MissingRow, [string, string]>(
+        `SELECT t."${spec.idColumn}" AS id, t."${spec.textColumn}" AS text
+         FROM "${spec.table}" t
+         LEFT JOIN model_qualifications q
+           ON q.model = ?
+          AND q.item_id = t."${spec.idColumn}"
+          AND q.model_version = ?
+         WHERE q.item_id IS NULL
+           AND t."${spec.idColumn}" IS NOT NULL
+           AND TRIM(t."${spec.idColumn}") != ''`
+      )
+      .all(spec.model, version)
+
+    if (missing.length === 0) {
+      console.info(`${spec.label} : ${total}/${total} déjà qualifiées (${version})`)
+      return 0
+    }
+
+    console.info(`${spec.label} : ${total} au total, ${missing.length} à qualifier (${version})`)
+    const classifyBatch = classifyText ? null : await spec.loadBatchClassifier()
+    const insert = db.prepare(
+      `INSERT OR REPLACE INTO model_qualifications (model, item_id, model_version, output)
+       VALUES (?, ?, ?, ?)`
+    )
+    const commit = db.transaction((batch: readonly FreshRow[]) => {
+      for (const item of batch) {
+        insert.run(spec.model, item.id, version, item.output)
+      }
+    })
+
+    const pending: FreshRow[] = []
+    let qualified = 0
+    const started = performance.now()
+    const flush = () => {
+      if (pending.length === 0) return
+      commit(pending)
+      qualified += pending.length
+      pending.length = 0
+      console.info(`${spec.label} : ${qualified}/${missing.length} qualifiées`)
+    }
+
+    try {
+      if (classifyText) {
+        for (const row of missing) {
+          pending.push({
+            id: row.id,
+            output: JSON.stringify(await classifyText(row.text ?? ''))
+          })
+          if (pending.length === BATCH) flush()
+        }
+        flush()
+      } else {
+        for (let offset = 0; offset < missing.length; offset += BATCH) {
+          const chunk = missing.slice(offset, offset + BATCH)
+          const outputs = await classifyBatch!(chunk.map((row) => row.text ?? ''))
+          for (let i = 0; i < chunk.length; i += 1) {
+            pending.push({ id: chunk[i]!.id, output: JSON.stringify(outputs[i]!) })
+          }
+          flush()
+        }
+      }
+    } finally {
+      insert.finalize()
+    }
+
+    const seconds = Math.round((performance.now() - started) / 1000)
+    console.info(`${spec.label} : ${missing.length}/${missing.length} qualifiées en ${seconds}s`)
+    return missing.length
+  } finally {
+    db.close()
+  }
+}
+
+export const qualifyMissingReclamations = (
+  classifyText?: ClassifyFn<Mention>,
+  versionOverride?: string
+): Promise<number> => qualifyModelRows(CARL_SPEC, classifyText, versionOverride)
+
+export const qualifyMissingBonsTravaux = (
+  classifyText?: ClassifyFn<MarioResult>,
+  versionOverride?: string
+): Promise<number> => qualifyModelRows(MARIO_SPEC, classifyText, versionOverride)

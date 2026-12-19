@@ -12,11 +12,21 @@ import {
   isPiiColumn
 } from '../../../shared/pii'
 import { FIELDS as CARL_FIELDS } from '../carl'
+import { FIELDS as MARIO_FIELDS } from '../mario'
 import { COMMUNITY_KNOWLEDGE_DIR } from '../paths'
+import { type QualificationModel, qualificationOutputKeys } from '../qualify-model'
 
 const quote = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
 
 const DISCRETE_THRESHOLD = 20
+const JSON_ARRAY_SAMPLE_LIMIT = 24
+
+const QUALIFIED_TABLES: Readonly<
+  Record<string, { model: QualificationModel; idCol: string; knownOrder: readonly string[] }>
+> = {
+  reclamations: { model: 'carl', idCol: 'id_reclamation', knownOrder: CARL_FIELDS },
+  bons_travaux: { model: 'mario', idCol: 'id_bon_travaux', knownOrder: MARIO_FIELDS }
+}
 
 export type ProfileDocument = {
   filename: string
@@ -169,7 +179,41 @@ const describeColumn = (db: Database, table: string, col: ColRow): Record<string
     return { name, type, not_null, nature: 'continuous_text' }
   }
 
-  // Generic introspection for non-core tables (Excel, annex CSV, intakes, CARL columns).
+  // O(1) detection for projected JSON-array columns (e.g. MARIO multi-label fields).
+  if (type === 'TEXT') {
+    const sampleType = db
+      .query<{ t: string | null }, []>(
+        `SELECT CASE WHEN json_valid(${quote(name)}) THEN json_type(${quote(name)}) END AS t
+         FROM ${quote(table)}
+         WHERE ${quote(name)} IS NOT NULL
+         LIMIT 1`
+      )
+      .get()?.t
+    if (sampleType === 'array') {
+      const atomicValues = db
+        .query<{ v: string | number | null }, []>(
+          `SELECT DISTINCT j.value AS v
+           FROM ${quote(table)}, json_each(${quote(name)}) j
+           WHERE ${quote(name)} IS NOT NULL AND j.value IS NOT NULL
+           LIMIT ${JSON_ARRAY_SAMPLE_LIMIT + 1}`
+        )
+        .all()
+        .map((row) => String(row.v))
+        .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+      return atomicValues.length <= JSON_ARRAY_SAMPLE_LIMIT
+        ? {
+            name,
+            type,
+            not_null,
+            nature: 'json_array',
+            discrete_count: atomicValues.length,
+            values: atomicValues
+          }
+        : { name, type, not_null, nature: 'json_array' }
+    }
+  }
+
+  // Generic introspection for non-core tables (Excel, annex CSV, intakes, scalar model columns).
   const values = distinctValues(db, table, name)
   if (values !== null) {
     const hasLong = values.some((v) => v.length > 40)
@@ -301,34 +345,38 @@ const copySqlTable = (db: Database, table: ProfileSqlTable): void => {
   const target = quote(table.target)
   const source = `canonical.${quote(table.source)}`
 
-  // Project reclamations with CARL qualification columns directly in SQLite C (zero JS copy).
-  if (
-    table.source === 'reclamations' &&
-    table.target === 'reclamations' &&
-    canonicalTableExists(db, 'carl_qualifications')
-  ) {
-    const carlSet = new Set<string>(CARL_FIELDS)
-    const baseCols = columns.filter((col) => !carlSet.has(col.name))
-    const defs = [
-      ...baseCols.map((col) => `${quote(col.name)} ${col.type || 'TEXT'}`),
-      ...CARL_FIELDS.map((field) => `${quote(field)} TEXT`)
-    ].join(', ')
-    const insertCols = [
-      ...baseCols.map((col) => quote(col.name)),
-      ...CARL_FIELDS.map((field) => quote(field))
-    ].join(', ')
-    const selectCols = [
-      ...baseCols.map((col) => `r.${quote(col.name)}`),
-      ...CARL_FIELDS.map((field) => `q.${quote(field)}`)
-    ].join(', ')
-    db.run(`CREATE TABLE ${target} (${defs})`)
-    db.run(
-      `INSERT INTO ${target} (${insertCols})
-       SELECT ${selectCols}
-       FROM ${source} r
-       LEFT JOIN canonical.carl_qualifications q ON q.id_reclamation = r.id_reclamation`
-    )
-    return
+  // Project qualified Core Data tables (CARL on reclamations, MARIO on bons_travaux) in SQLite C.
+  const qualSpec = table.source === table.target ? QUALIFIED_TABLES[table.source] : undefined
+  if (qualSpec && canonicalTableExists(db, 'model_qualifications')) {
+    const qualKeys = qualificationOutputKeys(db, qualSpec.model, {
+      schema: 'canonical',
+      knownOrder: qualSpec.knownOrder
+    })
+    if (qualKeys.length > 0) {
+      const qualSet = new Set<string>(qualKeys)
+      const baseCols = columns.filter((col) => !qualSet.has(col.name))
+      const defs = [
+        ...baseCols.map((col) => `${quote(col.name)} ${col.type || 'TEXT'}`),
+        ...qualKeys.map((key) => `${quote(key)} TEXT`)
+      ].join(', ')
+      const insertCols = [
+        ...baseCols.map((col) => quote(col.name)),
+        ...qualKeys.map((key) => quote(key))
+      ].join(', ')
+      const selectCols = [
+        ...baseCols.map((col) => `t.${quote(col.name)}`),
+        ...qualKeys.map((key) => `json_extract(q.output, '$.${key}')`)
+      ].join(', ')
+      db.run(`CREATE TABLE ${target} (${defs})`)
+      db.run(
+        `INSERT INTO ${target} (${insertCols})
+         SELECT ${selectCols}
+         FROM ${source} t
+         LEFT JOIN canonical.model_qualifications q
+           ON q.model = '${qualSpec.model}' AND q.item_id = t.${quote(qualSpec.idCol)}`
+      )
+      return
+    }
   }
 
   const definitions = columns

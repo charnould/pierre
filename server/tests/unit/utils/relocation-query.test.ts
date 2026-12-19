@@ -135,13 +135,34 @@ describe('listRelocationRotations', () => {
     // Current rotation candidature
     db.run(`INSERT INTO candidatures (id_candidature, id_lot, noms_candidats, proposition_emise_le, visite_logement_realisee_le)
             VALUES ('CAND-CUR', 'LOT-VAC', 'Martin Paul', '2026-05-10', '2026-05-20')`)
-    // Current rotation work order + non-relocation work order
+    // Current rotation work order + non-relocation work order + MARIO qualification
+    db.run(`CREATE TABLE model_qualifications (
+      model TEXT NOT NULL,
+      item_id TEXT NOT NULL,
+      model_version TEXT NOT NULL,
+      output TEXT NOT NULL,
+      PRIMARY KEY (model, item_id)
+    )`)
     db.run(`INSERT INTO bons_travaux (
       id_bon_travaux, id_lot, id_bail, contexte_intervention, nom_prestataire, prestations,
       montant_engage_ht_en_euros, bon_emis_le, fin_travaux_prevue_le
     ) VALUES
       ('BT-1', 'LOT-VAC', 'B-OUT-1', 'relocation', 'Peinture 21', 'Peinture', 1300, '2026-05-18', '2026-06-20'),
       ('BT-OTHER', 'LOT-VAC', 'B-OUT-1', 'entretien_courant', 'Plomb', 'Robinet', 200, '2026-05-18', '2026-06-20')`)
+    db.run(
+      `INSERT INTO model_qualifications (model, item_id, model_version, output)
+       VALUES ('mario', 'BT-1', 'mario-1.0.0', ?)`,
+      [
+        JSON.stringify({
+          corps_etat: ['peinture'],
+          acte: ['intervention'],
+          lieu: ['logement'],
+          espaces: [],
+          signaux: [],
+          sous_domaines_carl: ['revetements']
+        })
+      ]
+    )
 
     // LOT-PRE: en_preavis
     db.run(`INSERT INTO patrimoine (id_lot, id_bail_occupant, statut_patrimonial, nature_du_lot, code_commune_insee)
@@ -207,6 +228,9 @@ describe('listRelocationRotations', () => {
     expect(vac.montant_travaux_ht_par_m2).toBe(20)
     expect(vac.candidatures.map((c) => c.id_candidature)).toEqual(['CAND-CUR'])
     expect(vac.travaux.map((t) => t.id_bon_travaux)).toEqual(['BT-1'])
+    expect(vac.travaux[0]?.corps_etat).toEqual(['peinture'])
+    expect(vac.travaux[0]?.sous_domaines_carl).toEqual(['revetements'])
+    expect(vac.travaux[0]?.signaux).toBeUndefined()
     expect(vac.jalons.VCO).toEqual({ etat: 'realise', date: '2026-05-04' })
     expect(vac['extra_secteur']).toBe('Nord')
     expect(vac.est_en_qpv).toBe(true)

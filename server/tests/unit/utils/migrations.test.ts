@@ -56,7 +56,7 @@ describe('datastore migrations', () => {
     expect(
       db
         .query<{ n: number }, []>(
-          "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'carl_qualifications'"
+          "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'model_qualifications'"
         )
         .get()?.n
     ).toBe(1)
@@ -76,13 +76,13 @@ describe('datastore migrations', () => {
       'automations',
       'bulk_jobs',
       'bulk_operations',
-      'carl_qualifications',
       'contacts',
       'conversations',
       'intakes',
       'knowledge_records',
       'lease_balances',
       'llm_runs',
+      'model_qualifications',
       'schema_migrations',
       'session',
       'settings',

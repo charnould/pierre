@@ -153,6 +153,7 @@ const applied_version = (db: Database, migrations: readonly DatastoreMigration[]
 
 const OBSOLETE_TABLES = [
   'activities',
+  'carl_qualifications',
   'cases',
   'suivi_dossiers',
   'activity_mentions',
@@ -164,7 +165,13 @@ const OBSOLETE_TABLES = [
   'travaux'
 ] as const
 
-const REQUIRED_TABLES = ['activites', 'lease_balances', 'settings', 'telemetry_events'] as const
+const REQUIRED_TABLES = [
+  'activites',
+  'lease_balances',
+  'model_qualifications',
+  'settings',
+  'telemetry_events'
+] as const
 
 const REQUIRED_INDEXES = [
   'idx_users_login',

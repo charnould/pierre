@@ -138,6 +138,12 @@ export type RelocationWorkOrder = {
   debut_travaux_reel_le: string | null
   fin_travaux_reelle_le: string | null
   facturation_soldee_le: string | null
+  corps_etat?: string[]
+  acte?: string[]
+  lieu?: string[]
+  espaces?: string[]
+  signaux?: string[]
+  sous_domaines_carl?: string[]
 }
 
 export type RelocationOutgoingLease = {

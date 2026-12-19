@@ -10,7 +10,6 @@ import * as XLSX from 'xlsx'
 import { knowledge } from '../../../../routes/knowledge'
 import { otto } from '../../../../routes/otto'
 import { preview_query } from '../../../../utils/bulk/preview'
-import * as carlReclamations from '../../../../utils/carl-reclamations'
 import { formatSessionBlock } from '../../../../utils/copilot-agent'
 import { get_datastore_tables } from '../../../../utils/datastore-tables'
 import * as buildCoordinator from '../../../../utils/knowledge/build-coordinator'
@@ -22,6 +21,7 @@ import {
 import { runKnowledgePipeline } from '../../../../utils/knowledge/run-pipeline'
 import { list_ledger_balances, list_ledger_movements } from '../../../../utils/ledger/query'
 import { datastorePaths } from '../../../../utils/paths'
+import * as qualifyModel from '../../../../utils/qualify-model'
 import { list_tickets, TicketsPaginationQuery } from '../../../../utils/tickets-query'
 import { getTimeline } from '../../../../utils/timeline'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
@@ -465,7 +465,8 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
     const requestBuild = spyOn(buildCoordinator, 'requestKnowledgeBuild').mockImplementation(
       () => ({ id: 'build-e2e' }) as never
     )
-    const carlSpy = spyOn(carlReclamations, 'qualifyMissingReclamations').mockResolvedValue(0)
+    const carlSpy = spyOn(qualifyModel, 'qualifyMissingReclamations').mockResolvedValue(0)
+    const marioSpy = spyOn(qualifyModel, 'qualifyMissingBonsTravaux').mockResolvedValue(0)
     try {
       const targetUrl = `http://127.0.0.1:${server.port}/otto`
       const demoDir = join(dir, 'demo')
@@ -577,6 +578,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       expect(sessionXml).not.toContain('version_standard')
     } finally {
       carlSpy.mockRestore()
+      marioSpy.mockRestore()
       requestBuild.mockRestore()
       server.stop(true)
       await rm(dir, { recursive: true, force: true })

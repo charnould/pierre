@@ -23,6 +23,7 @@ import {
   sortWorkOrders
 } from '../../../shared/relocation'
 import { readDatastore } from '../datastore-db'
+import { parseQualificationOutput } from '../qualify-model'
 import { relocationConfig, timezone } from '../setup-store'
 import { currentCivilDate } from './change-policy'
 import {
@@ -335,7 +336,8 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
     }
   }
 
-  // Optional table: bons_travaux (contexte_intervention = 'relocation')
+  // Optional table: bons_travaux (contexte_intervention = 'relocation') + MARIO qualifications
+  const hasModelQuals = tables.has('model_qualifications')
   const workByLot = new Map<string, Array<{ work: RelocationWorkOrder; id_bail: string | null }>>()
   if (tables.has('bons_travaux')) {
     const workCols = tableColumns(db, 'bons_travaux')
@@ -345,16 +347,21 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
       workCols.has('contexte_intervention') &&
       workCols.has('bon_emis_le')
     ) {
-      const selectSql = BONS_TRAVAUX_COLUMNS.filter((c) => workCols.has(c))
-        .map(quoteId)
-        .join(', ')
+      const selectSql = [
+        ...BONS_TRAVAUX_COLUMNS.filter((c) => workCols.has(c)).map((c) => `b.${quoteId(c)}`),
+        ...(hasModelQuals ? ['m.output AS "_mario_output"'] : [])
+      ].join(', ')
+      const marioJoin = hasModelQuals
+        ? 'LEFT JOIN "model_qualifications" m ON m."model" = \'mario\' AND m."item_id" = b."id_bon_travaux"'
+        : ''
       const rows = queryChunked(lotIds, (chunk) =>
         db
           .query<SqlRow, string[]>(
             `SELECT ${selectSql}
-             FROM "bons_travaux"
-             WHERE "contexte_intervention" = 'relocation'
-               AND "id_lot" IN (${chunk.map(() => '?').join(', ')})`
+             FROM "bons_travaux" b
+             ${marioJoin}
+             WHERE b."contexte_intervention" = 'relocation'
+               AND b."id_lot" IN (${chunk.map(() => '?').join(', ')})`
           )
           .all(...chunk)
       )
@@ -363,6 +370,7 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
         const idBon = asText(row['id_bon_travaux'])
         const emisLe = asText(row['bon_emis_le'])
         if (!idLot || !idBon || !emisLe) continue
+        const mario = parseQualificationOutput(row['_mario_output'])
         const entry = {
           id_bail: asText(row['id_bail']),
           work: {
@@ -376,7 +384,8 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
             fin_travaux_prevue_le: asText(row['fin_travaux_prevue_le']),
             debut_travaux_reel_le: asText(row['debut_travaux_reel_le']),
             fin_travaux_reelle_le: asText(row['fin_travaux_reelle_le']),
-            facturation_soldee_le: asText(row['facturation_soldee_le'])
+            facturation_soldee_le: asText(row['facturation_soldee_le']),
+            ...mario
           }
         }
         const list = workByLot.get(idLot)
