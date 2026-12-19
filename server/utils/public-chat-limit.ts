@@ -1,9 +1,9 @@
-import { createWindowLimiter, positiveInteger } from './public-rate-limit'
+import { createFixedWindow, positiveInteger } from './rate-limit'
 
 const DEFAULT_PER_WINDOW = 600
 const DEFAULT_MAX_ACTIVE = 96
 
-const windowLimiter = createWindowLimiter('PUBLIC_CHAT_PER_MINUTE', DEFAULT_PER_WINDOW)
+const windowLimiter = createFixedWindow('PUBLIC_CHAT_PER_MINUTE', DEFAULT_PER_WINDOW)
 let active = 0
 
 export function beginPublicChat(

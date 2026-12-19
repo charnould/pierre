@@ -1,6 +1,13 @@
 const SWEEP_THRESHOLD = 512
+const FIXED_WINDOW_MS = 60_000
+const MAX_TRACKED_KEYS = 4_096
 
 export type RateLimitResult = { ok: true } | { ok: false; retryAfter: number }
+
+export function positiveInteger(name: string, fallback: number): number {
+  const value = Number(Bun.env[name] ?? fallback)
+  return Number.isSafeInteger(value) && value > 0 ? value : fallback
+}
 
 function prune(timestamps: number[], windowMs: number, now: number): number[] {
   const cutoff = now - windowMs
@@ -58,4 +65,44 @@ export function createSlidingWindow(limit: number, windowMs: number) {
   }
 
   return { check, record, consume, clear, reset }
+}
+
+export function createFixedWindow(
+  envName: string,
+  defaultLimit: number,
+  windowMs = FIXED_WINDOW_MS
+) {
+  const hits = new Map<string, number>()
+  let windowStartedAt = 0
+
+  return {
+    check(address: string, now = Date.now(), commit = true): RateLimitResult {
+      if (windowStartedAt === 0 || now < windowStartedAt || now - windowStartedAt >= windowMs) {
+        hits.clear()
+        windowStartedAt = now
+      }
+      const limit = positiveInteger(envName, defaultLimit)
+      const count = hits.get(address) ?? 0
+      if (count >= limit) {
+        return {
+          ok: false,
+          retryAfter: Math.max(1, Math.ceil((windowStartedAt + windowMs - now) / 1000))
+        }
+      }
+      if (commit) this.record(address)
+      return { ok: true }
+    },
+    record(address: string): void {
+      const count = hits.get(address) ?? 0
+      if (hits.size >= MAX_TRACKED_KEYS && !hits.has(address)) {
+        const oldest = hits.keys().next().value
+        if (oldest !== undefined) hits.delete(oldest)
+      }
+      hits.set(address, count + 1)
+    },
+    reset(): void {
+      hits.clear()
+      windowStartedAt = 0
+    }
+  }
 }
