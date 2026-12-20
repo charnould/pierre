@@ -17,12 +17,12 @@ import {
 const SPEC_DIR = join(import.meta.dir, '../docs/src/content/core-data-hlm')
 
 const ERP_TABLE_DOCS = [
-  ['patrimoine', '04-patrimoine.mdx'],
-  ['baux', '05-baux.mdx'],
-  ['ecritures_locataires', '06-ecritures-locataires.mdx'],
-  ['reclamations', '07-reclamations.mdx'],
-  ['candidatures', '08-candidatures.mdx'],
-  ['bons_travaux', '09-bons-travaux.mdx']
+  ['patrimoine', 'tables/patrimoine.mdx'],
+  ['baux', 'tables/baux.mdx'],
+  ['ecritures_locataires', 'tables/ecritures-locataires.mdx'],
+  ['reclamations', 'tables/reclamations.mdx'],
+  ['candidatures', 'tables/candidatures.mdx'],
+  ['bons_travaux', 'tables/bons-travaux.mdx']
 ] as const
 
 const readSpec = (name: string): Promise<string> => Bun.file(join(SPEC_DIR, name)).text()
@@ -109,7 +109,7 @@ describe('synchronisation core-data-hlm.json ↔ spécification MDX', () => {
     const md = await readSpec('index.mdx')
     expect(md).toContain(`v${SPEC_RELEASE}`)
 
-    const conventionsMd = await readSpec('02-conventions.mdx')
+    const conventionsMd = await readSpec('conventions.mdx')
     expect(conventionsMd).toContain(`v${SPEC_RELEASE}`)
 
     const rows = parseMarkdownTable(
@@ -138,7 +138,7 @@ describe('synchronisation core-data-hlm.json ↔ spécification MDX', () => {
   })
 
   it('aligne le manifeste core.meta.json, les 7 tables métier (118 colonnes), 5 énumérations et 17 signes recommandés avec 03..09-*.mdx', async () => {
-    const modeleMd = await readSpec('03-modele.mdx')
+    const modeleMd = await readSpec('modele.mdx')
     expect(modeleMd).toContain(`v${SPEC_RELEASE}`)
 
     const metaSection = sectionAfter(modeleMd, `### ${MANIFEST_FILENAME}`)
@@ -166,7 +166,7 @@ describe('synchronisation core-data-hlm.json ↔ spécification MDX', () => {
     expect(CORE_DATA_SCHEMA).toHaveLength(7)
     expect(MANIFEST_FILENAME).toBe('core.meta.json')
 
-    const ecrituresMd = await readSpec('06-ecritures-locataires.mdx')
+    const ecrituresMd = await readSpec('tables/ecritures-locataires.mdx')
     const catRows = parseMarkdownTable(
       sectionAfter(ecrituresMd, '## Catégories recommandées pour `categorie_ecriture`')
     )
@@ -181,8 +181,8 @@ describe('synchronisation core-data-hlm.json ↔ spécification MDX', () => {
     expect(docSigns).toEqual(RECOMMENDED_ECRITURE_SIGNS)
   })
 
-  it('aligne les 17 dates observées de 03-modele.mdx, les 3 FK critiques, les 5 enums, les 7 référentiels ouverts et 01-otto.mdx', async () => {
-    const modeleMd = await readSpec('03-modele.mdx')
+  it('aligne les 17 dates observées de modele.mdx, les 3 FK critiques, les 5 enums, les 7 référentiels ouverts et otto.mdx', async () => {
+    const modeleMd = await readSpec('modele.mdx')
     expect(modeleMd).toContain(`v${SPEC_RELEASE}`)
     const dateSection = modeleMd.slice(modeleMd.indexOf('### Classement des colonnes `DATE`'))
     const dateRows = parseMarkdownTable(dateSection)
@@ -253,7 +253,7 @@ describe('synchronisation core-data-hlm.json ↔ spécification MDX', () => {
     expect(closedEnums).toEqual(['classe_dpe', 'decision_caleol', 'statut_patrimonial'])
     expect(extensibleEnums).toEqual(['contexte_intervention', 'nature_du_lot'])
 
-    const ottoMd = await readSpec('01-otto.mdx')
+    const ottoMd = await readSpec('otto.mdx')
     expect(ottoMd).toContain(`v${SPEC_RELEASE}`)
     expect(ottoMd).toContain('install.sh')
     expect(ottoMd).toContain('install.ps1')
@@ -274,10 +274,10 @@ describe('synchronisation core-data-hlm.json ↔ spécification MDX', () => {
     expect(indexMd).toContain('--no-pii')
     expect(indexMd).not.toContain('--anonymize')
 
-    const conventionsMd = await readSpec('02-conventions.mdx')
+    const conventionsMd = await readSpec('conventions.mdx')
     expect(conventionsMd).toContain('ne doit jamais contenir de PII')
 
-    const dpoMd = await Bun.file(join(SPEC_DIR, '../installation/06-dpo.mdx')).text()
+    const dpoMd = await Bun.file(join(SPEC_DIR, '../installation/decider/securite-rgpd.mdx')).text()
     expect(dpoMd).toContain('{/* pii-matrix */}')
     expect(dpoMd).toContain('--no-pii')
     for (const table of CORE_DATA_SCHEMA) {

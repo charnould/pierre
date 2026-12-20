@@ -28,7 +28,7 @@ const CAMPAIGN_MODELS: readonly CampaignModel[] = [
 ]
 
 const BENCH_JSON_PATH = join(import.meta.dir, '../docs/public/core-data-hlm/otto-bench.json')
-const BENCH_MD_PATH = join(import.meta.dir, '../docs/src/content/core-data-hlm/10-benchmark.mdx')
+const BENCH_MD_PATH = join(import.meta.dir, '../docs/src/content/core-data-hlm/benchmark.mdx')
 
 const splitModel = (spec: string): [string, string] => {
   const slash = spec.indexOf('/')
@@ -98,7 +98,7 @@ const renderBaselineSection = (spec: BenchmarkSpec): string => {
   const header = [
     `## Baseline OTTO-bench (v${spec.benchmark_version})`,
     '',
-    `Campagne **OTTO-bench v${spec.benchmark_version}** (${spec.questions.length} questions, couvrant les 7 tables métier, les 5 énumérations, les 7 référentiels ouverts, les hiérarchies, les listes \`\\n\`, les colonnes \`extra_*\`, la cascade spatiale jusqu’à [\`core.communes.csv\`](./03-modele.mdx#corecommunescsv) et les cas métier valides) exécutée via \`otto bench\` sur les deux baselines officielles **CSV** (\`--format csv\`) et **SQLite** (\`--format sqlite\`).`
+    `Campagne **OTTO-bench v${spec.benchmark_version}** (${spec.questions.length} questions, couvrant les 7 tables métier, les 5 énumérations, les 7 référentiels ouverts, les hiérarchies, les listes \`\\n\`, les colonnes \`extra_*\`, la cascade spatiale jusqu’à [\`core.communes.csv\`](/core-data-hlm/modele/#corecommunescsv) et les cas métier valides) exécutée via \`otto bench\` sur les deux baselines officielles **CSV** (\`--format csv\`) et **SQLite** (\`--format sqlite\`).`
   ]
   if (spec.results.length === 0) return `${header.join('\n')}\n`
 

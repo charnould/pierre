@@ -30,10 +30,7 @@ import { generateCoreData, writeCoreData } from './demo'
 import { SPEC_RELEASE } from './schema'
 import { writeZip } from './zip'
 
-const BENCHMARK_DOC_PATH = join(
-  import.meta.dir,
-  '../docs/src/content/core-data-hlm/10-benchmark.mdx'
-)
+const BENCHMARK_DOC_PATH = join(import.meta.dir, '../docs/src/content/core-data-hlm/benchmark.mdx')
 const REF_DATE = BENCHMARK_SPEC.dataset.reference_date
 
 const runCaptured = async (argv: string[], options: Omit<CliIo, 'stdout' | 'stderr'> = {}) => {
@@ -1151,7 +1148,7 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
     expect(multiCadence).toContain('- reclamations : 2026-12-02T14:00:00')
   })
 
-  it('synchronise 10-benchmark.mdx avec otto-bench.json et les commandes otto bench', async () => {
+  it('synchronise benchmark.mdx avec otto-bench.json et les commandes otto bench', async () => {
     const spec = BENCHMARK_SPEC
     const md = await Bun.file(BENCHMARK_DOC_PATH).text()
 
