@@ -18,7 +18,8 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+install=""
+trap 'rm -rf "$work" ${install:+"$install"}' EXIT
 dest=${PIERRE_CLI_DEST:-/usr/local/bin/pierre}
 
 if [ -n "${PIERRE_CLI_ASSET_DIR:-}" ]; then
@@ -41,10 +42,12 @@ if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
   exit 1
 fi
 
-install=$(mktemp)
+dest_dir=$(dirname "$dest")
+install=$(mktemp "${dest_dir}/.pierre-cli.XXXXXX")
 cp "$work/$ASSET" "$install"
 chmod 755 "$install"
 mv "$install" "$dest"
+install=""
 trap - EXIT
 rm -rf "$work"
 

@@ -9,26 +9,37 @@ const LOCK_EX = 2
 const LOCK_NB = 4
 const LOCK_UN = 8
 
+let flockLibrary: ReturnType<typeof loadFlock> | null = null
+
+function loadFlock() {
+  return dlopen(process.platform === 'darwin' ? '/usr/lib/libSystem.B.dylib' : 'libc.so.6', {
+    flock: {
+      args: [FFIType.i32, FFIType.i32],
+      returns: FFIType.i32
+    }
+  })
+}
+
 export function acquireFileLock(path: string): (() => void) | null {
   const fd = openSync(path, constants.O_CREAT | constants.O_RDWR, 0o600)
-  const library = dlopen(
-    process.platform === 'darwin' ? '/usr/lib/libSystem.B.dylib' : 'libc.so.6',
-    {
-      flock: {
-        args: [FFIType.i32, FFIType.i32],
-        returns: FFIType.i32
-      }
-    }
-  )
-  if (library.symbols.flock(fd, LOCK_EX | LOCK_NB) !== 0) {
-    library.close()
+  let flock: ReturnType<typeof loadFlock>['symbols']['flock']
+  try {
+    flockLibrary ??= loadFlock()
+    flock = flockLibrary.symbols.flock
+  } catch (error) {
+    closeSync(fd)
+    throw error
+  }
+  if (flock(fd, LOCK_EX | LOCK_NB) !== 0) {
     closeSync(fd)
     return null
   }
   return () => {
-    library.symbols.flock(fd, LOCK_UN)
-    library.close()
-    closeSync(fd)
+    try {
+      flock(fd, LOCK_UN)
+    } finally {
+      closeSync(fd)
+    }
   }
 }
 

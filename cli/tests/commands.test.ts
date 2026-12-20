@@ -1011,6 +1011,16 @@ describe('separate updates', () => {
             kill: () => undefined
           }
         }
+        if (name === 'smolvm' && args[0] === '--version') {
+          return {
+            finished: Promise.resolve({
+              code: 0,
+              stdout: `smolvm ${SMOLVM_VERSION}\n`,
+              stderr: ''
+            }),
+            kill: () => undefined
+          }
+        }
         if (name === 'systemctl' && args[0] === 'reload' && args[1] === 'caddy') {
           reloads += 1
           return {

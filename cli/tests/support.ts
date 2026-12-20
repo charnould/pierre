@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -87,17 +86,11 @@ echo ${version}
 }
 
 export async function writeTranscribeArchive(directory: string) {
-  const stage = await mkdtemp(join(tmpdir(), 'pierre-transcribe-'))
-  await mkdir(join(stage, 'transcribe'), { recursive: true })
-  await writeFile(join(stage, 'transcribe', 'libtranscribe.so'), 'library')
-  const archive = join(directory, TRANSCRIBE_ARCHIVE)
-  const tar = Bun.spawn(['tar', '-czf', archive, '-C', stage, 'transcribe'], {
-    stdout: 'ignore',
-    stderr: 'pipe'
-  })
-  if ((await tar.exited) !== 0) {
-    throw new Error(await new Response(tar.stderr).text())
-  }
+  const archive = new Bun.Archive(
+    { 'transcribe/libtranscribe.so': 'library' },
+    { compress: 'gzip' }
+  )
+  await Bun.write(join(directory, TRANSCRIBE_ARCHIVE), archive)
 }
 
 export async function writeSpeechModel(directory: string) {
@@ -107,7 +100,7 @@ export async function writeSpeechModel(directory: string) {
 }
 
 export async function recordChecksum(directory: string, name: string) {
-  const digest = createHash('sha256')
+  const digest = new Bun.CryptoHasher('sha256')
     .update(await readFile(join(directory, name)))
     .digest('hex')
   const file = join(directory, 'checksums.txt')

@@ -50,7 +50,12 @@ export async function rotateKey(ctx: Context, argv: string[] = []): Promise<numb
       let rawBytes: Uint8Array | null = null
       let existing: MasterKeyEntry[] = []
       let nextEntry: MasterKeyEntry | null = null
+      let serviceStopped = false
       try {
+        // Stop service before rotating so no live writer races on settings['providers'].
+        await must(ctx.runtime, 'systemctl', ['stop', 'pierre'])
+        serviceStopped = true
+
         // Step 1: persist [new, ...existing] atomically (0400 + fsync + rename)
         rawBytes = readFileSync(keyFile)
         existing = parseMasterKeyFile(rawBytes)
@@ -97,23 +102,37 @@ export async function rotateKey(ctx: Context, argv: string[] = []): Promise<numb
             db.run('COMMIT')
           } catch (error) {
             db.run('ROLLBACK')
+            if (existing.length > 0) {
+              writeMasterKeyAtomic(keyFile, formatMasterKeyFile(existing), 0o400)
+            }
             throw error
           }
         } finally {
           db.close()
         }
 
-        // Step 3: prune previous keys atomically, leaving only [new]
+        // Step 3: restart and verify health before pruning previous keys
+        await must(ctx.runtime, 'systemctl', ['start', 'pierre'])
+        serviceStopped = false
+        if (!(await waitForBody(ctx.runtime, 'http://127.0.0.1:3000/up', 120))) {
+          throw new Error('Le serveur n’a pas répondu sur /up.')
+        }
+
+        // Step 4: prune previous keys atomically, leaving only [new], and reload credentials
         writeMasterKeyAtomic(keyFile, formatMasterKeyFile([nextEntry]), 0o400)
+        await must(ctx.runtime, 'systemctl', ['restart', 'pierre'])
+        if (!(await waitForBody(ctx.runtime, 'http://127.0.0.1:3000/up', 120))) {
+          throw new Error('Le serveur n’a pas répondu sur /up.')
+        }
+      } catch (error) {
+        if (serviceStopped) {
+          await must(ctx.runtime, 'systemctl', ['start', 'pierre']).catch(() => {})
+        }
+        throw error
       } finally {
         rawBytes?.fill(0)
         nextEntry?.raw.fill(0)
         for (const entry of existing) entry.raw.fill(0)
-      }
-
-      await must(ctx.runtime, 'systemctl', ['restart', 'pierre'])
-      if (!(await waitForBody(ctx.runtime, 'http://127.0.0.1:3000/up', 120))) {
-        throw new Error('Le serveur n’a pas répondu sur /up.')
       }
     })
   } catch (error) {

@@ -73,12 +73,6 @@ function buildPlan(requested: string[], allTables: string[]): ResetPlan {
   if (selected.has('users')) {
     addIfPresent('sessions')
   }
-  if (selected.has('activities')) {
-    addIfPresent('cases')
-    addIfPresent('activity_mentions')
-    addIfPresent('activity_user_states')
-    addIfPresent('communication_deliveries')
-  }
   if (selected.has('bulk_operations')) {
     addIfPresent('bulk_jobs')
   }
@@ -100,7 +94,7 @@ function buildPlan(requested: string[], allTables: string[]): ResetPlan {
   const detachUserProfiles =
     selected.has('user_profiles') && !selected.has('users') && existing.has('users')
   const detachBulkJobActivities =
-    selected.has('activities') && !selected.has('bulk_jobs') && existing.has('bulk_jobs')
+    selected.has('activites') && !selected.has('bulk_jobs') && existing.has('bulk_jobs')
   return {
     tables: [...selected],
     detachUserProfiles,

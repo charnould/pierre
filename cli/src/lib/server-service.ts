@@ -1,7 +1,6 @@
-import { renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { rmSync, writeFileSync } from 'node:fs'
 
-import { fsyncPath } from './fs.ts'
+import { publishFile } from './fs.ts'
 import { CommandFailed, type Context, must, runCommand, type Runtime } from './system.ts'
 
 function serverUnit(ctx: Context): string {
@@ -33,10 +32,13 @@ WantedBy=multi-user.target
 async function writeUnit(ctx: Context, content: string) {
   const path = ctx.runtime.paths.unitFile
   const temporary = `${path}.new`
-  writeFileSync(temporary, content)
-  fsyncPath(temporary)
-  renameSync(temporary, path)
-  fsyncPath(dirname(path))
+  try {
+    writeFileSync(temporary, content)
+    publishFile(temporary, path)
+  } catch (error) {
+    rmSync(temporary, { force: true })
+    throw error
+  }
   await must(ctx.runtime, 'systemctl', ['daemon-reload'])
 }
 

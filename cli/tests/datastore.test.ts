@@ -49,28 +49,12 @@ function seedResetDatabase(path: string) {
     db.run("INSERT INTO sessions VALUES (X'01', 'u1')")
     db.run('CREATE TABLE telemetry_events (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT)')
     db.run("INSERT INTO telemetry_events (event) VALUES ('boot')")
-    db.run('CREATE TABLE activities (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT)')
-    db.run("INSERT INTO activities (body) VALUES ('hello')")
-    db.run(
-      'CREATE TABLE cases (module TEXT NOT NULL, target_ref TEXT NOT NULL, last_activity_id INTEGER REFERENCES activities(id) ON DELETE SET NULL, PRIMARY KEY (module, target_ref))'
-    )
-    db.run("INSERT INTO cases VALUES ('repayment', 'LOC-1', 1)")
-    db.run(
-      'CREATE TABLE activity_mentions (recipient TEXT NOT NULL, activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE, PRIMARY KEY (recipient, activity_id))'
-    )
-    db.run("INSERT INTO activity_mentions VALUES ('user:a@example.org', 1)")
-    db.run(
-      'CREATE TABLE activity_user_states (actor TEXT NOT NULL, activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE, PRIMARY KEY (actor, activity_id))'
-    )
-    db.run("INSERT INTO activity_user_states VALUES ('user:a@example.org', 1)")
-    db.run(
-      'CREATE TABLE communication_deliveries (activity_id INTEGER PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE)'
-    )
-    db.run('INSERT INTO communication_deliveries VALUES (1)')
+    db.run('CREATE TABLE activites (id_activite INTEGER PRIMARY KEY AUTOINCREMENT, contenu TEXT)')
+    db.run("INSERT INTO activites (contenu) VALUES ('hello')")
     db.run('CREATE TABLE bulk_operations (id TEXT PRIMARY KEY)')
     db.run("INSERT INTO bulk_operations VALUES ('b1')")
     db.run(
-      'CREATE TABLE bulk_jobs (id TEXT PRIMARY KEY, bulk_operation_id TEXT NOT NULL, activity_id INTEGER REFERENCES activities(id) ON DELETE SET NULL)'
+      'CREATE TABLE bulk_jobs (id TEXT PRIMARY KEY, bulk_operation_id TEXT NOT NULL, activity_id INTEGER REFERENCES activites(id_activite) ON DELETE SET NULL)'
     )
     db.run("INSERT INTO bulk_jobs VALUES ('j1', 'b1', 1)")
     db.run('CREATE TABLE intakes (id TEXT PRIMARY KEY)')
@@ -256,7 +240,7 @@ describe('datastore backup, restore and reset', () => {
 
     const cancelled = testContext(root, { canPrompt: true, readLine: answers(['']) })
     expect(await reset(cancelled.ctx, [])).toBe(0)
-    expect(cancelled.out()).toContain('activities')
+    expect(cancelled.out()).toContain('activites')
     expect(cancelled.out()).toContain('bulk_operations')
     expect(cancelled.out()).toContain('intakes')
     expect(cancelled.out()).not.toContain('intake_attestations')
@@ -305,7 +289,7 @@ describe('datastore backup, restore and reset', () => {
     })
     expect(await reset(convCtx.ctx, [])).toBe(0)
     expect(listTables(live)).not.toContain('conversations')
-    expect(listTables(live)).toContain('activities')
+    expect(listTables(live)).toContain('activites')
     expect(existsSync(join(root, 'home', 'workspaces'))).toBe(false)
     expect(existsSync(join(root, 'home', 'knowledge'))).toBe(true)
 
@@ -318,28 +302,20 @@ describe('datastore backup, restore and reset', () => {
     expect(setupCtx.out()).toContain('prestataires supprimés')
     expect(listTables(live)).not.toContain('settings')
 
-    // activities -> drops dependent satellites and detaches bulk_jobs.activity_id
+    // activites -> detaches bulk_jobs.activity_id and cleans sqlite_sequence
     const actCtx = testContext(root, {
       canPrompt: true,
-      readLine: answers(['activities', 'oui'])
+      readLine: answers(['activites', 'oui'])
     })
     expect(await reset(actCtx.ctx, [])).toBe(0)
-    expect(actCtx.out()).toContain('cases')
-    expect(actCtx.out()).toContain('activity_mentions')
-    expect(actCtx.out()).toContain('activity_user_states')
-    expect(actCtx.out()).toContain('communication_deliveries')
     expect(actCtx.out()).toContain('bulk_jobs.activity_id = NULL')
-    expect(listTables(live)).not.toContain('activities')
-    expect(listTables(live)).not.toContain('cases')
-    expect(listTables(live)).not.toContain('activity_mentions')
-    expect(listTables(live)).not.toContain('activity_user_states')
-    expect(listTables(live)).not.toContain('communication_deliveries')
+    expect(listTables(live)).not.toContain('activites')
     const seqDb = new Database(live, { readonly: true })
     try {
       expect(
         seqDb
           .query<{ n: number }, []>(
-            "SELECT COUNT(*) AS n FROM sqlite_sequence WHERE name = 'activities'"
+            "SELECT COUNT(*) AS n FROM sqlite_sequence WHERE name = 'activites'"
           )
           .get()?.n
       ).toBe(0)

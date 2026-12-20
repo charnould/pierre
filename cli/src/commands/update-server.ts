@@ -75,6 +75,12 @@ async function finishCurrent(ctx: Context, current: string): Promise<number> {
   const installed = await refreshAllModels(ctx)
   if (installed === null) return 1
   try {
+    await ensureSmolvm(ctx)
+  } catch {
+    failed(ctx, 'La mise à jour du moteur a échoué. Le serveur est inchangé.')
+    return 1
+  }
+  try {
     await syncCaddy(ctx)
   } catch {
     failed(ctx, 'La mise à jour de Caddy a échoué.')
@@ -136,7 +142,7 @@ async function installServerRelease(ctx: Context, tag: string): Promise<number> 
   try {
     published = await spin(ctx, tag, () => publishServerBundle(ctx, tag))
   } catch {
-    failed(ctx, 'La release est incomplète ou invalide. Aucun fichier n’a été remplacé.')
+    failed(ctx, 'La release est incomplète ou invalide. Le serveur installé est inchangé.')
     return 1
   }
   let transitionStarted = false

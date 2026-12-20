@@ -206,17 +206,26 @@ const defaultStart = (command: string, args: string[], options?: SpawnOptions): 
   const stdin = options?.input ? new TextEncoder().encode(options.input) : 'ignore'
   if (options?.stdoutFile) {
     const stdoutFd = openSync(options.stdoutFile, options.append ? 'a' : 'w')
-    const proc = Bun.spawn([command, ...args], {
-      stdout: stdoutFd,
-      stderr: 'pipe',
-      stdin,
-      env
-    })
-    const finished = (async () => {
-      const stderr = await new Response(proc.stderr).text()
-      const code = await proc.exited
+    let proc: ReturnType<typeof Bun.spawn>
+    try {
+      proc = Bun.spawn([command, ...args], {
+        stdout: stdoutFd,
+        stderr: 'pipe',
+        stdin,
+        env
+      })
+    } catch (error) {
       closeSync(stdoutFd)
-      return { code, stdout: '', stderr }
+      throw error
+    }
+    const finished = (async () => {
+      try {
+        const stderr = await new Response(proc.stderr as ReadableStream<Uint8Array>).text()
+        const code = await proc.exited
+        return { code, stdout: '', stderr }
+      } finally {
+        closeSync(stdoutFd)
+      }
     })()
     return { finished, kill: () => proc.kill() }
   }
@@ -314,16 +323,21 @@ export function createRuntime(overrides: RuntimeOverrides = {}): Runtime {
       overrides.download ??
       (async (url, dest) => {
         const controller = new AbortController()
-        await withInterrupt(
-          runtime,
-          () => controller.abort(),
-          async () => {
-            const response = await fetch(url, { signal: controller.signal })
-            if (!response.ok)
-              throw new CommandFailed(1, `Téléchargement impossible (${response.status}).`)
-            await Bun.write(dest, response)
-          }
-        )
+        const timeout = setTimeout(() => controller.abort(), 120_000)
+        try {
+          await withInterrupt(
+            runtime,
+            () => controller.abort(),
+            async () => {
+              const response = await fetch(url, { signal: controller.signal })
+              if (!response.ok)
+                throw new CommandFailed(1, `Téléchargement impossible (${response.status}).`)
+              await Bun.write(dest, response)
+            }
+          )
+        } finally {
+          clearTimeout(timeout)
+        }
       }),
     sleep: overrides.sleep ?? ((ms) => Bun.sleep(ms)),
     readLine:

@@ -24,7 +24,7 @@ import {
   type Release,
   releaseParts
 } from './github.ts'
-import { CommandFailed, type Context, must } from './system.ts'
+import { CommandFailed, type Context } from './system.ts'
 
 const SERVER_BINARY = 'pierre'
 const ONNX_LIBRARY = 'libonnxruntime.so.1'
@@ -67,7 +67,12 @@ async function stageServerBundle(ctx: Context, tag: string, directory: string) {
     if (!expected) throw new CommandFailed(1, `Empreinte absente pour ${name}.`)
     await expectSha256(name, file, expected)
   }
-  await must(ctx.runtime, 'tar', ['-xzf', join(directory, TRANSCRIBE_ARCHIVE), '-C', directory])
+  try {
+    await new Bun.Archive(Bun.file(join(directory, TRANSCRIBE_ARCHIVE))).extract(directory)
+  } catch (error) {
+    const message = error instanceof Error ? error.message.trim() : ''
+    throw new CommandFailed(1, message || `L'archive ${TRANSCRIBE_ARCHIVE} est illisible.`)
+  }
   if ((await commandVersion(ctx, binary)) !== tag) {
     throw new CommandFailed(1, `Le binaire serveur n’annonce pas ${tag}.`)
   }

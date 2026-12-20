@@ -47,8 +47,11 @@ export async function collectStatus(ctx: Context): Promise<StatusLine[]> {
     }
   } else {
     const host = readEnvValue(ctx.runtime.paths.envFile, 'HOST')
-    const [local, caddyGo] = await Promise.all([serviceUp(ctx), caddyGoVersion(ctx)])
-    const publicUp = host ? await endpointUp(ctx, `https://${host}/up`) : false
+    const [local, caddyGo, publicUp] = await Promise.all([
+      serviceUp(ctx),
+      caddyGoVersion(ctx),
+      host ? endpointUp(ctx, `https://${host}/up`) : Promise.resolve(false)
+    ])
     const modelsUp = local
       ? await Promise.all(CLI_MODELS.map((name) => modelUpNow(ctx, name)))
       : CLI_MODELS.map(() => false)

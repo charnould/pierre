@@ -129,10 +129,13 @@ export function parseHostArgs(
   return { ok: true, flags: { host } }
 }
 
+const HOST_RE =
+  /^(?:localhost|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?$/i
+
 export function mergeConfiguration(current: EnvMap, flags: ConfigureFlags): MergeResult {
   const host = cleanHost(flags.host ?? current.HOST ?? '')
   if (!host) return { ok: false, error: 'Le premier paramétrage exige --host.' }
-  if (/\s/.test(host)) return { ok: false, error: 'Le domaine est invalide.' }
+  if (!HOST_RE.test(host)) return { ok: false, error: 'Le domaine est invalide.' }
   const publicChatPerMinute = current.PUBLIC_CHAT_PER_MINUTE || '600'
   const smolvmMaxActive = current.SMOLVM_MAX_ACTIVE || '96'
   const smolvmPoolSize = current.SMOLVM_POOL_SIZE || '4'
