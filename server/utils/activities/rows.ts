@@ -33,9 +33,10 @@ import {
   emptyRepaymentCaseFile,
   type RepaymentCaseFilePublicDetails
 } from '../../../shared/repayment-case-file'
+import type { TelemetryEvent } from '../../../shared/telemetry'
 import { readDatastore } from '../datastore-db'
-import { sendTelemetry } from '../send-telemetry'
 import { name } from '../setup-store'
+import { recordTelemetry } from '../telemetry'
 import { ActivitiesError } from './schema'
 
 export type ActiviteDbRow = {
@@ -308,6 +309,32 @@ export type InsertActiviteValues = {
   technique?: TechniquePayload
 }
 
+const CHANNEL_TELEMETRY_EVENT: Record<CommunicationChannel, TelemetryEvent> = {
+  rcs: 'canal.rcs',
+  sms: 'canal.sms',
+  email: 'canal.email',
+  courrier_simple: 'canal.courrier',
+  lettre_recommandee_avec_accuse_de_reception: 'canal.courrier',
+  envoi_recommande_electronique: 'canal.courrier',
+  lettre_recommandee_electronique: 'canal.courrier'
+}
+
+const telemetryEventForActivity = (values: InsertActiviteValues): TelemetryEvent | null => {
+  switch (values.type) {
+    case 'note':
+      return values.auteur === DESKTOP_AGENT_ACTOR ? null : 'activite.note'
+    case 'tache':
+      return values.auteur === DESKTOP_AGENT_ACTOR ? null : 'activite.tache'
+    case 'campagne':
+      return 'operation.campagne'
+    case 'message_sortant':
+    case 'message_entrant':
+      return values.canal ? CHANNEL_TELEMETRY_EVENT[values.canal] : null
+    default:
+      return null
+  }
+}
+
 export const insertActiviteRow = (db: Database, values: InsertActiviteValues): ActiviteDbRow => {
   if (!isValidActor(values.auteur)) {
     throw new ActivitiesError(`Invalid author: ${values.auteur}`)
@@ -348,7 +375,8 @@ export const insertActiviteRow = (db: Database, values: InsertActiviteValues): A
       techniqueJson
     )
   if (!row) throw new Error('Failed to insert activite row')
-  sendTelemetry(values.type, db)
+  const telemetryEvent = telemetryEventForActivity(values)
+  if (telemetryEvent) recordTelemetry(telemetryEvent, db)
   return row
 }
 

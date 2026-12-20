@@ -20,7 +20,7 @@ const SUITES = {
   etl: { cwd: join(ROOT, 'etl'), config: EMPTY_CONFIG, args: ['test'] },
   server: {
     cwd: join(ROOT, 'server'),
-    config: join(ROOT, 'server/bunfig.toml'),
+    config: EMPTY_CONFIG,
     args: ['test', '--max-concurrency', '1', 'unit']
   },
   desktop: {

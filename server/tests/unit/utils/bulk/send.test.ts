@@ -23,7 +23,6 @@ import { insertContactIfAbsent } from '../../../../utils/contacts'
 import { setDeliveryStatusHookForTests, updateStatus } from '../../../../utils/delivery-status'
 import { setDatastoreRoot } from '../../../../utils/paths'
 import { emptyProviders, writeProviders } from '../../../../utils/providers'
-import { TELEMETRY_URL } from '../../../../utils/send-telemetry'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 
@@ -275,9 +274,7 @@ describe('bulk execution', () => {
       rcsSecret: 's'
     })
     globalThis.fetch = Object.assign(
-      async (url: URL | RequestInfo, init?: BunFetchRequestInit | RequestInit) => {
-        const target = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
-        if (target === TELEMETRY_URL) return new Response(null, { status: 204 })
+      async (_url: URL | RequestInfo, init?: BunFetchRequestInit | RequestInit) => {
         const reference = JSON.parse(typeof init?.body === 'string' ? init.body : '').messages
           .msg[0].reference
         return new Response(
@@ -424,9 +421,7 @@ describe('bulk execution', () => {
       rcsSecret: 's'
     })
     globalThis.fetch = Object.assign(
-      async (url: URL | RequestInfo, init?: BunFetchRequestInit | RequestInit) => {
-        const target = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
-        if (target === TELEMETRY_URL) return new Response(null, { status: 204 })
+      async (_url: URL | RequestInfo, init?: BunFetchRequestInit | RequestInit) => {
         const reference = JSON.parse(typeof init?.body === 'string' ? init.body : '').messages
           .msg[0].reference
         return new Response(
@@ -487,9 +482,8 @@ describe('bulk execution', () => {
   it('records the same outbound activity without transport when applying without send', async () => {
     let fetchCalls = 0
     globalThis.fetch = Object.assign(
-      async (url: URL | RequestInfo) => {
-        const target = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
-        if (target !== TELEMETRY_URL) fetchCalls += 1
+      async () => {
+        fetchCalls += 1
         return new Response('{}', { status: 200 })
       },
       { preconnect: () => {} }

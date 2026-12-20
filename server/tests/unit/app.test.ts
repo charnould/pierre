@@ -79,7 +79,10 @@ describe('createApp', () => {
     const response = await app.request('/telemetry', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ host: 'test', event: 'x'.repeat(64 * 1024) })
+      body: JSON.stringify({
+        host: 'ia.bailleur.fr',
+        events: [{ event: 'x'.repeat(64 * 1024), createdAt: '2026-12-20T10:00:00Z' }]
+      })
     })
     expect(response.status).toBe(413)
     expect(await response.json()).toEqual({
@@ -172,14 +175,20 @@ describe('createApp', () => {
     const tooLong = await app.request('/telemetry', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.20' },
-      body: JSON.stringify({ host: 'a'.repeat(256), event: 'chat' })
+      body: JSON.stringify({
+        host: 'a'.repeat(256),
+        events: [{ event: 'ia.discussion', createdAt: '2026-12-20T10:00:00Z' }]
+      })
     })
     expect(tooLong.status).toBe(400)
 
     const limited = await app.request('/telemetry', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.20' },
-      body: JSON.stringify({ host: 'example.org', event: 'chat' })
+      body: JSON.stringify({
+        host: 'ia.bailleur.fr',
+        events: [{ event: 'ia.discussion', createdAt: '2026-12-20T10:00:00Z' }]
+      })
     })
     expect(limited.status).toBe(429)
     expect(limited.headers.get('retry-after')).toBeTruthy()

@@ -7,7 +7,6 @@ import { createPostAnswerController } from '../../../../routes/workflows/generat
 import type { User } from '../../../../utils/_schema'
 import { conversationReservationCount } from '../../../../utils/vm-registry'
 
-const telemetryCalls: string[] = []
 let streamShouldFail = false
 const CONV_ID = '0198f1a0-7b6c-7000-8000-000000000001'
 let reservationObservedDuringStream = 0
@@ -17,9 +16,6 @@ const controller = createPostAnswerController({
     reservationObservedDuringStream = conversationReservationCount(CONV_ID)
     if (streamShouldFail) throw new Error('stream failed')
     yield { type: 'done' as const, fullContent: 'Réponse test' }
-  },
-  telemetry: (event: string) => {
-    telemetryCalls.push(event)
   }
 })
 
@@ -63,15 +59,13 @@ function postAnswer(skill: string, authenticated = true, modules?: string) {
   )
 }
 
-describe('POST /workflows telemetry', () => {
+describe('POST /workflows', () => {
   beforeAll(() => {
     streamShouldFail = false
-    telemetryCalls.length = 0
     reservationObservedDuringStream = 0
   })
 
-  it('emits ai.answer.<id_skill> after a successful stream', async () => {
-    telemetryCalls.length = 0
+  it('streams NDJSON and releases the conversation reservation on success', async () => {
     streamShouldFail = false
 
     const res = await postAnswer('about')
@@ -82,13 +76,11 @@ describe('POST /workflows telemetry', () => {
     expect(body).toContain('"type":"attachment_uploads_ready"')
     expect(body).toContain('"type":"stream_end"')
 
-    expect(telemetryCalls).toEqual(['ai.answer.about'])
     expect(reservationObservedDuringStream).toBe(1)
     expect(conversationReservationCount(CONV_ID)).toBe(0)
   })
 
-  it('does not emit telemetry when the stream fails', async () => {
-    telemetryCalls.length = 0
+  it('emits an error event and releases the reservation when the stream fails', async () => {
     streamShouldFail = true
     const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
 
@@ -98,7 +90,6 @@ describe('POST /workflows telemetry', () => {
       expect(res.status).toBe(200)
       const body = await res.text()
       expect(body).toContain('{"type":"error"}')
-      expect(telemetryCalls).toEqual([])
       expect(errorSpy).toHaveBeenCalled()
       expect(conversationReservationCount(CONV_ID)).toBe(0)
     } finally {

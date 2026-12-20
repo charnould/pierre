@@ -74,12 +74,15 @@ CREATE TABLE llm_runs (
 
 CREATE INDEX idx_llm_runs_started_at ON llm_runs (started_at DESC, operation, tokens_total);
 
-CREATE TABLE telemetry_events (
+CREATE TABLE telemetry (
   id INTEGER PRIMARY KEY,
   created_at TEXT NOT NULL,
   host TEXT NOT NULL,
   event TEXT NOT NULL
 ) STRICT;
+
+CREATE INDEX idx_telemetry_created_at
+  ON telemetry (created_at DESC, event, host);
 
 -- Knowledge & intakes
 

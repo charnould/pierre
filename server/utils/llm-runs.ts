@@ -13,10 +13,20 @@ import {
   type MeasuredRun,
   periodRange,
   summarizeUsage,
-  type UsagePeriod
+  type UsagePeriod,
+  usdToEur
 } from '../../shared/llm-usage'
-import { openDatastore } from './datastore-db'
+import type { TelemetryEvent } from '../../shared/telemetry'
+import { openDatastore, readDatastore } from './datastore-db'
 import { timezone } from './setup-store'
+import { recordTelemetry } from './telemetry'
+
+const LLM_TELEMETRY_EVENT: Record<LlmOperation, TelemetryEvent> = {
+  chat: 'ia.discussion',
+  workflow: 'ia.generation',
+  automation: 'ia.automatisation',
+  mention: 'ia.mention'
+}
 
 export type SessionCounters = {
   input: number
@@ -164,6 +174,9 @@ export const recordLlmRun = (input: NewLlmRun): void => {
       JSON.stringify(details)
     ]
   )
+  if (input.status === 'success') {
+    recordTelemetry(LLM_TELEMETRY_EVENT[input.operation], db)
+  }
 }
 
 type SummaryRow = {
@@ -173,6 +186,7 @@ type SummaryRow = {
   status: string
   duration_ms: number
   tokens_total: number | null
+  cost_usd: number | null
   model: string | null
   reasoning_effort: string | null
   tool_count: number | null
@@ -191,6 +205,7 @@ const summary = (row: SummaryRow): LlmRunSummary => ({
   status: status(row.status),
   durationMs: row.duration_ms,
   tokensTotal: row.tokens_total,
+  costEur: usdToEur(number(row.cost_usd)),
   model: row.model ?? '',
   reasoningEffort: row.reasoning_effort ?? '',
   toolCount: row.tool_count ?? 0
@@ -207,7 +222,7 @@ export const listLlmRuns = (
   now = new Date()
 ): { runs: LlmRunSummary[]; total: number } => {
   const range = bounds(period, now)
-  using db = openDatastore()
+  const { db } = readDatastore()
   const total =
     db
       .query<{ total: number }, [string, string]>(
@@ -217,6 +232,7 @@ export const listLlmRuns = (
   const rows = db
     .query<SummaryRow, [string, string, number, number]>(
       `SELECT id, started_at, operation, status, duration_ms, tokens_total,
+              COALESCE(json_extract(payload, '$.providerCost'), json_extract(payload, '$.cost')) AS cost_usd,
               json_extract(payload, '$.model') AS model,
               json_extract(payload, '$.reasoningEffort') AS reasoning_effort,
               json_array_length(json_extract(payload, '$.tools')) AS tool_count
@@ -230,10 +246,11 @@ export const listLlmRuns = (
 }
 
 export const getLlmRun = (id: string): LlmRun | null => {
-  using db = openDatastore()
+  const { db } = readDatastore()
   const row = db
     .query<SummaryRow & { payload: string }, [string]>(
       `SELECT id, started_at, operation, status, duration_ms, tokens_total, payload,
+              COALESCE(json_extract(payload, '$.providerCost'), json_extract(payload, '$.cost')) AS cost_usd,
               json_extract(payload, '$.model') AS model,
               json_extract(payload, '$.reasoningEffort') AS reasoning_effort,
               json_array_length(json_extract(payload, '$.tools')) AS tool_count
@@ -247,17 +264,27 @@ export const getLlmRun = (id: string): LlmRun | null => {
 export const llmUsage = (period: UsagePeriod, now = new Date()) => {
   const zone = timezone()
   const start = periodRange(now, 'year', zone).start.toISOString()
-  using db = openDatastore()
+  const { db } = readDatastore()
   const rows = db
-    .query<{ started_at: string; operation: string; tokensTotal: number | null }, [string]>(
-      `SELECT started_at, operation, tokens_total AS tokensTotal
+    .query<
+      {
+        started_at: string
+        operation: string
+        tokensTotal: number | null
+        costUsd: number | null
+      },
+      [string]
+    >(
+      `SELECT started_at, operation, tokens_total AS tokensTotal,
+              COALESCE(json_extract(payload, '$.providerCost'), json_extract(payload, '$.cost')) AS costUsd
        FROM llm_runs WHERE started_at >= ?`
     )
     .all(start)
   const runs: MeasuredRun[] = rows.map((row) => ({
     startedAt: row.started_at,
     operation: operation(row.operation),
-    tokensTotal: row.tokensTotal
+    tokensTotal: row.tokensTotal,
+    costEur: usdToEur(number(row.costUsd))
   }))
   return summarizeUsage(now, zone, period, runs)
 }

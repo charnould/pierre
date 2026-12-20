@@ -9,7 +9,6 @@ import { listActivities } from '../../../../utils/activities/query'
 import { claimOutboundDispatch, createOutbound } from '../../../../utils/communications/storage'
 import { insertContactIfAbsent } from '../../../../utils/contacts'
 import { emptyProviders, writeProviders } from '../../../../utils/providers'
-import { TELEMETRY_URL } from '../../../../utils/send-telemetry'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 
 const paths = withTestDatastore('rcs_post', {
@@ -63,14 +62,10 @@ const postRcs = (
     body: JSON.stringify(body)
   })
 
-const fetchTargetUrl = (input: Parameters<typeof fetch>[0]): string =>
-  typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-
 const acceptProviderRequest = (async (
-  url: Parameters<typeof fetch>[0],
+  _url: Parameters<typeof fetch>[0],
   init?: Parameters<typeof fetch>[1]
 ) => {
-  if (fetchTargetUrl(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
   const reference = JSON.parse(typeof init?.body === 'string' ? init.body : '').messages.msg[0]
     .reference
   return new Response(
@@ -81,9 +76,6 @@ const acceptProviderRequest = (async (
     { status: 200, headers: { 'Content-Type': 'application/json' } }
   )
 }) as typeof fetch
-
-const provider_calls = (calls: ReadonlyArray<readonly unknown[]>) =>
-  calls.filter((call) => String(call[0]) !== TELEMETRY_URL)
 
 describe('POST /communications/rcs provider boundary', () => {
   it('rejects users without access to the activity module', async () => {
@@ -149,8 +141,8 @@ describe('POST /communications/rcs provider boundary', () => {
           channel: 'rcs'
         }
       })
-      expect(provider_calls(fetchSpy.mock.calls)).toHaveLength(1)
-      const [url, init] = provider_calls(fetchSpy.mock.calls)[0] as [string, RequestInit]
+      expect(fetchSpy.mock.calls).toHaveLength(1)
+      const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit]
       expect(url).toBe('https://gw.messaging.cm.com/v1.0/message')
       expect(init).toBeDefined()
       const requestInit = init
@@ -187,7 +179,7 @@ describe('POST /communications/rcs provider boundary', () => {
         { type: 'reply', label: 'Confirmer' }
       ])
       expect((await postRcs(idempotencyKey)).status).toBe(200)
-      expect(provider_calls(fetchSpy.mock.calls)).toHaveLength(1)
+      expect(fetchSpy.mock.calls).toHaveLength(1)
     } finally {
       fetchSpy.mockRestore()
     }
@@ -224,13 +216,13 @@ describe('POST /communications/rcs provider boundary', () => {
   })
 
   it('ne déclasse pas le numéro sur un rejet synchrone du gateway', async () => {
-    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (
-      url: Parameters<typeof fetch>[0],
-      _init?: Parameters<typeof fetch>[1]
-    ) => {
-      if (fetchTargetUrl(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
-      return new Response(JSON.stringify({ message: 'Rejected by provider' }), { status: 422 })
-    }) as typeof fetch)
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
+      Object.assign(
+        async () =>
+          new Response(JSON.stringify({ message: 'Rejected by provider' }), { status: 422 }),
+        { preconnect: () => {} }
+      )
+    )
     try {
       const response = await postRcs()
       expect(response.status).toBe(502)
@@ -247,7 +239,7 @@ describe('POST /communications/rcs provider boundary', () => {
       expect(
         rows.find((row) => row.type === 'message_sortant' && row.status === 'echoue')
       ).toBeDefined()
-      expect(provider_calls(fetchSpy.mock.calls)).toHaveLength(1)
+      expect(fetchSpy.mock.calls).toHaveLength(1)
       const db = new Database(paths.database, { readonly: true })
       const contact = db
         .query<{ status: string }, [string]>('SELECT status FROM contacts WHERE address = ?')
@@ -265,7 +257,6 @@ describe('POST /communications/rcs provider boundary', () => {
       url: Parameters<typeof fetch>[0],
       init?: Parameters<typeof fetch>[1]
     ) => {
-      if (fetchTargetUrl(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
       attempts += 1
       if (attempts === 1) throw new TypeError('network unavailable')
       return acceptProviderRequest(url, init)
@@ -288,7 +279,7 @@ describe('POST /communications/rcs provider boundary', () => {
       ).toBe(false)
 
       expect((await postRcs(idempotencyKey)).status).toBe(200)
-      expect(provider_calls(fetchSpy.mock.calls)).toHaveLength(2)
+      expect(fetchSpy.mock.calls).toHaveLength(2)
     } finally {
       fetchSpy.mockRestore()
     }
@@ -305,7 +296,7 @@ describe('POST /communications/rcs provider boundary', () => {
       expect((await response.json()) as unknown).toMatchObject({
         data: { channel: 'sms', type: 'message_sortant', status: 'envoye' }
       })
-      const calls = provider_calls(fetchSpy.mock.calls)
+      const calls = fetchSpy.mock.calls
       expect(calls).toHaveLength(1)
       const body = (calls[0] as [string, RequestInit])[1].body
       const message = JSON.parse(typeof body === 'string' ? body : '').messages.msg[0]
@@ -329,7 +320,7 @@ describe('POST /communications/rcs provider boundary', () => {
     try {
       const response = await postRcs()
       expect(response.status).toBe(201)
-      expect(provider_calls(fetchSpy.mock.calls)).toHaveLength(1)
+      expect(fetchSpy.mock.calls).toHaveLength(1)
     } finally {
       fetchSpy.mockRestore()
     }

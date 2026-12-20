@@ -86,7 +86,7 @@ describe('datastore migrations', () => {
       'schema_migrations',
       'sessions',
       'settings',
-      'telemetry_events',
+      'telemetry',
       'user_profiles',
       'users'
     ])
@@ -118,6 +118,7 @@ describe('datastore migrations', () => {
       'idx_llm_runs_started_at',
       'idx_sessions_expires',
       'idx_sessions_user',
+      'idx_telemetry_created_at',
       'idx_users_login'
     ])
     for (const row of explicitIndexes) {
@@ -394,7 +395,7 @@ describe('datastore migrations', () => {
     legacy.run("INSERT INTO schema_migrations VALUES (1, 'baseline')")
     legacy.run('CREATE TABLE activities (id INTEGER PRIMARY KEY)')
     legacy.run('CREATE TABLE setup (id TEXT PRIMARY KEY, content BLOB NOT NULL)')
-    legacy.run('CREATE TABLE telemetry (id INTEGER PRIMARY KEY)')
+    legacy.run('CREATE TABLE telemetry_events (id INTEGER PRIMARY KEY)')
     legacy.close()
 
     await expect(migrateDatastore(PATH)).rejects.toThrow(/datastore\.sqlite/)

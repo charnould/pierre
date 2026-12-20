@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'bun:test'
 
-import { type MeasuredRun, projectTokens, summarizeUsage } from '../../../../shared/llm-usage'
+import {
+  type MeasuredRun,
+  periodDays,
+  projectTokens,
+  summarizeUsage,
+  USD_TO_EUR,
+  usdToEur
+} from '../../../../shared/llm-usage'
 import { deltaSessionCounters, parseSessionCounters } from '../../../utils/llm-runs'
 
 const zone = 'Europe/Paris'
@@ -34,13 +41,52 @@ describe('session counters', () => {
   })
 })
 
-describe('usage projections', () => {
-  it('projects the current month and year from the first measured run', () => {
+describe('usage projections & euro costs', () => {
+  it('converts USD costs to EUR without rounding', () => {
+    expect(usdToEur(null)).toBeNull()
+    expect(usdToEur(1)).toBe(USD_TO_EUR)
+    expect(usdToEur(0.1)).toBeCloseTo(0.092, 6)
+  })
+
+  it('generates inclusive calendar day keys across DST transitions', () => {
+    const days = periodDays(new Date('2024-04-02T12:00:00.000Z'), '7d', zone)
+    expect(days).toEqual([
+      '2024-03-27',
+      '2024-03-28',
+      '2024-03-29',
+      '2024-03-30',
+      '2024-03-31',
+      '2024-04-01',
+      '2024-04-02'
+    ])
+  })
+
+  it('projects tokens and euro costs for the current month and year from the first measured run', () => {
     const runs: MeasuredRun[] = [
-      { startedAt: '2024-03-10T10:00:00.000Z', operation: 'chat', tokensTotal: 1000 },
-      { startedAt: '2024-03-12T10:00:00.000Z', operation: 'workflow', tokensTotal: 500 },
-      { startedAt: '2024-02-01T10:00:00.000Z', operation: 'automation', tokensTotal: 9000 },
-      { startedAt: '2024-03-14T10:00:00.000Z', operation: 'chat', tokensTotal: null }
+      {
+        startedAt: '2024-03-10T10:00:00.000Z',
+        operation: 'chat',
+        tokensTotal: 1000,
+        costEur: 0.02
+      },
+      {
+        startedAt: '2024-03-12T10:00:00.000Z',
+        operation: 'workflow',
+        tokensTotal: 500,
+        costEur: 0.01
+      },
+      {
+        startedAt: '2024-02-01T10:00:00.000Z',
+        operation: 'automation',
+        tokensTotal: 9000,
+        costEur: 0.18
+      },
+      {
+        startedAt: '2024-03-14T10:00:00.000Z',
+        operation: 'chat',
+        tokensTotal: null,
+        costEur: null
+      }
     ]
     const month = projectTokens(now, zone, runs, 'month')
     const year = projectTokens(now, zone, runs, 'year')
@@ -48,21 +94,41 @@ describe('usage projections', () => {
     expect(month.tokens).toBeGreaterThan(1500)
     expect(year.observedFrom).toBe('2024-02-01T10:00:00.000Z')
     expect(year.tokens).toBeGreaterThan(10500)
+
+    const summary = summarizeUsage(now, zone, '7d', runs)
+    expect(summary.monthTokens).toBe(1500)
+    expect(summary.monthCostEur).toBeCloseTo(0.03, 6)
+    expect(summary.monthCostProjectionEur).toBeGreaterThan(0.03)
+    expect(summary.yearCostProjectionEur).toBeGreaterThan(0.21)
+    expect(summary.costPerMillionTokensEur).toBeCloseTo(20, 4)
   })
 
   it('returns an unavailable projection when nothing was measured', () => {
     expect(projectTokens(now, zone, [], 'month')).toEqual({ tokens: null, observedFrom: null })
     const summary = summarizeUsage(now, zone, '7d', [
-      { startedAt: '2024-03-14T10:00:00.000Z', operation: 'chat', tokensTotal: null }
+      {
+        startedAt: '2024-03-14T10:00:00.000Z',
+        operation: 'chat',
+        tokensTotal: null,
+        costEur: null
+      }
     ])
     expect(summary.monthTokens).toBeNull()
+    expect(summary.monthCostEur).toBeNull()
     expect(summary.monthProjection).toBeNull()
-    expect(summary.daily.some((point) => point.tokens === null)).toBe(true)
+    expect(summary.monthCostProjectionEur).toBeNull()
+    expect(summary.costPerMillionTokensEur).toBeNull()
+    expect(summary.daily.some((point) => point.tokens === null && point.costEur === null)).toBe(
+      true
+    )
   })
 
   it('keeps a real zero when the selected period has no treatment', () => {
     const summary = summarizeUsage(now, zone, '7d', [])
     expect(summary.monthTokens).toBe(0)
+    expect(summary.monthCostEur).toBe(0)
+    expect(summary.costPerMillionTokensEur).toBeNull()
     expect(summary.byOperation.map((item) => item.tokens)).toEqual([0, 0, 0, 0])
+    expect(summary.byOperation.map((item) => item.costEur)).toEqual([0, 0, 0, 0])
   })
 })

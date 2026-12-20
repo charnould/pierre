@@ -162,7 +162,7 @@ const OBSOLETE_TABLES = [
   'activity_user_states',
   'communication_deliveries',
   'setup',
-  'telemetry',
+  'telemetry_events',
   'comptes',
   'travaux',
   'verification'
@@ -175,7 +175,7 @@ const REQUIRED_TABLES = [
   'otto_tokens',
   'sessions',
   'settings',
-  'telemetry_events'
+  'telemetry'
 ] as const
 
 const REQUIRED_INDEXES = [
@@ -189,7 +189,8 @@ const REQUIRED_INDEXES = [
   'idx_activites_ouvertes',
   'idx_activites_dossier_impayes_actif',
   'idx_activites_fournisseur',
-  'idx_activites_idempotence'
+  'idx_activites_idempotence',
+  'idx_telemetry_created_at'
 ] as const
 
 const hasColumn = (db: Database, table: string, column: string): boolean =>

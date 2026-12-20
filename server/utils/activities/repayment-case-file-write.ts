@@ -7,7 +7,6 @@ import {
   type HistoricalStageChange
 } from '../../../shared/activities'
 import { type RepaymentCaseFile, splitRepaymentCaseFile } from '../../../shared/repayment-case-file'
-import { sendTelemetry } from '../send-telemetry'
 import {
   type ActiviteDbRow,
   type ActivityFacets,
@@ -252,6 +251,5 @@ export const transitionRepaymentCaseFile = (
     )
   if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
 
-  sendTelemetry(`dossier_impayes.${input.status}`, db)
   return rowToActivity(updated)
 }

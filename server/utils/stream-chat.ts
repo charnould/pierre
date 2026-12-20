@@ -8,9 +8,7 @@ export function modelPrompt(context: AIContext): string {
 import type { PiImageContent, ProcessedPiAttachments } from './ai-attachments'
 import { streamCopilot } from './copilot-agent'
 import { saveReply } from './handle-conversation'
-import { sendTelemetry } from './send-telemetry'
 import { copilotChunkToNdjson, ndjsonLine } from './stream-to-ndjson'
-import { CHAT_TELEMETRY_EVENT } from './telemetry-event'
 
 /**
  * Chat stream: Copilot → canonical NDJSON, then persist the internal final reply.
@@ -23,12 +21,10 @@ export function streamChatAnswer(
   dependencies: {
     streamCopilot?: typeof streamCopilot
     saveReply?: typeof saveReply
-    sendTelemetry?: typeof sendTelemetry
   } = {}
 ) {
   const stream = dependencies.streamCopilot ?? streamCopilot
   const persistReply = dependencies.saveReply ?? saveReply
-  const telemetry = dependencies.sendTelemetry ?? sendTelemetry
   async function* run() {
     let attachmentsReady = false
     let attachmentsReadyEmitted = false
@@ -82,7 +78,6 @@ export function streamChatAnswer(
       context.role = 'assistant'
       context.content = fullContent
       await persistReply(context)
-      telemetry(CHAT_TELEMETRY_EVENT)
     } catch (err) {
       const attachmentEvent = readyEvent()
       if (attachmentEvent) yield attachmentEvent

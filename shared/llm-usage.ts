@@ -80,6 +80,11 @@ export type LlmRunDetails = {
   tools: LlmToolRecord[]
 }
 
+export const USD_TO_EUR = 0.92
+
+export const usdToEur = (usd: number | null | undefined): number | null =>
+  usd == null ? null : usd * USD_TO_EUR
+
 export type LlmRunSummary = {
   id: string
   startedAt: string
@@ -87,6 +92,7 @@ export type LlmRunSummary = {
   status: LlmRunStatus
   durationMs: number
   tokensTotal: number | null
+  costEur: number | null
   model: string
   reasoningEffort: string
   toolCount: number
@@ -94,16 +100,24 @@ export type LlmRunSummary = {
 
 export type LlmRun = LlmRunSummary & { details: LlmRunDetails }
 
-type UsagePoint = { date: string; tokens: number | null }
-type UsageByOperation = { operation: LlmOperation; tokens: number | null }
+type UsagePoint = { date: string; tokens: number | null; costEur: number | null }
+type UsageByOperation = {
+  operation: LlmOperation
+  tokens: number | null
+  costEur: number | null
+}
 
 export type LlmUsageSummary = {
   period: UsagePeriod
   monthTokens: number | null
+  monthCostEur: number | null
   monthProjection: number | null
+  monthCostProjectionEur: number | null
   monthObservedFrom: string | null
   yearProjection: number | null
+  yearCostProjectionEur: number | null
   yearObservedFrom: string | null
+  costPerMillionTokensEur: number | null
   daily: UsagePoint[]
   byOperation: UsageByOperation[]
 }
@@ -112,6 +126,7 @@ export type MeasuredRun = {
   startedAt: string
   operation: LlmOperation
   tokensTotal: number | null
+  costEur: number | null
 }
 
 function offsetMs(date: Date, timeZone: string): number {
@@ -147,9 +162,12 @@ function calendarDate(date: Date, timeZone: string): { year: number; month: numb
   return { year: part.year, month: part.month, day: part.day }
 }
 
-function dayKey(iso: string, timeZone: string): string {
-  const date = calendarDate(new Date(iso), timeZone)
+function formatCalendarDate(date: { year: number; month: number; day: number }): string {
   return `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`
+}
+
+export function dayKey(iso: string, timeZone: string): string {
+  return formatCalendarDate(calendarDate(new Date(iso), timeZone))
 }
 
 function addDays(date: { year: number; month: number; day: number }, days: number) {
@@ -182,6 +200,19 @@ export function periodRange(
   return { start: zonedTime(startDay.year, startDay.month, startDay.day, timeZone), end }
 }
 
+export function periodDays(now: Date, period: UsagePeriod, timeZone: string): string[] {
+  const range = periodRange(now, period, timeZone)
+  const todayKey = formatCalendarDate(calendarDate(now, timeZone))
+  const days: string[] = []
+  for (let cursor = calendarDate(range.start, timeZone); ; cursor = addDays(cursor, 1)) {
+    const key = formatCalendarDate(cursor)
+    if (key > todayKey) break
+    days.push(key)
+    if (key === todayKey) break
+  }
+  return days
+}
+
 function boundary(now: Date, timeZone: string, kind: 'month' | 'year') {
   const today = calendarDate(now, timeZone)
   const start =
@@ -192,35 +223,60 @@ function boundary(now: Date, timeZone: string, kind: 'month' | 'year') {
   return { start, end: zonedTime(next.year, next.month, 1, timeZone) }
 }
 
+function sumMetric(
+  runs: readonly MeasuredRun[],
+  pick: (run: MeasuredRun) => number | null
+): number | null {
+  let sum = 0
+  let count = 0
+  for (const run of runs) {
+    const value = pick(run)
+    if (value != null) {
+      sum += value
+      count += 1
+    }
+  }
+  if (count === 0) return runs.length === 0 ? 0 : null
+  return sum
+}
+
+function projectMetric(
+  now: Date,
+  timeZone: string,
+  runs: readonly MeasuredRun[],
+  kind: 'month' | 'year',
+  pick: (run: MeasuredRun) => number | null
+): { value: number | null; observedFrom: string | null } {
+  const range = boundary(now, timeZone, kind)
+  const startMs = range.start.getTime()
+  const endMs = range.end.getTime()
+  let sum = 0
+  let observedFrom: string | null = null
+  for (const run of runs) {
+    const value = pick(run)
+    if (value == null) continue
+    const started = new Date(run.startedAt).getTime()
+    if (started < startMs || started >= endMs) continue
+    sum += value
+    if (observedFrom === null || run.startedAt < observedFrom) observedFrom = run.startedAt
+  }
+  if (observedFrom === null) return { value: null, observedFrom: null }
+  const elapsed = Math.max(1, now.getTime() - new Date(observedFrom).getTime())
+  const remaining = Math.max(0, endMs - now.getTime())
+  return { value: sum + (sum / elapsed) * remaining, observedFrom }
+}
+
 export function projectTokens(
   now: Date,
   timeZone: string,
   runs: MeasuredRun[],
   kind: 'month' | 'year'
 ): { tokens: number | null; observedFrom: string | null } {
-  const range = boundary(now, timeZone, kind)
-  const measured = runs.filter((run) => {
-    const started = new Date(run.startedAt).getTime()
-    return (
-      run.tokensTotal != null && started >= range.start.getTime() && started < range.end.getTime()
-    )
-  })
-  const firstMeasured = measured[0]
-  if (!firstMeasured) return { tokens: null, observedFrom: null }
-  const observedFrom = measured.reduce(
-    (earliest, run) => (run.startedAt < earliest ? run.startedAt : earliest),
-    firstMeasured.startedAt
-  )
-  const tokens = measured.reduce((sum, run) => sum + (run.tokensTotal ?? 0), 0)
-  const elapsed = Math.max(1, now.getTime() - new Date(observedFrom).getTime())
-  const remaining = Math.max(0, range.end.getTime() - now.getTime())
-  return { tokens: Math.round(tokens + (tokens / elapsed) * remaining), observedFrom }
-}
-
-function tokensFor(runs: MeasuredRun[]): number | null {
-  const measured = runs.filter((run) => run.tokensTotal != null)
-  if (measured.length === 0) return runs.length === 0 ? 0 : null
-  return measured.reduce((sum, run) => sum + (run.tokensTotal ?? 0), 0)
+  const projection = projectMetric(now, timeZone, runs, kind, (run) => run.tokensTotal)
+  return {
+    tokens: projection.value == null ? null : Math.round(projection.value),
+    observedFrom: projection.observedFrom
+  }
 }
 
 export function summarizeUsage(
@@ -230,44 +286,73 @@ export function summarizeUsage(
   runs: MeasuredRun[]
 ): LlmUsageSummary {
   const month = boundary(now, timeZone, 'month')
+  const monthStartMs = month.start.getTime()
+  const monthEndMs = month.end.getTime()
   const monthRuns = runs.filter((run) => {
     const started = new Date(run.startedAt).getTime()
-    return started >= month.start.getTime() && started < month.end.getTime()
+    return started >= monthStartMs && started < monthEndMs
   })
-  const monthProjection = projectTokens(now, timeZone, runs, 'month')
-  const yearProjection = projectTokens(now, timeZone, runs, 'year')
+  const monthTokenProjection = projectTokens(now, timeZone, runs, 'month')
+  const yearTokenProjection = projectTokens(now, timeZone, runs, 'year')
+  const monthCostProjection = projectMetric(now, timeZone, runs, 'month', (run) => run.costEur)
+  const yearCostProjection = projectMetric(now, timeZone, runs, 'year', (run) => run.costEur)
+
   const range = periodRange(now, period, timeZone)
-  const visible = runs.filter((run) => {
+  const rangeStartMs = range.start.getTime()
+  const rangeEndMs = range.end.getTime()
+  const visible: MeasuredRun[] = []
+  const runsByDay = new Map<string, MeasuredRun[]>()
+  const runsByOp = new Map<LlmOperation, MeasuredRun[]>()
+
+  for (const run of runs) {
     const started = new Date(run.startedAt).getTime()
-    return started >= range.start.getTime() && started < range.end.getTime()
-  })
-  const today = calendarDate(now, timeZone)
-  const startDay = calendarDate(range.start, timeZone)
-  const daily: UsagePoint[] = []
-  for (
-    let cursor = startDay;
-    dayKey(zonedTime(cursor.year, cursor.month, cursor.day, timeZone).toISOString(), timeZone) <=
-    dayKey(now.toISOString(), timeZone);
-    cursor = addDays(cursor, 1)
-  ) {
-    const key = `${cursor.year}-${String(cursor.month).padStart(2, '0')}-${String(cursor.day).padStart(2, '0')}`
-    const dayRuns = visible.filter((run) => dayKey(run.startedAt, timeZone) === key)
-    daily.push({ date: key, tokens: tokensFor(dayRuns) })
-    if (cursor.year === today.year && cursor.month === today.month && cursor.day === today.day)
-      break
+    if (started < rangeStartMs || started >= rangeEndMs) continue
+    visible.push(run)
+    const key = dayKey(run.startedAt, timeZone)
+    const dayBucket = runsByDay.get(key)
+    if (dayBucket) dayBucket.push(run)
+    else runsByDay.set(key, [run])
+    const opBucket = runsByOp.get(run.operation)
+    if (opBucket) opBucket.push(run)
+    else runsByOp.set(run.operation, [run])
   }
+
+  const daily: UsagePoint[] = periodDays(now, period, timeZone).map((date) => {
+    const dayRuns = runsByDay.get(date) ?? []
+    return {
+      date,
+      tokens: sumMetric(dayRuns, (run) => run.tokensTotal),
+      costEur: sumMetric(dayRuns, (run) => run.costEur)
+    }
+  })
+
+  const periodTokens = sumMetric(visible, (run) => run.tokensTotal)
+  const periodCostEur = sumMetric(visible, (run) => run.costEur)
+  const costPerMillionTokensEur =
+    periodTokens != null && periodTokens > 0 && periodCostEur != null
+      ? (periodCostEur / periodTokens) * 1_000_000
+      : null
+
   return {
     period,
-    monthTokens: tokensFor(monthRuns),
-    monthProjection: monthProjection.tokens,
-    monthObservedFrom: monthProjection.observedFrom,
-    yearProjection: yearProjection.tokens,
-    yearObservedFrom: yearProjection.observedFrom,
+    monthTokens: sumMetric(monthRuns, (run) => run.tokensTotal),
+    monthCostEur: sumMetric(monthRuns, (run) => run.costEur),
+    monthProjection: monthTokenProjection.tokens,
+    monthCostProjectionEur: monthCostProjection.value,
+    monthObservedFrom: monthTokenProjection.observedFrom,
+    yearProjection: yearTokenProjection.tokens,
+    yearCostProjectionEur: yearCostProjection.value,
+    yearObservedFrom: yearTokenProjection.observedFrom,
+    costPerMillionTokensEur,
     daily,
-    byOperation: LLM_OPERATIONS.map((operation) => ({
-      operation,
-      tokens: tokensFor(visible.filter((run) => run.operation === operation))
-    }))
+    byOperation: LLM_OPERATIONS.map((operation) => {
+      const opRuns = runsByOp.get(operation) ?? []
+      return {
+        operation,
+        tokens: sumMetric(opRuns, (run) => run.tokensTotal),
+        costEur: sumMetric(opRuns, (run) => run.costEur)
+      }
+    })
   }
 }
 

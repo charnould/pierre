@@ -16,11 +16,9 @@ import { activityModulesForUser, userCanAccessModule } from '../../utils/authori
 import { streamCopilot } from '../../utils/copilot-agent'
 import { readDatastore } from '../../utils/datastore-db'
 import { findConversationOwner } from '../../utils/handle-conversation'
-import { sendTelemetry } from '../../utils/send-telemetry'
 import { loadConfiguredSkill, SkillRequestError } from '../../utils/skill-config'
 import { getWorkspacesPath } from '../../utils/smolvm'
 import { copilotChunkToNdjson, ndjsonLine } from '../../utils/stream-to-ndjson'
-import { buildWorkflowTelemetryEvent } from '../../utils/telemetry-event'
 import { reserveConversation, type TimelineGrantSpec, vmOwnerEmail } from '../../utils/vm-registry'
 import {
   parseWorkflowPayload,
@@ -30,12 +28,10 @@ import {
 
 type PostAnswerDependencies = {
   stream: typeof streamCopilot
-  telemetry: typeof sendTelemetry
 }
 
 const defaultDependencies: PostAnswerDependencies = {
-  stream: streamCopilot,
-  telemetry: sendTelemetry
+  stream: streamCopilot
 }
 
 function resolveClientLeaseIds(idClient: string): string[] {
@@ -131,8 +127,6 @@ export function resolveWorkflowTimelineGrant(
  *
  * Multipart: conversationId (optional), skillId, payload (JSON), files (optional).
  * Streams the canonical structured NDJSON contract.
- *
- * Telemetry: on successful stream, emits `ai.answer.<skillId>`.
  */
 export const createPostAnswerController =
   (dependencies: Partial<PostAnswerDependencies> = {}) =>
@@ -242,7 +236,6 @@ export const createPostAnswerController =
 
             claimAttachments()
             await emitAttachmentsReady()
-            deps.telemetry(buildWorkflowTelemetryEvent(skill))
           } catch (e) {
             await attachmentLifecycle.rollback()
             console.error('[post.ai.answer] Stream error:', e)

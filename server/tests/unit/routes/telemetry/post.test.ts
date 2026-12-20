@@ -12,14 +12,17 @@ const app = new Hono()
 app.post('/telemetry', controller)
 
 describe('POST /telemetry', () => {
-  it('persists host and event in the telemetry table', async () => {
+  it('persists a normalized batch of events in the telemetry table', async () => {
     const res = await app.fetch(
       new Request('http://localhost/telemetry', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          host: 'test-host',
-          event: 'ai.answer.ticket.write-memo'
+          host: 'https://IA.Bailleur.FR',
+          events: [
+            { event: 'ia.discussion', createdAt: '2026-12-20T10:00:00Z' },
+            { event: 'donnees.otto_sortant', createdAt: '2026-12-20T10:00:05Z', extra: true }
+          ]
         })
       })
     )
@@ -27,18 +30,36 @@ describe('POST /telemetry', () => {
     expect(res.status).toBe(204)
     expect(await res.text()).toBe('')
 
-    const sql = new Database(`${paths.root}/datastore.sqlite`)
-    const rows = sql.query('SELECT created_at, host, event FROM telemetry_events').all() as Array<{
-      created_at: string
-      host: string
-      event: string
-    }>
-    sql.close()
+    using sql = new Database(`${paths.root}/datastore.sqlite`)
+    const rows = sql
+      .query<{ created_at: string; host: string; event: string }, []>(
+        'SELECT created_at, host, event FROM telemetry ORDER BY id'
+      )
+      .all()
 
-    expect(rows).toHaveLength(1)
-    expect(rows[0]?.host).toBe('test-host')
-    expect(rows[0]?.event).toBe('ai.answer.ticket.write-memo')
-    expect(rows[0]?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+    expect(rows).toEqual([
+      { created_at: '2026-12-20T10:00:00Z', host: 'ia.bailleur.fr', event: 'ia.discussion' },
+      { created_at: '2026-12-20T10:00:05Z', host: 'ia.bailleur.fr', event: 'donnees.otto_sortant' }
+    ])
+  })
+
+  it('returns 400 for disallowed hosts', async () => {
+    for (const host of ['localhost', '127.0.0.1', 'pierre.local', 'bailleur.example.org']) {
+      const res = await app.fetch(
+        new Request('http://localhost/telemetry', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            host,
+            events: [{ event: 'ia.discussion', createdAt: '2026-12-20T10:00:00Z' }]
+          })
+        })
+      )
+      expect(res.status, host).toBe(400)
+      expect(await res.json()).toEqual({
+        error: { code: 'invalid_host', message: 'Invalid telemetry host' }
+      })
+    }
   })
 
   it('returns 400 for invalid payload', async () => {
@@ -46,13 +67,13 @@ describe('POST /telemetry', () => {
       new Request('http://localhost/telemetry', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ host: '', event: 'ai.chat' })
+        body: JSON.stringify({ host: 'ia.bailleur.fr', events: [] })
       })
     )
 
     expect(res.status).toBe(400)
-    expect(await res.json()).toEqual({
-      error: { code: 'invalid_body', message: 'Invalid telemetry body' }
+    expect((await res.json()) as unknown).toMatchObject({
+      error: { code: 'invalid_body' }
     })
   })
 
