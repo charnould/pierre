@@ -62,7 +62,7 @@ describe('pages', () => {
 
   it('keeps the empty page CSS-only', async () => {
     const html = await render(emptyPage())
-    expect(html).toContain('<title>Rien de public ici !</title>')
+    expect(html).toContain('<title>Accès réservé</title>')
     expect(html).toContain('/assets/404.svg')
     expect(html).toContain(`href="${chatCss}"`)
     expect(html).not.toContain(chatJs)
