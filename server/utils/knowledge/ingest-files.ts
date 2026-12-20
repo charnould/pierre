@@ -6,7 +6,9 @@ import * as cpexcel from 'xlsx/dist/cpexcel.full.mjs'
 
 import { normalizeKnowledgeName } from '../../../shared/knowledge'
 import { zonedDateParts } from '../../../shared/zoned-date'
-import type { DataRow } from './sqlite-table-import'
+
+/** One tabular cell map for non-core tables (Excel sheets, annex CSVs, intakes). */
+export type DataRow = Record<string, unknown>
 
 const TIMEZONE = 'Europe/Paris'
 
@@ -46,7 +48,7 @@ export const stringifyIdentifier = (value: unknown): string | null => {
   return identifier === '' ? null : identifier
 }
 
-const normalize_sheet_key = (key: string): string => normalizeKnowledgeName(key)
+const normalizeSheetKey = (key: string): string => normalizeKnowledgeName(key)
 
 /**
  * Minimal Excel/JS cell bridge for non-core UI spreadsheets:
@@ -115,7 +117,7 @@ export const parseKnowledgeCsv = (text: string): ParsedTable => {
     throw new KnowledgeCsvError('invalid_csv_separator', 'Le séparateur CSV doit être « ; ».')
   }
 
-  const columns = rawHeaders.map(normalize_sheet_key)
+  const columns = rawHeaders.map(normalizeSheetKey)
   if (columns.some((column) => !column)) {
     throw new KnowledgeCsvError('invalid_csv_header', 'Chaque colonne doit avoir un nom.')
   }

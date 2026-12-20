@@ -1,4 +1,4 @@
-import type { TicketsColumnMeta } from './tickets-query'
+export type TicketsColumnMeta = { name: string; type: string }
 
 type CompareOperator = 'gt' | 'gte' | 'lt' | 'lte'
 

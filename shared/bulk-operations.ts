@@ -1,4 +1,6 @@
-import { richRcsGraphIssues } from './bulk-rich-rcs'
+import { type BulkRichRcsNode, richRcsGraphIssues } from './bulk-rich-rcs'
+
+export type { BulkRichRcsNode }
 
 export const BULK_MEDIA = ['rcs', 'sms', 'email', 'courrier', 'lrar', 'lre'] as const
 export type BulkMedium = (typeof BULK_MEDIA)[number]
@@ -45,13 +47,6 @@ export type SimpleDeliveryStep =
       placeholderBindings: PlaceholderBindings
       summary: string
     }
-
-export type BulkRichRcsNode = {
-  id: string
-  body: string
-  richContent: Record<string, unknown>
-  transitions: Record<string, string | null>
-}
 
 export type BulkDelivery =
   | {

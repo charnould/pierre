@@ -2,12 +2,7 @@ import { describe, expect, it, spyOn } from 'bun:test'
 
 import { emptyProviders, writeProviders } from '../../../utils/providers'
 import { RcsSendError, sendRcsMessage } from '../../../utils/rcs/send'
-import {
-  newRcsReference,
-  toCmNumber,
-  toCmSuggestions,
-  wrapRcsMessage
-} from '../../../utils/rcs/wrap'
+import { toCmNumber, toCmSuggestions } from '../../../utils/rcs/wrap'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const PHONE_NATIONAL = '0621804969'
@@ -33,25 +28,6 @@ describe('wrap', () => {
     expect(toCmNumber('01 42 00 00 00')).toBe('')
   })
 
-  it('wraps richContent without stripping fields', () => {
-    const richContent = { conversation: [{ text: 'hello', extra: true }] }
-    const payload = wrapRcsMessage({
-      from: 'PIERRE',
-      phone: PHONE_CM,
-      richContent,
-      body: { content: 'fallback' },
-      reference: 'jabc'
-    })
-    expect(payload.messages.msg[0]).toMatchObject({
-      from: 'PIERRE',
-      to: [{ number: PHONE_CM }],
-      allowedChannels: ['RCS'],
-      body: { type: 'auto', content: 'fallback' },
-      richContent,
-      reference: 'jabc'
-    })
-  })
-
   it('maps choices to CM suggestions', () => {
     expect(
       toCmSuggestions([
@@ -69,12 +45,6 @@ describe('wrap', () => {
       },
       { action: 'Openurl', label: 'Site', postbackdata: 'Site', url: 'https://bailleur.fr' }
     ])
-  })
-
-  it('builds an alphanumeric reference of at most 32 chars', () => {
-    const reference = newRcsReference()
-    expect(reference.length).toBeLessThanOrEqual(32)
-    expect(reference).toMatch(/^[a-zA-Z0-9]+$/)
   })
 })
 

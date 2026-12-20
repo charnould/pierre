@@ -1,4 +1,4 @@
-import { z } from 'zod/v4'
+import { z } from 'zod'
 
 import { USAGE_PERIODS } from '../../../shared/llm-usage'
 import type { AuthContext } from '../../utils/authenticate-user'

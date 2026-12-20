@@ -79,7 +79,7 @@ const paths = withTestDatastore('automation_routes', {
   afterInit: async () => {
     await seedInstanceSetup()
     resetAutomationExecutor()
-    setAutomationExecutor(async () => ({ kind: 'report', contenu: '<p>Rapport de test</p>' }))
+    setAutomationExecutor(async () => ({ kind: 'report', content: '<p>Rapport de test</p>' }))
     await seedUsers()
   }
 })

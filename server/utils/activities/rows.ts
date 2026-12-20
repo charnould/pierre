@@ -100,7 +100,7 @@ export const serializeTechnique = (technique: TechniquePayload): string | null =
   return Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned) : null
 }
 
-const mentions_from_interactions = (interactions: TeamInteractions | undefined): Mention[] => {
+const mentionsFromInteractions = (interactions: TeamInteractions | undefined): Mention[] => {
   if (!interactions) return []
   const result: Mention[] = []
   for (const [actor, state] of Object.entries(interactions)) {
@@ -170,7 +170,7 @@ export const rowToActivity = (row: ActiviteDbRow): Activity => {
     recipient: technique.coordonnee_destinataire ?? null,
     externalId: row.reference_fournisseur,
     idempotencyKey: row.cle_idempotence,
-    mentions: mentions_from_interactions(technique.interactions)
+    mentions: mentionsFromInteractions(technique.interactions)
   }
 
   switch (row.type) {
@@ -379,7 +379,7 @@ export const getActivityByIdempotencyKey = (key: string): Activity | null => {
 // Facettes Core Data HLM & état courant des dossiers (sans table cases)
 // ---------------------------------------------------------------------------
 
-const table_columns = (db: Database, table: string): Set<string> =>
+const tableColumns = (db: Database, table: string): Set<string> =>
   new Set(
     (
       db.query<{ name: string }, []>(`PRAGMA table_info("${table.replaceAll('"', '""')}")`).all() ??
@@ -387,10 +387,10 @@ const table_columns = (db: Database, table: string): Set<string> =>
     ).map((row) => row.name)
   )
 
-const resolve_client_from_lot = (db: Database, id_lot: string | null): string | null => {
-  if (!id_lot) return null
-  const patrimoine = table_columns(db, 'patrimoine')
-  const baux = table_columns(db, 'baux')
+const resolveClientFromLot = (db: Database, lotId: string | null): string | null => {
+  if (!lotId) return null
+  const patrimoine = tableColumns(db, 'patrimoine')
+  const baux = tableColumns(db, 'baux')
   if (
     !patrimoine.has('id_lot') ||
     !patrimoine.has('id_bail_occupant') ||
@@ -407,19 +407,19 @@ const resolve_client_from_lot = (db: Database, id_lot: string | null): string | 
        WHERE p.id_lot = ?
        LIMIT 1`
     )
-    .get(id_lot)
+    .get(lotId)
   return row?.id_client ? String(row.id_client) : null
 }
 
-const resolve_client_from_bail = (db: Database, id_bail: string | null): string | null => {
-  if (!id_bail) return null
-  const baux = table_columns(db, 'baux')
+const resolveClientFromBail = (db: Database, bailId: string | null): string | null => {
+  if (!bailId) return null
+  const baux = tableColumns(db, 'baux')
   if (!baux.has('id_bail') || !baux.has('id_client')) return null
   const row = db
     .query<{ id_client: string | null }, [string]>(
       'SELECT id_client FROM baux WHERE id_bail = ? LIMIT 1'
     )
-    .get(id_bail)
+    .get(bailId)
   return row?.id_client ? String(row.id_client) : null
 }
 
@@ -438,7 +438,7 @@ export const resolveActivityFacets = (
   }
 
   if (module === 'reclamations') {
-    const columns = table_columns(db, 'reclamations')
+    const columns = tableColumns(db, 'reclamations')
     if (!columns.has('id_reclamation')) {
       return { id_bail: null, id_lot: null, id_reclamation: targetRef, id_client: null }
     }
@@ -462,7 +462,7 @@ export const resolveActivityFacets = (
       id_lot,
       id_reclamation: targetRef,
       id_client:
-        directClient ?? resolve_client_from_bail(db, id_bail) ?? resolve_client_from_lot(db, id_lot)
+        directClient ?? resolveClientFromBail(db, id_bail) ?? resolveClientFromLot(db, id_lot)
     }
   }
 
@@ -478,7 +478,7 @@ export const resolveActivityFacets = (
   }
 
   // impayes, bail, assurances -> targetRef is id_bail
-  const columns = table_columns(db, 'baux')
+  const columns = tableColumns(db, 'baux')
   if (!columns.has('id_bail')) {
     return { id_bail: targetRef, id_lot: null, id_reclamation: null, id_client: null }
   }
@@ -578,7 +578,7 @@ export const orgLoginIndex = (db: Database): OrgLoginIndex => {
   const load = (source: Database): OrgLoginIndex => {
     const byLogin = new Map<string, string>()
     const byEmail = new Map<string, string>()
-    if (table_columns(source, 'users').has('email')) {
+    if (tableColumns(source, 'users').has('email')) {
       const rows = source.query<{ email: string }, []>('SELECT email FROM users').all()
       for (const row of rows) {
         const email = row.email.trim().toLowerCase()
@@ -621,7 +621,7 @@ export const resolveActorHandle = (raw: string, index: OrgLoginIndex): string | 
   return index.byLogin.get(trimmed) ?? null
 }
 
-const extract_text_mentions = (text: string): string[] =>
+const extractTextMentions = (text: string): string[] =>
   [...text.matchAll(MENTION_HANDLE_RE)]
     .map((match) => match[1])
     .filter((token): token is string => Boolean(token))
@@ -649,7 +649,7 @@ export const buildInteractions = (
     }
   }
 
-  for (const raw of [...extract_text_mentions(text), ...explicit]) {
+  for (const raw of [...extractTextMentions(text), ...explicit]) {
     const actor = resolveActorHandle(raw, index)
     if (!actor) continue
     const prev = existing?.[actor]

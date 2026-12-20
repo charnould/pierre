@@ -2,7 +2,14 @@ import { Database } from 'bun:sqlite'
 
 import { isValidUserLogin, loginFromEmail } from '../../shared/activities'
 import { type User, User as UserSchema } from './_schema'
-import { hashPassword } from './auth'
+const PASSWORD_HASH = {
+  algorithm: 'argon2id',
+  memoryCost: 65536,
+  timeCost: 2
+} as const
+
+const hashPassword = (password: string): Promise<string> =>
+  Bun.password.hash(password, PASSWORD_HASH)
 import { createVersionedCache, openDatastore } from './datastore-db'
 
 export type UserRow = {

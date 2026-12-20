@@ -22,7 +22,7 @@ import {
 } from './rows'
 import { ActivitiesError, type ActivityPatchInput } from './schema'
 
-const resolve_task_assignees = (db: Database, rawAssignees: readonly string[]): string[] => {
+const resolveTaskAssignees = (db: Database, rawAssignees: readonly string[]): string[] => {
   const index = orgLoginIndex(db)
   const seen = new Set<string>()
   const resolved: string[] = []
@@ -61,9 +61,9 @@ export const createTaskActivity = (
   const status = input.status ?? 'ouvert'
   const assignees =
     status === 'ouvert'
-      ? resolve_task_assignees(db, input.assignees ?? [])
+      ? resolveTaskAssignees(db, input.assignees ?? [])
       : input.assignees && input.assignees.length > 0
-        ? resolve_task_assignees(db, input.assignees)
+        ? resolveTaskAssignees(db, input.assignees)
         : []
   const content = input.content?.trim() || null
   const result = input.result?.trim() || undefined
@@ -135,7 +135,7 @@ export const patchTaskActivity = (
     const isAllowed = row.auteur === actorHandle || currentDetails.assignes.includes(actorHandle)
     if (!isAllowed) throw new ActivitiesError('Forbidden', 'forbidden')
 
-    const nextAssignees = resolve_task_assignees(db, patch.assignees)
+    const nextAssignees = resolveTaskAssignees(db, patch.assignees)
     nextSubject = patch.subject.trim()
     nextDueOn = patch.dueOn
     nextContent = patch.content?.trim() || null
@@ -203,7 +203,7 @@ export const patchTaskActivity = (
         'forbidden'
       )
     }
-    const nextAssignees = resolve_task_assignees(db, patch.assignees)
+    const nextAssignees = resolveTaskAssignees(db, patch.assignees)
     nextStatus = 'ouvert'
     nextDueOn = patch.dueOn
     nextContent = patch.content !== undefined ? patch.content?.trim() || null : row.contenu

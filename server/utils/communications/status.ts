@@ -29,7 +29,7 @@ const FAILURE_REASON_LABELS: Record<string, string> = {
   unclaimed: 'Non réclamé'
 }
 
-const normalize_provider_status = (
+const normalizeProviderStatus = (
   raw: string
 ): {
   status: Extract<OutboundStatus, 'envoye' | 'distribue' | 'lu' | 'echoue'>
@@ -48,7 +48,7 @@ const normalize_provider_status = (
   throw new CommunicationsError(`Statut de livraison inconnu : ${raw}`, 'invalid_status')
 }
 
-const transition_allowed = (
+const transitionAllowed = (
   current: OutboundStatus,
   next: Extract<OutboundStatus, 'envoye' | 'distribue' | 'lu' | 'echoue'>,
   channel: string | null
@@ -95,9 +95,9 @@ export const projectCommunicationStatusWithDb = (
   }
 
   const currentStatus = row.statut as OutboundStatus
-  const { status: nextStatus, defaultReason } = normalize_provider_status(input.statut)
+  const { status: nextStatus, defaultReason } = normalizeProviderStatus(input.statut)
 
-  if (!transition_allowed(currentStatus, nextStatus, row.canal)) {
+  if (!transitionAllowed(currentStatus, nextStatus, row.canal)) {
     // Still attach reference_fournisseur if it was missing
     if (input.id_externe && !row.reference_fournisseur) {
       db.run('UPDATE activites SET reference_fournisseur = ? WHERE id_activite = ?', [

@@ -1,6 +1,7 @@
 import type { AiStreamMessage } from '../../../shared/ai-stream-events'
 import type { AutomationRecord } from '../../../shared/automations'
 import { streamCopilot } from '../copilot-agent'
+import { destroyVm } from '../vm-registry'
 import { WORKFLOW_USER_PROMPT } from '../workflow-payload'
 import { AutomationsError } from './store'
 
@@ -26,26 +27,31 @@ export async function executeAutomation(
   automation: AutomationRecord,
   context: { runToken: string; signal: AbortSignal },
   stream: ReportStream = streamCopilot
-): Promise<{ kind: 'report'; contenu: string }> {
+): Promise<{ kind: 'report'; content: string }> {
+  const convId = Bun.randomUUIDv7()
   let lastMessage = ''
-  for await (const chunk of stream(
-    Bun.randomUUIDv7(),
-    'report',
-    WORKFLOW_USER_PROMPT,
-    undefined,
-    context.signal,
-    undefined,
-    undefined,
-    {
-      automationPrompt: automation.config.prompt,
-      usage: {
-        operation: 'automation',
-        userEmail: automation.owner,
-        automationId: automation.id
+  try {
+    for await (const chunk of stream(
+      convId,
+      'report',
+      WORKFLOW_USER_PROMPT,
+      undefined,
+      context.signal,
+      undefined,
+      undefined,
+      {
+        automationPrompt: automation.config.prompt,
+        usage: {
+          operation: 'automation',
+          userEmail: automation.owner,
+          automationId: automation.id
+        }
       }
+    )) {
+      if (chunk.type === 'message_end') lastMessage = messageText(chunk.message)
     }
-  )) {
-    if (chunk.type === 'message_end') lastMessage = messageText(chunk.message)
+  } finally {
+    await destroyVm(convId).catch(() => {})
   }
-  return { kind: 'report', contenu: reportArticle(lastMessage) }
+  return { kind: 'report', content: reportArticle(lastMessage) }
 }

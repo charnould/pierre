@@ -93,7 +93,7 @@ describe('display_name', () => {
       moduleIds: [],
       chatbotIds: ['default']
     })
-    expect(patchMePreferences('pierre@exemple.fr', { display_name: 'PIERRE' })).toEqual({
+    expect(patchMePreferences('pierre@exemple.fr', { displayName: 'PIERRE' })).toEqual({
       hasAvatar: false,
       displayName: 'pierre',
       preferredName: null

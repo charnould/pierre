@@ -8,7 +8,6 @@ import {
   settleBulkItemForStatusWithDb
 } from './bulk/jobs'
 import { handleRichRcsStatusWithDb } from './bulk/rich-rcs'
-import { armBulkScheduler } from './bulk/scheduler/queue'
 import { projectCommunicationStatusWithDb, type UpdateStatusInput } from './communications/status'
 import { completeOutboundDispatchWithDb } from './communications/storage'
 import { openDatastore } from './datastore-db'
@@ -19,7 +18,7 @@ export const setDeliveryStatusHookForTests = (hook: (() => void) | null): void =
   transitionHook = hook
 }
 
-const fallback_status = (type: string | undefined, status: string): boolean =>
+const isFallbackStatus = (type: string | undefined, status: string): boolean =>
   status === 'failed' ||
   status === 'echoue' ||
   (type === 'courrier' && status === 'returned') ||
@@ -45,7 +44,7 @@ export const updateStatusWithDb = (
   if (!richConsumed) {
     settleBulkItemForStatusWithDb(db, activity, deliveryStatus, occurredAt)
   }
-  const failed = fallback_status(input.type, status)
+  const failed = isFallbackStatus(input.type, status)
   const fallbackScheduled =
     !richConsumed && failed ? scheduleBulkFallbackWithDb(db, activity, occurredAt) : false
   return { activity, fallbackScheduled, projected: true }
@@ -64,7 +63,11 @@ export const settleDelivery = (input: UpdateStatusInput): { activity: Activity }
   } finally {
     db.close()
   }
-  if (result!.fallbackScheduled) queueMicrotask(armBulkScheduler)
+  if (result!.fallbackScheduled) {
+    queueMicrotask(() => {
+      void import('./bulk/scheduler/queue').then(({ armBulkScheduler }) => armBulkScheduler())
+    })
+  }
   return { activity: result!.activity }
 }
 

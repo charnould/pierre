@@ -30,7 +30,7 @@ export function userHasAvatar(email: string): boolean {
   try {
     const row = db
       .query<{ present: number }, [string]>(
-        'SELECT (avatar IS NOT NULL) AS present FROM users WHERE lower(email) = ? LIMIT 1'
+        'SELECT (avatar IS NOT NULL) AS present FROM users WHERE email = ? LIMIT 1'
       )
       .get(email.toLowerCase().trim())
     return row?.present === 1
@@ -44,7 +44,7 @@ export function getUserAvatar(email: string): Uint8Array | null {
   try {
     const row = db
       .query<{ avatar: Uint8Array | null }, [string]>(
-        'SELECT avatar FROM users WHERE lower(email) = ? LIMIT 1'
+        'SELECT avatar FROM users WHERE email = ? LIMIT 1'
       )
       .get(email.toLowerCase().trim())
     return row?.avatar ?? null
@@ -60,7 +60,7 @@ export function setUserAvatar(email: string, bytes: Uint8Array): number {
       .query<{ avatar_version: number }, [Uint8Array, string]>(
         `UPDATE users
          SET avatar = ?, avatar_version = avatar_version + 1
-         WHERE lower(email) = ?
+         WHERE email = ?
          RETURNING avatar_version`
       )
       .get(bytes, email.toLowerCase().trim())
@@ -77,7 +77,7 @@ export function clearUserAvatar(email: string): number {
       .query<{ avatar_version: number }, [string]>(
         `UPDATE users
          SET avatar = NULL, avatar_version = avatar_version + 1
-         WHERE lower(email) = ?
+         WHERE email = ?
          RETURNING avatar_version`
       )
       .get(email.toLowerCase().trim())

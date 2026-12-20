@@ -8,7 +8,7 @@ import { type BulkItemPayload, loadBulkRunContextWithDb } from './jobs'
 import { finalizeBulkItemWithDb } from './reports'
 import { parseStoredPayload, stringifyStoredPayload } from './stored-job'
 
-const string_at = (value: unknown, ...path: string[]): string | null => {
+const stringAt = (value: unknown, ...path: string[]): string | null => {
   let current = value
   for (const key of path) {
     if (!current || typeof current !== 'object' || Array.isArray(current)) return null
@@ -82,7 +82,7 @@ export const handleRichRcsStatusWithDb = (
   return true
 }
 
-const node_for = (nodes: readonly BulkRichRcsNode[], nodeId: string): BulkRichRcsNode | null =>
+const nodeFor = (nodes: readonly BulkRichRcsNode[], nodeId: string): BulkRichRcsNode | null =>
   nodes.find((node) => node.id === nodeId) ?? null
 
 export const handleRichRcsReply = (
@@ -123,8 +123,8 @@ export const handleRichRcsReply = (
       db.run('COMMIT')
       return true
     }
-    const node = node_for(context.operation.definition.delivery.nodes, payload.nodeId)
-    const postback = string_at(rawPayload, 'event', 'custom', 'postbackdata')
+    const node = nodeFor(context.operation.definition.delivery.nodes, payload.nodeId)
+    const postback = stringAt(rawPayload, 'event', 'custom', 'postbackdata')
     if (!node || !postback || !(postback in node.transitions)) {
       db.run('COMMIT')
       return true
@@ -132,10 +132,10 @@ export const handleRichRcsReply = (
     const response: BulkRichRcsResponse = {
       nodeId: node.id,
       postback,
-      label: string_at(rawPayload, 'event', 'custom', 'label'),
+      label: stringAt(rawPayload, 'event', 'custom', 'label'),
       text:
-        string_at(rawPayload, 'message', 'text') ??
-        string_at(rawPayload, 'event', 'custom', 'label') ??
+        stringAt(rawPayload, 'message', 'text') ??
+        stringAt(rawPayload, 'event', 'custom', 'label') ??
         postback,
       activityId: inbound.id,
       occurredAt: inbound.occurredAt

@@ -54,10 +54,10 @@ type AutomationDbRow = {
   payload: string
 }
 
-const canonical_mentions = (db: Database, values: readonly string[]): string[] =>
+const resolveCanonicalMentions = (db: Database, values: readonly string[]): string[] =>
   canonicalMentions(db, values, (message) => new AutomationsError(message))
 
-function row_to_record(row: AutomationDbRow, pinned = false): AutomationRecord {
+function rowToRecord(row: AutomationDbRow, pinned = false): AutomationRecord {
   const state = parseStoredAutomationState({
     type: row.type,
     status: row.status,
@@ -81,7 +81,7 @@ function row_to_record(row: AutomationDbRow, pinned = false): AutomationRecord {
   return { ...record, type: state.type, config: state.config }
 }
 
-const get_user_preferences_with_db = (db: Database, email: string): UserPreferences => {
+const getUserPreferencesWithDb = (db: Database, email: string): UserPreferences => {
   const row = db
     .query<{ preferences: string | null }, [string]>(
       'SELECT preferences FROM users WHERE lower(email) = ? LIMIT 1'
@@ -90,7 +90,7 @@ const get_user_preferences_with_db = (db: Database, email: string): UserPreferen
   return parseStoredUserPreferences(row?.preferences)
 }
 
-const set_user_preferences_with_db = (
+const setUserPreferencesWithDb = (
   db: Database,
   email: string,
   preferences: UserPreferences
@@ -104,7 +104,7 @@ const set_user_preferences_with_db = (
 export function getUserPreferences(email: string): UserPreferences {
   const db = openDatastore()
   try {
-    return get_user_preferences_with_db(db, email)
+    return getUserPreferencesWithDb(db, email)
   } finally {
     db.close()
   }
@@ -113,7 +113,7 @@ export function getUserPreferences(email: string): UserPreferences {
 export function setUserPreferences(email: string, preferences: UserPreferences): void {
   const db = openDatastore()
   try {
-    set_user_preferences_with_db(db, email, preferences)
+    setUserPreferencesWithDb(db, email, preferences)
   } finally {
     db.close()
   }
@@ -127,9 +127,9 @@ export function patchUserPreferences(
   try {
     return db
       .transaction(() => {
-        const current = get_user_preferences_with_db(db, email)
+        const current = getUserPreferencesWithDb(db, email)
         const next = { ...current, ...patch }
-        set_user_preferences_with_db(db, email, next)
+        setUserPreferencesWithDb(db, email, next)
         return next
       })
       .immediate()
@@ -138,7 +138,7 @@ export function patchUserPreferences(
   }
 }
 
-function purge_pin_from_all_users(db: Database, automation_id: string): void {
+function purgePinFromAllUsers(db: Database, automationId: string): void {
   const rows = db
     .query<{ email: string; preferences: string | null }, []>(
       'SELECT email, preferences FROM users'
@@ -146,10 +146,10 @@ function purge_pin_from_all_users(db: Database, automation_id: string): void {
     .all()
   for (const row of rows) {
     const prefs = parseStoredUserPreferences(row.preferences)
-    if (!prefs.pinnedAutomationIds.includes(automation_id)) continue
+    if (!prefs.pinnedAutomationIds.includes(automationId)) continue
     const next: UserPreferences = {
       ...prefs,
-      pinnedAutomationIds: prefs.pinnedAutomationIds.filter((id) => id !== automation_id)
+      pinnedAutomationIds: prefs.pinnedAutomationIds.filter((id) => id !== automationId)
     }
     db.run('UPDATE users SET preferences = ? WHERE email = ?', [
       JSON.stringify(storedUserPreferences(next)),
@@ -158,18 +158,18 @@ function purge_pin_from_all_users(db: Database, automation_id: string): void {
   }
 }
 
-function can_see(row: AutomationDbRow, actor: CollaboratorActor): boolean {
+function canSee(row: AutomationDbRow, actor: CollaboratorActor): boolean {
   return canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)
 }
 
 export function listAutomations(actor: CollaboratorActor): AutomationRecord[] {
   using db = openDatastore({ readonly: true })
-  const pinned = new Set(get_user_preferences_with_db(db, actor.email).pinnedAutomationIds)
+  const pinned = new Set(getUserPreferencesWithDb(db, actor.email).pinnedAutomationIds)
   return db
     .query<AutomationDbRow, []>('SELECT * FROM automations')
     .all()
-    .filter((row) => can_see(row, actor))
-    .map((row) => row_to_record(row, pinned.has(row.id)))
+    .filter((row) => canSee(row, actor))
+    .map((row) => rowToRecord(row, pinned.has(row.id)))
 }
 
 export function getAutomation(id: string, actor: CollaboratorActor): AutomationRecord | null {
@@ -177,9 +177,9 @@ export function getAutomation(id: string, actor: CollaboratorActor): AutomationR
   const row = db
     .query<AutomationDbRow, [string]>('SELECT * FROM automations WHERE id = ? LIMIT 1')
     .get(id)
-  if (!row || !can_see(row, actor)) return null
-  const pinned = get_user_preferences_with_db(db, actor.email).pinnedAutomationIds.includes(id)
-  return row_to_record(row, pinned)
+  if (!row || !canSee(row, actor)) return null
+  const pinned = getUserPreferencesWithDb(db, actor.email).pinnedAutomationIds.includes(id)
+  return rowToRecord(row, pinned)
 }
 
 export async function createAutomation(
@@ -189,10 +189,10 @@ export async function createAutomation(
   const config = { prompt: await formatMarkdown(body.prompt), maxReports: body.maxReports ?? 6 }
   const canonicalOwner = normalizeCollaboratorPrincipal(owner)
   const id = Bun.randomUUIDv7()
-  const next_run_at = computeNextOccurrence(body.schedule, timezone())
+  const nextRunAt = computeNextOccurrence(body.schedule, timezone())
   {
     using db = openDatastore()
-    const mentions = canonical_mentions(db, body.mentions ?? [])
+    const mentions = resolveCanonicalMentions(db, body.mentions ?? [])
     db.run(
       `INSERT INTO automations (
          id, type, name, description, status, created_by, mentions, schedule,
@@ -206,7 +206,7 @@ export async function createAutomation(
         canonicalOwner,
         JSON.stringify(mentions),
         JSON.stringify(body.schedule),
-        next_run_at,
+        nextRunAt,
         JSON.stringify(storedAutomationConfig(config))
       ]
     )
@@ -236,11 +236,11 @@ export async function updateAutomation(
   if (patch.status === 'scheduled') status = 'scheduled'
   // Don't allow PATCH to set running
 
-  let next_run_at = existing.nextRunAt
+  let nextRunAt = existing.nextRunAt
   if (status === 'paused') {
-    next_run_at = null
+    nextRunAt = null
   } else if (status === 'scheduled' && (scheduleChanged || patch.status === 'scheduled')) {
-    next_run_at = computeNextOccurrence(schedule, timezone())
+    nextRunAt = computeNextOccurrence(schedule, timezone())
   }
 
   const report = existing.config
@@ -255,7 +255,9 @@ export async function updateAutomation(
   {
     using db = openDatastore()
     db.transaction(() => {
-      const mentions = patch.mentions ? canonical_mentions(db, patch.mentions) : existing.mentions
+      const mentions = patch.mentions
+        ? resolveCanonicalMentions(db, patch.mentions)
+        : existing.mentions
       const updated = db.run(
         `UPDATE automations SET
            name = ?, description = ?, status = ?, mentions = ?, schedule = ?,
@@ -267,7 +269,7 @@ export async function updateAutomation(
           status,
           JSON.stringify(mentions),
           JSON.stringify(schedule),
-          next_run_at,
+          nextRunAt,
           JSON.stringify(storedAutomationConfig(config)),
           id
         ]
@@ -285,14 +287,14 @@ export function deleteAutomation(id: string, actor: CollaboratorActor): void {
     const row = db
       .query<AutomationDbRow, [string]>('SELECT * FROM automations WHERE id = ? LIMIT 1')
       .get(id)
-    if (!row || !can_see(row, actor)) {
+    if (!row || !canSee(row, actor)) {
       throw new AutomationsError('Automation not found', 'not_found')
     }
     if (!canManageCollaboratorResource(row.created_by, actor)) {
       throw new AutomationsError('Forbidden', 'forbidden')
     }
     db.run('DELETE FROM automations WHERE id = ?', [id])
-    purge_pin_from_all_users(db, id)
+    purgePinFromAllUsers(db, id)
   }).immediate()
 }
 
@@ -307,21 +309,21 @@ export function setAutomationPin(
       const row = db
         .query<AutomationDbRow, [string]>('SELECT * FROM automations WHERE id = ? LIMIT 1')
         .get(id)
-      if (!row || !can_see(row, actor)) {
+      if (!row || !canSee(row, actor)) {
         throw new AutomationsError('Automation not found', 'not_found')
       }
-      const prefs = get_user_preferences_with_db(db, actor.email)
+      const prefs = getUserPreferencesWithDb(db, actor.email)
       const set = new Set(prefs.pinnedAutomationIds)
       if (pinned) set.add(id)
       else set.delete(id)
-      set_user_preferences_with_db(db, actor.email, { ...prefs, pinnedAutomationIds: [...set] })
-      return row_to_record(row, pinned)
+      setUserPreferencesWithDb(db, actor.email, { ...prefs, pinnedAutomationIds: [...set] })
+      return rowToRecord(row, pinned)
     })
     .immediate()
 }
 
 export function trimReportActivities(
-  _automation_id: string,
+  _automationId: string,
   _maxReports: number,
   _type = 'automation.reported'
 ): void {
@@ -363,12 +365,12 @@ export function listStuckRunningIds(
   }
 }
 
-const lease_expiry = (): string => new Date(Date.now() + 2 * 60_000).toISOString()
+const leaseExpiry = (): string => new Date(Date.now() + 2 * 60_000).toISOString()
 
 /** Claim for scheduler: scheduled → running. Returns a fencing token. */
 export function claimAutomation(
   id: string,
-  due_before: string = new Date().toISOString()
+  dueBefore: string = new Date().toISOString()
 ): string | null {
   const db = openDatastore()
   try {
@@ -378,7 +380,7 @@ export function claimAutomation(
        SET status = 'running', run_token = ?, lease_expires_at = ?
        WHERE id = ? AND status = 'scheduled'
          AND next_run_at IS NOT NULL AND next_run_at <= ?`,
-      [token, lease_expiry(), id, due_before]
+      [token, leaseExpiry(), id, dueBefore]
     )
     return result.changes > 0 ? token : null
   } finally {
@@ -395,7 +397,7 @@ export function claimAutomationManual(id: string): string | null {
       `UPDATE automations
        SET status = 'running', run_token = ?, lease_expires_at = ?
        WHERE id = ? AND status IN ('scheduled', 'paused')`,
-      [token, lease_expiry(), id]
+      [token, leaseExpiry(), id]
     )
     return result.changes > 0 ? token : null
   } finally {
@@ -403,14 +405,14 @@ export function claimAutomationManual(id: string): string | null {
   }
 }
 
-export function renewAutomationLease(id: string, run_token: string): boolean {
+export function renewAutomationLease(id: string, runToken: string): boolean {
   const db = openDatastore()
   try {
     return (
       db.run(
         `UPDATE automations SET lease_expires_at = ?
          WHERE id = ? AND status = 'running' AND run_token = ?`,
-        [lease_expiry(), id, run_token]
+        [leaseExpiry(), id, runToken]
       ).changes > 0
     )
   } finally {
@@ -420,7 +422,7 @@ export function renewAutomationLease(id: string, run_token: string): boolean {
 
 export function finalizeAutomationRun(
   id: string,
-  run_token: string,
+  runToken: string,
   outcome: AutomationRunStatus,
   options: { restorePaused?: boolean; leaseExpiredBefore?: string } = {}
 ): boolean {
@@ -433,7 +435,7 @@ export function finalizeAutomationRun(
             `SELECT * FROM automations
            WHERE id = ? AND status = 'running' AND run_token = ? LIMIT 1`
           )
-          .get(id, run_token)
+          .get(id, runToken)
         if (
           !row ||
           (options.leaseExpiredBefore &&
@@ -444,7 +446,7 @@ export function finalizeAutomationRun(
         const now = new Date()
         const nowIso = now.toISOString()
         const status: AutomationLifecycleStatus = options.restorePaused ? 'paused' : 'scheduled'
-        const next_run_at =
+        const nextRunAt =
           status === 'scheduled'
             ? computeNextOccurrence(
                 parseStoredRecurrenceSchedule(row.schedule),
@@ -458,7 +460,7 @@ export function finalizeAutomationRun(
              status = ?, last_run_at = ?, last_run_status = ?, next_run_at = ?,
              run_token = NULL, lease_expires_at = NULL
            WHERE id = ? AND run_token = ?`,
-            [status, nowIso, outcome, next_run_at, id, run_token]
+            [status, nowIso, outcome, nextRunAt, id, runToken]
           ).changes > 0
         )
       })
@@ -478,7 +480,7 @@ export function stopRunningAutomation(id: string): void {
     const now = new Date()
     const nowIso = now.toISOString()
     const status: AutomationLifecycleStatus = row.next_run_at === null ? 'paused' : 'scheduled'
-    const next_run_at =
+    const nextRunAt =
       status === 'scheduled'
         ? computeNextOccurrence(
             parseStoredRecurrenceSchedule(row.schedule),
@@ -491,7 +493,7 @@ export function stopRunningAutomation(id: string): void {
          status = ?, last_run_at = ?, last_run_status = 'error', next_run_at = ?,
          run_token = NULL, lease_expires_at = NULL
        WHERE id = ? AND status = 'running'`,
-      [status, nowIso, next_run_at, id]
+      [status, nowIso, nextRunAt, id]
     )
   }).immediate()
 }
@@ -502,7 +504,7 @@ export function getAutomationRaw(id: string): AutomationRecord | null {
     const row = db
       .query<AutomationDbRow, [string]>('SELECT * FROM automations WHERE id = ? LIMIT 1')
       .get(id)
-    return row ? row_to_record(row) : null
+    return row ? rowToRecord(row) : null
   } finally {
     db.close()
   }

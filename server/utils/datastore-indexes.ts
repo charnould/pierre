@@ -38,7 +38,7 @@ const SECONDARY_INDEXES: Readonly<Record<DatastoreTable, readonly IndexSpec[]>> 
 
 const CORE_TABLE_SET = new Set<string>(DATASTORE_TABLES)
 
-const ensure_table_indexes = (db: Database, table: DatastoreTable): void => {
+const ensureTableIndexes = (db: Database, table: DatastoreTable): void => {
   const columns = new Set(
     db
       .query<{ name: string }, []>(`PRAGMA table_info("${table}")`)
@@ -58,10 +58,10 @@ const ensure_table_indexes = (db: Database, table: DatastoreTable): void => {
 export const ensureDatastoreIndexes = (db: Database, table?: string): void => {
   if (table !== undefined) {
     if (!CORE_TABLE_SET.has(table)) return
-    ensure_table_indexes(db, table as DatastoreTable)
+    ensureTableIndexes(db, table as DatastoreTable)
     return
   }
   for (const name of DATASTORE_TABLES) {
-    ensure_table_indexes(db, name)
+    ensureTableIndexes(db, name)
   }
 }

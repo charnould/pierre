@@ -23,7 +23,7 @@ export async function sendRcsMessage(input: {
   body?: { content: string }
   reference: string
 }): Promise<{ status: number; body: unknown; payload: unknown }> {
-  return send_cm_message({
+  return sendCmMessage({
     channels: ['RCS'],
     phone: input.phone,
     body: input.body?.content ?? '',
@@ -37,7 +37,7 @@ export async function sendSmsMessage(input: {
   body: string
   reference: string
 }): Promise<{ status: number; body: unknown; payload: unknown }> {
-  return send_cm_message({
+  return sendCmMessage({
     channels: ['SMS'],
     phone: input.phone,
     body: input.body,
@@ -45,7 +45,7 @@ export async function sendSmsMessage(input: {
   })
 }
 
-async function send_cm_message(input: {
+async function sendCmMessage(input: {
   channels: Array<'RCS' | 'SMS'>
   phone: string
   body: string
@@ -110,14 +110,14 @@ async function send_cm_message(input: {
       response.status === 408 ||
       response.status === 429 ||
       response.status >= 500
-    throw new RcsSendError(status, 'cm_rejected', cm_error_message(body, status), retryable)
+    throw new RcsSendError(status, 'cm_rejected', cmErrorMessage(body, status), retryable)
   }
-  const acceptance = cm_acceptance(body, input.reference)
+  const acceptance = cmAcceptance(body, input.reference)
   if (acceptance !== 'accepted') {
     throw new RcsSendError(
       502,
       acceptance === 'rejected' ? 'cm_rejected' : 'cm_invalid_response',
-      acceptance === 'rejected' ? cm_error_message(body, 502) : 'Réponse CM.com invalide',
+      acceptance === 'rejected' ? cmErrorMessage(body, 502) : 'Réponse CM.com invalide',
       acceptance === 'invalid'
     )
   }
@@ -125,23 +125,23 @@ async function send_cm_message(input: {
   return { status: response.status, body, payload }
 }
 
-const is_zero_code = (value: unknown): boolean =>
+const isZeroCode = (value: unknown): boolean =>
   value === 0 || (typeof value === 'string' && value.trim() === '0')
 
 type CmAcceptance = 'accepted' | 'rejected' | 'invalid'
 type CmCode = 'ok' | 'error' | 'invalid'
 
-const cm_code = (value: unknown): CmCode => {
-  if (is_zero_code(value)) return 'ok'
+const cmCode = (value: unknown): CmCode => {
+  if (isZeroCode(value)) return 'ok'
   if (typeof value === 'number' && Number.isFinite(value)) return 'error'
   if (typeof value === 'string' && value.trim()) return 'error'
   return 'invalid'
 }
 
-const cm_acceptance = (body: unknown, reference: string): CmAcceptance => {
+const cmAcceptance = (body: unknown, reference: string): CmAcceptance => {
   if (body == null || typeof body !== 'object') return 'invalid'
   const record = body as Record<string, unknown>
-  const rootCode = cm_code(record['errorCode'])
+  const rootCode = cmCode(record['errorCode'])
   if (rootCode === 'error') return 'rejected'
   if (rootCode === 'invalid') return 'invalid'
   const raw_messages = record['messages']
@@ -162,13 +162,13 @@ const cm_acceptance = (body: unknown, reference: string): CmAcceptance => {
   if (!message || Array.isArray(message)) return 'invalid'
   const item = message as Record<string, unknown>
   const status = typeof item['status'] === 'string' ? item['status'].toLowerCase() : ''
-  const messageCode = cm_code(item['messageErrorCode'])
-  const itemCode = 'errorCode' in item ? cm_code(item['errorCode']) : 'ok'
+  const messageCode = cmCode(item['messageErrorCode'])
+  const itemCode = 'errorCode' in item ? cmCode(item['errorCode']) : 'ok'
   if (status === 'rejected' || messageCode === 'error' || itemCode === 'error') return 'rejected'
   return status === 'accepted' && messageCode === 'ok' && itemCode === 'ok' ? 'accepted' : 'invalid'
 }
 
-function cm_error_message(body: unknown, status: number): string {
+function cmErrorMessage(body: unknown, status: number): string {
   if (typeof body === 'string' && body.trim()) return body.trim().slice(0, 300)
   if (body != null && typeof body === 'object') {
     const rec = body as { message?: unknown; details?: unknown }

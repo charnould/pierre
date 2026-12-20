@@ -50,10 +50,10 @@ import {
   TrustedAuthorSchema
 } from './schema'
 
-const to_actor_handle = (actor: string): string =>
+const toActorHandle = (actor: string): string =>
   actor.startsWith('@') ? actor.trim().toLowerCase() : actorToken(actor)
 
-const insert_or_conflict = (
+const insertOrConflict = (
   db: Database,
   values: Parameters<typeof insertActiviteRow>[1]
 ): ActiviteDbRow => {
@@ -74,7 +74,7 @@ export const createActivity = (
   options?: { existingDb?: Database; conversationId?: string }
 ): Activity => {
   const parsed = CreateActivityInput.parse(input)
-  const actorHandle = to_actor_handle(actor)
+  const actorHandle = toActorHandle(actor)
   const existingDb = options?.existingDb
   const conversationId = options?.conversationId
   const db = existingDb ?? openDatastore()
@@ -96,7 +96,7 @@ export const createActivity = (
           ...(Object.keys(interactions).length > 0 ? { interactions } : {}),
           ...(conversationId ? { id_conversation: conversationId } : {})
         }
-        const row = insert_or_conflict(db, {
+        const row = insertOrConflict(db, {
           module: parsed.module,
           type: 'note',
           id_dossier: targetRef,
@@ -144,7 +144,7 @@ export const createActivity = (
       }
 
       if (parsed.type === 'brouillon_ia') {
-        const row = insert_or_conflict(db, {
+        const row = insertOrConflict(db, {
           module: parsed.module,
           type: 'brouillon_ia',
           id_dossier: targetRef,
@@ -172,60 +172,60 @@ export const createActivity = (
       if (parsed.module !== 'relocation' && isRelocationOnlyChangeField(parsed.field)) {
         throw new ActivitiesError(`Le champ ${parsed.field} est réservé au module relocation`)
       }
-      const avant = currentCaseFieldValue(db, parsed.module, targetRef, parsed.field, occurredAt)
-      let apres: string | string[] | null = parsed.after
+      const before = currentCaseFieldValue(db, parsed.module, targetRef, parsed.field, occurredAt)
+      let after: string | string[] | null = parsed.after
       let effectiveFacets = facets
       const newAssignees: string[] = []
 
       if (parsed.field === 'referents') {
-        if (!Array.isArray(apres)) {
+        if (!Array.isArray(after)) {
           throw new ActivitiesError('Les référents doivent être un tableau')
         }
         const index = orgLoginIndex(db)
         const resolved: string[] = []
-        for (const entry of apres) {
+        for (const entry of after) {
           const handle = resolveActorHandle(entry, index)
           if (!handle || !isHumanActor(handle)) {
             throw new ActivitiesError(`Référent inconnu : ${entry}`)
           }
           if (!resolved.includes(handle)) resolved.push(handle)
         }
-        apres = resolved
-        const previousList = Array.isArray(avant) ? avant : []
+        after = resolved
+        const previousList = Array.isArray(before) ? before : []
         for (const handle of resolved) {
           if (!previousList.includes(handle) && handle !== actorHandle) {
             newAssignees.push(handle)
           }
         }
       } else if (parsed.field === 'etiquettes') {
-        if (!Array.isArray(apres)) {
+        if (!Array.isArray(after)) {
           throw new ActivitiesError('Les étiquettes doivent être un tableau')
         }
-        apres = [...new Set(apres.map((entry) => entry.trim()).filter(Boolean))]
+        after = [...new Set(after.map((entry) => entry.trim()).filter(Boolean))]
       } else if (parsed.module === 'relocation') {
         const resolution = resolveRelocationChange(db, {
           targetRef,
           field: parsed.field,
-          after: apres,
+          after,
           config: relocationConfig(),
           today: currentCivilDate(timezone())
         })
-        apres = resolution.normalizedAfter
+        after = resolution.normalizedAfter
         if (resolution.facetOverride) {
           effectiveFacets = { ...facets, ...resolution.facetOverride }
         }
       } else if (parsed.field === 'etape') {
-        if (Array.isArray(apres)) {
+        if (Array.isArray(after)) {
           throw new ActivitiesError('Une étape doit être une chaîne ou null')
         }
-        apres = typeof apres === 'string' && apres.trim() ? apres.trim() : null
+        after = typeof after === 'string' && after.trim() ? after.trim() : null
       } else {
         throw new ActivitiesError(`Champ de changement non pris en charge : ${parsed.field}`)
       }
 
       const content = parsed.content?.trim() || null
       const interactions = buildInteractions(db, content ?? '', [], newAssignees)
-      const row = insert_or_conflict(db, {
+      const row = insertOrConflict(db, {
         module: parsed.module,
         type: 'changement',
         id_dossier: targetRef,
@@ -234,7 +234,7 @@ export const createActivity = (
         auteur: actorHandle,
         objet: parsed.field,
         contenu: content,
-        details: { avant, apres },
+        details: { avant: before, apres: after },
         cle_idempotence: parsed.idempotencyKey ?? null,
         technique: Object.keys(interactions).length > 0 ? { interactions } : undefined
       })
@@ -321,7 +321,7 @@ export const createTrustedActivity = (
       if (input.type === 'automatisation') {
         const author = TrustedAuthorSchema.parse(input.author ?? 'automatisation')
         const interactions = buildInteractions(db, input.content, input.recipients ?? [])
-        const row = insert_or_conflict(db, {
+        const row = insertOrConflict(db, {
           module: input.module,
           type: 'automatisation',
           id_dossier: targetRef,
@@ -340,7 +340,7 @@ export const createTrustedActivity = (
       if (input.type === 'collecte') {
         const author = TrustedAuthorSchema.parse(input.author ?? 'systeme')
         const interactions = buildInteractions(db, input.content ?? '', input.recipients ?? [])
-        const row = insert_or_conflict(db, {
+        const row = insertOrConflict(db, {
           module: input.module,
           type: 'collecte',
           id_dossier: targetRef,
@@ -358,7 +358,7 @@ export const createTrustedActivity = (
 
       if (input.type === 'brouillon_ia') {
         const author = TrustedAuthorSchema.parse(input.author ?? '@agent')
-        const row = insert_or_conflict(db, {
+        const row = insertOrConflict(db, {
           module: input.module,
           type: 'brouillon_ia',
           id_dossier: targetRef,
@@ -383,8 +383,8 @@ export const createTrustedActivity = (
       if (input.module !== 'relocation' && isRelocationOnlyChangeField(input.field)) {
         throw new ActivitiesError(`Le champ ${input.field} est réservé au module relocation`)
       }
-      const avant = currentCaseFieldValue(db, input.module, targetRef, input.field, occurredAt)
-      let apres: string | string[] | null = input.after
+      const before = currentCaseFieldValue(db, input.module, targetRef, input.field, occurredAt)
+      let after: string | string[] | null = input.after
       let effectiveFacets = facets
       if (
         input.module === 'relocation' &&
@@ -398,12 +398,12 @@ export const createTrustedActivity = (
           config: relocationConfig(),
           today: currentCivilDate(timezone())
         })
-        apres = resolution.normalizedAfter
+        after = resolution.normalizedAfter
         if (resolution.facetOverride) {
           effectiveFacets = { ...facets, ...resolution.facetOverride }
         }
       }
-      const row = insert_or_conflict(db, {
+      const row = insertOrConflict(db, {
         module: input.module,
         type: 'changement',
         id_dossier: targetRef,
@@ -412,7 +412,7 @@ export const createTrustedActivity = (
         auteur: author,
         objet: input.field,
         contenu: input.content?.trim() || null,
-        details: { avant, apres },
+        details: { avant: before, apres: after },
         cle_idempotence: input.idempotencyKey ?? null
       })
       return rowToActivity(row)
@@ -424,7 +424,7 @@ export const createTrustedActivity = (
   }
 }
 
-const save_technique_only = (
+const saveTechniqueOnly = (
   db: Database,
   id: number,
   technique: ReturnType<typeof parseTechnique>
@@ -445,7 +445,7 @@ export const patchActivity = (
   options?: { isAdministrator?: boolean }
 ): Activity => {
   const parsed = ActivityPatchInput.parse(patch)
-  const actorHandle = to_actor_handle(actor)
+  const actorHandle = toActorHandle(actor)
   const db = openDatastore()
 
   try {
@@ -488,9 +488,7 @@ export const patchActivity = (
             delete interactions[actorHandle]
           }
         }
-        return rowToActivity(
-          save_technique_only(db, row.id_activite, { ...technique, interactions })
-        )
+        return rowToActivity(saveTechniqueOnly(db, row.id_activite, { ...technique, interactions }))
       }
 
       if (parsed.operation === 'setBoostRead') {
@@ -505,9 +503,7 @@ export const patchActivity = (
           ...prev,
           date_heure_lecture_reaction: parsed.read ? activityTimestamp() : null
         }
-        return rowToActivity(
-          save_technique_only(db, row.id_activite, { ...technique, interactions })
-        )
+        return rowToActivity(saveTechniqueOnly(db, row.id_activite, { ...technique, interactions }))
       }
 
       if (parsed.operation === 'setMentionRead') {
@@ -519,9 +515,7 @@ export const patchActivity = (
           ...prev,
           date_heure_lecture: parsed.read ? activityTimestamp() : null
         }
-        return rowToActivity(
-          save_technique_only(db, row.id_activite, { ...technique, interactions })
-        )
+        return rowToActivity(saveTechniqueOnly(db, row.id_activite, { ...technique, interactions }))
       }
 
       if (isMessageType(row.type)) {
@@ -583,13 +577,13 @@ export const patchActivity = (
           throw new ActivitiesError('Cette note est déjà signalée', 'conflict')
         }
         const now = activityTimestamp()
-        const motif = parsed.reason?.trim() || undefined
+        const reason = parsed.reason?.trim() || undefined
         const nextTechniqueJson = serializeTechnique({
           ...technique,
           signalement: {
             par: actorHandle,
             le: now,
-            ...(motif ? { motif } : {})
+            ...(reason ? { motif: reason } : {})
           }
         })
         const updated = db
@@ -599,7 +593,7 @@ export const patchActivity = (
           .get(nextTechniqueJson, row.id_activite)
         if (!updated) throw new ActivitiesError('Activity not found', 'not_found')
         if (technique.id_conversation) {
-          flagConversationActionRequired(db, technique.id_conversation, actorHandle, motif)
+          flagConversationActionRequired(db, technique.id_conversation, actorHandle, reason)
         }
         return rowToActivity(updated)
       }
@@ -631,13 +625,13 @@ export const patchActivity = (
           }
           const nextContent = parsed.content !== undefined ? parsed.content : (row.contenu ?? '')
           const nextStatus = parsed.status ?? (row.statut as 'brouillon' | 'finalise')
-          const contenuOriginal =
+          const originalContent =
             parsed.content !== undefined && currentDetails.contenu_original === undefined
               ? (row.contenu ?? '')
               : currentDetails.contenu_original
           const nextDetails = {
             ...currentDetails,
-            ...(contenuOriginal !== undefined ? { contenu_original: contenuOriginal } : {})
+            ...(originalContent !== undefined ? { contenu_original: originalContent } : {})
           }
           const nextTechniqueJson = serializeTechnique({
             ...technique,
@@ -700,7 +694,7 @@ export const deleteActivity = (
   id: number,
   options?: { isAdministrator?: boolean }
 ): void => {
-  const actorHandle = to_actor_handle(actor)
+  const actorHandle = toActorHandle(actor)
   const db = openDatastore()
   try {
     const remove = () => {

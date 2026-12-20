@@ -31,26 +31,26 @@ export function emptyRcsCompose(destinataire = ''): RcsComposeValue {
   return { destinataire, body: '', sms_fallback: '', choices: [] }
 }
 
-function trim_text(value: unknown): string | null {
+function trimText(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const text = value.trim()
   return text || null
 }
 
-function read_choice(raw: unknown): RcsChoice | null {
+function readChoice(raw: unknown): RcsChoice | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const entry = raw as Record<string, unknown>
-  const label = trim_text(entry['label'])
+  const label = trimText(entry['label'])
   if (!label) return null
   switch (entry['type']) {
     case 'reply':
       return { type: 'reply', label }
     case 'dial': {
-      const phone = trim_text(entry['phone'])
+      const phone = trimText(entry['phone'])
       return phone ? { type: 'dial', label, phone } : null
     }
     case 'url': {
-      const url = trim_text(entry['url'])
+      const url = trimText(entry['url'])
       return url ? { type: 'url', label, url } : null
     }
     default:
@@ -59,7 +59,7 @@ function read_choice(raw: unknown): RcsChoice | null {
 }
 
 export function parseRcsChoice(raw: unknown): RcsChoice | null {
-  const choice = read_choice(raw)
+  const choice = readChoice(raw)
   if (!choice) return null
   if (Array.from(choice.label).length > RCS_LABEL_MAX) return null
   if (choice.type === 'url' && !choice.url.startsWith('https://')) return null
@@ -95,12 +95,12 @@ export function parseStoredRcsChoices(raw: unknown): RcsChoice[] | null {
 export function parseRcsContent(raw: unknown): RcsContenu | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const value = raw as Record<string, unknown>
-  const body = trim_text(value['body'])
+  const body = trimText(value['body'])
   if (!body) return null
   const choices = parseRcsChoices(value['choices'])
   if (!choices) return null
-  const sms_fallback = trim_text(value['sms_fallback'])
-  const action = trim_text(value['action'])
+  const sms_fallback = trimText(value['sms_fallback'])
+  const action = trimText(value['action'])
   return {
     body,
     choices,

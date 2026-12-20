@@ -129,10 +129,10 @@ export function resolveWorkflowTimelineGrant(
 /**
  * POST /workflows
  *
- * Multipart: conv_id, id_skill, payload (JSON), files (optional).
+ * Multipart: conversationId (optional), skillId, payload (JSON), files (optional).
  * Streams the canonical structured NDJSON contract.
  *
- * Telemetry: on successful stream, emits `ai.answer.<id_skill>` (see MEMORY.md).
+ * Telemetry: on successful stream, emits `ai.answer.<skillId>`.
  */
 export const createPostAnswerController =
   (dependencies: Partial<PostAnswerDependencies> = {}) =>

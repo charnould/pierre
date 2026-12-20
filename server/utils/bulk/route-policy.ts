@@ -37,7 +37,7 @@ export const contactIssues = (medium: BulkMedium, row: PreviewRow): PreviewStepR
   return row.adresse ? [] : [{ code: 'missing_destination' }]
 }
 
-const fallback_step_issues = (step: SimpleDeliveryStep, row: PreviewRow): PreviewStepReason[] => {
+const fallbackStepIssues = (step: SimpleDeliveryStep, row: PreviewRow): PreviewStepReason[] => {
   const reasons = contactIssues(step.medium, row)
   if ((step.medium === 'rcs' || step.medium === 'sms') && step.body.trim() === '') {
     reasons.push({ code: 'missing_content' })
@@ -91,7 +91,7 @@ export const selectFallbackRoute = (
   const skippedSteps: SkippedDeliveryStep[] = []
   for (let stepIndex = startIndex; stepIndex < steps.length; stepIndex += 1) {
     const step = steps[stepIndex]!
-    const reasons = fallback_step_issues(step, row)
+    const reasons = fallbackStepIssues(step, row)
     if (reasons.length === 0) {
       return {
         route: { kind: 'fallback', medium: step.medium, stepIndex },

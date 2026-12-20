@@ -7,7 +7,6 @@ import { repaymentPhases } from '../setup-store'
 import {
   buildFilters,
   buildOutputColumnSet,
-  normalizeFacetValue,
   parseSort,
   resolveSort,
   validateFilters
@@ -22,15 +21,10 @@ import {
   ECRITURES_TABLE,
   LEASE_BALANCES_TABLE,
   type LedgerColumnMeta,
-  type LedgerFacetsInput,
-  type LedgerFacetsResult,
   type LedgerListInput,
   type LedgerListResult,
   type LedgerMovementsResult,
-  LedgerQueryError,
   LedgerSchemaError,
-  MAX_LEDGER_FACET_DISTINCT_VALUES,
-  MAX_LEDGER_FACET_SEARCH_RESULTS,
   PATRIMOINE_TABLE
 } from './schema'
 import { buildLedgerViewSql, nonEmptyBail, planOnlyLedgerSql } from './view'
@@ -40,14 +34,13 @@ const MAX_CACHE_ENTRIES = 32
 type LedgerCache = {
   version: string
   balances: Map<string, LedgerListResult>
-  facets: Map<string, LedgerFacetsResult>
 }
 
 let ledgerCache: LedgerCache | null = null
 
 const currentLedgerCache = (version: string): LedgerCache => {
   if (!ledgerCache || ledgerCache.version !== version) {
-    ledgerCache = { version, balances: new Map(), facets: new Map() }
+    ledgerCache = { version, balances: new Map() }
   }
   return ledgerCache
 }
@@ -60,22 +53,22 @@ const setBounded = <V>(map: Map<string, V>, key: string, value: V): void => {
   map.set(key, value)
 }
 
-const table_exists = (db: Database, name: string): boolean =>
+const tableExists = (db: Database, name: string): boolean =>
   db
     .query<{ n: number }, [string]>(
       "SELECT COUNT(*) as n FROM sqlite_master WHERE type='table' AND name=?"
     )
     .get(name)!.n > 0
 
-const get_table_columns = (db: Database, table: string): LedgerColumnMeta[] =>
+const getTableColumns = (db: Database, table: string): LedgerColumnMeta[] =>
   db
     .query<{ name: string; type: string }, []>(`PRAGMA table_info("${table}")`)
     .all()
     .map(({ name, type }) => ({ name, type }))
 
-const table_has_non_empty_gestionnaire = (db: Database, table: string): boolean => {
-  if (!table_exists(db, table)) return false
-  if (!get_table_columns(db, table).some((column) => column.name === 'gestionnaire')) return false
+const tableHasNonEmptyGestionnaire = (db: Database, table: string): boolean => {
+  if (!tableExists(db, table)) return false
+  if (!getTableColumns(db, table).some((column) => column.name === 'gestionnaire')) return false
   return (
     db
       .query<{ found: number }, []>(
@@ -87,10 +80,10 @@ const table_has_non_empty_gestionnaire = (db: Database, table: string): boolean 
   )
 }
 
-const is_gestionnaire_assignable = (db: Database): boolean =>
-  !table_has_non_empty_gestionnaire(db, BAUX_TABLE)
+const isGestionnaireAssignable = (db: Database): boolean =>
+  !tableHasNonEmptyGestionnaire(db, BAUX_TABLE)
 
-const assert_core_ecritures_columns = (columns: LedgerColumnMeta[]): void => {
+const assertCoreEcrituresColumns = (columns: LedgerColumnMeta[]): void => {
   const names = new Set(columns.map((c) => c.name))
   for (const core of CORE_ECRITURES_COLUMNS) {
     if (!names.has(core)) {
@@ -107,7 +100,7 @@ const PLAN_ONLY_BAUX_COLUMNS: LedgerColumnMeta[] = [
   { name: 'adresse_voie', type: 'TEXT' }
 ]
 
-const strip_internal_columns = (rows: Record<string, unknown>[]): Record<string, unknown>[] =>
+const stripInternalColumns = (rows: Record<string, unknown>[]): Record<string, unknown>[] =>
   rows.map((row) => {
     const rest = { ...row }
     delete rest['_ledger_total']
@@ -125,18 +118,18 @@ export const listLedgerBalances = (input: LedgerListInput): LedgerListResult => 
   const cached = cache.balances.get(cacheKey)
   if (cached) return cached
 
-  const ecritures_present = table_exists(db, ECRITURES_TABLE)
-  if (ecritures_present) assert_core_ecritures_columns(get_table_columns(db, ECRITURES_TABLE))
+  const ecritures_present = tableExists(db, ECRITURES_TABLE)
+  if (ecritures_present) assertCoreEcrituresColumns(getTableColumns(db, ECRITURES_TABLE))
   const baux_column_list = ecritures_present
-    ? table_exists(db, BAUX_TABLE)
-      ? get_table_columns(db, BAUX_TABLE)
+    ? tableExists(db, BAUX_TABLE)
+      ? getTableColumns(db, BAUX_TABLE)
       : []
     : PLAN_ONLY_BAUX_COLUMNS
   const patrimoine_column_list =
-    ecritures_present && table_exists(db, PATRIMOINE_TABLE)
-      ? get_table_columns(db, PATRIMOINE_TABLE)
+    ecritures_present && tableExists(db, PATRIMOINE_TABLE)
+      ? getTableColumns(db, PATRIMOINE_TABLE)
       : []
-  const gestionnaire_assignable = is_gestionnaire_assignable(db)
+  const gestionnaire_assignable = isGestionnaireAssignable(db)
 
   const output_column_meta = buildLedgerOutputColumnMeta(baux_column_list, patrimoine_column_list)
   const output_columns = buildOutputColumnSet(output_column_meta)
@@ -146,8 +139,8 @@ export const listLedgerBalances = (input: LedgerListInput): LedgerListResult => 
   const { where, params } = buildFilters(input.filters)
   const { column, direction } = parseSort(sort)
 
-  const has_contacts = ecritures_present && table_exists(db, CONTACTS_TABLE)
-  const has_communes = ecritures_present && table_exists(db, COMMUNES_TABLE)
+  const has_contacts = ecritures_present && tableExists(db, CONTACTS_TABLE)
+  const has_communes = ecritures_present && tableExists(db, COMMUNES_TABLE)
   const fast_default_page =
     ecritures_present && params.length === 0 && column === 'solde_locataire' && direction === 'DESC'
   const view_sql = ecritures_present
@@ -201,7 +194,7 @@ export const listLedgerBalances = (input: LedgerListInput): LedgerListResult => 
         ? 0
         : undefined
 
-  const stripped = strip_internal_columns(rows)
+  const stripped = stripInternalColumns(rows)
   const leaseIdOf = (row: Record<string, unknown>): string => {
     const raw = row['id_bail']
     return typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : ''
@@ -250,110 +243,17 @@ export const listLedgerBalances = (input: LedgerListInput): LedgerListResult => 
 }
 
 /**
- * Returns distinct values for a ledger view column (full dataset, not paginated).
- */
-export const getLedgerColumnFacets = (input: LedgerFacetsInput): LedgerFacetsResult => {
-  const { db, version } = readDatastore()
-  const cache = currentLedgerCache(version)
-  const cacheKey = JSON.stringify(input)
-  const cached = cache.facets.get(cacheKey)
-  if (cached) return cached
-
-  const ecritures_present = table_exists(db, ECRITURES_TABLE)
-  if (ecritures_present) assert_core_ecritures_columns(get_table_columns(db, ECRITURES_TABLE))
-  const baux_column_list = ecritures_present
-    ? table_exists(db, BAUX_TABLE)
-      ? get_table_columns(db, BAUX_TABLE)
-      : []
-    : PLAN_ONLY_BAUX_COLUMNS
-  const patrimoine_column_list =
-    ecritures_present && table_exists(db, PATRIMOINE_TABLE)
-      ? get_table_columns(db, PATRIMOINE_TABLE)
-      : []
-
-  const output_column_meta = buildLedgerOutputColumnMeta(baux_column_list, patrimoine_column_list)
-  const filterable_columns = buildOutputColumnSet(output_column_meta)
-
-  if (!filterable_columns.has(input.column)) {
-    throw new LedgerQueryError('invalid filter column')
-  }
-
-  const has_contacts = ecritures_present && table_exists(db, CONTACTS_TABLE)
-  const has_communes = ecritures_present && table_exists(db, COMMUNES_TABLE)
-  const view_sql = ecritures_present
-    ? buildLedgerViewSql(baux_column_list, patrimoine_column_list, has_contacts, has_communes)
-    : planOnlyLedgerSql()
-
-  const q = input.q?.trim()
-  if (!q) {
-    const probe = db
-      .query<{ value: unknown }, []>(
-        `SELECT DISTINCT "${input.column}" as value FROM (${view_sql}) ledger ORDER BY "${input.column}" ASC LIMIT ${MAX_LEDGER_FACET_DISTINCT_VALUES + 2}`
-      )
-      .all()
-    const nonNullCount = probe.filter((row) => row.value !== null).length
-    if (nonNullCount <= MAX_LEDGER_FACET_DISTINCT_VALUES) {
-      const result: LedgerFacetsResult = {
-        column: input.column,
-        values: probe.map(({ value }) => normalizeFacetValue(value)),
-        total: nonNullCount,
-        filterable: true
-      }
-      setBounded(cache.facets, cacheKey, result)
-      return result
-    }
-    const total =
-      db
-        .query<{ n: number }, []>(
-          `SELECT COUNT(DISTINCT "${input.column}") as n FROM (${view_sql}) ledger`
-        )
-        .get()?.n ?? 0
-    const result: LedgerFacetsResult = {
-      column: input.column,
-      values: [],
-      total,
-      filterable: false
-    }
-    setBounded(cache.facets, cacheKey, result)
-    return result
-  }
-
-  const total =
-    db
-      .query<{ n: number }, []>(
-        `SELECT COUNT(DISTINCT "${input.column}") as n FROM (${view_sql}) ledger`
-      )
-      .get()?.n ?? 0
-  const filterable = total <= MAX_LEDGER_FACET_DISTINCT_VALUES
-  const limitClause = !filterable ? ` LIMIT ${MAX_LEDGER_FACET_SEARCH_RESULTS}` : ''
-  const rows = db
-    .query<{ value: unknown }, string[]>(
-      `SELECT DISTINCT "${input.column}" as value FROM (${view_sql}) ledger WHERE "${input.column}" IS NOT NULL AND LOWER(CAST("${input.column}" AS TEXT)) LIKE LOWER(?) ORDER BY "${input.column}" ASC${limitClause}`
-    )
-    .all(`${q}%`)
-
-  const result: LedgerFacetsResult = {
-    column: input.column,
-    values: rows.map(({ value }) => normalizeFacetValue(value)),
-    total,
-    filterable
-  }
-  setBounded(cache.facets, cacheKey, result)
-  return result
-}
-
-/**
  * Lists all financial movements for a single `id_bail`, newest first.
  */
 export const listLedgerMovements = (id_bail: string): LedgerMovementsResult => {
   const { db } = readDatastore()
 
-  if (!table_exists(db, ECRITURES_TABLE)) {
+  if (!tableExists(db, ECRITURES_TABLE)) {
     return { data: [], meta: { total: 0 } }
   }
 
-  const movement_column_list = get_table_columns(db, ECRITURES_TABLE)
-  assert_core_ecritures_columns(movement_column_list)
+  const movement_column_list = getTableColumns(db, ECRITURES_TABLE)
+  assertCoreEcrituresColumns(movement_column_list)
 
   const rows = db
     .query<Record<string, unknown>, [string]>(

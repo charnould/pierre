@@ -10,10 +10,10 @@ import { readDatastore } from '../datastore-db'
 import { type ActiviteDbRow, parseTechnique, rowToActivity } from './rows'
 import type { ListActivitiesOptions } from './schema'
 
-const to_actor_handle = (actor: string): string =>
+const toActorHandle = (actor: string): string =>
   actor.startsWith('@') ? actor.trim().toLowerCase() : actorToken(actor)
 
-const extract_reactions = (interactions: TeamInteractions | undefined): Record<string, string> => {
+const extractReactions = (interactions: TeamInteractions | undefined): Record<string, string> => {
   const map: Record<string, string> = {}
   if (!interactions) return map
   for (const [actor, state] of Object.entries(interactions)) {
@@ -22,7 +22,7 @@ const extract_reactions = (interactions: TeamInteractions | undefined): Record<s
   return map
 }
 
-const to_list_item = (row: ActiviteDbRow, viewerHandle: string): ActivityListItem => {
+const toListItem = (row: ActiviteDbRow, viewerHandle: string): ActivityListItem => {
   const activity = rowToActivity(row)
   const interactions = parseTechnique(row.technique).interactions
   const myState = interactions?.[viewerHandle]
@@ -31,11 +31,11 @@ const to_list_item = (row: ActiviteDbRow, viewerHandle: string): ActivityListIte
     my: mentionOf(activity.mentions, viewerHandle),
     read: myState?.date_heure_lecture != null,
     reaction: myState?.reaction ?? null,
-    reactions: extract_reactions(interactions)
+    reactions: extractReactions(interactions)
   }
 }
 
-const list_inbox = (
+const listInbox = (
   db: Database,
   viewerHandle: string,
   options: ListActivitiesOptions
@@ -82,7 +82,7 @@ const list_inbox = (
     const technique = parseTechnique(row.technique)
     const interactions = technique.interactions
     if (!interactions) continue
-    const reactions = extract_reactions(interactions)
+    const reactions = extractReactions(interactions)
     const activity = rowToActivity(row)
     const my = mentionOf(activity.mentions, viewerHandle)
     const myState = interactions[viewerHandle]
@@ -150,11 +150,11 @@ export const listActivities = (
   actor: string,
   options: ListActivitiesOptions = {}
 ): ActivityListItem[] => {
-  const viewerHandle = to_actor_handle(actor)
+  const viewerHandle = toActorHandle(actor)
   const { db } = readDatastore()
 
   if (options.inbox) {
-    return list_inbox(db, viewerHandle, options)
+    return listInbox(db, viewerHandle, options)
   }
 
   const conditions: string[] = []
@@ -237,5 +237,5 @@ export const listActivities = (
     )
     .all(...params)
 
-  return rows.map((row) => to_list_item(row, viewerHandle))
+  return rows.map((row) => toListItem(row, viewerHandle))
 }

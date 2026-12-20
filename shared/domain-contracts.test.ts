@@ -9,12 +9,6 @@ import {
 } from './activities'
 import { type BulkDelivery, bulkDeliveryError } from './bulk-operations'
 import {
-  isNotificationDeliveryStatus,
-  type NotificationDeliveryStatus,
-  notificationDeliveryStatusBadgeVariant,
-  notificationDeliveryStatusLabel
-} from './notification-delivery'
-import {
   DEFAULT_AUTOMATION_SCHEDULE,
   formatScheduleSummary,
   switchScheduleFrequency
@@ -50,39 +44,6 @@ describe('schedule contracts', () => {
         minute: 0
       })
     ).toBe('Le 15 de mars, juin, sept. et déc. à 09:00')
-  })
-})
-
-describe('notification delivery contracts', () => {
-  test('maps every provider delivery status to its canonical French label', () => {
-    const labels: Record<NotificationDeliveryStatus, string> = {
-      queued: 'En file d’attente',
-      sent: 'Envoyé',
-      delivered: 'Délivré',
-      read: 'Lu',
-      opened: 'Ouvert',
-      received: 'Reçu',
-      failed: 'Échec',
-      undelivered: 'Non délivré',
-      rejected: 'Rejeté',
-      bounced: 'Rebond',
-      returned: 'Retourné',
-      signed: 'Signé',
-      refused: 'Refusé',
-      unclaimed: 'Non réclamé',
-      expired: 'Expiré'
-    }
-
-    for (const [status, label] of Object.entries(labels)) {
-      expect(notificationDeliveryStatusLabel(status as NotificationDeliveryStatus)).toBe(label)
-    }
-  })
-
-  test('recognizes terminal provider failures as delivery statuses', () => {
-    for (const status of ['undelivered', 'rejected', 'bounced', 'unclaimed'] as const) {
-      expect(isNotificationDeliveryStatus(status)).toBe(true)
-      expect(notificationDeliveryStatusBadgeVariant(status)).toBe('danger')
-    }
   })
 })
 

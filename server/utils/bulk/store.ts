@@ -63,15 +63,15 @@ const BulkEditSchema = z
   })
   .strict()
 
-const parse_edits = (raw: string): BulkOperationEdit[] =>
+const parseEdits = (raw: string): BulkOperationEdit[] =>
   z.array(BulkEditSchema).parse(JSON.parse(raw))
 
-const append_edit = (edits: BulkOperationEdit[], by: string): BulkOperationEdit[] => [
+const appendEdit = (edits: BulkOperationEdit[], by: string): BulkOperationEdit[] => [
   ...edits,
   { by, at: activityTimestamp() }
 ]
 
-const last_run_by_id = (db: Database, ids: string[]): Map<string, string> => {
+const lastRunById = (db: Database, ids: string[]): Map<string, string> => {
   const result = new Map<string, string>()
   if (ids.length === 0) return result
   const placeholders = ids.map(() => '?').join(', ')
@@ -87,22 +87,22 @@ const last_run_by_id = (db: Database, ids: string[]): Map<string, string> => {
   return result
 }
 
-const row_to_record = (row: DbRow, lastRunAt: string | null): BulkOperationRecord => ({
+const rowToRecord = (row: DbRow, lastRunAt: string | null): BulkOperationRecord => ({
   id: row.id,
   name: row.name,
   description: row.description,
   definition: parseStoredDefinition(JSON.parse(row.payload)),
   reportsToKeep: row.reports_to_keep,
-  edits: parse_edits(row.edits),
+  edits: parseEdits(row.edits),
   lastRunAt
 })
 
-const row_to_summary = (row: SummaryDbRow, lastRunAt: string | null): BulkOperationSummary => ({
+const rowToSummary = (row: SummaryDbRow, lastRunAt: string | null): BulkOperationSummary => ({
   id: row.id,
   name: row.name,
   description: row.description,
   reportsToKeep: row.reports_to_keep,
-  edits: parse_edits(row.edits),
+  edits: parseEdits(row.edits),
   lastRunAt
 })
 
@@ -111,7 +111,7 @@ export const getBulkOperationWithDb = (db: Database, id: string): BulkOperationR
     .query<DbRow, [string]>('SELECT * FROM bulk_operations WHERE id = ? LIMIT 1')
     .get(id)
   if (!row) return null
-  return row_to_record(row, last_run_by_id(db, [id]).get(id) ?? null)
+  return rowToRecord(row, lastRunById(db, [id]).get(id) ?? null)
 }
 
 export const listBulkOperations = (): BulkOperationSummary[] => {
@@ -123,12 +123,12 @@ export const listBulkOperations = (): BulkOperationSummary[] => {
          FROM bulk_operations`
       )
       .all()
-    const lastRuns = last_run_by_id(
+    const lastRuns = lastRunById(
       db,
       rows.map((row) => row.id)
     )
     return rows
-      .map((row) => row_to_summary(row, lastRuns.get(row.id) ?? null))
+      .map((row) => rowToSummary(row, lastRuns.get(row.id) ?? null))
       .sort((a, b) => {
         const aAt = lastBulkOperationEdit(a.edits)?.at ?? ''
         const bAt = lastBulkOperationEdit(b.edits)?.at ?? ''
@@ -166,7 +166,7 @@ export const createBulkOperation = (
         parsed.description,
         stringifyStoredDefinition(parsed.definition),
         parsed.reportsToKeep,
-        JSON.stringify(append_edit([], actor))
+        JSON.stringify(appendEdit([], actor))
       ]
     )
     return getBulkOperationWithDb(db, id)!
@@ -221,7 +221,7 @@ export const updateBulkOperation = (
         parsed.description ?? existing.description,
         storedDefinition,
         parsed.reportsToKeep ?? existing.reportsToKeep,
-        JSON.stringify(append_edit(existing.edits, actor)),
+        JSON.stringify(appendEdit(existing.edits, actor)),
         id
       ]
     )

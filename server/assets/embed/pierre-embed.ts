@@ -23,11 +23,11 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])'
 ].join(',')
 
-let pierre_is_open = false
-let pierre_is_animating = false
-let active_host_rect: HostRect | null = null
-let focus_trap_handler: ((event: KeyboardEvent) => void) | null = null
-let host_origin = ''
+let pierreIsOpen = false
+let pierreIsAnimating = false
+let activeHostRect: HostRect | null = null
+let focusTrapHandler: ((event: KeyboardEvent) => void) | null = null
+let hostOrigin = ''
 
 const EASING_OPEN = 'cubic-bezier(0.34, 1.28, 0.64, 1)'
 const EASING_CLOSE = 'cubic-bezier(0.4, 0, 0.2, 1)'
@@ -71,7 +71,7 @@ type ModalElements = {
   close: HTMLButtonElement
 }
 
-const prefers_reduced_motion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const waitAnimation = (animation: Animation) => animation.finished.catch(() => undefined)
 const afterLayout = () =>
   new Promise<void>((resolve) =>
@@ -82,13 +82,15 @@ const overshootFor = (dist: number) => (dist > 400 ? 1.016 : 1.022)
 const shellTransform = (tx: number, ty: number, scale: number) =>
   `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`
 
-const measureDockFlipFromRect = (rect: DOMRect, container: DOMRect): DockMetrics => {
-  const btn_cx = rect.left + rect.width / 2
-  const btn_cy = rect.top + rect.height / 2
-  const box_cx = container.left + container.width / 2
-  const box_cy = container.top + container.height / 2
-  const tx = btn_cx - box_cx
-  const ty = btn_cy - box_cy
+type RectBox = { left: number; top: number; width: number; height: number }
+
+const measureDockFlipFromRect = (rect: RectBox, container: RectBox): DockMetrics => {
+  const btnCx = rect.left + rect.width / 2
+  const btnCy = rect.top + rect.height / 2
+  const boxCx = container.left + container.width / 2
+  const boxCy = container.top + container.height / 2
+  const tx = btnCx - boxCx
+  const ty = btnCy - boxCy
   return {
     tx,
     ty,
@@ -120,9 +122,9 @@ const animateScrim = (
   return wrapper.animate(
     direction === 'in' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }],
     {
-      duration: prefers_reduced_motion() ? REDUCED_MOTION_MS : duration,
+      duration: prefersReducedMotion() ? REDUCED_MOTION_MS : duration,
       delay,
-      easing: prefers_reduced_motion() ? 'ease' : easing,
+      easing: prefersReducedMotion() ? 'ease' : easing,
       fill: 'forwards'
     }
   )
@@ -138,7 +140,7 @@ const animateShell = (
   const easing = direction === 'in' ? EASING_OPEN : EASING_CLOSE
   container.style.transformOrigin = 'center center'
   container.style.willChange = 'transform'
-  if (prefers_reduced_motion()) {
+  if (prefersReducedMotion()) {
     return container.animate(
       direction === 'in' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }],
       { duration: REDUCED_MOTION_MS, easing: 'ease', fill: 'forwards' }
@@ -159,7 +161,7 @@ const animateContent = (
   delay: number
 ): Animation => {
   const easing = direction === 'in' ? EASING_OPEN : EASING_CLOSE
-  if (prefers_reduced_motion()) {
+  if (prefersReducedMotion()) {
     return content.animate(
       direction === 'in' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }],
       { duration: REDUCED_MOTION_MS, delay, easing: 'ease', fill: 'forwards' }
@@ -186,7 +188,7 @@ const animateCloseButton = (
   delay: number
 ): Animation => {
   const easing = direction === 'in' ? EASING_OPEN : EASING_CLOSE
-  if (prefers_reduced_motion()) {
+  if (prefersReducedMotion()) {
     return close.animate(
       direction === 'in' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }],
       { duration: REDUCED_MOTION_MS, delay, easing: 'ease', fill: 'forwards' }
@@ -266,7 +268,7 @@ const getFocusables = (wrapper: HTMLElement): HTMLElement[] =>
   )
 
 const trapFocus = (wrapper: HTMLElement) => {
-  focus_trap_handler = (event: KeyboardEvent) => {
+  focusTrapHandler = (event: KeyboardEvent) => {
     if (event.key !== 'Tab') return
 
     const focusables = getFocusables(wrapper)
@@ -283,13 +285,13 @@ const trapFocus = (wrapper: HTMLElement) => {
       first.focus()
     }
   }
-  wrapper.addEventListener('keydown', focus_trap_handler)
+  wrapper.addEventListener('keydown', focusTrapHandler)
 }
 
 const releaseFocusTrap = (wrapper: HTMLElement) => {
-  if (focus_trap_handler) {
-    wrapper.removeEventListener('keydown', focus_trap_handler)
-    focus_trap_handler = null
+  if (focusTrapHandler) {
+    wrapper.removeEventListener('keydown', focusTrapHandler)
+    focusTrapHandler = null
   }
 }
 
@@ -314,8 +316,8 @@ const isValidHostRect = (rect: unknown): rect is HostRect => {
 }
 
 const postToHost = (message: object) => {
-  if (window.parent === window || !host_origin) return
-  window.parent.postMessage(message, host_origin)
+  if (window.parent === window || !hostOrigin) return
+  window.parent.postMessage(message, hostOrigin)
 }
 
 type HostInboundMessage = { type: string; rect?: unknown }
@@ -326,8 +328,8 @@ const readTrustedHostMessage = (event: MessageEvent): HostInboundMessage | null 
   const type = data?.['type']
   if (
     event.source !== window.parent ||
-    !host_origin ||
-    event.origin !== host_origin ||
+    !hostOrigin ||
+    event.origin !== hostOrigin ||
     typeof type !== 'string' ||
     !HOST_INBOUND_TYPES.has(type)
   ) {
@@ -340,14 +342,14 @@ const notifyHostClosed = () => postToHost({ type: 'pierre:closed' })
 const notifyHostClosing = () => postToHost({ type: 'pierre:closing' })
 const notifyHostOpenCancelled = () => postToHost({ type: 'pierre:open-cancelled' })
 
-const openModal = async (host_rect: HostRect) => {
-  if (pierre_is_open || pierre_is_animating) return
+const openModal = async (hostRect: HostRect) => {
+  if (pierreIsOpen || pierreIsAnimating) return
 
   const elements = getModalElements()
   if (!elements) return
 
-  pierre_is_animating = true
-  active_host_rect = host_rect
+  pierreIsAnimating = true
+  activeHostRect = hostRect
   cancelModalAnimations(elements)
   resetModalInlineStyles(elements)
   elements.wrapper.hidden = false
@@ -356,47 +358,47 @@ const openModal = async (host_rect: HostRect) => {
 
   try {
     await afterLayout()
-    const metrics = measureDockFlipFromRect(host_rect, elements.container.getBoundingClientRect())
+    const metrics = measureDockFlipFromRect(hostRect, elements.container.getBoundingClientRect())
     await animateTimeline({ ...elements, metrics }, 'in')
     elements.container.style.willChange = ''
     elements.close.focus()
-    pierre_is_open = true
+    pierreIsOpen = true
   } catch {
     releaseFocusTrap(elements.wrapper)
     hideModal(elements)
-    active_host_rect = null
+    activeHostRect = null
     notifyHostOpenCancelled()
   } finally {
-    pierre_is_animating = false
+    pierreIsAnimating = false
   }
 }
 
-const close_modal = async () => {
-  if (!pierre_is_open || pierre_is_animating || !active_host_rect) return
+const closeModal = async () => {
+  if (!pierreIsOpen || pierreIsAnimating || !activeHostRect) return
 
   const elements = getModalElements()
-  const host_rect = active_host_rect
+  const hostRect = activeHostRect
   if (!elements) {
-    pierre_is_animating = false
+    pierreIsAnimating = false
     return
   }
 
-  pierre_is_animating = true
+  pierreIsAnimating = true
   notifyHostClosing()
 
-  const metrics = measureDockFlipFromRect(host_rect, elements.container.getBoundingClientRect())
+  const metrics = measureDockFlipFromRect(hostRect, elements.container.getBoundingClientRect())
   await animateTimeline({ ...elements, metrics }, 'out')
 
   releaseFocusTrap(elements.wrapper)
   hideModal(elements)
-  active_host_rect = null
-  pierre_is_open = false
-  pierre_is_animating = false
+  activeHostRect = null
+  pierreIsOpen = false
+  pierreIsAnimating = false
   notifyHostClosed()
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  host_origin = parseHostOrigin()
+  hostOrigin = parseHostOrigin()
 
   window.addEventListener('message', (event) => {
     const message = readTrustedHostMessage(event)
@@ -411,19 +413,19 @@ document.addEventListener('DOMContentLoaded', () => {
     void openModal(message.rect)
   })
 
-  if (host_origin) postToHost({ type: 'pierre:ready' })
+  if (hostOrigin) postToHost({ type: 'pierre:ready' })
 })
 
 document.addEventListener('click', (event) => {
-  if (!pierre_is_open || pierre_is_animating) return
+  if (!pierreIsOpen || pierreIsAnimating) return
   const target = event.target as HTMLElement
   if (target.id === MODAL_ID && !target.closest(`#${MODAL_SHELL_ID}`)) {
-    void close_modal()
+    void closeModal()
     return
   }
-  if (target.closest(`#${MODAL_CLOSE_ID}`)) void close_modal()
+  if (target.closest(`#${MODAL_CLOSE_ID}`)) void closeModal()
 })
 
 document.addEventListener('keydown', (event: KeyboardEvent) => {
-  if (pierre_is_open && !pierre_is_animating && event.key === 'Escape') void close_modal()
+  if (pierreIsOpen && !pierreIsAnimating && event.key === 'Escape') void closeModal()
 })

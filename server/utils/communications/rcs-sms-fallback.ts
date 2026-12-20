@@ -17,21 +17,18 @@ import { openDatastore } from '../datastore-db'
 import { updateStatusWithDb } from '../delivery-status'
 import { CommunicationsError, createOutboundWithDb } from './storage'
 
-const sms_fallback_key = (rcsId: number): string => `fallback:rcs:${rcsId}:sms`
+const smsFallbackKey = (rcsId: number): string => `fallback:rcs:${rcsId}:sms`
 
-const find_sms_fallback_with_db = (db: Database, rcsId: number): OutboundMessageActivity | null => {
+const findSmsFallbackWithDb = (db: Database, rcsId: number): OutboundMessageActivity | null => {
   const existing = db
     .query<{ id_activite: number }, [string]>(
       'SELECT id_activite FROM activites WHERE cle_idempotence = ? LIMIT 1'
     )
-    .get(sms_fallback_key(rcsId))
+    .get(smsFallbackKey(rcsId))
   return existing ? (getActivityWithDb(db, existing.id_activite) as OutboundMessageActivity) : null
 }
 
-const create_sms_fallback_with_db = (
-  db: Database,
-  rcsId: number
-): OutboundMessageActivity | null => {
+const createSmsFallbackWithDb = (db: Database, rcsId: number): OutboundMessageActivity | null => {
   const row = getActiviteRowWithDb(db, rcsId)
   if (!row || row.type !== 'message_sortant' || row.canal !== 'rcs') return null
   if (!isHumanActor(row.auteur)) return null
@@ -49,7 +46,7 @@ const create_sms_fallback_with_db = (
   const smsBody = technique.secours_sms ?? row.contenu
   if (!smsBody) return null
 
-  const existing = find_sms_fallback_with_db(db, rcsId)
+  const existing = findSmsFallbackWithDb(db, rcsId)
   if (existing) return existing
 
   const details = parseDetails('message_sortant', row.details)
@@ -65,7 +62,7 @@ const create_sms_fallback_with_db = (
     action: details.action ?? null,
     basculeDepuis: 'rcs',
     threadId: row.id_fil ?? row.id_activite,
-    idempotencyKey: sms_fallback_key(rcsId)
+    idempotencyKey: smsFallbackKey(rcsId)
   }).activity
 }
 
@@ -92,8 +89,8 @@ export const settleDefinitiveRcsFailure = (
       occurred_at
     })
     smsFallback = result.projected
-      ? create_sms_fallback_with_db(db, activity_id)
-      : find_sms_fallback_with_db(db, activity_id)
+      ? createSmsFallbackWithDb(db, activity_id)
+      : findSmsFallbackWithDb(db, activity_id)
     db.run('COMMIT')
   } catch (error) {
     db.run('ROLLBACK')

@@ -30,7 +30,7 @@ export const bulkMediumToChannel = (medium: SimpleDeliveryStep['medium']): Commu
   }
 }
 
-const to_actor = (actor: string): string => (actor.startsWith('@') ? actor : actorToken(actor))
+const toActor = (actor: string): string => (actor.startsWith('@') ? actor : actorToken(actor))
 
 export const recordBulkNoRoute = (
   db: Database,
@@ -46,7 +46,7 @@ export const recordBulkNoRoute = (
 ): number | null => {
   try {
     const { activity } = createOutboundWithDb(db, {
-      actor: to_actor(input.actor),
+      actor: toActor(input.actor),
       module: 'impayes',
       targetRef: input.row.id_bail,
       channel: null,
@@ -103,7 +103,7 @@ export const applyBucketEffect = (
         id_reclamation: null
       },
       date_heure: now,
-      auteur: to_actor(input.actor),
+      auteur: toActor(input.actor),
       objet: 'etape',
       contenu: referents.length > 0 ? `Référent notifié : ${referents.join(', ')}` : null,
       details: { avant: previous, apres: input.bucketId },

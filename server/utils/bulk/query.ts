@@ -190,13 +190,13 @@ const DeliverySchema = z.discriminatedUnion('kind', [
     })
 ])
 
-const parsed_bound = (raw: string | undefined): number | null => {
+const parseBound = (raw: string | undefined): number | null => {
   if (raw == null || raw.trim() === '') return null
   const value = Number(raw.trim().replace(',', '.'))
   return Number.isFinite(value) ? value : Number.NaN
 }
 
-const validate_audience = (
+const validateAudience = (
   definition: z.infer<z.ZodObject<typeof QueryAudienceSchema>>,
   ctx: z.RefinementCtx
 ): void => {
@@ -246,8 +246,8 @@ const validate_audience = (
   for (const key of ['amountRange', 'unpaidMonthsRange'] as const) {
     const range = definition[key]
     if (!range) continue
-    const from = parsed_bound(range.from)
-    const to = parsed_bound(range.to)
+    const from = parseBound(range.from)
+    const to = parseBound(range.to)
     if (Number.isNaN(from)) {
       ctx.addIssue({ code: 'custom', path: [key, 'from'], message: 'Borne non finie' })
     }
@@ -267,7 +267,7 @@ const validate_audience = (
 export const BulkOperationQueryDefinitionSchema = z
   .object(QueryAudienceSchema)
   .strict()
-  .superRefine(validate_audience)
+  .superRefine(validateAudience)
 
 export const BulkOperationDefinitionSchema = z
   .object({
@@ -278,7 +278,7 @@ export const BulkOperationDefinitionSchema = z
   })
   .strict()
   .superRefine((definition, ctx) => {
-    validate_audience(definition, ctx)
+    validateAudience(definition, ctx)
     if (!repaymentCatalog().buckets.has(definition.bucketId)) {
       ctx.addIssue({
         code: 'custom',
@@ -301,12 +301,12 @@ export const BulkOperationDefinitionSchema = z
     }
   }) as unknown as z.ZodType<BulkOperationDefinition>
 
-const quote_ident = (name: string): string => {
+const quoteIdent = (name: string): string => {
   if (!IDENTIFIER.test(name)) throw new BulkQueryError(`Identifiant invalide : ${name}`)
   return `"${name}"`
 }
 
-const table_exists = (db: Database, table: string): boolean => {
+const tableExists = (db: Database, table: string): boolean => {
   const row = db
     .query<{ n: number }, [string]>(
       `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?`
@@ -315,10 +315,10 @@ const table_exists = (db: Database, table: string): boolean => {
   return (row?.n ?? 0) > 0
 }
 
-const table_columns = (db: Database, table: string): Set<string> =>
+const tableColumns = (db: Database, table: string): Set<string> =>
   new Set(
     db
-      .query<{ name: string }, []>(`PRAGMA table_info(${quote_ident(table)})`)
+      .query<{ name: string }, []>(`PRAGMA table_info(${quoteIdent(table)})`)
       .all()
       .map((row) => row.name)
   )
@@ -328,16 +328,14 @@ export type CompiledQuery = {
   params: Array<string | number>
 }
 
-const parse_bound = (raw: string | undefined): number | null => parsed_bound(raw)
-
 export const compileQuery = (
   definition: BulkOperationQueryDefinition,
-  existing_columns: Set<string>,
-  has_contacts = false,
-  baux_columns = new Set<string>(),
-  patrimoine_columns = new Set<string>(),
-  has_cases = true,
-  has_communes = false
+  existingColumns: Set<string>,
+  hasContacts = false,
+  bauxColumns = new Set<string>(),
+  patrimoineColumns = new Set<string>(),
+  hasCases = true,
+  hasCommunes = false
 ): CompiledQuery => {
   const parsed = BulkOperationQueryDefinitionSchema.parse({
     source: definition.source,
@@ -349,7 +347,7 @@ export const compileQuery = (
     unpaidMonthsRange: definition.unpaidMonthsRange
   })
   for (const required of CORE_ECRITURES_COLUMNS) {
-    if (!existing_columns.has(required)) {
+    if (!existingColumns.has(required)) {
       throw new BulkQueryError(`La table ${ECRITURES_TABLE} n’a pas de colonne ${required}`)
     }
   }
@@ -357,15 +355,15 @@ export const compileQuery = (
   const toMeta = (columns: Set<string>): LedgerColumnMeta[] =>
     [...columns].map((name) => ({ name, type: 'TEXT' }))
   const ledgerSql = buildLedgerViewSql(
-    toMeta(baux_columns),
-    toMeta(patrimoine_columns),
-    has_contacts,
-    has_communes
+    toMeta(bauxColumns),
+    toMeta(patrimoineColumns),
+    hasContacts,
+    hasCommunes
   )
   const params: Array<string | number> = []
   const where: string[] = []
-  const from = parse_bound(parsed.amountRange?.from)
-  const to = parse_bound(parsed.amountRange?.to)
+  const from = parseBound(parsed.amountRange?.from)
+  const to = parseBound(parsed.amountRange?.to)
   if (from != null) {
     where.push('ledger.solde_locataire >= ?')
     params.push(from)
@@ -375,8 +373,8 @@ export const compileQuery = (
     params.push(to)
   }
 
-  const monthsFrom = parse_bound(parsed.unpaidMonthsRange?.from)
-  const monthsTo = parse_bound(parsed.unpaidMonthsRange?.to)
+  const monthsFrom = parseBound(parsed.unpaidMonthsRange?.from)
+  const monthsTo = parseBound(parsed.unpaidMonthsRange?.to)
   if (monthsFrom != null) {
     where.push('ledger.ratio_dette_loyer >= ?')
     params.push(monthsFrom)
@@ -390,7 +388,7 @@ export const compileQuery = (
   let casesCte = ''
   let casesJoin = ''
   if (usesTags) {
-    if (has_cases) {
+    if (hasCases) {
       casesCte = `WITH ${caseStatesCte('impayes')}\n`
       casesJoin = `\nLEFT JOIN case_states c ON c.id_dossier = ledger.id_bail`
       for (const tag of parsed.requiredTags) {
@@ -440,16 +438,16 @@ export const compileForDb = (
   if (definition.source !== 'ecritures_locataires') {
     throw new BulkQueryError(`Source non implémentée : ${definition.source}`, 'not_implemented')
   }
-  if (!table_exists(db, ECRITURES_TABLE)) {
+  if (!tableExists(db, ECRITURES_TABLE)) {
     throw new BulkQueryError(`Table absente du datastore : ${ECRITURES_TABLE}`)
   }
   return compileQuery(
     definition,
-    table_columns(db, ECRITURES_TABLE),
-    table_exists(db, CONTACTS_TABLE),
-    table_exists(db, BAUX_TABLE) ? table_columns(db, BAUX_TABLE) : new Set<string>(),
-    table_exists(db, PATRIMOINE_TABLE) ? table_columns(db, PATRIMOINE_TABLE) : new Set<string>(),
-    table_exists(db, 'activites'),
-    table_exists(db, COMMUNES_TABLE)
+    tableColumns(db, ECRITURES_TABLE),
+    tableExists(db, CONTACTS_TABLE),
+    tableExists(db, BAUX_TABLE) ? tableColumns(db, BAUX_TABLE) : new Set<string>(),
+    tableExists(db, PATRIMOINE_TABLE) ? tableColumns(db, PATRIMOINE_TABLE) : new Set<string>(),
+    tableExists(db, 'activites'),
+    tableExists(db, COMMUNES_TABLE)
   )
 }

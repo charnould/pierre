@@ -43,21 +43,21 @@ type ItemRow = {
   payload: string
 }
 
-const campaign_to_report_status = (status: string | null): BulkRunReportStatus => {
+const campaignToReportStatus = (status: string | null): BulkRunReportStatus => {
   if (status === 'reussi') return 'ok'
   if (status === 'partiel') return 'partial'
   if (status === 'echoue') return 'ko'
   return 'in_progress'
 }
 
-const report_to_campaign_status = (status: BulkRunReportStatus): CampaignStatus => {
+const reportToCampaignStatus = (status: BulkRunReportStatus): CampaignStatus => {
   if (status === 'ok') return 'reussi'
   if (status === 'partial') return 'partiel'
   if (status === 'ko') return 'echoue'
   return 'en_cours'
 }
 
-const parse_run = (row: ActiviteDbRow, items: BulkReportItem[] = []): BulkReportSummary => {
+const parseRun = (row: ActiviteDbRow, items: BulkReportItem[] = []): BulkReportSummary => {
   const details = parseDetails('campagne', row.details)
   const technique = parseTechnique(row.technique)
   const executionId = row.reference_fournisseur ?? ''
@@ -91,7 +91,7 @@ const parse_run = (row: ActiviteDbRow, items: BulkReportItem[] = []): BulkReport
           technique.date_heure_modification ??
           row.date_heure)
   } else if (row.statut && row.statut !== 'en_cours') {
-    status = campaign_to_report_status(row.statut)
+    status = campaignToReportStatus(row.statut)
     const ok = details.totaux.reussis ?? 0
     const ko = details.totaux.echecs ?? 0
     reportCounts = { total: ok + ko, inProgress: 0, ok, ko }
@@ -125,7 +125,7 @@ const parse_run = (row: ActiviteDbRow, items: BulkReportItem[] = []): BulkReport
   }
 }
 
-const parse_item = (row: ItemRow): BulkReportItem => ({
+const parseItem = (row: ItemRow): BulkReportItem => ({
   id: row.id,
   executionId: row.execution_id,
   itemId: row.item_id,
@@ -141,7 +141,7 @@ const parse_item = (row: ItemRow): BulkReportItem => ({
   payload: parseStoredPayload(JSON.parse(row.payload))
 })
 
-const items_for_execution = (db: Database, executionId: string): BulkReportItem[] =>
+const itemsForExecution = (db: Database, executionId: string): BulkReportItem[] =>
   db
     .query<ItemRow, [string]>(
       `SELECT id, execution_id, item_id, source, mode, report_status, outcome,
@@ -151,9 +151,9 @@ const items_for_execution = (db: Database, executionId: string): BulkReportItem[
        ORDER BY item_id`
     )
     .all(executionId)
-    .map(parse_item)
+    .map(parseItem)
 
-const get_bulk_report_with_db = (
+const getBulkReportWithDb = (
   db: Database,
   bulkOperationId: string,
   executionId: string
@@ -166,8 +166,8 @@ const get_bulk_report_with_db = (
     )
     .get(bulkOperationId, executionId)
   if (!run) return null
-  const items = items_for_execution(db, executionId)
-  return { report: parse_run(run, items), items }
+  const items = itemsForExecution(db, executionId)
+  return { report: parseRun(run, items), items }
 }
 
 export const getBulkReport = (
@@ -176,7 +176,7 @@ export const getBulkReport = (
 ): BulkReportDetail | null => {
   const db = openDatastore({ readonly: true })
   try {
-    return get_bulk_report_with_db(db, bulkOperationId, executionId)
+    return getBulkReportWithDb(db, bulkOperationId, executionId)
   } finally {
     db.close()
   }
@@ -193,8 +193,8 @@ export const listBulkReports = (bulkOperationId: string): BulkReportDetail[] => 
       )
       .all(bulkOperationId)
       .map((run) => {
-        const items = items_for_execution(db, run.reference_fournisseur ?? '')
-        return { report: parse_run(run, items), items }
+        const items = itemsForExecution(db, run.reference_fournisseur ?? '')
+        return { report: parseRun(run, items), items }
       })
   } finally {
     db.close()
@@ -263,7 +263,7 @@ export const aggregateBulkRunWithDb = (
 
   let latestRow = run
   if (status !== 'in_progress') {
-    const campaignStatus = report_to_campaign_status(status)
+    const campaignStatus = reportToCampaignStatus(status)
     const details = parseDetails('campagne', run.details)
     const technique = parseTechnique(run.technique)
     const nextDetails = {
@@ -297,7 +297,7 @@ export const aggregateBulkRunWithDb = (
     purgeCompletedRunsWithDb(db, run.id_dossier, reportsToKeep)
   }
 
-  return parse_run(latestRow, items_for_execution(db, executionId))
+  return parseRun(latestRow, itemsForExecution(db, executionId))
 }
 
 export const finalizeBulkItemWithDb = (

@@ -28,7 +28,7 @@ import { contactIssues, selectFallbackRoute } from './route-policy'
 const BULK_PREVIEW_LIMIT = 100
 const AUDIENCE_CHUNK = 200
 
-const text_from_row = (row: Record<string, unknown>, keys: string[]): string | null => {
+const textFromRow = (row: Record<string, unknown>, keys: string[]): string | null => {
   for (const key of keys) {
     if (!(key in row)) continue
     const text = stringifyPlaceholderValue(row[key])
@@ -37,12 +37,12 @@ const text_from_row = (row: Record<string, unknown>, keys: string[]): string | n
   return null
 }
 
-const statut_from_row = (row: Record<string, unknown>, key: string): string | null => {
+const statusFromRow = (row: Record<string, unknown>, key: string): string | null => {
   const value = row[key]
   return typeof value === 'string' && value.trim() !== '' ? value : null
 }
 
-const in_audience = (
+const inAudience = (
   id: string,
   states: ReturnType<typeof latestRepaymentStates>,
   actions: Map<string, Set<string>>,
@@ -57,7 +57,7 @@ const in_audience = (
   )
 }
 
-const preview_row = (
+const previewRow = (
   sqlRow: Record<string, unknown>,
   states: ReturnType<typeof latestRepaymentStates>,
   definition: BulkOperationDefinition
@@ -66,16 +66,16 @@ const preview_row = (
   const state = states.get(idBail)
   const row: PreviewRow = {
     id_bail: idBail,
-    id_client: text_from_row(sqlRow, ['id_client']),
+    id_client: textFromRow(sqlRow, ['id_client']),
     nom: firstListLine(sqlRow['noms_titulaires']),
     email: firstListLine(sqlRow['emails_titulaires']),
     telephone: firstListLine(sqlRow['telephones_titulaires']),
-    adresse: text_from_row(sqlRow, ['adresse_voie']),
+    adresse: textFromRow(sqlRow, ['adresse_voie']),
     gestionnaire: state?.gestionnaire ?? null,
     values: {
       ...sqlRow,
-      email_status: statut_from_row(sqlRow, 'email_status'),
-      telephone_status: statut_from_row(sqlRow, 'telephone_status')
+      email_status: statusFromRow(sqlRow, 'email_status'),
+      telephone_status: statusFromRow(sqlRow, 'telephone_status')
     },
     status: 'eligible',
     route: null,
@@ -110,7 +110,7 @@ const preview_row = (
   return row
 }
 
-const walk_audience = (
+const walkAudience = (
   db: Database,
   definition: BulkOperationDefinition,
   options: {
@@ -143,8 +143,8 @@ const walk_audience = (
     const actions = needsActions ? repaymentActionHistory(db, ids) : new Map<string, Set<string>>()
     for (const sqlRow of batch) {
       const id = String(sqlRow['id_bail'])
-      if (!in_audience(id, states, actions, definition, phases)) continue
-      const row = preview_row(sqlRow, states, definition)
+      if (!inAudience(id, states, actions, definition, phases)) continue
+      const row = previewRow(sqlRow, states, definition)
       totals.total += 1
       if (row.status === 'eligible') totals.eligible += 1
       else totals.noUsableRoute += 1
@@ -194,14 +194,13 @@ export const previewQueryWithDb = (
     onRow?: (row: PreviewRow) => void
   }
 ): PreviewQueryResult =>
-  walk_audience(db, input.definition, {
+  walkAudience(db, input.definition, {
     offset: input.onRow ? 0 : input.offset,
     limit: input.onRow ? 0 : input.limit,
     onRow: input.onRow
   })
 
-const pdf_filename = (filename: string): string =>
-  `Aperçu - ${filename.replace(/\.docx$/i, '')}.pdf`
+const pdfFilename = (filename: string): string => `Aperçu - ${filename.replace(/\.docx$/i, '')}.pdf`
 
 export const previewMessage = async (input: {
   definition: BulkOperationDefinition
@@ -211,7 +210,7 @@ export const previewMessage = async (input: {
 }): Promise<PreviewMessageResult> => {
   const now = new Date()
   const { db } = readDatastore()
-  const found = walk_audience(db, input.definition, {
+  const found = walkAudience(db, input.definition, {
     idBail: input.id_bail,
     limit: 1
   }).rows[0]
@@ -256,7 +255,7 @@ export const previewMessage = async (input: {
       return {
         kind: 'pdf',
         medium: step.medium,
-        filename: pdf_filename(step.filename),
+        filename: pdfFilename(step.filename),
         pdfBase64: pdf.toBase64(),
         mimeType: 'application/pdf'
       }

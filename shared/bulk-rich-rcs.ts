@@ -1,4 +1,9 @@
-import type { BulkRichRcsNode } from './bulk-operations'
+export type BulkRichRcsNode = {
+  id: string
+  body: string
+  richContent: Record<string, unknown>
+  transitions: Record<string, string | null>
+}
 
 export type BulkRichRcsReply = {
   postbackdata: string
@@ -28,7 +33,7 @@ export const collectRichRcsReplies = (
   return replies
 }
 
-const rich_rcs_node_issues = (
+const richRcsNodeIssues = (
   node: BulkRichRcsNode,
   nodeIndex: number,
   nodes: readonly BulkRichRcsNode[]
@@ -70,7 +75,7 @@ export const richRcsGraphIssues = (nodes: readonly BulkRichRcsNode[]): string[] 
   const issues: string[] = []
   const ids = nodes.map((node) => node.id)
   if (new Set(ids).size !== ids.length) issues.push('Node ids must be unique')
-  nodes.forEach((node, index) => issues.push(...rich_rcs_node_issues(node, index, nodes)))
+  nodes.forEach((node, index) => issues.push(...richRcsNodeIssues(node, index, nodes)))
 
   const reachable = new Set<string>([firstNode.id])
   for (const node of nodes) {

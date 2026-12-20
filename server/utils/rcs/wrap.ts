@@ -8,10 +8,6 @@ export function toCmNumber(phone: string): string {
   return `00${value.slice(1)}`
 }
 
-export function newRcsReference(): string {
-  return `j${Bun.randomUUIDv7().replaceAll('-', '').slice(0, 31)}`
-}
-
 type CmSuggestion =
   | { action: 'Reply'; label: string; postbackdata: string }
   | { action: 'Dial'; label: string; postbackdata: string; dial: { PhoneNumber: string } }
@@ -34,27 +30,4 @@ export function toCmSuggestions(choices: readonly RcsChoice[]): CmSuggestion[] {
         return { action: 'Openurl', label, postbackdata: label, url: choice.url }
     }
   })
-}
-
-export function wrapRcsMessage(input: {
-  from: string
-  phone: string
-  richContent: object
-  body?: { content: string }
-  reference: string
-}): { messages: { msg: Record<string, unknown>[] } } {
-  return {
-    messages: {
-      msg: [
-        {
-          from: input.from,
-          to: [{ number: input.phone }],
-          allowedChannels: ['RCS'],
-          body: { type: 'auto', content: input.body?.content ?? '' },
-          richContent: input.richContent,
-          reference: input.reference
-        }
-      ]
-    }
-  }
 }

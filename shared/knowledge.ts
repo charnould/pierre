@@ -148,7 +148,7 @@ export const isKnowledgeSourceAssigned = (source: Pick<KnowledgeSource, 'profile
  * Normalizes text values stored in SQLite tables to lowercase ASCII without
  * accents or extra whitespace (`Saint-Denis-lès-Bourg` → `saint-denis-les-bourg`).
  */
-const normalize_text_value = (value: string): string =>
+const normalizeTextValue = (value: string): string =>
   value
     .normalize('NFC')
     .trim()
@@ -164,7 +164,7 @@ const normalize_text_value = (value: string): string =>
  * lowercase ASCII `snake_case` (`Nom complet` → `nom_complet`).
  */
 export const normalizeKnowledgeName = (value: string): string =>
-  normalize_text_value(value)
+  normalizeTextValue(value)
     .replace(/[^a-z0-9_]+/g, '_')
     .replace(/^_+|_+$/g, '')
 

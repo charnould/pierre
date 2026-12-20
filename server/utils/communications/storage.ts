@@ -41,18 +41,18 @@ export class CommunicationsError extends Error {
   }
 }
 
-const table_has_column = (db: Database, table: string, column: string): boolean =>
+const tableHasColumn = (db: Database, table: string, column: string): boolean =>
   db
     .query<{ name: string }, []>(`PRAGMA table_info("${table.replaceAll('"', '""')}")`)
     .all()
     .some((item) => item.name === column)
 
-const to_actor = (actor: string): string =>
+const toActor = (actor: string): string =>
   actor.startsWith('@') || ['erp', 'campagne', 'automatisation', 'systeme'].includes(actor)
     ? actor
     : actorToken(actor)
 
-const resolve_communication_facets = (
+const resolveCommunicationFacets = (
   db: Database,
   module: ActivityModule,
   targetRef: string,
@@ -66,13 +66,10 @@ const resolve_communication_facets = (
   const facets = resolveActivityFacets(db, module, targetRef)
   const leaseId = explicitLeaseId?.trim()
   if (!leaseId || !facets.id_lot) return facets
-  if (
-    !table_has_column(db, 'baux', 'id_bail') ||
-    !table_has_column(db, 'baux', 'id_lot_principal')
-  ) {
+  if (!tableHasColumn(db, 'baux', 'id_bail') || !tableHasColumn(db, 'baux', 'id_lot_principal')) {
     throw new CommunicationsError('Bail introuvable pour ce lot')
   }
-  const hasClient = table_has_column(db, 'baux', 'id_client')
+  const hasClient = tableHasColumn(db, 'baux', 'id_client')
   const row = db
     .query<{ id_bail: string; id_client?: string | null }, [string, string]>(
       `SELECT "id_bail"${hasClient ? ', "id_client"' : ''}
@@ -160,7 +157,7 @@ export const createOutboundWithDb = (
   }
 
   const targetRef = input.targetRef.trim()
-  const author = to_actor(input.actor)
+  const author = toActor(input.actor)
   const subject = input.subject?.trim() || input.action?.trim() || null
   const content = input.body?.trim() ? input.body : null
   const destinataire: ExternalRole = input.destinataire ?? 'locataire'
@@ -188,7 +185,7 @@ export const createOutboundWithDb = (
     return { activity: rowToActivity(existing) as OutboundMessageActivity, replayed: true }
   }
 
-  const facets = resolve_communication_facets(db, input.module, targetRef, input.id_bail)
+  const facets = resolveCommunicationFacets(db, input.module, targetRef, input.id_bail)
   const now = activityTimestamp()
   const occurredAt = input.occurredAt ? normalizeOccurredAt(input.occurredAt) : now
   if (occurredAt > now) {
@@ -200,7 +197,7 @@ export const createOutboundWithDb = (
     input.module === 'impayes' &&
     status === 'soumis' &&
     facets.id_bail &&
-    table_has_column(db, 'baux', 'telephones_titulaires')
+    tableHasColumn(db, 'baux', 'telephones_titulaires')
   ) {
     const participant = db
       .query<{ telephones_titulaires: string | null }, [string]>(
@@ -400,7 +397,7 @@ export const createInbound = (input: CreateInboundInput): InboundMessageActivity
     }
 
     const targetRef = input.targetRef.trim()
-    const facets = resolve_communication_facets(db, input.module, targetRef, input.id_bail)
+    const facets = resolveCommunicationFacets(db, input.module, targetRef, input.id_bail)
     const referents = currentCaseReferents(db, input.module, targetRef)
     const interactions = buildInteractions(db, '', referents)
 
@@ -410,7 +407,7 @@ export const createInbound = (input: CreateInboundInput): InboundMessageActivity
       rootThreadId = parent ? (parent.id_fil ?? parent.id_activite) : input.threadId
     }
 
-    const importedByHandle = input.importedBy ? to_actor(input.importedBy) : undefined
+    const importedByHandle = input.importedBy ? toActor(input.importedBy) : undefined
     const detailsObj: Record<string, unknown> = {
       ...(importedByHandle ? { importe_par: importedByHandle } : {}),
       ...(input.autoReply ? { est_reponse_automatique: true } : {})

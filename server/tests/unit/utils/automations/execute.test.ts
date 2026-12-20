@@ -83,7 +83,7 @@ describe('report execution', () => {
     )
     expect(mission).toBe(WORKFLOW_USER_PROMPT)
     expect(automationPrompt).toBe('Les impayés de la semaine.')
-    expect(result.contenu).toBe('<article class="report"><p>Les impayés.</p></article>')
+    expect(result.content).toBe('<article class="report"><p>Les impayés.</p></article>')
   })
 
   it('rejects a final message without exactly one report article', async () => {

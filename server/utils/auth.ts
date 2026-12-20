@@ -20,12 +20,6 @@ const LOGIN_IP_LIMIT = 20
 const LOGIN_ACCOUNT_LIMIT = 10
 const PASSWORD_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789'
 
-const PASSWORD_HASH = {
-  algorithm: 'argon2id',
-  memoryCost: 65536,
-  timeCost: 2
-} as const
-
 // Precomputed Argon2id(m=65536,t=2,p=1) hash to keep unknown-email logins constant-time.
 const DUMMY_HASH =
   '$argon2id$v=19$m=65536,t=2,p=1$4rCInzK16PA7X020/FxuHsYygyrj2zo50xDyQOhiQAI$Wfw4Q4QcDnI66kCvLkqUUuJYaiUJnGZ7B3UyGx82Tkk'
@@ -46,9 +40,6 @@ export function serverBaseUrl(): string {
   if (!host) throw new Error('HOST is required in production')
   return host.startsWith('http://') || host.startsWith('https://') ? host : `https://${host}`
 }
-
-export const hashPassword = (password: string): Promise<string> =>
-  Bun.password.hash(password, PASSWORD_HASH)
 
 const verifyPassword = (password: string, hash: string): Promise<boolean> =>
   Bun.password.verify(password, hash)

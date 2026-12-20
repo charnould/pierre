@@ -8,7 +8,11 @@ import { FIELDS as CARL_FIELDS } from './carl'
 import { readDatastore } from './datastore-db'
 import { qualificationOutputKeys } from './qualify-model'
 import { ticketsReady } from './setup-store'
-import { buildTicketFiltersWhere, type TicketFilterRule } from './ticket-filters'
+import {
+  buildTicketFiltersWhere,
+  type TicketFilterRule,
+  type TicketsColumnMeta
+} from './ticket-filters'
 
 const CORE_RECLAMATION_COLUMNS = ['id_reclamation'] as const
 
@@ -29,8 +33,6 @@ function ticketBuckets(): { ids: Set<string>; sql: string } {
     sql: ids.length > 0 ? ids.map((id: string) => `'${id.replaceAll("'", "''")}'`).join(', ') : "''"
   }
 }
-
-export type TicketsColumnMeta = { name: string; type: string }
 
 export const TicketsPaginationQuery = z.object({
   limit: z.coerce.number().int().min(1).max(1000).default(50),
@@ -88,7 +90,7 @@ export class TicketsSchemaError extends Error {
   }
 }
 
-const parse_ticket_tags = (value: unknown): string[] => {
+const parseTicketTags = (value: unknown): string[] => {
   if (Array.isArray(value)) return value.filter((tag): tag is string => typeof tag === 'string')
   if (typeof value !== 'string' || value.trim() === '') return []
   try {
@@ -101,7 +103,7 @@ const parse_ticket_tags = (value: unknown): string[] => {
   }
 }
 
-const empty_meta = (
+const emptyMeta = (
   limit: number,
   offset: number,
   columns: TicketsColumnMeta[] = []
@@ -113,16 +115,16 @@ const empty_meta = (
   defaultSort: DEFAULT_TICKETS_SORT
 })
 
-const sqlite_table_exists = (db: Database, name: string): boolean =>
+const sqliteTableExists = (db: Database, name: string): boolean =>
   db
     .query<{ n: number }, [string]>(
       "SELECT COUNT(*) as n FROM sqlite_master WHERE type='table' AND name=?"
     )
     .get(name)!.n > 0
 
-const table_exists = (db: Database): boolean => sqlite_table_exists(db, 'reclamations')
+const tableExists = (db: Database): boolean => sqliteTableExists(db, 'reclamations')
 
-const sqlite_column_names = (db: Database, table: string): Set<string> =>
+const sqliteColumnNames = (db: Database, table: string): Set<string> =>
   new Set(
     db
       .query<{ name: string }, []>(`PRAGMA table_info("${table}")`)
@@ -130,7 +132,7 @@ const sqlite_column_names = (db: Database, table: string): Set<string> =>
       .map((row) => row.name)
   )
 
-const get_table_columns = (
+const getTableColumns = (
   db: Database
 ): { columns: TicketsColumnMeta[]; joinedCarlFields: Set<string> } => {
   const base = db
@@ -138,7 +140,7 @@ const get_table_columns = (
     .all()
     .map(({ name, type }) => ({ name, type }))
   const baseNames = new Set(base.map((c) => c.name))
-  const hasQualTable = sqlite_table_exists(db, 'model_qualifications')
+  const hasQualTable = sqliteTableExists(db, 'model_qualifications')
   const carlKeys = hasQualTable
     ? qualificationOutputKeys(db, 'carl', { knownOrder: CARL_FIELDS, fallback: CARL_FIELDS })
     : []
@@ -152,7 +154,7 @@ const get_table_columns = (
   }
 }
 
-const qualify_ticket_column = (column: string, joinedCarlFields: ReadonlySet<string>): string =>
+const qualifyTicketColumn = (column: string, joinedCarlFields: ReadonlySet<string>): string =>
   joinedCarlFields.has(column)
     ? `json_extract(q.output, '$.${column}')`
     : `reclamations."${column}"`
@@ -162,19 +164,19 @@ const qualify_ticket_column = (column: string, joinedCarlFields: ReadonlySet<str
  * - `patrimoine.adresse_voie` + `communes.nom_commune` (with `batiment` fallback for common areas)
  * - primary lease holder email/phone from `baux` (`emails_titulaires` / `telephones_titulaires` line 1).
  */
-const hydrate_ticket_context = (
+const hydrateTicketContext = (
   db: Database,
   rows: Record<string, unknown>[]
 ): Record<string, unknown>[] => {
   if (rows.length === 0) return rows
 
-  const hasPatrimoine = sqlite_table_exists(db, 'patrimoine')
-  const hasCommunes = sqlite_table_exists(db, 'communes')
-  const hasBaux = sqlite_table_exists(db, 'baux')
+  const hasPatrimoine = sqliteTableExists(db, 'patrimoine')
+  const hasCommunes = sqliteTableExists(db, 'communes')
+  const hasBaux = sqliteTableExists(db, 'baux')
 
-  const patCols = hasPatrimoine ? sqlite_column_names(db, 'patrimoine') : new Set<string>()
-  const comCols = hasCommunes ? sqlite_column_names(db, 'communes') : new Set<string>()
-  const bauxCols = hasBaux ? sqlite_column_names(db, 'baux') : new Set<string>()
+  const patCols = hasPatrimoine ? sqliteColumnNames(db, 'patrimoine') : new Set<string>()
+  const comCols = hasCommunes ? sqliteColumnNames(db, 'communes') : new Set<string>()
+  const bauxCols = hasBaux ? sqliteColumnNames(db, 'baux') : new Set<string>()
 
   const canJoinCommunes =
     hasCommunes && comCols.has('code_commune_insee') && comCols.has('nom_commune')
@@ -318,7 +320,7 @@ const hydrate_ticket_context = (
   })
 }
 
-const assert_core_columns = (columns: TicketsColumnMeta[]): void => {
+const assertCoreColumns = (columns: TicketsColumnMeta[]): void => {
   const names = new Set(columns.map((c) => c.name))
   for (const core of CORE_RECLAMATION_COLUMNS) {
     if (!names.has(core)) {
@@ -327,7 +329,7 @@ const assert_core_columns = (columns: TicketsColumnMeta[]): void => {
   }
 }
 
-const column_names = (columns: TicketsColumnMeta[]): Set<string> =>
+const columnNames = (columns: TicketsColumnMeta[]): Set<string> =>
   new Set(columns.map((c) => c.name))
 
 const parseSort = (sort: string): { column: string; direction: 'ASC' | 'DESC' } => {
@@ -365,7 +367,7 @@ const buildFilters = (
   const params: string[] = []
 
   for (const [column, values] of Object.entries(filters)) {
-    const colSql = qualify_ticket_column(column, joinedCarlFields)
+    const colSql = qualifyTicketColumn(column, joinedCarlFields)
     if (values.length === 1) {
       conditions.push(`${colSql} = ?`)
       params.push(values[0]!)
@@ -381,7 +383,7 @@ const buildFilters = (
   }
 }
 
-const merge_conditions = (
+const mergeConditions = (
   columnFilters: { where: string; params: string[] },
   rules: { where: string; params: string[] }
 ): { conditions: string[]; params: string[] } => {
@@ -441,7 +443,7 @@ const setBoundedTickets = <V>(map: Map<string, V>, key: string, value: V): void 
   map.set(key, value)
 }
 
-const project_ticket_rows = (
+const projectTicketRows = (
   paged: Record<string, unknown>[],
   validBuckets: ReadonlySet<string>
 ): Record<string, unknown>[] =>
@@ -454,11 +456,11 @@ const project_ticket_rows = (
     return {
       ...rest,
       pierre_bucket: bucket,
-      pierre_tags: parse_ticket_tags(rawTags)
+      pierre_tags: parseTicketTags(rawTags)
     }
   })
 
-const compute_bucket_counts = (
+const computeBucketCounts = (
   db: Database,
   buckets: { ids: Set<string>; sql: string },
   hasCases: boolean,
@@ -514,13 +516,13 @@ export const listTickets = (input: TicketsListInput): TicketsListResult => {
   const cached = cache.lists.get(cacheKey)
   if (cached) return cached
 
-  if (!table_exists(db)) {
-    return { data: [], meta: empty_meta(input.limit, input.offset) }
+  if (!tableExists(db)) {
+    return { data: [], meta: emptyMeta(input.limit, input.offset) }
   }
 
-  const { columns, joinedCarlFields } = get_table_columns(db)
-  assert_core_columns(columns)
-  const names = column_names(columns)
+  const { columns, joinedCarlFields } = getTableColumns(db)
+  assertCoreColumns(columns)
+  const names = columnNames(columns)
   const buckets = ticketBuckets()
   if (input.bucket && !buckets.ids.has(input.bucket)) {
     throw new TicketsQueryError('invalid ticket bucket')
@@ -532,12 +534,12 @@ export const listTickets = (input: TicketsListInput): TicketsListResult => {
   const rulesWhere =
     input.filter_rules && input.filter_rules.length > 0
       ? buildTicketFiltersWhere(input.filter_rules, names, (col) =>
-          qualify_ticket_column(col, joinedCarlFields)
+          qualifyTicketColumn(col, joinedCarlFields)
         )
       : { where: '', params: [] as string[] }
-  const merged = merge_conditions(filtersWhere, rulesWhere)
+  const merged = mergeConditions(filtersWhere, rulesWhere)
   const { column, direction } = parseSort(sort)
-  const hasCases = sqlite_table_exists(db, 'activites')
+  const hasCases = sqliteTableExists(db, 'activites')
   const carlJoin =
     joinedCarlFields.size > 0
       ? "LEFT JOIN model_qualifications q ON q.model = 'carl' AND q.item_id = reclamations.id_reclamation"
@@ -547,7 +549,7 @@ export const listTickets = (input: TicketsListInput): TicketsListResult => {
       ? `, ${[...joinedCarlFields].map((field) => `json_extract(q.output, '$.${field}') AS "${field}"`).join(', ')}`
       : ''
 
-  const bucket_counts = compute_bucket_counts(
+  const bucket_counts = computeBucketCounts(
     db,
     buckets,
     hasCases,
@@ -566,7 +568,7 @@ export const listTickets = (input: TicketsListInput): TicketsListResult => {
     if (!hasCases) {
       const empty: TicketsListResult = {
         data: [],
-        meta: { ...empty_meta(input.limit, input.offset, columns), bucket_counts }
+        meta: { ...emptyMeta(input.limit, input.offset, columns), bucket_counts }
       }
       setBoundedTickets(cache.lists, cacheKey, empty)
       return empty
@@ -592,7 +594,7 @@ export const listTickets = (input: TicketsListInput): TicketsListResult => {
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
-  const orderCol = qualify_ticket_column(column, joinedCarlFields)
+  const orderCol = qualifyTicketColumn(column, joinedCarlFields)
   const paged = db
     .query<Record<string, unknown>, (string | number)[]>(
       `${withPrefix}SELECT reclamations.*${carlSelect}, ${selectCaseCols}, COUNT(*) OVER () AS _total
@@ -612,7 +614,7 @@ export const listTickets = (input: TicketsListInput): TicketsListResult => {
           )
           .get(...params)!.n
 
-  const rows = hydrate_ticket_context(db, project_ticket_rows(paged, buckets.ids))
+  const rows = hydrateTicketContext(db, projectTicketRows(paged, buckets.ids))
   const result: TicketsListResult = {
     data: rows,
     meta: {
@@ -638,7 +640,7 @@ export const getTicketColumnFacets = (input: TicketsFacetsInput): TicketsFacetsR
   const cached = cache.facets.get(cacheKey)
   if (cached) return cached
 
-  if (!table_exists(db)) {
+  if (!tableExists(db)) {
     return {
       column: input.column,
       values: [],
@@ -647,15 +649,15 @@ export const getTicketColumnFacets = (input: TicketsFacetsInput): TicketsFacetsR
     }
   }
 
-  const { columns, joinedCarlFields } = get_table_columns(db)
-  assert_core_columns(columns)
-  const names = column_names(columns)
+  const { columns, joinedCarlFields } = getTableColumns(db)
+  assertCoreColumns(columns)
+  const names = columnNames(columns)
 
   if (!names.has(input.column)) {
     throw new TicketsQueryError('invalid filter column')
   }
 
-  const colSql = qualify_ticket_column(input.column, joinedCarlFields)
+  const colSql = qualifyTicketColumn(input.column, joinedCarlFields)
   const fromSql = joinedCarlFields.has(input.column)
     ? "FROM reclamations LEFT JOIN model_qualifications q ON q.model = 'carl' AND q.item_id = reclamations.id_reclamation"
     : 'FROM reclamations'
@@ -677,10 +679,11 @@ export const getTicketColumnFacets = (input: TicketsFacetsInput): TicketsFacetsR
     return result
   }
 
+  const escapedQ = q ? q.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_') : ''
   const where = q
-    ? `WHERE ${colSql} IS NOT NULL AND LOWER(CAST(${colSql} AS TEXT)) LIKE LOWER(?)`
+    ? `WHERE ${colSql} IS NOT NULL AND LOWER(CAST(${colSql} AS TEXT)) LIKE LOWER(?) ESCAPE '\\'`
     : ''
-  const params = q ? [`${q}%`] : []
+  const params = q ? [`${escapedQ}%`] : []
   const limitClause = !filterable ? ` LIMIT ${MAX_COLUMN_FACET_SEARCH_RESULTS}` : ''
 
   const rows = db

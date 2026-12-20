@@ -1,14 +1,13 @@
 import { Database } from 'bun:sqlite'
 
 import { normalizeKnowledgeName } from '../../../shared/knowledge'
-import { isKeepAsTextColumn, stringifyIdentifier } from './ingest-files'
+import { type DataRow, isKeepAsTextColumn, stringifyIdentifier } from './ingest-files'
 
-/** One tabular cell map for non-core tables (Excel sheets, annex CSVs, intakes). */
-export type DataRow = Record<string, unknown>
+export type { DataRow }
 
-const quote_identifier = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
+const quoteIdentifier = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
 
-const build_unique_sql_identifiers = (keys: string[]): string[] => {
+const buildUniqueSqlIdentifiers = (keys: string[]): string[] => {
   const seen = new Map<string, number>()
   return keys.map((key) => {
     const base_identifier = normalizeKnowledgeName(key) || 'column'
@@ -44,7 +43,7 @@ export const importRows = (
   const table = normalizeKnowledgeName(table_name)
   if (!table) throw new Error('Invalid table name')
 
-  const sanitized_keys = build_unique_sql_identifiers(keys)
+  const sanitized_keys = buildUniqueSqlIdentifiers(keys)
   const colCount = keys.length
   const rowCount = rows.length
 
@@ -92,10 +91,10 @@ export const importRows = (
         : 'REAL'
       : 'TEXT'
   )
-  const quoted_table = quote_identifier(table)
+  const quoted_table = quoteIdentifier(table)
   const staging = `${table}__import_${Bun.randomUUIDv7().replaceAll('-', '')}`
-  const quoted_staging = quote_identifier(staging)
-  const quoted_keys = sanitized_keys.map(quote_identifier)
+  const quoted_staging = quoteIdentifier(staging)
+  const quoted_keys = sanitized_keys.map(quoteIdentifier)
   const col_defs = quoted_keys.map((key, index) => `${key} ${col_types[index]}`).join(', ')
   const placeholders = sanitized_keys.map(() => '?').join(', ')
 

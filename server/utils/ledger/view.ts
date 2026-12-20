@@ -11,7 +11,7 @@ import {
 
 export const nonEmptyBail = `"id_bail" IS NOT NULL AND TRIM("id_bail") != ''`
 
-const plan_dossiers_cte = (): string => `
+const planDossiersCte = (): string => `
 plan_dossiers AS (
   SELECT
     id_bail,
@@ -45,19 +45,19 @@ plan_dossiers AS (
     AND TRIM(id_bail) != ''
 )`
 
-const plan_ratio = `CASE
+const planRatio = `CASE
     WHEN loyer_net IS NOT NULL AND loyer_net > 0
     THEN ROUND(solde_locataire / loyer_net, 1)
     ELSE NULL
   END`
 
 export const planOnlyLedgerSql = (): string => `
-WITH ${plan_dossiers_cte()}
+WITH ${planDossiersCte()}
 SELECT
   id_bail AS id_bail,
   solde_locataire AS solde_locataire,
   'client' AS statut,
-  ${plan_ratio} AS ratio_dette_loyer,
+  ${planRatio} AS ratio_dette_loyer,
   NULL AS email_status,
   NULL AS telephone_status,
   debut_bail_le AS debut_bail_le,
@@ -71,7 +71,7 @@ SELECT
   adresse_voie AS adresse_voie
 FROM plan_dossiers`
 
-const plan_column_value = (name: string): string => {
+const planColumnValue = (name: string): string => {
   switch (name) {
     case 'id_client':
       return 'p.id_client'
@@ -145,7 +145,7 @@ export const buildLedgerViewSql = (
       extra_selects.push(
         active ? `${alias}."${column.name}" AS "${column.name}"` : `NULL AS "${column.name}"`
       )
-      plan_extra_selects.push(`${plan_column_value(column.name)} AS "${column.name}"`)
+      plan_extra_selects.push(`${planColumnValue(column.name)} AS "${column.name}"`)
     }
   }
   add_columns(baux_column_list, 'bx', join_baux)
@@ -186,7 +186,7 @@ export const buildLedgerViewSql = (
   const lb_where = debt_limit !== undefined ? '' : '\nWHERE lb.balance_cents > 0'
 
   return `
-WITH ${plan_dossiers_cte()}
+WITH ${planDossiersCte()}
 SELECT
   lb."id_bail" AS id_bail,
   lb.balance_cents / 100.0 AS solde_locataire,
@@ -204,7 +204,7 @@ SELECT
   p.id_bail AS id_bail,
   p.solde_locataire AS solde_locataire,
   'client' AS statut,
-  ${plan_ratio} AS ratio_dette_loyer,
+  ${planRatio} AS ratio_dette_loyer,
   NULL AS email_status,
   NULL AS telephone_status,
   p.debut_bail_le AS debut_bail_le,

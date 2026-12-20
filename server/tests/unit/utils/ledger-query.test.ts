@@ -6,11 +6,7 @@ import { emptyRepaymentCaseFile } from '../../../../shared/repayment-case-file'
 import { insertActiviteRow } from '../../../utils/activities/rows'
 import { createActivity, createTrustedActivity } from '../../../utils/activities/write'
 import { importCoreDataSnapshot } from '../../../utils/knowledge/core-import'
-import {
-  getLedgerColumnFacets,
-  listLedgerBalances,
-  listLedgerMovements
-} from '../../../utils/ledger/query'
+import { listLedgerBalances, listLedgerMovements } from '../../../utils/ledger/query'
 import { LedgerPaginationQuery, LedgerQueryError } from '../../../utils/ledger/schema'
 import { datastorePaths } from '../../../utils/paths'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
@@ -276,10 +272,6 @@ describe('ledger SQL queries', () => {
         fin_juridique_bail_le: '2024-12-31'
       })
     )
-    expect(getLedgerColumnFacets({ column: 'statut' })).toMatchObject({
-      values: ['ex-client'],
-      total: 1
-    })
   })
 
   it('uses id_bail as a stable tie-break on every ledger sort', async () => {
@@ -435,7 +427,6 @@ describe('ledger SQL queries', () => {
       })
     ])
     expect(result.meta.total).toBe(1)
-    expect(getLedgerColumnFacets({ column: 'id_client' }).values).toEqual(['CLI-9'])
   })
 
   it('adds a repayment dossier that is absent from the ledger and does not duplicate one', async () => {
@@ -492,7 +483,6 @@ describe('ledger SQL queries', () => {
       filters: { extra_agence: ['Nord'] }
     })
     expect(result.data.map((row) => row['id_bail'])).toEqual(['BAIL-A'])
-    expect(getLedgerColumnFacets({ column: 'extra_agence' }).values).toEqual(['Nord', 'Sud'])
     expect(() =>
       listLedgerBalances({
         ...LedgerPaginationQuery.parse({}),

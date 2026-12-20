@@ -39,10 +39,10 @@ export const patchPreferences = async (c: AuthContext) => {
   if ('display_name' in record || 'preferred_name' in record || 'pinned_automation_ids' in record) {
     return c.json({ error: { code: 'invalid_body', message: 'Unknown field' } }, 400)
   }
-  const mapped: { avatar?: unknown; display_name?: unknown; preferred_name?: unknown } = {}
+  const mapped: { avatar?: unknown; displayName?: unknown; preferredName?: unknown } = {}
   if ('avatar' in record) mapped.avatar = record['avatar']
-  if ('displayName' in record) mapped.display_name = record['displayName']
-  if ('preferredName' in record) mapped.preferred_name = record['preferredName']
+  if ('displayName' in record) mapped.displayName = record['displayName']
+  if ('preferredName' in record) mapped.preferredName = record['preferredName']
 
   const result = patchMePreferences(user.email, mapped)
   if ('error' in result) {

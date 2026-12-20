@@ -165,7 +165,7 @@ export const insertCoreContacts = (
   }
 }
 
-const months_ago = (months: number, from: Date): Date => {
+const monthsAgo = (months: number, from: Date): Date => {
   const date = new Date(from.getTime())
   date.setUTCMonth(date.getUTCMonth() - months)
   return date
@@ -175,7 +175,7 @@ const months_ago = (months: number, from: Date): Date => {
 export const refreshStaleSmsContacts = (db?: Database, now: Date = new Date()): number => {
   const run = (database: Database) => {
     const checked_at = activityTimestamp(now)
-    const cutoff = activityTimestamp(months_ago(RCS_RECHECK_MONTHS, now))
+    const cutoff = activityTimestamp(monthsAgo(RCS_RECHECK_MONTHS, now))
     return database.run(
       `UPDATE contacts
        SET status = 'rcs_compatible', checked_at = ?

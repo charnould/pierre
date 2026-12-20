@@ -46,14 +46,6 @@ export const buildFilters = (
   return { where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '', params }
 }
 
-export const normalizeFacetValue = (value: unknown): string => {
-  if (typeof value === 'string') return value
-  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
-    return String(value)
-  }
-  return ''
-}
-
 export const parseLedgerFilters = (
   params: URLSearchParams,
   reserved = new Set<string>(RESERVED_LEDGER_QUERY_PARAMS)

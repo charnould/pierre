@@ -21,7 +21,7 @@ import {
 
 type ExecutorResult = {
   kind: 'report'
-  contenu: string
+  content: string
 }
 
 export type AutomationExecutor = (
@@ -29,78 +29,78 @@ export type AutomationExecutor = (
   context: { runToken: string; signal: AbortSignal }
 ) => Promise<ExecutorResult>
 
-let active_executor: AutomationExecutor | null = executeAutomation
-const active_runs = new Map<string, AbortController>()
+let activeExecutor: AutomationExecutor | null = executeAutomation
+const activeRuns = new Map<string, AbortController>()
 
 export function abortAutomationRun(id: string): void {
-  active_runs.get(id)?.abort()
+  activeRuns.get(id)?.abort()
 }
 
 /** Test / future agent hook. */
 export function setAutomationExecutor(executor: AutomationExecutor): void {
-  active_executor = executor
+  activeExecutor = executor
 }
 
 export function resetAutomationExecutor(): void {
-  active_executor = null
+  activeExecutor = null
 }
 
-function notify_run(automation: AutomationRecord, result: ExecutorResult): void {
+function notifyRun(automation: AutomationRecord, result: ExecutorResult): void {
   const recipients = notificationRecipients(automation.owner, automation.mentions)
   createTrustedActivity({
     module: 'automatisations',
     targetRef: automation.id,
     type: 'automatisation',
     subject: automation.name,
-    content: result.contenu,
+    content: result.content,
     author: 'automatisation',
     recipients
   })
 }
 
-async function execute_claimed(
+async function executeClaimed(
   id: string,
-  run_token: string,
+  runToken: string,
   options: { restorePaused?: boolean } = {}
 ): Promise<AutomationRecord | null> {
   const automation = getAutomationRaw(id)
   if (!automation) return null
-  const executor = active_executor
+  const executor = activeExecutor
   if (!executor) throw new AutomationsError('Automation executor is not configured', 'unavailable')
   const abort = new AbortController()
-  active_runs.set(id, abort)
+  activeRuns.set(id, abort)
   const heartbeat = setInterval(() => {
     try {
-      if (!renewAutomationLease(id, run_token)) abort.abort()
+      if (!renewAutomationLease(id, runToken)) abort.abort()
     } catch {
       abort.abort()
     }
   }, 30_000)
   try {
-    const result = await executor(automation, { runToken: run_token, signal: abort.signal })
-    if (abort.signal.aborted || !renewAutomationLease(id, run_token)) {
+    const result = await executor(automation, { runToken, signal: abort.signal })
+    if (abort.signal.aborted || !renewAutomationLease(id, runToken)) {
       throw new Error('Automation lease lost')
     }
-    notify_run(automation, result)
-    finalizeAutomationRun(id, run_token, 'success', options)
+    notifyRun(automation, result)
+    finalizeAutomationRun(id, runToken, 'success', options)
   } catch (error) {
     if (!abort.signal.aborted) {
       console.error('[automations.run]', error)
     }
-    finalizeAutomationRun(id, run_token, 'error', options)
+    finalizeAutomationRun(id, runToken, 'error', options)
   } finally {
-    if (active_runs.get(id) === abort) active_runs.delete(id)
+    if (activeRuns.get(id) === abort) activeRuns.delete(id)
     clearInterval(heartbeat)
   }
   return getAutomationRaw(id)
 }
 
-let scheduler_active = false
+let schedulerActive = false
 
 /** Reclaim crash-stuck `running` rows, then run all due automations. */
 export async function runDueAutomations(): Promise<void> {
-  if (!active_executor || scheduler_active) return
-  scheduler_active = true
+  if (!activeExecutor || schedulerActive) return
+  schedulerActive = true
   try {
     const dueBefore = new Date().toISOString()
     for (const stale of listStuckRunningIds(dueBefore)) {
@@ -112,13 +112,13 @@ export async function runDueAutomations(): Promise<void> {
     for (let offset = 0; offset < due.length; offset += 4) {
       await Promise.all(
         due.slice(offset, offset + 4).map(async (id) => {
-          const run_token = claimAutomation(id, dueBefore)
-          if (run_token) await execute_claimed(id, run_token)
+          const runToken = claimAutomation(id, dueBefore)
+          if (runToken) await executeClaimed(id, runToken)
         })
       )
     }
   } finally {
-    scheduler_active = false
+    schedulerActive = false
   }
 }
 
@@ -127,7 +127,7 @@ export async function runAutomationNow(
   id: string,
   actor: CollaboratorActor
 ): Promise<AutomationRecord> {
-  if (!active_executor) {
+  if (!activeExecutor) {
     throw new AutomationsError('Automation executor is not configured', 'unavailable')
   }
   const automation = getAutomationRaw(id)
@@ -141,11 +141,11 @@ export async function runAutomationNow(
   if (automation.status === 'running') {
     throw new AutomationsError('Automation already running', 'conflict')
   }
-  const run_token = claimAutomationManual(id)
-  if (!run_token) {
+  const runToken = claimAutomationManual(id)
+  if (!runToken) {
     throw new AutomationsError('Automation already running', 'conflict')
   }
-  const result = await execute_claimed(id, run_token, { restorePaused })
+  const result = await executeClaimed(id, runToken, { restorePaused })
   if (!result) throw new AutomationsError('Automation not found', 'not_found')
   return result
 }

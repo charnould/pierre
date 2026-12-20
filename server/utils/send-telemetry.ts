@@ -6,7 +6,7 @@ import { openDatastore } from './datastore-db'
 export const TELEMETRY_URL = 'https://assistant.pierre-ia.org/telemetry'
 const COLLECTOR_HOST = 'assistant.pierre-ia.org'
 
-const instance_host = (): string => {
+const instanceHost = (): string => {
   const raw = Bun.env['HOST']?.trim()
   if (!raw) return 'unknown'
   try {
@@ -24,7 +24,7 @@ export const persistTelemetry = (db: Database, host: string, event: string): voi
   ])
 }
 
-const forward_telemetry = (host: string, event: string): void => {
+const forwardTelemetry = (host: string, event: string): void => {
   if (host === COLLECTOR_HOST) return
   fetch(TELEMETRY_URL, {
     method: 'POST',
@@ -39,7 +39,7 @@ const forward_telemetry = (host: string, event: string): void => {
  * Pass `db` to persist on the caller's connection. Never throws.
  */
 export const sendTelemetry = (event: string, db?: Database): void => {
-  const host = instance_host()
+  const host = instanceHost()
   try {
     if (db) persistTelemetry(db, host, event)
     else {
@@ -49,5 +49,5 @@ export const sendTelemetry = (event: string, db?: Database): void => {
   } catch {
     // Local write is a projection and must not fail the caller.
   }
-  forward_telemetry(host, event)
+  forwardTelemetry(host, event)
 }

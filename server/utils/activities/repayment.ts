@@ -11,7 +11,7 @@ export type RepaymentActivityState = {
   tags: string[]
 }
 
-const parse_string_array = (raw: string | null): string[] => {
+const parseStringArray = (raw: string | null): string[] => {
   if (!raw) return []
   try {
     const parsed = JSON.parse(raw) as unknown
@@ -23,7 +23,7 @@ const parse_string_array = (raw: string | null): string[] => {
   }
 }
 
-const empty_state = (): RepaymentActivityState => ({
+const emptyState = (): RepaymentActivityState => ({
   bucket: null,
   derniere_action_realisee: null,
   date_derniere_action_realisee: null,
@@ -59,14 +59,14 @@ export const latestRepaymentStates = (
     .all(...ids)
 
   for (const row of caseRows) {
-    const referents = parse_string_array(row.referents)
+    const referents = parseStringArray(row.referents)
     result.set(row.id_dossier, {
       bucket: row.etape ?? null,
       derniere_action_realisee: null,
       date_derniere_action_realisee: null,
       gestionnaire: referents[0] ?? null,
       referents,
-      tags: parse_string_array(row.etiquettes)
+      tags: parseStringArray(row.etiquettes)
     })
   }
 
@@ -98,7 +98,7 @@ export const latestRepaymentStates = (
   const recordAction = (idBail: string, label: string, date: string) => {
     const prev = latestDates.get(idBail)
     if (prev && date <= prev) return
-    const state = result.get(idBail) ?? empty_state()
+    const state = result.get(idBail) ?? emptyState()
     state.derniere_action_realisee = label
     state.date_derniere_action_realisee = date
     latestDates.set(idBail, date)

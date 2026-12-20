@@ -46,7 +46,7 @@ const payloads = (raw: unknown): Record<string, unknown>[] => {
   return root
 }
 
-const string_at = (value: unknown, ...path: string[]): string | null => {
+const stringAt = (value: unknown, ...path: string[]): string | null => {
   let current = value
   for (const key of path) {
     if (current == null || typeof current !== 'object' || Array.isArray(current)) return null
@@ -55,7 +55,7 @@ const string_at = (value: unknown, ...path: string[]): string | null => {
   return typeof current === 'string' && current.trim() ? current.trim() : null
 }
 
-const number_at = (value: unknown, ...path: string[]): number | null => {
+const numberAt = (value: unknown, ...path: string[]): number | null => {
   let current = value
   for (const key of path) {
     if (current == null || typeof current !== 'object' || Array.isArray(current)) return null
@@ -65,37 +65,37 @@ const number_at = (value: unknown, ...path: string[]): number | null => {
   return Number.isFinite(number) ? number : null
 }
 
-const provider_event_id = (payload: Record<string, unknown>): string | null =>
-  string_at(payload, 'messageId') ??
-  string_at(payload, 'message', 'id') ??
-  string_at(payload, 'event', 'id') ??
-  string_at(payload, 'id') ??
-  (string_at(payload, 'messageContext') ? string_at(payload, 'reference') : null)
+const providerEventId = (payload: Record<string, unknown>): string | null =>
+  stringAt(payload, 'messageId') ??
+  stringAt(payload, 'message', 'id') ??
+  stringAt(payload, 'event', 'id') ??
+  stringAt(payload, 'id') ??
+  (stringAt(payload, 'messageContext') ? stringAt(payload, 'reference') : null)
 
-const inbound_idempotency_key = (
+const inboundIdempotencyKey = (
   payload: Record<string, unknown>,
   phone: string,
-  occurred_at: string,
+  occurredAt: string,
   content: string,
-  context_reference: string | null
+  contextReference: string | null
 ): string => {
-  const providerEventId = provider_event_id(payload)
-  const identity = providerEventId
-    ? `event:${providerEventId}`
-    : `fingerprint:${phone}\0${occurred_at}\0${content}\0${context_reference ?? ''}`
+  const eventId = providerEventId(payload)
+  const identity = eventId
+    ? `event:${eventId}`
+    : `fingerprint:${phone}\0${occurredAt}\0${content}\0${contextReference ?? ''}`
   return `cm:inbound:${new Bun.CryptoHasher('sha256').update(identity).digest('hex')}`
 }
 
-const content_from = (payload: Record<string, unknown>): string | null => {
-  const text = string_at(payload, 'message', 'text')
+const contentFrom = (payload: Record<string, unknown>): string | null => {
+  const text = stringAt(payload, 'message', 'text')
   if (text) return text
   const choice =
-    string_at(payload, 'event', 'custom', 'label') ??
-    string_at(payload, 'event', 'custom', 'postbackdata')
+    stringAt(payload, 'event', 'custom', 'label') ??
+    stringAt(payload, 'event', 'custom', 'postbackdata')
   return choice ? `Le locataire a choisi « ${choice} ».` : null
 }
 
-const status_from_cm = (code: number): 'sent' | 'delivered' | 'read' | 'failed' | null => {
+const statusFromCm = (code: number): 'sent' | 'delivered' | 'read' | 'failed' | null => {
   if (code === 0) return 'sent'
   if (code === 1 || code === 3) return 'failed'
   if (code === 2) return 'delivered'
@@ -104,36 +104,36 @@ const status_from_cm = (code: number): 'sent' | 'delivered' | 'read' | 'failed' 
 }
 
 const mobileChannel = (payload: Record<string, unknown>): 'rcs' | 'sms' =>
-  string_at(payload, 'channel')?.toLowerCase() === 'sms' ? 'sms' : 'rcs'
+  stringAt(payload, 'channel')?.toLowerCase() === 'sms' ? 'sms' : 'rcs'
 
-const handle_status = async (payload: Record<string, unknown>): Promise<void> => {
-  const reference = string_at(payload, 'reference')
-  const code = number_at(payload, 'status', 'code')
+const handleStatus = async (payload: Record<string, unknown>): Promise<void> => {
+  const reference = stringAt(payload, 'reference')
+  const code = numberAt(payload, 'status', 'code')
   if (!reference || code == null) throw new WebhookValidationError('Statut webhook incomplet')
   const activity = communicationFromReference(reference)
-  const statut = status_from_cm(code)
-  if (!statut) throw new WebhookValidationError('Statut webhook inconnu')
+  const status = statusFromCm(code)
+  if (!status) throw new WebhookValidationError('Statut webhook inconnu')
   if (!activity || (activity.channel !== 'rcs' && activity.channel !== 'sms')) {
     throw new WebhookValidationError('Référence de communication invalide')
   }
-  const occurredAt = string_at(payload, 'received') ?? string_at(payload, 'timeUtc')
+  const occurredAt = stringAt(payload, 'received') ?? stringAt(payload, 'timeUtc')
   if (!occurredAt || Number.isNaN(new Date(occurredAt).getTime())) {
     throw new WebhookValidationError('Horodatage webhook invalide')
   }
-  if (activity.channel === 'rcs' && statut === 'failed') {
+  if (activity.channel === 'rcs' && status === 'failed') {
     const { smsFallback } = settleDefinitiveRcsFailure(activity.id, occurredAt)
-    if (smsFallback) await dispatch_sms_fallback(smsFallback)
+    if (smsFallback) await dispatchSmsFallback(smsFallback)
     return
   }
   settleDelivery({
     activity_id: activity.id,
     type: activity.channel,
-    statut,
+    statut: status,
     occurred_at: occurredAt
   })
 }
 
-const dispatch_sms_fallback = async (sms: OutboundMessageActivity): Promise<void> => {
+const dispatchSmsFallback = async (sms: OutboundMessageActivity): Promise<void> => {
   if (!sms.recipient || !sms.content) return
   const phone = toCmNumber(sms.recipient)
   if (!phone) return
@@ -168,29 +168,29 @@ const dispatch_sms_fallback = async (sms: OutboundMessageActivity): Promise<void
 }
 
 /** CM envoie `timeUtc` en UTC, sans `Z`. */
-const cm_instant = (value: string): string | null => {
+const cmInstant = (value: string): string | null => {
   const trimmed = value.trim()
   const withZone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(trimmed) ? trimmed : `${trimmed}Z`
   const date = new Date(withZone)
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
-const handle_inbound = (payload: Record<string, unknown>): void => {
-  const rawPhone = string_at(payload, 'from', 'number')
+const handleInbound = (payload: Record<string, unknown>): void => {
+  const rawPhone = stringAt(payload, 'from', 'number')
   if (!rawPhone) throw new WebhookValidationError('Expéditeur manquant')
   const phone = normalizeTelephone(rawPhone)
   if (phone.status === 'invalid') throw new WebhookValidationError('Expéditeur invalide')
-  const rawTime = string_at(payload, 'timeUtc')
-  const occurredAt = rawTime ? cm_instant(rawTime) : null
+  const rawTime = stringAt(payload, 'timeUtc')
+  const occurredAt = rawTime ? cmInstant(rawTime) : null
   if (!occurredAt) throw new WebhookValidationError('Horodatage webhook invalide')
   const channel = mobileChannel(payload)
   const contextReference =
-    string_at(payload, 'messageContext') ??
-    (channel === 'sms' ? string_at(payload, 'reference') : null)
+    stringAt(payload, 'messageContext') ??
+    (channel === 'sms' ? stringAt(payload, 'reference') : null)
   const source = contextReference ? communicationFromReference(contextReference) : null
-  const content = content_from(payload)
+  const content = contentFrom(payload)
   if (!content) throw new WebhookValidationError('Contenu webhook manquant')
-  const idempotencyKey = inbound_idempotency_key(
+  const idempotencyKey = inboundIdempotencyKey(
     payload,
     phone.value,
     occurredAt,
@@ -215,7 +215,7 @@ const handle_inbound = (payload: Record<string, unknown>): void => {
       occurredAt,
       threadId: exact.threadId ?? exact.id,
       idempotencyKey,
-      externalId: provider_event_id(payload)
+      externalId: providerEventId(payload)
     })
     handleRichRcsReply(exact, inbound, payload)
     return
@@ -229,7 +229,7 @@ const handle_inbound = (payload: Record<string, unknown>): void => {
       body: content,
       occurredAt,
       idempotencyKey,
-      externalId: provider_event_id(payload)
+      externalId: providerEventId(payload)
     })
     return
   }
@@ -246,7 +246,7 @@ const handle_inbound = (payload: Record<string, unknown>): void => {
       occurredAt,
       threadId: recent.threadId,
       idempotencyKey,
-      externalId: provider_event_id(payload)
+      externalId: providerEventId(payload)
     })
     return
   }
@@ -258,7 +258,7 @@ const handle_inbound = (payload: Record<string, unknown>): void => {
     body: content,
     occurredAt,
     idempotencyKey,
-    externalId: provider_event_id(payload)
+    externalId: providerEventId(payload)
   })
 }
 
@@ -287,8 +287,8 @@ export const receiveRcsWebhook = async (c: Context) => {
       throw new WebhookValidationError('Webhook vide')
     }
     for (const payload of parsedPayloads) {
-      if (number_at(payload, 'status', 'code') != null) await handle_status(payload)
-      else handle_inbound(payload)
+      if (numberAt(payload, 'status', 'code') != null) await handleStatus(payload)
+      else handleInbound(payload)
     }
   } catch (error) {
     if (error instanceof WebhookValidationError) {

@@ -65,14 +65,6 @@ export const loadBulkRunContextWithDb = (
   }
 }
 
-export const enrichFinalFailure = (
-  _db: Database,
-  _activityId: number,
-  _reason: Record<string, unknown>
-): void => {
-  // Status and motif_echec are already updated in place on the message_sortant row.
-}
-
 type BulkJobLink = {
   id: string
   bulk_operation_id: string
@@ -80,7 +72,7 @@ type BulkJobLink = {
   payload: string
 }
 
-const find_open_job_for_activity = (db: Database, activityId: number): BulkJobLink | null =>
+const findOpenJobForActivity = (db: Database, activityId: number): BulkJobLink | null =>
   db
     .query<BulkJobLink, [number]>(
       `SELECT id, bulk_operation_id, execution_id, payload
@@ -95,7 +87,7 @@ export const scheduleBulkFallbackWithDb = (
   activity: Activity,
   occurredAt: string
 ): boolean => {
-  const item = find_open_job_for_activity(db, activity.id)
+  const item = findOpenJobForActivity(db, activity.id)
   if (!item) return false
   const context = loadBulkRunContextWithDb(db, item.execution_id, item.bulk_operation_id)
   if (!context || context.operation.definition.delivery.kind !== 'fallback') return false
@@ -169,7 +161,7 @@ export const settleBulkItemForStatusWithDb = (
   occurredAt: string
 ): void => {
   if (status !== 'delivered' && status !== 'read') return
-  const item = find_open_job_for_activity(db, activity.id)
+  const item = findOpenJobForActivity(db, activity.id)
   if (!item) return
   const payload = parseStoredPayload(JSON.parse(item.payload))
   if (payload.kind !== 'fallback') return

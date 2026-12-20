@@ -33,21 +33,6 @@ export type LedgerListInput = LedgerPaginationQuery & {
   filters: Record<string, string[]>
 }
 
-export type LedgerFacetsInput = {
-  column: string
-  q?: string
-}
-
-export const MAX_LEDGER_FACET_DISTINCT_VALUES = 99
-export const MAX_LEDGER_FACET_SEARCH_RESULTS = 50
-
-export type LedgerFacetsResult = {
-  column: string
-  values: string[]
-  total: number
-  filterable: boolean
-}
-
 export type LedgerListResult = {
   data: Record<string, unknown>[]
   meta: {

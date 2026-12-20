@@ -47,7 +47,7 @@ const paths = withTestDatastore('automations', {
     await seed_user(bob.email)
     await seed_user(admin.email, true)
     resetAutomationExecutor()
-    setAutomationExecutor(async () => ({ kind: 'report', contenu: '<p>Rapport de test</p>' }))
+    setAutomationExecutor(async () => ({ kind: 'report', content: '<p>Rapport de test</p>' }))
   }
 })
 

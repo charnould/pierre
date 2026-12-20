@@ -50,7 +50,7 @@ const canSignIn = async (email: string, password: string): Promise<boolean> => {
   ).ok
 }
 
-it('stores normalized users without exposing Better Auth storage fields', async () => {
+it('stores normalized users without exposing internal auth storage fields', async () => {
   await createTestUser({
     email: ' Test1@Pierre-IA.org ',
     isAdministrator: true,

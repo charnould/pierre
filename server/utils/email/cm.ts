@@ -1,3 +1,4 @@
+import { constantTimeEqual } from '../../../shared/crypto'
 import { readProviders } from '../providers'
 
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i
@@ -15,13 +16,6 @@ export const cmEmail = ():
   if (!domain) return { ok: false, message: 'Domaine email manquant' }
   if (!DOMAIN.test(domain)) return { ok: false, message: 'Domaine email invalide' }
   return { ok: true, token, domain }
-}
-
-const bytes_equal = (left: Uint8Array, right: Uint8Array): boolean => {
-  if (left.length !== right.length) return false
-  let diff = 0
-  for (let index = 0; index < left.length; index += 1) diff |= left[index]! ^ right[index]!
-  return diff === 0
 }
 
 /** HMAC-SHA512(svix-id.svix-timestamp.corps), clé UTF-8 brute. */
@@ -47,5 +41,5 @@ export async function cmSignatureValid(
   data.set(prefix)
   data.set(body, prefix.length)
   const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, data))
-  return bytes_equal(encoder.encode(digest.toBase64()), encoder.encode(signature))
+  return constantTimeEqual(encoder.encode(digest.toBase64()), encoder.encode(signature))
 }

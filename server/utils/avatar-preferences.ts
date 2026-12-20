@@ -10,18 +10,18 @@ import { openDatastore } from './datastore-db'
 import { name } from './setup-store'
 import { parseStoredUserPreferences, storedUserPreferences } from './user-preferences-stored'
 
-function default_display_name(email: string): string {
+function defaultDisplayName(email: string): string {
   return loginFromEmail(email)
 }
 
-function display_name_from_prefs(email: string, prefs: UserPreferences): string {
+function displayNameFromPrefs(email: string, prefs: UserPreferences): string {
   if (prefs.displayName) return prefs.displayName
-  return default_display_name(email)
+  return defaultDisplayName(email)
 }
 
 /** Resolved display name (custom or email local-part). */
 export function resolveDisplayName(email: string): string {
-  return display_name_from_prefs(email, getUserPreferences(email))
+  return displayNameFromPrefs(email, getUserPreferences(email))
 }
 
 /**
@@ -29,7 +29,7 @@ export function resolveDisplayName(email: string): string {
  * null / empty / equal to email local-part → clear (use default).
  */
 export function setDisplayName(email: string, raw: string | null): string {
-  const fallback = default_display_name(email)
+  const fallback = defaultDisplayName(email)
   let next = raw === null || raw === '' ? null : normalizeDisplayName(raw)
   if (next && next.toLowerCase() === fallback.toLowerCase()) next = null
   patchUserPreferences(email, { displayName: next })
@@ -47,30 +47,30 @@ export function patchMePreferences(
   email: string,
   body: {
     avatar?: unknown
-    display_name?: unknown
-    preferred_name?: unknown
+    displayName?: unknown
+    preferredName?: unknown
   }
 ): MePreferencesPatch | { error: string } {
   const hasAvatar = 'avatar' in body
-  const hasDisplayName = 'display_name' in body
-  const hasPreferredName = 'preferred_name' in body
+  const hasDisplayName = 'displayName' in body
+  const hasPreferredName = 'preferredName' in body
   if (!hasAvatar && !hasDisplayName && !hasPreferredName) {
     return { error: 'avatar, displayName or preferredName required' }
   }
 
   if (hasDisplayName) {
-    if (body.display_name !== null && typeof body.display_name !== 'string') {
+    if (body.displayName !== null && typeof body.displayName !== 'string') {
       return { error: 'displayName must be a string or null' }
     }
-    const normalized = normalizeDisplayName(body.display_name)
-    const fallback = default_display_name(email)
+    const normalized = normalizeDisplayName(body.displayName)
+    const fallback = defaultDisplayName(email)
     const isCustom = normalized !== null && normalized.toLowerCase() !== fallback.toLowerCase()
     if (isCustom && isReservedDisplayName(normalized, name())) {
       return { error: 'displayName is reserved for the AI' }
     }
   }
 
-  if (hasPreferredName && body.preferred_name !== null && typeof body.preferred_name !== 'string') {
+  if (hasPreferredName && body.preferredName !== null && typeof body.preferredName !== 'string') {
     return { error: 'preferredName must be a string or null' }
   }
 
@@ -78,6 +78,7 @@ export function patchMePreferences(
     return { error: 'avatar must be null (use POST /me/avatar to upload)' }
   }
 
+  const normalizedEmail = email.toLowerCase().trim()
   const db = openDatastore()
   try {
     return db
@@ -85,37 +86,36 @@ export function patchMePreferences(
         const row = db
           .query<{ preferences: string | null; hasAvatar: number }, [string]>(
             `SELECT preferences, avatar IS NOT NULL AS hasAvatar
-           FROM users WHERE lower(email) = ? LIMIT 1`
+           FROM users WHERE email = ? LIMIT 1`
           )
-          .get(email.toLowerCase().trim())
+          .get(normalizedEmail)
         if (!row) return { error: 'user not found' }
         const prefs = parseStoredUserPreferences(row.preferences)
-        const fallback = default_display_name(email)
+        const fallback = defaultDisplayName(email)
         const normalized =
-          hasDisplayName && body.display_name !== null
-            ? normalizeDisplayName(body.display_name)
+          hasDisplayName && body.displayName !== null
+            ? normalizeDisplayName(body.displayName)
             : null
-        const display_name =
-          normalized?.toLowerCase() === fallback.toLowerCase() ? null : normalized
-        const preferred_name = hasPreferredName
-          ? normalizePreferredName(body.preferred_name)
+        const displayName = normalized?.toLowerCase() === fallback.toLowerCase() ? null : normalized
+        const preferredName = hasPreferredName
+          ? normalizePreferredName(body.preferredName)
           : prefs.preferredName
         const nextPrefs = {
           ...prefs,
-          ...(hasDisplayName ? { displayName: display_name } : {}),
-          ...(hasPreferredName ? { preferredName: preferred_name } : {})
+          ...(hasDisplayName ? { displayName } : {}),
+          ...(hasPreferredName ? { preferredName } : {})
         }
         db.run(
           `UPDATE users
          SET preferences = ?,
              avatar = CASE WHEN ? THEN NULL ELSE avatar END,
              avatar_version = avatar_version + CASE WHEN ? THEN 1 ELSE 0 END
-         WHERE lower(email) = ?`,
+         WHERE email = ?`,
           [
             JSON.stringify(storedUserPreferences(nextPrefs)),
             hasAvatar ? 1 : 0,
             hasAvatar ? 1 : 0,
-            email.toLowerCase().trim()
+            normalizedEmail
           ]
         )
         return {

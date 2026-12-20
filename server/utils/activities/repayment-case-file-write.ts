@@ -22,14 +22,14 @@ import {
 } from './rows'
 import { ActivitiesError } from './schema'
 
-const baux_present = (db: Database): boolean =>
+const hasBauxTable = (db: Database): boolean =>
   db
     .query<{ name: string }, [string]>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
     )
     .get('baux') != null
 
-const require_case_file_identity = (caseFile: RepaymentCaseFile, targetRef: string): void => {
+const requireCaseFileIdentity = (caseFile: RepaymentCaseFile, targetRef: string): void => {
   const { id_client, id_bail } = caseFile.donnees_communes.identification
   if (!id_client?.trim() || !id_bail?.trim()) {
     throw new ActivitiesError('Les identifiants client et bail sont requis')
@@ -39,7 +39,7 @@ const require_case_file_identity = (caseFile: RepaymentCaseFile, targetRef: stri
   }
 }
 
-const case_file_facets = (
+const caseFileFacets = (
   db: Database,
   facets: ActivityFacets,
   caseFile: RepaymentCaseFile
@@ -51,7 +51,7 @@ const case_file_facets = (
     id_reclamation: null,
     id_client: id_client?.trim() || null
   }
-  if (!baux_present(db)) return fromForm
+  if (!hasBauxTable(db)) return fromForm
   return {
     id_bail: facets.id_bail ?? fromForm.id_bail,
     id_lot: facets.id_lot ?? fromForm.id_lot,
@@ -60,7 +60,7 @@ const case_file_facets = (
   }
 }
 
-const record_historical_stages = (
+const recordHistoricalStages = (
   db: Database,
   targetRef: string,
   author: string,
@@ -70,18 +70,18 @@ const record_historical_stages = (
   if (!stages || stages.length === 0) return
   const sorted = [...stages].sort((a, b) => a.date.localeCompare(b.date))
   for (const stage of sorted) {
-    const dateHeure = `${stage.date}T00:00:00Z`
-    const avant = currentCaseFieldValue(db, 'impayes', targetRef, 'etape', dateHeure)
+    const occurredAt = `${stage.date}T00:00:00Z`
+    const before = currentCaseFieldValue(db, 'impayes', targetRef, 'etape', occurredAt)
     insertActiviteRow(db, {
       module: 'impayes',
       type: 'changement',
       id_dossier: targetRef,
       facets,
-      date_heure: dateHeure,
+      date_heure: occurredAt,
       auteur: author,
       objet: 'etape',
       contenu: stage.note?.trim() || null,
-      details: { avant, apres: stage.etape.trim() }
+      details: { avant: before, apres: stage.etape.trim() }
     })
   }
 }
@@ -99,8 +99,8 @@ export const createRepaymentCaseFile = (
     idempotencyKey?: string | null
   }
 ): Activity => {
-  require_case_file_identity(values.caseFile, values.targetRef)
-  const facets = case_file_facets(db, values.facets, values.caseFile)
+  requireCaseFileIdentity(values.caseFile, values.targetRef)
+  const facets = caseFileFacets(db, values.facets, values.caseFile)
   const { details, contenu, formulaire } = splitRepaymentCaseFile(values.caseFile)
   const interactions = buildInteractions(db, contenu ?? '', values.recipients)
 
@@ -134,7 +134,7 @@ export const createRepaymentCaseFile = (
     throw error
   }
 
-  record_historical_stages(db, values.targetRef, values.author, facets, values.historicalStages)
+  recordHistoricalStages(db, values.targetRef, values.author, facets, values.historicalStages)
   return rowToActivity(created)
 }
 
@@ -150,7 +150,7 @@ export const saveRepaymentCaseFile = (
   if (input.row.statut !== 'brouillon') {
     throw new ActivitiesError('Seul un dossier impayés en brouillon peut être modifié', 'conflict')
   }
-  require_case_file_identity(input.caseFile, input.row.id_dossier)
+  requireCaseFileIdentity(input.caseFile, input.row.id_dossier)
 
   const existingTechnique = parseTechnique(input.row.technique)
   const existingId = existingTechnique.formulaire?.identification
@@ -196,13 +196,7 @@ export const saveRepaymentCaseFile = (
     id_reclamation: updated.id_reclamation,
     id_client: updated.id_client
   }
-  record_historical_stages(
-    db,
-    updated.id_dossier,
-    input.actorHandle,
-    facets,
-    input.historicalStages
-  )
+  recordHistoricalStages(db, updated.id_dossier, input.actorHandle, facets, input.historicalStages)
   return rowToActivity(updated)
 }
 

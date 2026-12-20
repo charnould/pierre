@@ -38,20 +38,20 @@ const BACKDROP_SCALE = 0.97
 const BACKDROP_BLUR_PX = 2
 const RECEDE_NODE_CAP = 12
 
-const host_script =
+const hostScript =
   (document.currentScript as HTMLScriptElement | null) ??
   document.querySelector<HTMLScriptElement>('script[src$="/pierre.js"]')
 
 const settings = (): { url: string } => {
-  const script_src = host_script?.src ?? ''
-  const script_url = script_src ? new URL(script_src) : null
+  const scriptSrc = hostScript?.src ?? ''
+  const scriptUrl = scriptSrc ? new URL(scriptSrc) : null
 
   return {
-    url: script_url?.origin ?? ''
+    url: scriptUrl?.origin ?? ''
   }
 }
 
-const embed_iframe_style = (open: boolean) =>
+const embedIframeStyle = (open: boolean) =>
   [
     'position:fixed',
     'inset:0',
@@ -64,9 +64,9 @@ const embed_iframe_style = (open: boolean) =>
     'color-scheme:normal'
   ].join(';')
 
-let scroll_lock_padding = ''
-let scroll_lock_overflow = ''
-let overscroll_lock = ''
+let scrollLockPadding = ''
+let scrollLockOverflow = ''
+let overscrollLock = ''
 type InertSnapshot = {
   node: Element
   hadInert: boolean
@@ -74,9 +74,9 @@ type InertSnapshot = {
   hadAriaHidden: boolean
   ariaHiddenValue: string | null
 }
-const inerted_nodes: InertSnapshot[] = []
-const recessed_nodes: HTMLElement[] = []
-const recessed_style_snapshots = new WeakMap<
+const inertedNodes: InertSnapshot[] = []
+const recessedNodes: HTMLElement[] = []
+const recessedStyleSnapshots = new WeakMap<
   HTMLElement,
   {
     transform: string
@@ -85,10 +85,10 @@ const recessed_style_snapshots = new WeakMap<
     willChange: string
   }
 >()
-let host_close_anim: Promise<void> | null = null
+let hostCloseAnim: Promise<void> | null = null
 
-const prefers_reduced_motion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-const is_mobile = () => window.matchMedia('(max-width: 600px)').matches
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const isMobile = () => window.matchMedia('(max-width: 600px)').matches
 const waitAnimation = (animation: Animation) => animation.finished.catch(() => undefined)
 
 const getAllLaunchers = () => document.querySelectorAll<HTMLElement>('[data-pierre-open]')
@@ -108,14 +108,14 @@ const composeLauncherTransform = (base: string, scale: number): string => {
 }
 
 const cacheLauncherBaseTransform = (button: HTMLElement) => {
-  if (!button.dataset.pierreBaseTransform) {
-    button.dataset.pierreBaseTransform = readLauncherBaseTransform(button)
+  if (!button.dataset['pierreBaseTransform']) {
+    button.dataset['pierreBaseTransform'] = readLauncherBaseTransform(button)
   }
 }
 
 const resetLauncher = (button: HTMLElement) => {
   button.style.opacity = ''
-  button.style.transform = button.dataset.pierreBaseTransform ?? ''
+  button.style.transform = button.dataset['pierreBaseTransform'] ?? ''
   button.style.pointerEvents = ''
   button.removeAttribute('aria-hidden')
 }
@@ -140,10 +140,10 @@ const animateLauncherTimeline = (
   delay: number
 ): Animation => {
   cacheLauncherBaseTransform(button)
-  const base = button.dataset.pierreBaseTransform ?? ''
+  const base = button.dataset['pierreBaseTransform'] ?? ''
   const easing = direction === 'in' ? EASING_OPEN : EASING_CLOSE
 
-  if (prefers_reduced_motion()) return button.animate([], { duration: 0 })
+  if (prefersReducedMotion()) return button.animate([], { duration: 0 })
 
   if (direction === 'in') {
     return button.animate(
@@ -165,52 +165,52 @@ const animateLauncherTimeline = (
   )
 }
 
-const isBackgroundExcluded = (element: Element, embed_iframe: HTMLIFrameElement) => {
-  if (element === embed_iframe) return true
+const isBackgroundExcluded = (element: Element, embedIframe: HTMLIFrameElement) => {
+  if (element === embedIframe) return true
   return (element as HTMLElement).matches('[data-pierre-open]')
 }
 
-const setRecedeBackground = (embed_iframe: HTMLIFrameElement) => {
-  recessed_nodes.length = 0
+const setRecedeBackground = (embedIframe: HTMLIFrameElement) => {
+  recessedNodes.length = 0
   for (const child of document.body.children) {
-    if (isBackgroundExcluded(child, embed_iframe)) continue
+    if (isBackgroundExcluded(child, embedIframe)) continue
     const element = child as HTMLElement
-    recessed_style_snapshots.set(element, {
+    recessedStyleSnapshots.set(element, {
       transform: element.style.transform,
       filter: element.style.filter,
       transformOrigin: element.style.transformOrigin,
       willChange: element.style.willChange
     })
-    recessed_nodes.push(element)
-    if (recessed_nodes.length >= RECEDE_NODE_CAP) break
+    recessedNodes.push(element)
+    if (recessedNodes.length >= RECEDE_NODE_CAP) break
   }
 }
 
 const animateRecede = async (direction: 'in' | 'out', duration: number, delay: number) => {
-  if (prefers_reduced_motion() || recessed_nodes.length === 0) return
+  if (prefersReducedMotion() || recessedNodes.length === 0) return
 
   const easing = direction === 'in' ? EASING_OPEN : EASING_CLOSE
-  const to_scale = `scale(${BACKDROP_SCALE})`
-  const to_blur = `blur(${BACKDROP_BLUR_PX}px)`
-  const scale_only = is_mobile()
+  const toScale = `scale(${BACKDROP_SCALE})`
+  const toBlur = `blur(${BACKDROP_BLUR_PX}px)`
+  const scaleOnly = isMobile()
 
   await Promise.all(
-    recessed_nodes.map((element) => {
+    recessedNodes.map((element) => {
       element.style.transformOrigin = 'center center'
-      element.style.willChange = scale_only ? 'transform' : 'transform, filter'
+      element.style.willChange = scaleOnly ? 'transform' : 'transform, filter'
 
       const keyframes =
         direction === 'in'
-          ? scale_only
-            ? [{ transform: 'scale(1)' }, { transform: to_scale }]
+          ? scaleOnly
+            ? [{ transform: 'scale(1)' }, { transform: toScale }]
             : [
                 { transform: 'scale(1)', filter: 'blur(0px)' },
-                { transform: to_scale, filter: to_blur }
+                { transform: toScale, filter: toBlur }
               ]
-          : scale_only
-            ? [{ transform: to_scale }, { transform: 'scale(1)' }]
+          : scaleOnly
+            ? [{ transform: toScale }, { transform: 'scale(1)' }]
             : [
-                { transform: to_scale, filter: to_blur },
+                { transform: toScale, filter: toBlur },
                 { transform: 'scale(1)', filter: 'blur(0px)' }
               ]
 
@@ -222,20 +222,20 @@ const animateRecede = async (direction: 'in' | 'out', duration: number, delay: n
 }
 
 const clearRecedeWillChange = () => {
-  for (const element of recessed_nodes) {
+  for (const element of recessedNodes) {
     element.style.willChange = ''
   }
 }
 
 const clearRecedeBackground = () => {
-  for (const element of recessed_nodes) {
-    const snapshot = recessed_style_snapshots.get(element)
+  for (const element of recessedNodes) {
+    const snapshot = recessedStyleSnapshots.get(element)
     if (snapshot) {
       element.style.transform = snapshot.transform
       element.style.filter = snapshot.filter
       element.style.transformOrigin = snapshot.transformOrigin
       element.style.willChange = snapshot.willChange
-      recessed_style_snapshots.delete(element)
+      recessedStyleSnapshots.delete(element)
     } else {
       element.style.transform = ''
       element.style.filter = ''
@@ -243,7 +243,7 @@ const clearRecedeBackground = () => {
       element.style.willChange = ''
     }
   }
-  recessed_nodes.length = 0
+  recessedNodes.length = 0
 }
 
 const runHostOpenAnimations = async (launcher: HTMLElement) => {
@@ -265,14 +265,14 @@ const runHostCloseAnimations = async (launcher: HTMLElement) => {
 }
 
 const hapticOpen = () => {
-  if (prefers_reduced_motion()) return
+  if (prefersReducedMotion()) return
   if ('vibrate' in navigator) navigator.vibrate(5)
 }
 
-const setInertBackground = (embed_iframe: HTMLIFrameElement) => {
-  inerted_nodes.length = 0
+const setInertBackground = (embedIframe: HTMLIFrameElement) => {
+  inertedNodes.length = 0
   for (const child of document.body.children) {
-    if (child === embed_iframe) continue
+    if (child === embedIframe) continue
     const snapshot: InertSnapshot = {
       node: child,
       hadInert: 'inert' in child,
@@ -280,7 +280,7 @@ const setInertBackground = (embed_iframe: HTMLIFrameElement) => {
       hadAriaHidden: child.hasAttribute('aria-hidden'),
       ariaHiddenValue: child.getAttribute('aria-hidden')
     }
-    inerted_nodes.push(snapshot)
+    inertedNodes.push(snapshot)
 
     if (snapshot.hadInert) (child as HTMLElement).inert = true
     else child.setAttribute('aria-hidden', 'true')
@@ -288,7 +288,7 @@ const setInertBackground = (embed_iframe: HTMLIFrameElement) => {
 }
 
 const clearInertBackground = () => {
-  for (const snapshot of inerted_nodes) {
+  for (const snapshot of inertedNodes) {
     if (snapshot.hadInert) {
       ;(snapshot.node as HTMLElement).inert = snapshot.inertValue
     } else if (snapshot.hadAriaHidden) {
@@ -298,27 +298,27 @@ const clearInertBackground = () => {
       snapshot.node.removeAttribute('aria-hidden')
     }
   }
-  inerted_nodes.length = 0
+  inertedNodes.length = 0
 }
 
 const lockBodyScroll = () => {
   const scrollbar = window.innerWidth - document.documentElement.clientWidth
-  scroll_lock_padding = document.body.style.paddingRight
-  scroll_lock_overflow = document.body.style.overflow
-  overscroll_lock = document.documentElement.style.overscrollBehavior
+  scrollLockPadding = document.body.style.paddingRight
+  scrollLockOverflow = document.body.style.overflow
+  overscrollLock = document.documentElement.style.overscrollBehavior
   document.body.style.overflow = 'hidden'
   document.documentElement.style.overscrollBehavior = 'none'
   if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`
 }
 
 const unlockBodyScroll = () => {
-  document.body.style.overflow = scroll_lock_overflow
-  document.body.style.paddingRight = scroll_lock_padding
-  document.documentElement.style.overscrollBehavior = overscroll_lock
+  document.body.style.overflow = scrollLockOverflow
+  document.body.style.paddingRight = scrollLockPadding
+  document.documentElement.style.overscrollBehavior = overscrollLock
 }
 
-const ensure_embed_iframe = (url: string): HTMLIFrameElement => {
-  const selector = host_script?.dataset.pierreEmbedTarget ?? `#${EMBED_ID}`
+const ensureEmbedIframe = (url: string): HTMLIFrameElement => {
+  const selector = hostScript?.dataset['pierreEmbedTarget'] ?? `#${EMBED_ID}`
   const existing = document.querySelector<HTMLIFrameElement>(selector)
   if (existing) return existing
 
@@ -331,7 +331,7 @@ const ensure_embed_iframe = (url: string): HTMLIFrameElement => {
     'sandbox',
     'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms'
   )
-  iframe.style.cssText = embed_iframe_style(false)
+  iframe.style.cssText = embedIframeStyle(false)
   document.body.appendChild(iframe)
   return iframe
 }
@@ -346,53 +346,53 @@ const init = () => {
   }
 
   const origin = new URL(url).origin
-  const iframe = ensure_embed_iframe(url)
-  let iframe_ready = false
-  let pending_open: { rect: HostRect; launcher: HTMLElement } | null = null
-  let active_launcher: HTMLElement | null = null
+  const iframe = ensureEmbedIframe(url)
+  let iframeReady = false
+  let pendingOpen: { rect: HostRect; launcher: HTMLElement } | null = null
+  let activeLauncher: HTMLElement | null = null
 
-  const close_embed_layer = () => {
-    iframe.style.cssText = embed_iframe_style(false)
+  const closeEmbedLayer = () => {
+    iframe.style.cssText = embedIframeStyle(false)
     clearInertBackground()
     unlockBodyScroll()
-    if (active_launcher && document.contains(active_launcher)) active_launcher.focus()
-    active_launcher = null
+    if (activeLauncher && document.contains(activeLauncher)) activeLauncher.focus()
+    activeLauncher = null
   }
 
-  const rollback_host_open = () => {
+  const rollbackHostOpen = () => {
     clearRecedeBackground()
     restoreAllLaunchers()
-    close_embed_layer()
-    host_close_anim = null
+    closeEmbedLayer()
+    hostCloseAnim = null
   }
 
-  const finish_host_close = async () => {
-    if (host_close_anim) await host_close_anim
+  const finishHostClose = async () => {
+    if (hostCloseAnim) await hostCloseAnim
     clearRecedeBackground()
     restoreAllLaunchers()
-    close_embed_layer()
-    host_close_anim = null
+    closeEmbedLayer()
+    hostCloseAnim = null
   }
 
-  const send_open = (rect: HostRect, launcher: HTMLElement) => {
-    active_launcher = launcher
+  const sendOpen = (rect: HostRect, launcher: HTMLElement) => {
+    activeLauncher = launcher
     cacheLauncherBaseTransform(launcher)
     lockBodyScroll()
     setInertBackground(iframe)
     setRecedeBackground(iframe)
     hideInactiveLaunchers(launcher)
-    iframe.style.cssText = embed_iframe_style(true)
+    iframe.style.cssText = embedIframeStyle(true)
     hapticOpen()
     void runHostOpenAnimations(launcher)
     iframe.contentWindow?.postMessage({ type: 'pierre:open', rect }, origin)
   }
 
-  const mark_ready = () => {
-    if (iframe_ready) return
-    iframe_ready = true
-    if (pending_open) {
-      send_open(pending_open.rect, pending_open.launcher)
-      pending_open = null
+  const markReady = () => {
+    if (iframeReady) return
+    iframeReady = true
+    if (pendingOpen) {
+      sendOpen(pendingOpen.rect, pendingOpen.launcher)
+      pendingOpen = null
     }
   }
 
@@ -412,21 +412,21 @@ const init = () => {
     const type = readTrustedEmbedMessageType(event)
     if (!type) return
 
-    if (type === 'pierre:ready') mark_ready()
-    if (type === 'pierre:open-cancelled') rollback_host_open()
-    if (type === 'pierre:closing' && active_launcher) {
-      host_close_anim = runHostCloseAnimations(active_launcher)
+    if (type === 'pierre:ready') markReady()
+    if (type === 'pierre:open-cancelled') rollbackHostOpen()
+    if (type === 'pierre:closing' && activeLauncher) {
+      hostCloseAnim = runHostCloseAnimations(activeLauncher)
     }
-    if (type === 'pierre:closed') void finish_host_close()
+    if (type === 'pierre:closed') void finishHostClose()
   })
 
-  const probe_embed = () => iframe.contentWindow?.postMessage({ type: 'pierre:probe' }, origin)
+  const probeEmbed = () => iframe.contentWindow?.postMessage({ type: 'pierre:probe' }, origin)
 
-  iframe.addEventListener('load', () => probe_embed())
+  iframe.addEventListener('load', () => probeEmbed())
 
-  const open_from = (launcher: HTMLElement) => {
+  const openFrom = (launcher: HTMLElement) => {
     const rect = launcher.getBoundingClientRect()
-    const host_rect: HostRect = {
+    const hostRect: HostRect = {
       top: rect.top,
       left: rect.left,
       width: rect.width,
@@ -435,20 +435,20 @@ const init = () => {
       right: rect.right
     }
 
-    if (!iframe_ready) {
-      pending_open = { rect: host_rect, launcher }
-      probe_embed()
+    if (!iframeReady) {
+      pendingOpen = { rect: hostRect, launcher }
+      probeEmbed()
       return
     }
 
-    send_open(host_rect, launcher)
+    sendOpen(hostRect, launcher)
   }
 
   document.addEventListener('click', (event) => {
     const launcher = (event.target as Element).closest('[data-pierre-open]')
     if (!launcher) return
     event.preventDefault()
-    open_from(launcher as HTMLElement)
+    openFrom(launcher as HTMLElement)
   })
 }
 

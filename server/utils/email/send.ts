@@ -4,7 +4,7 @@ import { EmailSendError } from './errors'
 
 export { EmailSendError }
 
-const escape_html = (value: string): string =>
+const escapeHtml = (value: string): string =>
   value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -12,7 +12,7 @@ const escape_html = (value: string): string =>
     .replaceAll('"', '&quot;')
     .replaceAll('\n', '<br>')
 
-const invalid_response = (): EmailSendError =>
+const invalidResponse = (): EmailSendError =>
   new EmailSendError(502, 'cm_invalid_response', 'Réponse CM.com invalide', true)
 
 export async function sendTransactionalEmail(input: {
@@ -53,7 +53,7 @@ export async function sendTransactionalEmail(input: {
         subject: input.subject,
         text: input.text,
         html: html
-          .replaceAll('{{ message }}', escape_html(input.text))
+          .replaceAll('{{ message }}', escapeHtml(input.text))
           .replaceAll('{{ logo_inline_cid }}', 'cid:logo.png'),
         attachments: [
           {
@@ -94,15 +94,15 @@ export async function sendTransactionalEmail(input: {
   try {
     payload = await response.json()
   } catch {
-    throw invalid_response()
+    throw invalidResponse()
   }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    throw invalid_response()
+    throw invalidResponse()
   }
   const result = payload as Record<string, unknown>
   const messageId = typeof result['messageId'] === 'string' ? result['messageId'].trim() : ''
   if (result['success'] !== true || !messageId) {
-    throw invalid_response()
+    throw invalidResponse()
   }
   return messageId
 }
