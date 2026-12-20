@@ -1132,7 +1132,7 @@ export const runBenchmark = async (opts: BenchRunOptions): Promise<BenchRunRepor
   })
 
   const env: Record<string, string | undefined> = {
-    ...(opts.env ?? process.env),
+    ...(opts.env ?? Bun.env),
     PI_OFFLINE: '1',
     PI_TELEMETRY: '0'
   }

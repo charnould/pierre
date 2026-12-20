@@ -947,7 +947,7 @@ const writeAtomic = async (path: string, data: string): Promise<void> => {
 }
 
 const main = async (): Promise<void> => {
-  const unexpected = process.argv.slice(2)
+  const unexpected = Bun.argv.slice(2)
   if (unexpected.length > 0) throw new Error(`unknown argument ${unexpected.join(' ')}`)
 
   const [cogSource, epciSource, abcSource, tlvSource, frrSource] = await Promise.all([

@@ -452,7 +452,7 @@ const runUpdateCmd = async (
 }
 
 export const runCli = async (argv: readonly string[], io: CliIo): Promise<number> => {
-  const env = io.env ?? process.env
+  const env = io.env ?? Bun.env
   const tty = io.tty ?? false
   const color = tty && !env['NO_COLOR']
 
@@ -490,7 +490,7 @@ export const runCli = async (argv: readonly string[], io: CliIo): Promise<number
 
 if (import.meta.main) {
   cleanupOldBinary()
-  const code = await runCli(process.argv.slice(2), {
+  const code = await runCli(Bun.argv.slice(2), {
     tty: process.stdout.isTTY === true,
     stdout: (text) => process.stdout.write(text),
     stderr: (text) => process.stderr.write(text)

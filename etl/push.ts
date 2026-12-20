@@ -392,7 +392,7 @@ export const pushBundle = async (
 ): Promise<PushResult> => {
   const strict = options.strict ?? false
   const noPii = options.noPii ?? false
-  const env = options.env ?? process.env
+  const env = options.env ?? Bun.env
   const now = options.deps?.now ?? Date.now
   const startedAt = now()
 
@@ -427,9 +427,7 @@ export const pushBundle = async (
       fetch:
         options.deps?.fetch ??
         ((input: string, init?: RequestInit) => globalThis.fetch(input, init)),
-      sleep:
-        options.deps?.sleep ??
-        ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+      sleep: options.deps?.sleep ?? ((ms: number) => Bun.sleep(ms))
     }
 
     const baseHeaders: Record<string, string> = {

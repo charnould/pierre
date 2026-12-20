@@ -24,7 +24,7 @@ OTTO_TOKEN=... bun run --cwd etl otto push ./export-propre.sqlite https://agent.
 bun run --cwd etl otto schema postgres > /tmp/core_data_hlm.sql
 bun run --cwd etl otto schema datapackage > /tmp/datapackage.json
 bun run --cwd etl otto bench --format sqlite --model claude-sonnet-4-6 --thinking medium
-bun build --compile --no-compile-autoload-dotenv etl/cli.ts --outfile /tmp/otto
+bun compile --trim --no-compile-autoload-dotenv etl/cli.ts --outfile /tmp/otto
 ```
 
 Installeurs autonomes (sans Git ni Bun) : [install.sh](install.sh) et [install.ps1](install.ps1).

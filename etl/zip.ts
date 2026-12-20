@@ -9,6 +9,7 @@ const SIG_ZIP64_EOCD = 0x06064b50
 const METHOD_STORE = 0
 const METHOD_DEFLATE = 8
 const FLAG_UTF8 = 0x0800
+const MAX_UNCOMPRESSED_ENTRY_BYTES = 512 * 1024 * 1024
 
 const textEncoder = new TextEncoder()
 const textDecoder = new TextDecoder('utf-8', { fatal: true })
@@ -115,6 +116,17 @@ export const writeZip = (input: Iterable<ZipWriteEntry>): Uint8Array<ArrayBuffer
 
     localTotal += 30 + nameBytes.byteLength + payload.byteLength
     centralTotal += 46 + nameBytes.byteLength
+  }
+
+  if (prepared.length > 0xffff) {
+    throw new Error(`Archive ZIP trop volumineuse (${prepared.length} entrées > 65535).`)
+  }
+  if (
+    localTotal > 0xffffffff ||
+    centralTotal > 0xffffffff ||
+    localTotal + centralTotal + 22 > 0xffffffff
+  ) {
+    throw new Error('Archive ZIP dépasse la limite 4 Gio du format ZIP classique.')
   }
 
   const out = new Uint8Array(localTotal + centralTotal + 22)
@@ -341,11 +353,17 @@ export const readZip = (bytes: Uint8Array): ZipArchive => {
       const compressed = bytes.subarray(dataStart, dataEnd)
 
       let raw: Uint8Array<ArrayBuffer>
+      if (capturedUncompSize > MAX_UNCOMPRESSED_ENTRY_BYTES) {
+        throw new Error(`Entrée ZIP trop volumineuse pour « ${name} ».`)
+      }
       if (compressionMethod === METHOD_STORE) {
         raw = new Uint8Array(compressed.byteLength)
         raw.set(compressed)
       } else if (compressionMethod === METHOD_DEFLATE) {
         raw = Bun.inflateSync(compressed as Uint8Array<ArrayBuffer>)
+        if (raw.byteLength > MAX_UNCOMPRESSED_ENTRY_BYTES) {
+          throw new Error(`Entrée ZIP décompressée trop volumineuse pour « ${name} ».`)
+        }
       } else {
         throw new Error(
           `Méthode de compression ZIP non prise en charge (${compressionMethod}) pour « ${name} ».`

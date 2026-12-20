@@ -290,7 +290,7 @@ const generateDdl = (dialect: SqlDialect): string => {
     lines.push('')
   }
 
-  lines.push('-- Index recommandés sur les clés de jointure (03-modele.md)')
+  lines.push('-- Index recommandés sur les clés de jointure (03-modele.mdx)')
   for (const [indexName, table, columns] of DDL_INDEXES) {
     lines.push(profile.createIndex(indexName, table, columns))
   }

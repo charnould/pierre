@@ -16,6 +16,7 @@ const SHA256_RE = /^[a-f0-9]{64}$/u
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const PASSIVE_TIMEOUT_MS = 1_500
 const ACTIVE_TIMEOUT_MS = 15_000
+const BINARY_DOWNLOAD_TIMEOUT_MS = 120_000
 
 type UpdateCache = {
   checkedAt: number
@@ -73,7 +74,7 @@ export const sha256Bytes = (bytes: Uint8Array): string => {
 
 const defaultCachePath = (
   platform: NodeJS.Platform = process.platform,
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = Bun.env
 ): string => {
   if (platform === 'win32') {
     const localAppData = env['LOCALAPPDATA'] || join(homedir(), 'AppData', 'Local')
@@ -200,7 +201,7 @@ export const runUpdate = async (options: {
   stderr: (text: string) => void
   deps?: UpdateDeps
 }): Promise<number> => {
-  const { checkOnly, color = false, env = process.env, stdout, stderr, deps = {} } = options
+  const { checkOnly, color = false, env = Bun.env, stdout, stderr, deps = {} } = options
   const currentVersion = deps.currentVersion ?? OTTO_VERSION
   const execPath = deps.execPath ?? process.execPath
   const platform = deps.platform ?? process.platform
@@ -251,12 +252,15 @@ export const runUpdate = async (options: {
   }
 
   const baseUrl = `${REPO_DOWNLOAD}/${latest.tag}`
+  const channelDigest = latest.assets[asset]?.toLowerCase()
   const [checksums, binaryBytes] = await Promise.all([
-    downloadText(`${baseUrl}/checksums.txt`, ACTIVE_TIMEOUT_MS),
-    downloadBytes(`${baseUrl}/${asset}`, ACTIVE_TIMEOUT_MS)
+    channelDigest
+      ? Promise.resolve('')
+      : downloadText(`${baseUrl}/checksums.txt`, ACTIVE_TIMEOUT_MS),
+    downloadBytes(`${baseUrl}/${asset}`, BINARY_DOWNLOAD_TIMEOUT_MS)
   ])
 
-  const expectedHash = parseChecksumFor(checksums, asset)
+  const expectedHash = channelDigest ?? parseChecksumFor(checksums, asset)
   if (!expectedHash) {
     throw new Error(`Empreinte SHA-256 absente de checksums.txt pour ${asset}.`)
   }
