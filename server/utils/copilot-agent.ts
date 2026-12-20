@@ -876,11 +876,12 @@ export async function* streamCopilot(
     })
 
     // Wire abort signal
+    let abortTimeoutId: ReturnType<typeof setTimeout> | null = null
     const abortHandler = () => {
       console.log('[AGENT] ⚠ Abort signal received — aborting Pi session')
       cancelPendingUiRequest(convId)
       client.sendRaw({ type: 'abort' })
-      setTimeout(() => {
+      abortTimeoutId = setTimeout(() => {
         if (!streamDone) {
           const error = new DOMException('Request aborted', 'AbortError')
           settle('aborted', error)
@@ -937,6 +938,7 @@ export async function* streamCopilot(
       }
     } finally {
       if (timeoutId) clearTimeout(timeoutId)
+      if (abortTimeoutId) clearTimeout(abortTimeoutId)
       if (!streamDone) cancelPendingUiRequest(convId)
       signal?.removeEventListener('abort', abortHandler)
       unsubscribe()

@@ -30,7 +30,7 @@ export class DatastoreVersionError extends Error {
   }
 }
 
-const validate_migrations = (migrations: readonly DatastoreMigration[]): void => {
+const validateMigrations = (migrations: readonly DatastoreMigration[]): void => {
   for (const [index, migration] of migrations.entries()) {
     const expected = index + 1
     if (migration.version !== expected) {
@@ -39,7 +39,7 @@ const validate_migrations = (migrations: readonly DatastoreMigration[]): void =>
   }
 }
 
-const run_migration = (db: Database, migration: DatastoreMigration): void => {
+const runMigration = (db: Database, migration: DatastoreMigration): void => {
   db.run('BEGIN IMMEDIATE')
   try {
     db.run(migration.sql)
@@ -55,11 +55,11 @@ const run_migration = (db: Database, migration: DatastoreMigration): void => {
 }
 
 const apply = (db: Database, migrations: readonly DatastoreMigration[]): number[] => {
-  for (const migration of migrations) run_migration(db, migration)
+  for (const migration of migrations) runMigration(db, migration)
   return migrations.map((migration) => migration.version)
 }
 
-const recreate_missing_tables = (db: Database, migrations: readonly DatastoreMigration[]): void => {
+const recreateMissingTables = (db: Database, migrations: readonly DatastoreMigration[]): void => {
   const reference = new Database(':memory:')
   try {
     for (const migration of migrations) reference.run(migration.sql)
@@ -114,7 +114,7 @@ const bootstrap = (path: string, migrations: readonly DatastoreMigration[]): num
   }
 }
 
-const open_existing = (path: string): Database => {
+const openExisting = (path: string): Database => {
   try {
     return openDatastore({ path })
   } catch (error) {
@@ -122,7 +122,7 @@ const open_existing = (path: string): Database => {
   }
 }
 
-const applied_version = (db: Database, migrations: readonly DatastoreMigration[]): number => {
+const appliedVersion = (db: Database, migrations: readonly DatastoreMigration[]): number => {
   let applied: Array<{ version: number; name: string }>
   try {
     applied = db
@@ -192,13 +192,13 @@ const REQUIRED_INDEXES = [
   'idx_activites_idempotence'
 ] as const
 
-const has_column = (db: Database, table: string, column: string): boolean =>
+const hasColumn = (db: Database, table: string, column: string): boolean =>
   db
     .query<{ name: string }, []>(`PRAGMA table_info("${table}")`)
     .all()
     .some((row) => row.name === column)
 
-const assert_no_obsolete_tables = (db: Database): void => {
+const assertNoObsoleteTables = (db: Database): void => {
   const tables = new Set(
     db
       .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
@@ -211,7 +211,7 @@ const assert_no_obsolete_tables = (db: Database): void => {
   }
 }
 
-const assert_current_schema_baseline = (db: Database): void => {
+const assertCurrentSchemaBaseline = (db: Database): void => {
   const tables = new Set(
     db
       .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
@@ -229,19 +229,19 @@ const assert_current_schema_baseline = (db: Database): void => {
   if (
     missingTables.length > 0 ||
     missingIndexes.length > 0 ||
-    !has_column(db, 'users', 'password_hash') ||
-    !has_column(db, 'activites', 'id_activite') ||
-    !has_column(db, 'activites', 'module') ||
-    !has_column(db, 'activites', 'details') ||
-    !has_column(db, 'activites', 'technique') ||
-    has_column(db, 'activites', 'rattachement') ||
-    !has_column(db, 'lease_balances', 'id_bail')
+    !hasColumn(db, 'users', 'password_hash') ||
+    !hasColumn(db, 'activites', 'id_activite') ||
+    !hasColumn(db, 'activites', 'module') ||
+    !hasColumn(db, 'activites', 'details') ||
+    !hasColumn(db, 'activites', 'technique') ||
+    hasColumn(db, 'activites', 'rattachement') ||
+    !hasColumn(db, 'lease_balances', 'id_bail')
   ) {
     throw new Error('Datastore schema is outdated. Delete datastore.sqlite and restart.')
   }
 }
 
-const repair_baseline_constraints = (db: Database): void => {
+const repairBaselineConstraints = (db: Database): void => {
   const llmRuns = db
     .query<{ sql: string | null }, []>(
       `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'llm_runs'`
@@ -312,20 +312,20 @@ export const migrateDatastore = async (
   path: string,
   migrations: readonly DatastoreMigration[] = APP_MIGRATIONS
 ): Promise<readonly number[]> => {
-  validate_migrations(migrations)
+  validateMigrations(migrations)
   closeReadonlyDatastore(path)
   if (!(await Bun.file(path).exists())) return bootstrap(path, migrations)
 
-  const db = open_existing(path)
+  const db = openExisting(path)
   try {
-    const current = applied_version(db, migrations)
+    const current = appliedVersion(db, migrations)
     const isCurrentBaseline = migrations[0]?.sql === baselineSql
-    if (isCurrentBaseline && current > 0) assert_no_obsolete_tables(db)
+    if (isCurrentBaseline && current > 0) assertNoObsoleteTables(db)
     const applied = apply(db, migrations.slice(current))
-    recreate_missing_tables(db, migrations)
+    recreateMissingTables(db, migrations)
     if (isCurrentBaseline) {
-      repair_baseline_constraints(db)
-      assert_current_schema_baseline(db)
+      repairBaselineConstraints(db)
+      assertCurrentSchemaBaseline(db)
     }
     return applied
   } finally {

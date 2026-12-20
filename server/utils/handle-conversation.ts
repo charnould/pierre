@@ -15,7 +15,7 @@ import {
   type SaveConversationReview
 } from '../../shared/admin-conversations'
 import type { AIContext } from './_schema'
-import { openDatastore } from './datastore-db'
+import { openDatastore, readDatastore } from './datastore-db'
 import { datastorePaths } from './paths'
 
 type ConversationRow = {
@@ -200,14 +200,15 @@ const filters = (query: ConversationListQuery) => {
   const values: Array<string | number> = []
   const search = query.q?.trim()
   if (search) {
+    const escaped = search.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')
     where.push(`(
-      COALESCE(user_email, '') LIKE '%' || ? || '%' COLLATE NOCASE
+      COALESCE(user_email, '') LIKE '%' || ? || '%' ESCAPE '\\' COLLATE NOCASE
       OR EXISTS (
         SELECT 1 FROM json_each(messages)
-        WHERE json_extract(value, '$.content') LIKE '%' || ? || '%' COLLATE NOCASE
+        WHERE json_extract(value, '$.content') LIKE '%' || ? || '%' ESCAPE '\\' COLLATE NOCASE
       )
     )`)
-    values.push(search, search)
+    values.push(escaped, escaped)
   }
   if (query.reviewStatus === 'unreviewed') where.push('review IS NULL')
   else if (query.reviewStatus) {
@@ -276,7 +277,7 @@ export const listConversations = (
 }
 
 export const getConversation = (convId: string): ConversationDetail | null => {
-  using db = openDatastore()
+  const { db } = readDatastore()
   const row = db
     .query<ConversationRow, [string]>(
       `SELECT id, config_id, user_email, started_at, updated_at, messages, review
@@ -291,8 +292,15 @@ export const saveConversationReview = (
   author: string,
   input: SaveConversationReview
 ): 'missing' | 'conflict' | ConversationDetail => {
-  const current = getConversation(convId)
-  if (!current) return 'missing'
+  using db = openDatastore()
+  const existing = db
+    .query<ConversationRow, [string]>(
+      `SELECT id, config_id, user_email, started_at, updated_at, messages, review
+       FROM conversations WHERE id = ?`
+    )
+    .get(convId)
+  if (!existing) return 'missing'
+  const current = detail(existing)
   if ((current.review?.updatedAt ?? null) !== input.expectedUpdatedAt) return 'conflict'
   const now = new Date().toISOString()
   const comment = input.comment?.trim()
@@ -307,17 +315,17 @@ export const saveConversationReview = (
       ...(comment ? [{ id: Bun.randomUUIDv7(), author, body: comment, createdAt: now }] : [])
     ]
   }
-  using db = openDatastore()
-  const saved = db.run(
-    `UPDATE conversations
-     SET review = ?
-     WHERE id = ?
-       AND (
-         (? IS NULL AND review IS NULL)
-         OR json_extract(review, '$.updatedAt') = ?
-       )`,
-    [JSON.stringify(review), convId, input.expectedUpdatedAt, input.expectedUpdatedAt]
-  )
-  if (saved.changes === 0) return 'conflict'
-  return getConversation(convId) ?? 'missing'
+  const saved = db
+    .query<ConversationRow, [string, string, string | null, string | null]>(
+      `UPDATE conversations
+       SET review = ?
+       WHERE id = ?
+         AND (
+           (? IS NULL AND review IS NULL)
+           OR json_extract(review, '$.updatedAt') = ?
+         )
+       RETURNING id, config_id, user_email, started_at, updated_at, messages, review`
+    )
+    .get(JSON.stringify(review), convId, input.expectedUpdatedAt, input.expectedUpdatedAt)
+  return saved ? detail(saved) : 'conflict'
 }

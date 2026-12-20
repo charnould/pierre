@@ -85,11 +85,25 @@ const compressLargeJson = async (c: Context, next: () => Promise<void>) => {
     c.res = new Response(raw, { status: res.status, headers: res.headers })
     return
   }
-  const compressed = Bun.gzipSync(raw)
+  const compressed = new Uint8Array(
+    await new Response(
+      new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))
+    ).arrayBuffer()
+  )
   const headers = new Headers(res.headers)
   headers.set('content-encoding', 'gzip')
   headers.set('content-length', String(compressed.byteLength))
-  headers.append('vary', 'Accept-Encoding')
+  const existingVary = headers.get('vary')
+  if (!existingVary) {
+    headers.set('vary', 'Accept-Encoding')
+  } else if (
+    !existingVary
+      .split(',')
+      .map((part) => part.trim().toLowerCase())
+      .includes('accept-encoding')
+  ) {
+    headers.set('vary', `${existingVary}, Accept-Encoding`)
+  }
   c.res = new Response(compressed, { status: res.status, headers })
 }
 
@@ -122,7 +136,12 @@ export const createApp = () => {
     }
   })
   app.use((c, next) => {
-    if (c.req.path === '/branding/icons/icon.svg') return next()
+    if (
+      c.req.path === '/branding/icons/icon.svg' ||
+      c.req.path === '/setup/chatbots/icons/icon.svg'
+    ) {
+      return next()
+    }
     return c.req.path.startsWith('/repondre/')
       ? intakeSecureHeaders(c, next)
       : defaultSecureHeaders(c, next)

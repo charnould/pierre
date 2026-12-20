@@ -14,13 +14,16 @@ export type MasterKeyState = {
   activeKid: string
   providersKeys: ReadonlyMap<string, CryptoKey>
   intakeHmacKey: Uint8Array
+  intakeHmacKeys: ReadonlyArray<Uint8Array>
 }
 
 let state: MasterKeyState | null = null
 let pending: Promise<MasterKeyState> | null = null
 
 export function resetMasterKey(): void {
-  if (state) state.intakeHmacKey.fill(0)
+  if (state) {
+    for (const key of state.intakeHmacKeys) key.fill(0)
+  }
   state = null
   pending = null
 }
@@ -71,15 +74,20 @@ export async function initMasterKey(): Promise<MasterKeyState> {
     entries = parseMasterKeyFile(rawBytes)
     const active = entries[0]!
     const providersKeys = new Map<string, CryptoKey>()
+    const intakeHmacKeys: Uint8Array[] = []
     for (const entry of entries) {
       providersKeys.set(entry.kid, await deriveAesGcmKey(entry.raw, entry.kid, 'providers'))
+      intakeHmacKeys.push(await deriveHmacKey(entry.raw, entry.kid, 'intake-session'))
     }
-    const intakeHmacKey = await deriveHmacKey(active.raw, active.kid, 'intake-session')
-    if (state) state.intakeHmacKey.fill(0)
+    const intakeHmacKey = intakeHmacKeys[0]!
+    if (state) {
+      for (const key of state.intakeHmacKeys) key.fill(0)
+    }
     state = {
       activeKid: active.kid,
       providersKeys,
-      intakeHmacKey
+      intakeHmacKey,
+      intakeHmacKeys
     }
     return state
   } finally {

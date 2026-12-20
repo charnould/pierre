@@ -711,10 +711,18 @@ async function writePhoneIcons(svg: string): Promise<void> {
       [bin, '-background', 'none', 'svg:-', '-resize', `${size}x${size}`, 'png:-'],
       { stdin: new Blob([svg]), stdout: 'pipe', stderr: 'pipe', env: minimalChildEnv() }
     )
-    const bytes = new Uint8Array(await new Response(proc.stdout).arrayBuffer())
-    const code = await proc.exited
-    if (code !== 0 || bytes.byteLength === 0) throw new SetupError('icône illisible.')
-    writeRow(id, bytes)
+    const timer = setTimeout(() => proc.kill(), 10_000)
+    try {
+      const [bytes, , code] = await Promise.all([
+        new Response(proc.stdout).bytes(),
+        new Response(proc.stderr).bytes(),
+        proc.exited
+      ])
+      if (code !== 0 || bytes.byteLength === 0) throw new SetupError('icône illisible.')
+      writeRow(id, bytes)
+    } finally {
+      clearTimeout(timer)
+    }
   }
 }
 

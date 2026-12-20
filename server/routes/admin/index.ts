@@ -30,7 +30,14 @@ admin.post('/providers/email/test', sendTestEmail)
 admin.get('/setup', getAdminSetup)
 admin.post('/setup/messages/verify', verifyModuleMessage)
 admin.delete('/setup/chatbots/:id', deleteAdminChatbot)
-admin.put('/setup/:path{.+}', putAdminSetup)
+admin.put(
+  '/setup/:path{.+}',
+  bodyLimit({
+    maxSize: 10 * 1024 * 1024,
+    onError: (c) => c.json({ error: { code: 'invalid', message: 'La pièce dépasse 10 Mo.' } }, 413)
+  }),
+  putAdminSetup
+)
 admin.get('/conversations', listConversations)
 admin.get('/conversations/:convId', getConversation)
 admin.put('/conversations/:convId/review', putConversationReview)

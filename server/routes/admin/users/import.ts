@@ -1,9 +1,9 @@
 import * as XLSX from 'xlsx'
-import { z } from 'zod/v4'
+import { z } from 'zod'
 
 import { isValidUserLogin, loginFromEmail } from '../../../../shared/activities'
 import type { AuthContext } from '../../../utils/authenticate-user'
-import { importUserPasswords } from '../../../utils/handle-user'
+import { getUsers, importUserPasswords } from '../../../utils/handle-user'
 
 const MAX_CSV_BYTES = 1024 * 1024
 const Email = z.string().trim().toLowerCase().pipe(z.email())
@@ -98,6 +98,21 @@ export const importUsers = async (c: AuthContext) => {
       row: ownRow.row,
       message: 'Votre propre mot de passe doit être modifié depuis le formulaire.'
     })
+  }
+  if (users.length > 0) {
+    const existingByLogin = new Map<string, string>()
+    for (const existing of await getUsers()) {
+      existingByLogin.set(loginFromEmail(existing.email), existing.email)
+    }
+    for (const candidate of users) {
+      const owner = existingByLogin.get(loginFromEmail(candidate.email))
+      if (owner && owner !== candidate.email) {
+        errors.push({
+          row: candidate.row,
+          message: `L’identifiant avant @ est déjà utilisé par ${owner}.`
+        })
+      }
+    }
   }
   if (errors.length > 0) {
     return c.json(

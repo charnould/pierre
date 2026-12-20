@@ -350,6 +350,8 @@ export const createActivity = async (c: AuthContext) => {
   }
 }
 
+const READ_ONLY_PATCH_OPERATIONS = new Set(['setMentionRead', 'setBoost', 'setBoostRead'])
+
 export const patchActivity = async (c: AuthContext) => {
   const user = c.get('user')
   const actor = actorToken(user.email)
@@ -375,6 +377,13 @@ export const patchActivity = async (c: AuthContext) => {
       },
       400
     )
+  }
+  if (
+    activity &&
+    !READ_ONLY_PATCH_OPERATIONS.has(parsed.data.operation) &&
+    !userCanWriteActivityModule(user, activity.module)
+  ) {
+    return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
   const hadAgentMention = Boolean(
     activity && (activity.type === 'note' || activity.type === 'tache') && hasAgentMention(activity)
@@ -407,8 +416,7 @@ export const deleteActivity = (c: AuthContext) => {
     return c.json({ error: { code: 'invalid_body', message: 'Activity id required' } }, 400)
   }
   const activity = getActivity(id.data)
-  const allowedModules = activityModulesForUser(user)
-  if (activity && !allowedModules.includes(activity.module)) {
+  if (activity && !userCanWriteActivityModule(user, activity.module)) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
   try {

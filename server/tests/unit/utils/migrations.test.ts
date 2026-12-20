@@ -37,7 +37,7 @@ afterEach(async () => {
 })
 
 describe('datastore migrations', () => {
-  it('bootstraps the squashed baseline and Better Auth tables', async () => {
+  it('bootstraps the squashed baseline and auth tables', async () => {
     await migrateDatastore(PATH)
 
     using db = open()
@@ -106,8 +106,11 @@ describe('datastore migrations', () => {
       'idx_activites_fournisseur',
       'idx_activites_idempotence',
       'idx_activites_lot',
+      'idx_activites_outbound_recent',
       'idx_activites_ouvertes',
+      'idx_bulk_jobs_activity',
       'idx_bulk_jobs_due',
+      'idx_bulk_jobs_operation',
       'idx_conversations_updated_at',
       'idx_knowledge_records_active_build',
       'idx_knowledge_records_source_sheet',
@@ -227,7 +230,7 @@ describe('datastore migrations', () => {
     expect(await Bun.file(PATH).text()).toBe('not a sqlite database')
   })
 
-  it('preserves Better Auth users and declared mirror tables when idempotent', async () => {
+  it('preserves users and declared mirror tables when idempotent', async () => {
     await migrateDatastore(PATH)
     const seeded = open()
     seeded.run(
@@ -351,8 +354,11 @@ describe('datastore migrations', () => {
            'idx_activites_fournisseur',
            'idx_activites_idempotence',
            'idx_activites_lot',
+           'idx_activites_outbound_recent',
            'idx_activites_ouvertes',
+           'idx_bulk_jobs_activity',
            'idx_bulk_jobs_due',
+           'idx_bulk_jobs_operation',
            'idx_conversations_updated_at',
            'idx_llm_runs_started_at'
          )
@@ -371,8 +377,11 @@ describe('datastore migrations', () => {
       'idx_activites_fournisseur',
       'idx_activites_idempotence',
       'idx_activites_lot',
+      'idx_activites_outbound_recent',
       'idx_activites_ouvertes',
+      'idx_bulk_jobs_activity',
       'idx_bulk_jobs_due',
+      'idx_bulk_jobs_operation',
       'idx_conversations_updated_at',
       'idx_llm_runs_started_at',
       'llm_runs'

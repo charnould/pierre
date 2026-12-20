@@ -53,8 +53,12 @@ function verifyValue(
   const exp = Number(expRaw)
   const nowSec = Math.floor(nowMs / 1000)
   if (!Number.isSafeInteger(exp) || exp <= nowSec) return false
-  const expected = signPayload(token, exp, passwordsDigest(passwords))
-  return constantTimeEqual(Uint8Array.fromHex(sigHex), expected)
+  const received = Uint8Array.fromHex(sigHex)
+  const payload = `${token}.${exp}.${passwordsDigest(passwords)}`
+  for (const key of masterKey().intakeHmacKeys) {
+    if (constantTimeEqual(received, hmacSha512(key, payload))) return true
+  }
+  return false
 }
 
 export function setIntakeSessionCookie(

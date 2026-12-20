@@ -9,21 +9,21 @@ import { readProviders } from '../../utils/providers'
 
 const MAX_BYTES = 32_000_000
 
-const as_string = (value: unknown): string =>
+const asString = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
 
-const email_of = (value: string): string => {
+const emailOf = (value: string): string => {
   const wrapped = value.match(/<([^>]+)>/)
   return (wrapped?.[1] ?? value).trim()
 }
 
-const domain_of = (value: string): string => {
-  const email = email_of(value).toLowerCase()
+const domainOf = (value: string): string => {
+  const email = emailOf(value).toLowerCase()
   const at = email.lastIndexOf('@')
   return at === -1 ? '' : email.slice(at + 1)
 }
 
-const text_of_html = (html: string): string =>
+const textOfHtml = (html: string): string =>
   html
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, '')
@@ -33,7 +33,7 @@ const text_of_html = (html: string): string =>
     .replaceAll('&gt;', '>')
     .trim()
 
-const statut_of = (
+const statusOf = (
   type: string,
   bounceType: string
 ): 'sent' | 'delivered' | 'opened' | 'failed' | null => {
@@ -45,43 +45,43 @@ const statut_of = (
   return null
 }
 
-const reason_of = (data: Record<string, unknown>, type: string): string => {
+const reasonOf = (data: Record<string, unknown>, type: string): string => {
   const bounce = data['bounce']
   if (bounce != null && typeof bounce === 'object' && !Array.isArray(bounce)) {
-    const message = as_string((bounce as Record<string, unknown>)['message'])
+    const message = asString((bounce as Record<string, unknown>)['message'])
     if (message) return message.slice(0, 300)
   }
-  const message = as_string(data['message'])
+  const message = asString(data['message'])
   if (message) return message.slice(0, 300)
   const failed = data['failed']
   if (failed != null && typeof failed === 'object' && !Array.isArray(failed)) {
     const messages = (failed as Record<string, unknown>)['messages']
     if (Array.isArray(messages)) {
-      const text = messages.map(as_string).filter(Boolean).join(' ')
+      const text = messages.map(asString).filter(Boolean).join(' ')
       if (text) return text.slice(0, 300)
     }
   }
   const suppressed = data['suppressed']
   if (suppressed != null && typeof suppressed === 'object' && !Array.isArray(suppressed)) {
-    const text = as_string((suppressed as Record<string, unknown>)['message'])
+    const text = asString((suppressed as Record<string, unknown>)['message'])
     if (text) return text.slice(0, 300)
   }
   return type
 }
 
-const header_value = (body: Record<string, unknown>, name: string): string => {
+const headerValue = (body: Record<string, unknown>, name: string): string => {
   if (!Array.isArray(body['headers'])) return ''
   for (const header of body['headers']) {
     if (!header || typeof header !== 'object' || Array.isArray(header)) continue
     const record = header as Record<string, unknown>
-    const key = as_string(record['Name'] ?? record['name'])
+    const key = asString(record['Name'] ?? record['name'])
     if (key.toLowerCase() !== name) continue
-    return as_string(record['Value'] ?? record['value'])
+    return asString(record['Value'] ?? record['value'])
   }
   return ''
 }
 
-const message_references_in = (value: string): string[] => {
+const messageReferencesIn = (value: string): string[] => {
   const trimmed = value.trim()
   if (!trimmed) return []
   const bracketed = [...trimmed.matchAll(/<([^>]+)>/g)].map((match) => match[1]!.trim())
@@ -102,23 +102,23 @@ const receive = (
 ): boolean => {
   const domain = readProviders().emailDomain
   if (!domain) return false
-  const recipient = as_string(body['originalRecipient']) || as_string(body['to'])
-  if (domain_of(recipient) !== domain) return true
-  const sender = normalizeEmail(email_of(as_string(body['from'])))
+  const recipient = asString(body['originalRecipient']) || asString(body['to'])
+  if (domainOf(recipient) !== domain) return true
+  const sender = normalizeEmail(emailOf(asString(body['from'])))
   if (sender.status === 'invalid') return true
   const references = Array.isArray(body['references']) ? body['references'] : []
   const echoes = [
     ...new Set(
       [
-        as_string(body['inReplyTo']),
-        ...references.map(as_string),
-        header_value(body, 'in-reply-to'),
-        header_value(body, 'references')
-      ].flatMap(message_references_in)
+        asString(body['inReplyTo']),
+        ...references.map(asString),
+        headerValue(body, 'in-reply-to'),
+        headerValue(body, 'references')
+      ].flatMap(messageReferencesIn)
     )
   ]
-  const subject = as_string(body['subject']) || null
-  const text = as_string(body['textBody']) || text_of_html(as_string(body['htmlBody']))
+  const subject = asString(body['subject']) || null
+  const text = asString(body['textBody']) || textOfHtml(asString(body['htmlBody']))
 
   for (const echo of echoes) {
     const activity = communicationFromReference(echo)
@@ -161,25 +161,25 @@ const track = (body: Record<string, unknown>, occurredAt: string) => {
       ? (body['data'] as Record<string, unknown>)
       : null
   if (!data) return
-  const type = as_string(body['type'])
+  const type = asString(body['type'])
   const bounce = data['bounce']
   const bounceType =
     bounce != null && typeof bounce === 'object' && !Array.isArray(bounce)
-      ? as_string((bounce as Record<string, unknown>)['type'])
+      ? asString((bounce as Record<string, unknown>)['type'])
       : ''
-  const statut = statut_of(type, bounceType)
-  if (!statut) return
-  const activity = communicationFromReference(as_string(data['customerReference']))
+  const status = statusOf(type, bounceType)
+  if (!status) return
+  const activity = communicationFromReference(asString(data['customerReference']))
   if (!activity || activity.channel !== 'email') return
-  const eventId = as_string(data['id'])
+  const eventId = asString(data['id'])
   updateStatus({
     activity_id: activity.id,
     type: 'email',
-    statut,
-    reason: statut === 'failed' ? reason_of(data, type) : undefined,
+    statut: status,
+    reason: status === 'failed' ? reasonOf(data, type) : undefined,
     occurred_at: occurredAt,
-    ...(as_string(body['messageId'])
-      ? { id_externe: as_string(body['messageId']).toLowerCase() }
+    ...(asString(body['messageId'])
+      ? { id_externe: asString(body['messageId']).toLowerCase() }
       : {}),
     ...(eventId ? { idempotency_key: `cm:${eventId}` } : {})
   })
@@ -196,19 +196,23 @@ export const receiveEmailWebhook = async (c: Context) => {
   if (!(await cmSignatureValid(id, timestamp, signature, raw))) {
     return c.json({ error: { code: 'unauthorized', message: 'Signature webhook invalide' } }, 401)
   }
-  let body: Record<string, unknown>
+  let parsed: unknown
   try {
-    body = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>
+    parsed = JSON.parse(new TextDecoder().decode(raw))
   } catch {
     return c.json({ error: { code: 'invalid_body', message: 'JSON requis' } }, 400)
   }
-  const dated = new Date(as_string(body['date']) || as_string(body['createdAt']))
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return c.json({ error: { code: 'invalid_body', message: 'JSON requis' } }, 400)
+  }
+  const body = parsed as Record<string, unknown>
+  const dated = new Date(asString(body['date']) || asString(body['createdAt']))
   const occurredAt = Number.isNaN(dated.getTime())
     ? new Date(Number(timestamp)).toISOString()
     : dated.toISOString()
-  if (as_string(body['type']) === 'Inbound') {
+  if (asString(body['type']) === 'Inbound') {
     const messageId =
-      as_string(c.req.header('cm-message-id')) || as_string(body['messageId']).replace(/^<|>$/g, '')
+      asString(c.req.header('cm-message-id')) || asString(body['messageId']).replace(/^<|>$/g, '')
     if (!receive(body, occurredAt, `cm:inbound:${id}`, messageId)) {
       return c.json({ error: { code: 'not_configured', message: 'Domaine email manquant' } }, 503)
     }

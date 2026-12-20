@@ -55,4 +55,16 @@ describe('POST /telemetry', () => {
       error: { code: 'invalid_body', message: 'Invalid telemetry body' }
     })
   })
+
+  it('returns 400 for malformed JSON instead of 500', async () => {
+    const res = await app.fetch(
+      new Request('http://localhost/telemetry', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{bad json'
+      })
+    )
+
+    expect(res.status).toBe(400)
+  })
 })

@@ -243,6 +243,7 @@ describe('bulk reports', () => {
   it('supprime transactionnellement rapports et travaux mais conserve les activités visibles', async () => {
     seed(true)
     const bulk = operation()
+    setBulkTransportForTests(async () => 'accepted')
     const result = await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'send',
       clientCommandId: 'delete'

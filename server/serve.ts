@@ -93,16 +93,32 @@ if (command) {
   startMailevaReconciliation()
   await initializeKnowledgeBuildCoordinator()
   Bun.cron('0 4 * * *', () => {
-    refreshStaleSmsContacts()
+    try {
+      refreshStaleSmsContacts()
+    } catch (error) {
+      console.error('[cron.refreshStaleSmsContacts]', error)
+    }
   })
   Bun.cron('15 4 * * *', () => {
-    purgeExpiredSessions()
+    try {
+      purgeExpiredSessions()
+    } catch (error) {
+      console.error('[cron.purgeExpiredSessions]', error)
+    }
   })
   Bun.cron('* * * * *', async () => {
-    await runDueAutomations()
+    try {
+      await runDueAutomations()
+    } catch (error) {
+      console.error('[cron.runDueAutomations]', error)
+    }
   })
   Bun.cron('* * * * *', () => {
-    runDueIntakeDigests()
+    try {
+      runDueIntakeDigests()
+    } catch (error) {
+      console.error('[cron.runDueIntakeDigests]', error)
+    }
   })
   const { createApp } = await import('./app')
   const application = createApp()

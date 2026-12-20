@@ -8,99 +8,123 @@ import { asRecord, type MailevaAuth, MailevaError, mailevaRequest } from './http
 import { mailevaAccount, remoteStatus } from './send'
 
 const MAILEVA_CONCURRENCY = 4
+const MAILEVA_BATCH_SIZE = 20
+
+let lastReconciledId = 0
+let reconciling = false
 
 async function reconcileMaileva(): Promise<void> {
-  const providers = readProviders()
-  const target = mailevaTarget(providers.mailevaUsername)
-  if (!target || !providers.mailevaClientSecret || !providers.mailevaPassword) return
-  const auth: MailevaAuth = {
-    target,
-    clientId: providers.mailevaClientId,
-    clientSecret: providers.mailevaClientSecret,
-    username: providers.mailevaUsername,
-    password: providers.mailevaPassword
-  }
-  const account = mailevaAccount(providers.mailevaClientId, providers.mailevaUsername)
-  const cutoff = activityTimestamp(new Date(Date.now() - 60 * 24 * 60 * 60 * 1000))
-  const { db } = readDatastore()
-  const rows = db
-    .query<ActiviteDbRow, [string]>(
-      `SELECT * FROM activites
-       WHERE type = 'message_sortant'
-         AND statut IN ('soumis', 'envoye')
-         AND date_heure >= ?
-         AND technique IS NOT NULL
-       ORDER BY id_activite ASC`
-    )
-    .all(cutoff)
+  if (reconciling) return
+  reconciling = true
+  try {
+    const providers = readProviders()
+    const target = mailevaTarget(providers.mailevaUsername)
+    if (!target || !providers.mailevaClientSecret || !providers.mailevaPassword) return
+    const auth: MailevaAuth = {
+      target,
+      clientId: providers.mailevaClientId,
+      clientSecret: providers.mailevaClientSecret,
+      username: providers.mailevaUsername,
+      password: providers.mailevaPassword
+    }
+    const account = mailevaAccount(providers.mailevaClientId, providers.mailevaUsername)
+    const cutoff = activityTimestamp(new Date(Date.now() - 60 * 24 * 60 * 60 * 1000))
+    const { db } = readDatastore()
+    const queryRows = (afterId: number) =>
+      db
+        .query<ActiviteDbRow, [string, number]>(
+          `SELECT * FROM activites
+           WHERE type = 'message_sortant'
+             AND statut IN ('soumis', 'envoye')
+             AND date_heure >= ?
+             AND technique IS NOT NULL
+             AND id_activite > ?
+           ORDER BY id_activite ASC`
+        )
+        .all(cutoff, afterId)
 
-  const items = rows
-    .flatMap((dbRow) => {
-      const tracking = parseTechnique(dbRow.technique).suivi_envoi
-      if (
-        !tracking ||
-        tracking.step !== 'submitted' ||
-        !tracking.sending_id ||
-        !tracking.product ||
-        tracking.target !== target ||
-        tracking.account !== account
-      ) {
-        return []
-      }
-      const activity = rowToActivity(dbRow)
-      const base = activity.channel ? productPath(tracking.product) : null
-      const medium = activity.channel ? mediumFor(activity.channel) : null
-      return activity.channel && base && medium
-        ? [
-            {
-              row: {
-                activity_id: activity.id,
-                sending_id: tracking.sending_id,
-                product: tracking.product,
-                target: tracking.target,
-                account: tracking.account
-              },
-              activity,
-              channel: activity.channel,
-              base,
-              medium
+    let rows = queryRows(lastReconciledId)
+    if (rows.length === 0 && lastReconciledId > 0) {
+      lastReconciledId = 0
+      rows = queryRows(0)
+    }
+
+    const items = rows
+      .flatMap((dbRow) => {
+        const tracking = parseTechnique(dbRow.technique).suivi_envoi
+        if (
+          !tracking ||
+          tracking.step !== 'submitted' ||
+          !tracking.sending_id ||
+          !tracking.product ||
+          tracking.target !== target ||
+          tracking.account !== account
+        ) {
+          return []
+        }
+        const activity = rowToActivity(dbRow)
+        const base = activity.channel ? productPath(tracking.product) : null
+        const medium = activity.channel ? mediumFor(activity.channel) : null
+        return activity.channel && base && medium
+          ? [
+              {
+                row: {
+                  activityId: activity.id,
+                  sendingId: tracking.sending_id,
+                  product: tracking.product,
+                  target: tracking.target,
+                  account: tracking.account
+                },
+                activity,
+                channel: activity.channel,
+                base,
+                medium
+              }
+            ]
+          : []
+      })
+      .slice(0, MAILEVA_BATCH_SIZE)
+
+    if (items.length > 0) {
+      lastReconciledId = items.at(-1)!.row.activityId
+    } else {
+      lastReconciledId = 0
+    }
+
+    let cursor = 0
+    await Promise.all(
+      Array.from({ length: Math.min(MAILEVA_CONCURRENCY, items.length) }, async () => {
+        while (cursor < items.length) {
+          const { row, activity, channel, base, medium } = items[cursor++]!
+          try {
+            const [sending, recipients] = await Promise.all([
+              mailevaRequest(auth, `${base}/sendings/${row.sendingId}`),
+              mailevaRequest(auth, `${base}/sendings/${row.sendingId}/recipients`)
+            ])
+            const status =
+              mailevaResourceStatus(channel, firstRecipient(recipients.body)) ??
+              (remoteStatus(sending.body) === 'REJECTED' || remoteStatus(sending.body) === 'ERROR'
+                ? 'failed'
+                : null)
+            if (!status || status === 'sent') continue
+            updateStatus({
+              activity_id: activity.id,
+              type: medium,
+              statut: status,
+              occurred_at: nextStatusTimestamp(activity),
+              idempotency_key: `maileva:poll:${row.sendingId}:${status}`
+            })
+          } catch (error) {
+            if (!(error instanceof MailevaError) || !error.retryable) {
+              console.error(`[maileva.reconcile] ${row.activityId}`)
             }
-          ]
-        : []
-    })
-    .slice(0, 20)
-
-  let cursor = 0
-  await Promise.all(
-    Array.from({ length: Math.min(MAILEVA_CONCURRENCY, items.length) }, async () => {
-      while (cursor < items.length) {
-        const { row, activity, channel, base, medium } = items[cursor++]!
-        try {
-          const [sending, recipients] = await Promise.all([
-            mailevaRequest(auth, `${base}/sendings/${row.sending_id}`),
-            mailevaRequest(auth, `${base}/sendings/${row.sending_id}/recipients`)
-          ])
-          const statut =
-            mailevaResourceStatus(channel, firstRecipient(recipients.body)) ??
-            (remoteStatus(sending.body) === 'REJECTED' || remoteStatus(sending.body) === 'ERROR'
-              ? 'failed'
-              : null)
-          if (!statut || statut === 'sent') continue
-          updateStatus({
-            activity_id: activity.id,
-            type: medium,
-            statut,
-            occurred_at: nextStatusTimestamp(activity),
-            idempotency_key: `maileva:poll:${row.sending_id}:${statut}`
-          })
-        } catch (error) {
-          if (!(error instanceof MailevaError) || !error.retryable) {
-            console.error(`[maileva.reconcile] ${row.activity_id}`)
           }
         }
-      }
-    })
-  )
+      })
+    )
+  } finally {
+    reconciling = false
+  }
 }
 
 let started = false
@@ -110,7 +134,9 @@ export function startMailevaReconciliation(): void {
   started = true
   const timer = setInterval(
     () => {
-      void reconcileMaileva()
+      void reconcileMaileva().catch((error) => {
+        console.error('[maileva.reconcile] unexpected error:', error)
+      })
     },
     6 * 60 * 1000
   )

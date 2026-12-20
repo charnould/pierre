@@ -241,6 +241,17 @@ CREATE INDEX idx_bulk_jobs_due
   ON bulk_jobs (run_at, id)
   WHERE report_status = 'in_progress' AND run_at IS NOT NULL;
 
+CREATE INDEX idx_bulk_jobs_activity
+  ON bulk_jobs (activity_id)
+  WHERE activity_id IS NOT NULL;
+
+CREATE INDEX idx_bulk_jobs_operation
+  ON bulk_jobs (bulk_operation_id, execution_id);
+
+CREATE INDEX idx_activites_outbound_recent
+  ON activites (type, statut, date_heure DESC)
+  WHERE type = 'message_sortant';
+
 -- Derived balances, contacts, settings & model qualification cache
 
 CREATE TABLE lease_balances (

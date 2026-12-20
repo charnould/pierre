@@ -1,5 +1,5 @@
 import type { AuthContext } from '../../utils/authenticate-user'
-import { openDatastore } from '../../utils/datastore-db'
+import { readDatastore } from '../../utils/datastore-db'
 import { syncKnowledgeProfiles } from '../../utils/knowledge/build-coordinator'
 import {
   aboutReady,
@@ -40,34 +40,26 @@ function isSetupText(id: string): boolean {
 }
 
 function texts(): Record<string, string | null> {
-  const db = openDatastore()
-  try {
-    const rows = db
-      .query<{ key: string; value: Uint8Array }, []>('SELECT key, value FROM settings')
-      .all()
-    const result: Record<string, string | null> = {}
-    for (const id of TEXT) result[id] = null
-    for (const row of rows) {
-      if (!isSetupText(row.key)) continue
-      result[row.key] = new TextDecoder().decode(row.value)
-    }
-    return result
-  } finally {
-    db.close()
+  const { db } = readDatastore()
+  const rows = db
+    .query<{ key: string; value: Uint8Array }, []>('SELECT key, value FROM settings')
+    .all()
+  const result: Record<string, string | null> = {}
+  for (const id of TEXT) result[id] = null
+  for (const row of rows) {
+    if (!isSetupText(row.key)) continue
+    result[row.key] = new TextDecoder().decode(row.value)
   }
+  return result
 }
 
 function binaries(): string[] {
-  const db = openDatastore()
-  try {
-    return db
-      .query<{ key: string }, []>('SELECT key FROM settings ORDER BY key')
-      .all()
-      .map((row) => row.key)
-      .filter((id) => setupFileContentType(id) !== null)
-  } finally {
-    db.close()
-  }
+  const { db } = readDatastore()
+  return db
+    .query<{ key: string }, []>('SELECT key FROM settings ORDER BY key')
+    .all()
+    .map((row) => row.key)
+    .filter((id) => setupFileContentType(id) !== null)
 }
 
 export const getAdminSetup = (c: AuthContext) =>
@@ -117,10 +109,11 @@ export const putAdminSetup = async (c: AuthContext) => {
   return c.json({ data: { id } })
 }
 
-export const deleteAdminChatbot = (c: AuthContext) => {
+export const deleteAdminChatbot = async (c: AuthContext) => {
   const id = c.req.param('id') ?? ''
   try {
     deleteInternalChatbot(id)
+    await syncKnowledgeProfiles()
   } catch (error) {
     const message = error instanceof SetupError ? error.message : 'Suppression impossible.'
     return c.json({ error: { code: 'invalid', message } }, 400)
@@ -136,5 +129,12 @@ export const getSetupFile = (c: AuthContext) => {
   if (!content) return c.json({ error: { code: 'not_found', message: 'Pièce absente.' } }, 404)
   const copy = new ArrayBuffer(content.byteLength)
   new Uint8Array(copy).set(content)
-  return new Response(new Blob([copy]), { headers: { 'content-type': type } })
+  const headers: Record<string, string> = {
+    'content-type': type,
+    'x-content-type-options': 'nosniff'
+  }
+  if (type === 'image/svg+xml') {
+    headers['content-security-policy'] = "default-src 'none'; sandbox"
+  }
+  return new Response(new Blob([copy]), { headers })
 }

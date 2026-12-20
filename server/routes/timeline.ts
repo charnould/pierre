@@ -230,6 +230,9 @@ timeline.get(
     }
 
     const user = c.get('user')
+    if (user.moduleIds.length === 0) {
+      return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
+    }
     const includeLedger = userCanAccessModule(user, 'repayment') && parsed.comptes !== '0'
     const allowedModules = new Set(activityModulesForUser(user))
     const result = getTimeline(db, {

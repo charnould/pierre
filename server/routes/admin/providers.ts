@@ -132,12 +132,16 @@ export const getProviders = (c: AuthContext) => {
 }
 
 export const putProviders = async (c: AuthContext) => {
-  let body: Record<string, unknown>
+  let raw: unknown
   try {
-    body = await c.req.json<Record<string, unknown>>()
+    raw = await c.req.json()
   } catch {
     return invalid(c, 'JSON requis.')
   }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return invalid(c, 'JSON requis.')
+  }
+  const body = raw as Record<string, unknown>
   const current = readProviders()
   const group = text(body['group'])
 

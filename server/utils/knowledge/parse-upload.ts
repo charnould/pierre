@@ -1,6 +1,3 @@
-import * as fs from 'node:fs'
-import { Readable } from 'node:stream'
-
 import mammoth from 'mammoth'
 import TurndownService from 'turndown'
 import * as XLSX from 'xlsx'
@@ -22,9 +19,7 @@ import {
   parseKnowledgeCsv
 } from './ingest-files'
 
-XLSX.set_fs(fs)
 XLSX.set_cptable(cpexcel)
-XLSX.stream.set_readable(Readable)
 
 const turndown = new TurndownService({ headingStyle: 'atx' })
 const DEFAULT_INSPECT_MAX_ROWS = 60
@@ -119,6 +114,8 @@ const setCell = (
   row.set(col, entry)
 }
 
+const MAX_UNMERGED_CELLS = 500_000
+
 const unmergeSheet = (sheet: XLSX.WorkSheet, name: string): StoredSheetGrid => {
   const rows = new Map<number, Map<number, GridEntry>>()
   for (const key of Object.keys(sheet)) {
@@ -130,9 +127,17 @@ const unmergeSheet = (sheet: XLSX.WorkSheet, name: string): StoredSheetGrid => {
     setCell(rows, r + 1, c, { value, own: true })
   }
 
+  let expandedMergeCells = 0
   for (const merge of sheet['!merges'] ?? []) {
     const origin = rows.get(merge.s.r + 1)?.get(merge.s.c)?.value
     if (origin === undefined) continue
+    const span = (merge.e.r - merge.s.r + 1) * (merge.e.c - merge.s.c + 1)
+    if (span <= 0 || expandedMergeCells + span > MAX_UNMERGED_CELLS) {
+      throw new Error(
+        `La feuille « ${name} » contient une fusion de cellules trop volumineuse (> ${MAX_UNMERGED_CELLS} cellules).`
+      )
+    }
+    expandedMergeCells += span
     for (let r = merge.s.r; r <= merge.e.r; r++) {
       for (let c = merge.s.c; c <= merge.e.c; c++) {
         setCell(rows, r + 1, c, { value: origin, own: c === merge.s.c })

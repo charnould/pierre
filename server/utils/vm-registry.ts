@@ -131,6 +131,7 @@ const vmGrantsByHash = new Map<string, ActiveVmGrant>()
 const conversationReservations = new Map<string, number>()
 const deferredDestructions = new Set<string>()
 const pendingCreations = new Set<string>()
+const pendingAcquisitions = new Map<string, Promise<VmEntry>>()
 
 const maxActiveVms = (): number => {
   const value = Number(Bun.env['SMOLVM_MAX_ACTIVE'] ?? 96)
@@ -372,6 +373,37 @@ export function vmActivityGrantCounts(convId: string): { notes: number; tasks: n
  * long-running turn cannot be killed mid-stream. Call `releaseVm` when done.
  */
 export async function acquireVm(
+  convId: string,
+  configId: string,
+  dependencies: AcquireVmDependencies = defaultAcquireVmDependencies,
+  ownerEmail: string | null = null,
+  vmGrant?: VmGrantSpec | null,
+  knowledgeProfileId?: string
+): Promise<VmEntry> {
+  const inflight = pendingAcquisitions.get(convId)
+  if (inflight) {
+    await inflight.catch(() => {})
+    return acquireVm(convId, configId, dependencies, ownerEmail, vmGrant, knowledgeProfileId)
+  }
+  const acquisition = acquireVmInternal(
+    convId,
+    configId,
+    dependencies,
+    ownerEmail,
+    vmGrant,
+    knowledgeProfileId
+  )
+  pendingAcquisitions.set(convId, acquisition)
+  try {
+    return await acquisition
+  } finally {
+    if (pendingAcquisitions.get(convId) === acquisition) {
+      pendingAcquisitions.delete(convId)
+    }
+  }
+}
+
+async function acquireVmInternal(
   convId: string,
   configId: string,
   dependencies: AcquireVmDependencies = defaultAcquireVmDependencies,

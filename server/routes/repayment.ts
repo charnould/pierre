@@ -2,7 +2,7 @@ import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
-import type { ActivityListItem } from '../../shared/activities'
+import { type ActivityListItem, actorToken } from '../../shared/activities'
 import { readRepaymentCaseFile } from '../../shared/repayment-case-file'
 import { defaultPhase } from '../../shared/repayment-phases'
 import { isMentionRunning } from '../utils/activities/mention-runner'
@@ -23,7 +23,7 @@ const RepaymentTimelineQuery = z
   })
   .strict()
 
-const parse_query = (url: string) => {
+const parseQuery = (url: string) => {
   const params = new URL(url).searchParams
   if (
     params.getAll('id_bail').length !== 1 ||
@@ -37,13 +37,13 @@ const parse_query = (url: string) => {
   return parsed.success ? parsed.data : null
 }
 
-const open_actions = (activities: ActivityListItem[]): ActivityListItem[] =>
+const openActions = (activities: ActivityListItem[]): ActivityListItem[] =>
   activities.filter((activity) => activity.type === 'tache' && activity.status === 'ouvert')
 
 export const listRepayment = (c: Context<AuthEnv>) => {
   const user = c.get('user')
 
-  const query = parse_query(c.req.url)
+  const query = parseQuery(c.req.url)
   if (!query) {
     return c.json(
       { error: { code: 'invalid_query', message: 'A single id_bail is required' } },
@@ -63,17 +63,19 @@ export const listRepayment = (c: Context<AuthEnv>) => {
 
   try {
     movements = listLedgerMovements(id_bail).data
-  } catch {
+  } catch (error) {
+    console.error('[repayment.movements]', id_bail, error)
     errors.movements = true
   }
   try {
-    notifications = listActivities(user.email, {
+    notifications = listActivities(actorToken(user.email), {
       module: 'impayes',
       targetRef: id_bail,
       all: true
     })
-    openActionEvents = open_actions(notifications)
-  } catch {
+    openActionEvents = openActions(notifications)
+  } catch (error) {
+    console.error('[repayment.activities]', id_bail, error)
     errors.notifications = true
     errors.openActions = true
   }

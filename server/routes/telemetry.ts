@@ -1,8 +1,9 @@
 import type { Context } from 'hono'
-import { z } from 'zod/v4'
+import { z } from 'zod'
 
 import { clientAddress } from '../utils/client-address'
 import { openDatastore } from '../utils/datastore-db'
+import { readJsonBody } from '../utils/http-body'
 import { checkTelemetryRateLimit } from '../utils/public-rate-limit'
 import { persistTelemetry } from '../utils/send-telemetry'
 
@@ -23,14 +24,14 @@ export const postTelemetry = async (c: Context) => {
     c.header('retry-after', String(limit.retryAfter))
     return c.json({ error: { code: 'rate_limited', message: 'Too many requests' } }, 429)
   }
+  const raw = await readJsonBody(c, 'Invalid telemetry body')
+  if (!raw.ok) return raw.response
+  const payload = TelemetryPayload.safeParse(raw.data)
+  if (!payload.success) {
+    return c.json({ error: { code: 'invalid_body', message: 'Invalid telemetry body' } }, 400)
+  }
+
   try {
-    const body = await c.req.json()
-    const payload = TelemetryPayload.safeParse(body)
-
-    if (!payload.success) {
-      return c.json({ error: { code: 'invalid_body', message: 'Invalid telemetry body' } }, 400)
-    }
-
     using sql = openDatastore()
     persistTelemetry(sql, payload.data.host, payload.data.event)
 
