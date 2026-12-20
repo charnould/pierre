@@ -1,46 +1,24 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   // Static/emitted assets not imported as TS modules.
-  "ignore": [
-    "desktop/out/**/*",
-    "desktop/src/assets/report/**/*",
-    "docs/.astro/**/*",
-    "docs/.nimbus/**/*",
-    "docs/dist/**/*",
-    "docs/public/**/*",
-    "server/assets/dist/**/*",
-    "server/assets/embed/*.css"
-  ],
-  // Installed by deployment scripts in the VM host environment, or built-in Bun 1.5+ subcommands not yet known to Knip.
-  "ignoreBinaries": ["smolvm", "lint", "compile"],
+  "ignore": ["desktop/out/**/*", "desktop/src/assets/report/**/*"],
+  // Built-in Bun 1.5+ subcommand not yet known to Knip.
+  "ignoreBinaries": ["lint"],
   "workspaces": {
     ".": {
       "entry": [
-        "config/build-product.ts!",
-        "config/build-server.ts!",
-        "config/release.ts!",
         "config/release.test.ts",
-        "config/test.ts!",
         "config/checks/*.test.ts",
         "config/root-tests/*.test.ts",
         "shared/**/*.test.ts"
       ],
       "ignoreDependencies": [
         // bun lint loads this plugin from bunfig.toml, which Knip cannot trace.
-        "@shadcn/lint",
-        // The Pi extension runtime provides TypeBox inside the guest VM.
-        "typebox"
+        "@shadcn/lint"
       ]
-    },
-    "server/microvm/guest/document-extract": {
-      "entry": ["extract-spreadsheet.mjs!"]
     },
     "desktop": {
       "entry": [
-        "build.ts!",
-        "build-plugin.ts!",
-        "dev.ts!",
-        "forge.config.ts!",
         "forge/rename-release-artifacts.ts!",
         "electron/main.ts!",
         "preload/index.ts!",
@@ -58,11 +36,7 @@
         "!test/**!",
         "!src/features/repayment/lib/repayment-test-fixtures.ts!"
       ],
-      // Electron Forge resolves maker packages from string names in its config.
       "ignoreDependencies": [
-        "@electron-forge/maker-dmg",
-        "@electron-forge/maker-squirrel",
-        "@electron-forge/maker-zip",
         // desktop/build-plugin.ts spawns this binary. Knip cannot see the name.
         "@tailwindcss/cli",
         // desktop/build.ts copies dist/echarts.min.js via Bun.resolveSync for offline reports.
@@ -76,45 +50,32 @@
     "docs": {
       "ignoreDependencies": ["@astrojs/language-server", "@iconify-json/ph", "pagefind"],
       "entry": [
-        "astro.config.ts!",
         "src/components.ts!",
-        "src/content.config.ts!",
         "src/layouts/**/*.astro!",
         "src/pages/**/*.{astro,ts}!",
-        "src/components/**/*.{astro,ts}!",
-        "**/*.test.ts"
+        "src/components/**/*.{astro,ts}!"
       ]
     },
-    "marketing": {
-      "entry": ["scripts/render-poster.ts!"]
-    },
+    "marketing": {},
     "cli": {
-      "entry": ["src/main.ts!", "tests/**/*.test.ts"],
+      "entry": ["tests/**/*.test.ts"],
       "project": ["src/**/*.ts!", "tests/**/*.ts"]
     },
     "etl": {
-      "entry": ["cli.ts!", "communes-sync.ts", "bench-campaign.ts", "**/*.test.ts"],
+      "entry": ["**/*.test.ts"],
       "project": ["**/*.ts!", "!**/*.test.ts!"]
     },
     "server": {
-      "ignoreDependencies": [
-        "@transcribe-cpp/darwin-arm64-metal",
-        "@transcribe-cpp/linux-x64-cpu-vulkan"
-      ],
       "entry": [
         "app.ts!",
-        "serve.ts!",
         "assets/embed/pierre-embed.ts!",
         "assets/host/pierre.ts!",
-        "microvm/update.ts!",
-        "scripts/wikipedia.ts",
-        "utils/ensure-models.ts!",
         "tests/e2e/run.ts",
         "tests/live/cm-channels.ts!",
         "tests/live/maileva.ts!",
         "tests/**/*.test.ts"
       ],
-      "project": ["**/*.{ts,tsx,css}!", "!tests/**!"]
+      "project": ["**/*.{ts,tsx}!", "!tests/**!"]
     }
   }
 }

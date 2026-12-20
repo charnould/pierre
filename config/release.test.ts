@@ -123,8 +123,8 @@ type Repository = {
 
 async function run(args: string[], cwd: string, env: Record<string, string> = {}) {
   const childEnv: Record<string, string | undefined> = { ...Bun.env }
-  delete childEnv.GITHUB_SHA
-  delete childEnv.GITHUB_OUTPUT
+  delete childEnv['GITHUB_SHA']
+  delete childEnv['GITHUB_OUTPUT']
   const process = Bun.spawn(args, {
     cwd,
     env: { ...childEnv, ...env },
@@ -190,7 +190,7 @@ function releaseEnv(repo: Repository) {
     GH_FAKE_LOG: repo.log,
     GH_FAKE_STATE: repo.state,
     GITHUB_OUTPUT: repo.output,
-    PATH: `${repo.bin}:${Bun.env.PATH}`
+    PATH: `${repo.bin}:${Bun.env['PATH']}`
   }
 }
 

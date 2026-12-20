@@ -208,7 +208,7 @@ function versionParts(value: string): [number, number, number] {
 function command(args: string[]): CommandResult {
   const result = Bun.spawnSync({
     cmd: args,
-    env: process.env,
+    env: Bun.env,
     stderr: 'pipe',
     stdout: 'pipe'
   })
@@ -321,7 +321,7 @@ function assertAttestation(release: ReleaseInfo, assetNames: string[]) {
 }
 
 function output(name: string, value: string) {
-  const path = process.env['GITHUB_OUTPUT']
+  const path = Bun.env['GITHUB_OUTPUT']
   if (!path) throw new Error('GITHUB_OUTPUT is missing')
   appendFileSync(path, `${name}=${value}\n`)
 }
@@ -374,7 +374,7 @@ async function prepare(product: Product) {
 
   let ref = tagRef
   if (!ref) {
-    const head = process.env['GITHUB_SHA'] ?? must(['git', 'rev-parse', 'HEAD'])
+    const head = Bun.env['GITHUB_SHA'] ?? must(['git', 'rev-parse', 'HEAD'])
     if (versionAt(head, policy.packagePath) !== version) {
       throw new Error(`${head} does not contain ${policy.packagePath} version ${version}`)
     }

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { ChatbotConfig, chatbotSiteFields } from '../../server/utils/_schema'
+import { ChatbotConfig, chatbotSiteFields } from '../../../utils/_schema'
 
 const shared = {
   display: 'X',

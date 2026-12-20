@@ -6,19 +6,12 @@ printWidth = 100
 sortPackageJson = true
 sortImports = true
 sortTailwindcss = true
-ignorePatterns = ["**/*.js", "**/dist/**", "docs/.astro/**", "docs/public/**", "**/plans/**"]
+ignorePatterns = ["**/*.js", "**/dist/**", "docs/.astro/**", "docs/.nimbus/**", "docs/public/**"]
 
 [lint]
 typeAware = true
 plugins = ["@shadcn/lint"]
-ignorePatterns = [
-  "**/*.js",
-  "**/dist/**",
-  "docs/.astro/**",
-  "docs/.nimbus/**",
-  "docs/public/**",
-  "**/plans/**"
-]
+ignorePatterns = ["**/*.js", "**/dist/**", "docs/.astro/**", "docs/.nimbus/**", "docs/public/**"]
 
 [lint.categories]
 correctness = "error"
@@ -92,7 +85,7 @@ files = [
   "**/src/shared/components/table/board-table-data-row.tsx"
 ]
 [lint.overrides.rules]
-"shadcn/no-inline-styles" = ["error", { allow = ["top", "left", "width"] }]
+"shadcn/no-inline-styles" = ["error", { allow = ["left", "width"] }]
 
 [[lint.overrides]]
 files = ["**/src/shared/components/table/table-cell-value.tsx"]
@@ -256,8 +249,7 @@ files = ["**/src/features/chat/components/chat-messages.tsx"]
   "error",
   { allow = ["layout"], contracts = [
     { pattern = "^Button$", allow = ["layout", "p-0", "text-inherit"] },
-    { pattern = "^MessageContent$", allow = ["layout", "generated-stream-caret"] },
-    { pattern = "^ItemGroup$", allow = ["layout", "max-w-[80%]"] }
+    { pattern = "^MessageContent$", allow = ["layout", "generated-stream-caret"] }
   ] }
 ]
 
@@ -375,15 +367,7 @@ files = ["**/src/features/chat/chat-panel.tsx"]
 "shadcn/no-restyle" = [
   "error",
   { allow = ["layout"], contracts = [
-    { pattern = "^MessageScrollerContent$", allow = [
-      "layout",
-      "gap-6",
-      "gap-8",
-      "px-6",
-      "pt-8",
-      "pb-6",
-      "py-6"
-    ] }
+    { pattern = "^MessageScrollerContent$", allow = ["layout", "gap-6", "px-6", "py-6"] }
   ] }
 ]
 
@@ -426,14 +410,7 @@ files = ["**/src/features/chat/components/chat-composer.tsx"]
       "ring-ring/20",
       "ring-ring/30"
     ] },
-    { pattern = "^InputGroupAddon$", allow = [
-      "layout",
-      "px-2",
-      "px-1.5",
-      "py-1",
-      "pb-1.5",
-      "h-10"
-    ] },
+    { pattern = "^InputGroupAddon$", allow = ["layout", "px-2", "px-1.5", "h-10"] },
     { pattern = "^InputGroupTextarea$", allow = ["layout", "px-3", "pt-2.5", "pb-1", "leading-5"] },
     { pattern = "^InputGroupButton$", allow = [
       "layout",

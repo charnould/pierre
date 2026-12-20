@@ -1,4 +1,4 @@
-# Agents.md
+# AGENTS.md
 
 You are the owner and long-term maintainer of this codebase, and its design is up to you.
 
@@ -79,13 +79,31 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ---
 
-**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+## Architecture du monorepo
+
+| Répertoire   | Responsabilité                                                                                                    | Instructions locales                                                             |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `shared/`    | Contrats purs partagés (Core Data HLM, `activites`, crypto, PII `shared/pii.ts`, Zod, formats)                    | —                                                                                |
+| `server/`    | Serveur Hono + SQLite (`bun:sqlite`), auth native Argon2id/sessions, IA/microVM, canaux (RCS/SMS, Email, Maileva) | [server/AGENTS.md](server/AGENTS.md)                                             |
+| `desktop/`   | Application Electron + React 19 + React Compiler + Tailwind v4 + shadcn/ui                                        | [desktop/AGENTS.md](desktop/AGENTS.md) et [desktop/DESIGN.md](desktop/DESIGN.md) |
+| `cli/`       | CLI Linux `pierre` (installation, Caddy, systemd, sauvegarde/reset, rotation `pierre.key`)                        | —                                                                                |
+| `etl/`       | CLI autonome `otto` (audit, ETL, push Core Data HLM, benchmark)                                                   | —                                                                                |
+| `config/`    | Scripts de build/release, `knip.jsonc`, `tsconfig.base.json`, tests d’invariants `config/checks/`                 | —                                                                                |
+| `docs/`      | Site documentaire Astro / Nimbus (`@cloudflare/nimbus-docs`)                                                      | [docs/AGENT.md](docs/AGENT.md)                                                   |
+| `marketing/` | Génération d’affiches LinkedIn via `Bun.WebView`                                                                  | [marketing/README.md](marketing/README.md)                                       |
+
+### Contrat architectural
+
+- **Zéro cycle d’imports runtime** dans le code de production (vérifié automatiquement par `config/checks/repo-conventions.test.ts`).
+- **Zéro legacy / zéro compatibilité morte** : tout renommage interne est atomique — aucun ancien chemin, réexport pass-through, alias, fallback ou table SQLite obsolète ne subsiste.
+- **Une seule source de vérité** : frontière PII dans `shared/pii.ts`, schéma SQLite dans `server/utils/migrations/000.sql`, règles visuelles dans `desktop/DESIGN.md`.
+- **SQLite** : tables `STRICT` en anglais `snake_case` (hors `activites` et tables Core Data HLM en français `snake_case`), lecture pure via `readDatastore()`, écritures via `openDatastore()` toujours fermées dans `try / finally` ou `using`, et `BEGIN IMMEDIATE` toujours à l’intérieur du `try / finally`.
 
 ---
 
-## Formatting and lint
+## Formatting, lint et vérification
 
-Run these from the **repo root**. `bun fmt` and `bun lint --fix` rewrite files when asked to fix: check first, then fix only the files you touched. Do not format or lint-fix the whole repository.
+Exécuter depuis la **racine du dépôt**. `bun fmt` et `bun lint --fix` réécrivent les fichiers : vérifier d’abord, puis corriger uniquement les fichiers modifiés.
 
 ```bash
 bun fmt --check
@@ -93,10 +111,12 @@ bun fmt <files>
 bun lint --max-warnings 0
 bun lint --fix <files>
 bun check
+bun run --cwd docs typecheck
+bun run --cwd docs lint:docs
 bun knip
 ```
 
-Formatting (`[fmt]`: single quotes, no semicolons, `printWidth` 100, `sortImports`, `sortTailwindcss`, `sortPackageJson`) and type-aware linting (`[lint]`, including `@shadcn/lint` rules and overrides) both live natively in `bunfig.toml`. Do not add a `fmt`, `lint`, or `check` script to `package.json` — scripts with those names hide Bun's built-in commands.
+Le formatage (`[fmt]` : quotes simples, sans point-virgule, `printWidth` 100, `sortImports`, `sortTailwindcss`, `sortPackageJson`) et le lint type-aware (`[lint]`, incluant `@shadcn/lint`) vivent nativement dans `bunfig.toml`. Ne pas ajouter de script `fmt`, `lint` ou `check` dans `package.json` — ils masqueraient les commandes natives de Bun.
 
 ```bash
 bun test
@@ -105,19 +125,29 @@ bun run test:server
 bun run test:desktop
 bun run test:e2e
 bun run test:all
+bun run desktop:build
+bun run server:build
+bun run docs:build
 TZ=Europe/Paris bun test --cwd desktop --watch
-bun server/tests/live/cm-channels.ts
 ```
+
+Tests ciblés par workspace : `bun test --cwd server <chemin-relatif>`, `TZ=Europe/Paris bun test --cwd desktop <chemin-relatif>`, `bun test --cwd cli`, `bun test --cwd etl`.
 
 ---
 
 ## Nommage et données métier
 
-La table `activites` (colonnes, `module`, `type`, `statut`, `canal`, clés `details`, `*_le` / `date_heure`, jetons d’identité sans préfixe), la sortie `GET /timeline`, **toutes les lignes métier des endpoints de Board (`GET /ledger`, `GET /tickets`, `GET /relocation` et futurs modules — colonnes Core Data HLM natives, colonnes métier dérivées et clés de facettes comprises)** et tout contenu métier humain suivent la grammaire Core Data HLM v1.0 en **français `snake_case` sans accent** : chaque clé JSON de ligne est directement le `columnId` du Board (zéro table de mapping). La frontière PII/interne est centralisée dans `shared/pii.ts` (`CORE_PII_COLUMNS` et `ACTIVITES_INTERNAL_COLUMNS`). L’enveloppe technique HTTP (`data`, `meta`, `today`, `erpUpdatedAt`, `missingTables`…), l’API HTTP opérationnelle (`/activities`, `/communications/*`, `/setup`) et **toutes les fonctions et variables TypeScript du monorepo** (`shared/`, `server/`, `desktop/`, `cli/`, `etl/`, `config/`, `marketing/`) utilisent l’**anglais `camelCase`** (hors clés filaires Core Data HLM `id_client`, `id_bail`, `id_lot`, `id_reclamation` et valeurs métier françaises). Les tables et colonnes techniques SQLite utilisent l’anglais `snake_case` (hors frontière Better Auth). Les fichiers TypeScript et CSS suivent le `kebab-case` (vérifié par `config/checks/repo-conventions.test.ts`). Un renommage interne est atomique : aucun ancien chemin, réexport, alias ou fallback de compatibilité ne subsiste.
+La table `activites` (colonnes, `module`, `type`, `statut`, `canal`, clés `details`, `*_le` / `date_heure`, jetons d’identité sans préfixe), la sortie `GET /timeline`, **toutes les lignes métier des endpoints de Board (`GET /ledger`, `GET /tickets`, `GET /relocation` et futurs modules — colonnes Core Data HLM natives, colonnes métier dérivées et clés de facettes comprises)** et tout contenu métier humain suivent la grammaire Core Data HLM v1.0 en **français `snake_case` sans accent** : chaque clé JSON de ligne est directement le `columnId` du Board (zéro table de mapping).
+
+La frontière PII/interne est centralisée dans `shared/pii.ts` (`CORE_PII_COLUMNS` et `ACTIVITES_INTERNAL_COLUMNS`).
+
+L’enveloppe technique HTTP (`data`, `meta`, `today`, `erpUpdatedAt`, `missingTables`…), l’API HTTP opérationnelle (`/activities`, `/communications/*`, `/setup`) et **toutes les fonctions, variables, types et paramètres TypeScript du monorepo** (`shared/`, `server/`, `desktop/`, `cli/`, `etl/`, `config/`, `marketing/`) utilisent l’**anglais `camelCase` / `PascalCase`** (hors clés filaires Core Data HLM `id_client`, `id_bail`, `id_lot`, `id_reclamation` et valeurs métier françaises).
+
+Les tables et colonnes techniques SQLite utilisent l’anglais `snake_case`. Les fichiers TypeScript et CSS suivent strictement le `kebab-case` (vérifié automatiquement par `config/checks/repo-conventions.test.ts`, y compris contre les collisions de casse macOS/Linux).
 
 ## Design system
 
-Avant toute création, modification ou revue d’interface, lire `desktop/DESIGN.md` en entier. C’est la loi visuelle. Elle gagne sur un skill, un exemple shadcn, ou une habitude du code.
+Avant toute création, modification ou revue d’interface, lire [desktop/DESIGN.md](desktop/DESIGN.md) en entier. C’est la loi visuelle. Elle gagne sur un skill, un exemple shadcn, ou une habitude du code.
 
 Pas de couleur, de radius, de typographie ou de composition inventés dans un composant. `className` place un élément. Il ne redessine pas une primitive.
 
@@ -139,8 +169,8 @@ Si un skill et `desktop/DESIGN.md` divergent, le design system gagne. La diverge
 
 ## Desktop
 
-Les conventions fichiers (`kebab-case`), placement des hooks, nommage TypeScript / React 19 et vérifications automatiques (`config/checks/repo-conventions.test.ts`) sont dans `desktop/AGENTS.md`.
+Les conventions fichiers (`kebab-case`), placement des hooks, nommage TypeScript / React 19 et vérifications automatiques (`config/checks/repo-conventions.test.ts`) sont dans [desktop/AGENTS.md](desktop/AGENTS.md).
 
 ## Serveur
 
-Le code serveur prend d’abord les API de <https://bun.com/docs> : `Bun.file`, `Bun.spawn`, `Bun.randomUUIDv7()`, `Bun.password`, Web Crypto, encodages de `Uint8Array`. Pas de `node:crypto` ni de `Buffer` quand Bun couvre le besoin. Les exceptions déjà réelles sont dans `server/AGENTS.md`.
+Le code serveur prend d’abord les API de <https://bun.com/docs> : `Bun.file`, `Bun.write`, `Bun.spawn`, `Bun.Archive`, `Bun.randomUUIDv7()`, `Bun.password`, `Bun.CryptoHasher`, `Bun.env`, `Bun.argv`, Web Crypto, encodages de `Uint8Array`. Pas de `node:crypto` ni de `Buffer` quand Bun couvre le besoin. Les exceptions déjà réelles sont dans [server/AGENTS.md](server/AGENTS.md).

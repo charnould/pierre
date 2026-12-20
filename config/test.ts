@@ -66,7 +66,7 @@ export async function runSuites(names: readonly SuiteName[]): Promise<void> {
 }
 
 if (import.meta.main) {
-  const group = process.argv[2]
+  const group = Bun.argv[2]
   if (!group || !(group in GROUPS)) {
     console.error(`Usage: bun config/test.ts <${Object.keys(GROUPS).join('|')}>`)
     process.exit(1)

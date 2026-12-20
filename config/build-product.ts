@@ -19,7 +19,7 @@ function run(cmd: string[], cwd = ROOT): string {
   const result = Bun.spawnSync({
     cmd,
     cwd,
-    env: process.env,
+    env: Bun.env,
     stderr: 'pipe',
     stdout: 'pipe'
   })
@@ -144,6 +144,11 @@ async function buildServer(outDir: string) {
 }
 
 async function buildCli(outDir: string) {
+  if (process.platform !== 'linux' || process.arch !== 'x64') {
+    throw new Error(
+      `Unsupported CLI target platform: ${process.platform}/${process.arch} (expected linux/x64)`
+    )
+  }
   mkdirSync(outDir, { recursive: true })
   const binaryPath = join(outDir, 'pierre-cli-linux-x64')
   run([
@@ -155,7 +160,7 @@ async function buildCli(outDir: string) {
     '--outfile',
     binaryPath
   ])
-  if (process.platform !== 'win32') chmodSync(binaryPath, 0o755)
+  chmodSync(binaryPath, 0o755)
 
   const version = await readVersion('cli/package.json')
   assertVersion(binaryPath, `cli-${version}`)

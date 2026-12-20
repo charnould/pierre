@@ -1,10 +1,10 @@
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { $ } from 'bun'
 
 import { buildServerWeb } from '../desktop/build.ts'
 
-const ROOT = import.meta.dir.replace(/\/config$/, '')
+const ROOT = resolve(import.meta.dir, '..')
 const SERVER = join(ROOT, 'server')
 const DIST = join(SERVER, 'assets/dist')
 const EMBED = join(SERVER, 'assets/embed')
