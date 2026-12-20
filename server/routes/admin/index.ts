@@ -7,9 +7,9 @@ import { deleteAdminChatbot, getAdminSetup, putAdminSetup } from '../setup/admin
 import { verifyModuleMessage } from '../setup/messages'
 import { getConversation, listConversations, putConversationReview } from './conversations'
 import { sendTestEmail } from './email-test'
-import { getLlmUsage, getRun, listRuns } from './llm-runs'
 import { ottoTokens } from './otto-tokens'
 import { getProviders, putProviders } from './providers'
+import { getStatistics, getStatisticsRun, listStatisticsRuns } from './statistics'
 import { createUser } from './users/create'
 import { importUsers } from './users/import'
 import { listUsers } from './users/list'
@@ -41,9 +41,9 @@ admin.put(
 admin.get('/conversations', listConversations)
 admin.get('/conversations/:convId', getConversation)
 admin.put('/conversations/:convId/review', putConversationReview)
-admin.get('/llm-usage', getLlmUsage)
-admin.get('/llm-runs', listRuns)
-admin.get('/llm-runs/:id', getRun)
+admin.get('/statistics', getStatistics)
+admin.get('/statistics/runs', listStatisticsRuns)
+admin.get('/statistics/runs/:id', getStatisticsRun)
 admin.get('/users', listUsers)
 admin.post('/users', createUser)
 admin.post(

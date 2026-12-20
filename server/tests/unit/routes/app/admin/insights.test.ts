@@ -7,7 +7,11 @@ import {
   listConversations,
   putConversationReview
 } from '../../../../../routes/admin/conversations'
-import { getLlmUsage, getRun, listRuns } from '../../../../../routes/admin/llm-runs'
+import {
+  getStatistics,
+  getStatisticsRun,
+  listStatisticsRuns
+} from '../../../../../routes/admin/statistics'
 import { AIContext, type ChatbotConfig, type User } from '../../../../../utils/_schema'
 import { authorizeAdministrator } from '../../../../../utils/authorize-role'
 import { saveReply } from '../../../../../utils/handle-conversation'
@@ -38,9 +42,9 @@ app.use('*', authorizeAdministrator)
 app.get('/admin/conversations', listConversations)
 app.get('/admin/conversations/:convId', getConversation)
 app.put('/admin/conversations/:convId/review', putConversationReview)
-app.get('/admin/llm-usage', getLlmUsage)
-app.get('/admin/llm-runs', listRuns)
-app.get('/admin/llm-runs/:id', getRun)
+app.get('/admin/statistics', getStatistics)
+app.get('/admin/statistics/runs', listStatisticsRuns)
+app.get('/admin/statistics/runs/:id', getStatisticsRun)
 
 const request = (path: string, init: RequestInit = {}, actor: 'admin' | 'user' = 'admin') => {
   const headers = new Headers(init.headers)
@@ -111,7 +115,7 @@ withTestDatastore('admin_insights', {
 describe('administration insights', () => {
   it('refuses a non administrator', async () => {
     expect((await request('/admin/conversations', {}, 'user')).status).toBe(403)
-    expect((await request('/admin/llm-usage', {}, 'user')).status).toBe(403)
+    expect((await request('/admin/statistics', {}, 'user')).status).toBe(403)
   })
 
   it('lists a conversation without its full transcript', async () => {
@@ -180,17 +184,42 @@ describe('administration insights', () => {
     ])
   })
 
-  it('returns journal rows without reasoning and loads it on demand', async () => {
-    const listed = await request('/admin/llm-runs?period=year')
+  it('returns unified statistics, journal rows without reasoning, and loads detail on demand', async () => {
+    const statsRes = await request('/admin/statistics?period=year')
+    expect(statsRes.status).toBe(200)
+    const stats = (await statsRes.json()) as {
+      data: {
+        period: string
+        activity: { total: number; byEvent: Array<{ event: string; count: number }> }
+        llm: { monthCostEur: number | null; costPerMillionTokensEur: number | null }
+        runs: Array<{ id: string; model: string; toolCount: number; costEur: number | null }>
+        totalRuns: number
+      }
+    }
+    expect(stats.data.period).toBe('year')
+    expect(stats.data.activity.total).toBe(1)
+    expect(stats.data.activity.byEvent).toEqual([{ event: 'ia.discussion', count: 1 }])
+    expect(stats.data.llm.monthCostEur).toBeCloseTo(0.092, 6)
+    expect(stats.data.llm.costPerMillionTokensEur).toBeCloseTo((0.092 / 30) * 1_000_000, 2)
+    expect(stats.data.totalRuns).toBe(1)
+    expect(stats.data.runs[0]).toMatchObject({
+      model: 'claude-test',
+      toolCount: 1,
+      tokensTotal: 30
+    })
+    expect(stats.data.runs[0]?.costEur).toBeCloseTo(0.092, 6)
+    expect(JSON.stringify(stats.data.runs[0])).not.toContain('raisonnement')
+
+    const listed = await request('/admin/statistics/runs?period=year')
     const body = (await listed.json()) as {
       data: { runs: Array<{ id: string; model: string; toolCount: number; reasoning?: string }> }
     }
     expect(body.data.runs[0]).toMatchObject({ model: 'claude-test', toolCount: 1, tokensTotal: 30 })
-    expect(JSON.stringify(body.data.runs[0])).not.toContain('raisonnement')
 
-    const detail = await request(`/admin/llm-runs/${body.data.runs[0]!.id}`)
+    const detail = await request(`/admin/statistics/runs/${body.data.runs[0]!.id}`)
     const run = (await detail.json()) as {
       data: {
+        costEur: number | null
         details: {
           reasoning: string
           tools: unknown[]
@@ -200,6 +229,7 @@ describe('administration insights', () => {
         }
       }
     }
+    expect(run.data.costEur).toBeCloseTo(0.092, 6)
     expect(run.data.details.reasoning).toBe('raisonnement confidentiel')
     expect(run.data.details.tools).toHaveLength(1)
     expect(run.data.details).toMatchObject({
@@ -207,6 +237,5 @@ describe('administration insights', () => {
       contextUsage: { contextWindow: 200_000 },
       responseModels: ['claude-test']
     })
-    expect((await request('/admin/llm-usage?period=year')).status).toBe(200)
   })
 })
