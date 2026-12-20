@@ -30,6 +30,7 @@ import {
   readOttoStagedFile,
   writeOttoStagedFile
 } from '../../utils/knowledge/otto-staging'
+import { recordTelemetry } from '../../utils/telemetry'
 
 export const MAX_OTTO_PUT_BYTES = 256 * 1024 * 1024
 const MAX_OTTO_RAW_BYTES = 512 * 1024 * 1024
@@ -340,6 +341,7 @@ export const postOttoCommit = async (c: Context) => {
       build_id: build?.id ?? null
     }
     await markOttoSessionCommitted(id, result)
+    recordTelemetry('donnees.otto_entrant')
     return c.json(result, 200)
   } catch (error) {
     if (error instanceof KnowledgeImportError || error instanceof CoreImportError) {

@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit'
 import type { AuthContext } from '../utils/authenticate-user'
 import { speechReady, speechVersion } from '../utils/speech-runtime'
 import { SpeechBusyError, transcribeSpeech } from '../utils/speech-session'
+import { recordTelemetry } from '../utils/telemetry'
 
 /** 300 ms of 16 kHz mono signed 16-bit PCM. */
 const SHORTEST = 9_600
@@ -47,6 +48,7 @@ export async function transcribeSpeechRequest(
   const started = performance.now()
   try {
     const text = await transcribeSpeech(pcm)
+    recordTelemetry('modele.dictee')
     return c.json({
       data: options.includeMilliseconds
         ? { text, milliseconds: Math.round(performance.now() - started) }

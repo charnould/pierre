@@ -6,6 +6,7 @@ import { clientAddress } from '../utils/client-address'
 import { modelFilesPresent as marioFilesPresent } from '../utils/mario'
 import { classify as classifyMarioText } from '../utils/mario-session'
 import { checkModelRateLimit } from '../utils/public-rate-limit'
+import { recordTelemetry } from '../utils/telemetry'
 
 function createClassifyHandler(options: {
   model: 'carl' | 'mario'
@@ -43,6 +44,7 @@ function createClassifyHandler(options: {
     try {
       const started = performance.now()
       const output = await options.classify(texte)
+      recordTelemetry(options.model === 'carl' ? 'modele.carl' : 'modele.mario')
       return c.json({
         data: {
           input: texte,

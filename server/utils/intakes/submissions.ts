@@ -5,6 +5,7 @@ import {
   parseMentionsJson
 } from '../collaborator-access'
 import { openDatastore } from '../datastore-db'
+import { recordTelemetry } from '../telemetry'
 import { IntakesError } from './errors'
 import {
   extractIntakeFile,
@@ -101,6 +102,7 @@ export function recordIntakeSubmission(
       `INSERT INTO ${physical} (${cols.map(quoteSqlIdent).join(', ')}) VALUES (${placeholders})`,
       params
     )
+    recordTelemetry('operation.collecte', db)
 
     if (active.is_published === 1) {
       rebuild = syncIntakeKnowledgeRowInDb(db, active)

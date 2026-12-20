@@ -7,6 +7,7 @@ import { openDatastore } from './datastore-db'
 import { type MarioResult } from './mario'
 import { migrateDatastore } from './migrations'
 import { datastorePaths, modelDir } from './paths'
+import { recordTelemetry } from './telemetry'
 
 const BATCH = 100
 const SAFE_KEY_RE = /^[a-z][a-z0-9_]*$/
@@ -234,6 +235,7 @@ async function qualifyModelRows<T extends Record<string, unknown>>(
       for (const item of batch) {
         insert.run(spec.model, item.id, version, item.output)
       }
+      recordTelemetry(spec.model === 'carl' ? 'modele.carl' : 'modele.mario', db, batch.length)
     })
 
     const pending: FreshRow[] = []
