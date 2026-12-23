@@ -60,6 +60,11 @@ files = ["**/src/features/chat/chat-window.tsx"]
 "shadcn/no-inline-styles" = ["error", { allow = ["left", "top", "width", "height"] }]
 
 [[lint.overrides]]
+files = ["**/src/features/home/home-view.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["font-size"] }]
+
+[[lint.overrides]]
 files = ["**/src/features/bulk/components/bulk-reports.tsx"]
 [lint.overrides.rules]
 "shadcn/no-inline-styles" = ["error", { allow = ["top"] }]
@@ -150,23 +155,11 @@ files = ["**/src/shared/components/inspector/inspector-timeline-skeleton.tsx"]
 "shadcn/require-static-classes" = "off"
 
 [[lint.overrides]]
-files = ["**/src/features/activity/activity-panel.tsx", "**/src/features/home/tasks-panel.tsx"]
+files = ["**/src/features/activity/activity-panel.tsx"]
 [lint.overrides.rules]
 "shadcn/no-restyle" = [
   "error",
   { allow = ["layout"], contracts = [{ pattern = "^Tabs$", allow = ["layout", "gap-0"] }] }
-]
-
-[[lint.overrides]]
-files = ["**/src/features/home/home-view.tsx"]
-[lint.overrides.rules]
-"shadcn/no-restyle" = [
-  "error",
-  { allow = ["layout"], contracts = [
-    { pattern = "^Card$", allow = ["layout", "gap-1", "px-4", "py-3", "aspect-[1.618]"] },
-    { pattern = "^CardHeader$", allow = ["layout", "px-0"] },
-    { pattern = "^CardContent$", allow = ["layout", "px-0"] }
-  ] }
 ]
 
 [[lint.overrides]]
@@ -304,7 +297,6 @@ files = ["**/src/features/bulk/components/bulk-editor.tsx"]
 [[lint.overrides]]
 files = [
   "**/src/features/activity/components/activity-notifications-trigger.tsx",
-  "**/src/features/activity/components/activity-tasks-trigger.tsx",
   "**/src/shared/components/inspector/copy-id-button.tsx",
   "**/src/shared/components/layout/title-bar.tsx"
 ]
@@ -398,10 +390,16 @@ files = ["**/src/features/chat/components/chat-composer.tsx"]
   { allow = ["layout"], contracts = [
     { pattern = "^InputGroup$", allow = [
       "layout",
+      "rounded-none",
       "rounded-xl",
+      "border-0",
+      "bg-transparent",
+      "shadow-none",
       "shadow-sm",
+      "ring-0",
       "has-disabled:bg-transparent",
       "has-disabled:opacity-100",
+      "has-[[data-slot=input-group-control]:focus-visible]:border-transparent",
       "has-[[data-slot=input-group-control]:focus-visible]:border-foreground/30",
       "has-[[data-slot=input-group-control]:focus-visible]:ring-0",
       "border-ring",
@@ -450,14 +448,6 @@ files = ["**/src/features/repayment/case-file/form-controls.tsx"]
 
 # Measured local geometry. Each file may use only the classes named here.
 [[lint.overrides]]
-files = ["**/src/features/activity/components/activity-notification-row.tsx"]
-[lint.overrides.rules]
-"shadcn/no-arbitrary-values" = [
-  "error",
-  { allow = ["font-[350]", "grid-cols-[minmax(0,1fr)_auto]"] }
-]
-
-[[lint.overrides]]
 files = ["**/src/features/activity/components/activity-notifications-trigger.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = ["error", { allow = ["origin-[50%_10%]"] }]
@@ -494,27 +484,13 @@ files = ["**/src/features/chat/chat-window.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = [
   "error",
-  { allow = [
-    "z-[60]",
-    "h-[min(36rem,calc(100dvh-var(--titlebar-height)-1rem))]",
-    "top-[calc(var(--titlebar-height)+0.5rem)]"
-  ] }
+  { allow = ["z-[60]", "h-[min(36rem,calc(100dvh-var(--titlebar-height)-1rem))]"] }
 ]
 
 [[lint.overrides]]
 files = ["**/src/features/chat/components/chat-messages.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = ["error", { allow = ["max-w-[80%]"] }]
-
-[[lint.overrides]]
-files = ["**/src/features/home/home-door.tsx"]
-[lint.overrides.rules]
-"shadcn/no-arbitrary-values" = ["error", { allow = ["aspect-[1.618]", "font-[350]"] }]
-
-[[lint.overrides]]
-files = ["**/src/features/home/home-view.tsx"]
-[lint.overrides.rules]
-"shadcn/no-arbitrary-values" = ["error", { allow = ["aspect-[1.618]"] }]
 
 [[lint.overrides]]
 files = ["**/src/features/bulk/components/bulk-message-preview.tsx"]
@@ -555,30 +531,6 @@ files = ["**/src/shared/components/directory-list.tsx"]
 files = ["**/src/shared/components/user-avatar.tsx"]
 [lint.overrides.rules]
 "shadcn/no-arbitrary-values" = ["error", { allow = ["[container-type:size]"] }]
-
-[[lint.overrides]]
-files = ["**/src/shared/components/inspector/open-actions-card.tsx"]
-[lint.overrides.rules]
-"shadcn/no-arbitrary-values" = ["error", { allow = ["grid-cols-[max-content_minmax(0,1fr)]"] }]
-
-[[lint.overrides]]
-files = ["**/src/shared/components/reui/timeline.tsx"]
-[lint.overrides.rules]
-"shadcn/no-arbitrary-values" = [
-  "error",
-  { allow = [
-    "group-data-[orientation=horizontal]/timeline:w-[calc(100%-1rem-0.25rem)]",
-    "group-data-[orientation=vertical]/timeline:h-[calc(100%-1rem-0.25rem)]"
-  ] }
-]
-
-[[lint.overrides]]
-files = ["**/src/shared/components/timeline/timeline-communication-envelope.tsx"]
-[lint.overrides.rules]
-"shadcn/no-arbitrary-values" = [
-  "error",
-  { allow = ["grid-cols-[max-content_minmax(0,1fr)]", "size-[1em]"] }
-]
 
 # Test stubs return values from async mocks, and expect.any() / JSON.parse() return `any`.
 [[lint.overrides]]

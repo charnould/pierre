@@ -9,11 +9,8 @@ const desktopSrc = resolve(root, 'desktop/src')
 // A raw control is allowed only when no shadcn primitive can carry the documented anatomy.
 const allowedRawControls = new Map<string, 'button' | 'file-input' | 'render-button'>([
   ['desktop/src/features/home/home-door.tsx', 'button'],
-  ['desktop/src/features/home/home-action-buckets.tsx', 'button'],
   ['desktop/src/features/chat/components/chat-public-empty.tsx', 'button'],
-  ['desktop/src/shared/components/inspector/open-actions-card.tsx', 'button'],
   ['desktop/src/shared/components/choice-tile.tsx', 'render-button'],
-  ['desktop/src/shared/components/timeline/timeline-communication-envelope.tsx', 'render-button'],
   ['desktop/src/features/repayment/case-file/schedule-section.tsx', 'render-button'],
   ['desktop/src/shared/components/file-drop.tsx', 'file-input'],
   ['desktop/src/features/chat/components/chat-composer.tsx', 'file-input'],
