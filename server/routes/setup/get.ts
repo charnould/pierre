@@ -3,6 +3,8 @@ import { repaymentDocumentTags } from '../../utils/repayment-documents'
 import {
   aboutReady,
   anyChatbotReady,
+  insuranceConfig,
+  insuranceMessages,
   moduleEmailFrom,
   moduleInstructions,
   name,
@@ -42,6 +44,12 @@ export const getSetup = (c: AuthContext) => {
         messages: relocationMessages(),
         instructions: moduleInstructions('relocation') ?? '',
         senderEmail: moduleEmailFrom('relocation')
+      },
+      insurance: {
+        config: insuranceConfig(),
+        messages: insuranceMessages(),
+        instructions: moduleInstructions('assurances') ?? '',
+        senderEmail: moduleEmailFrom('insurance')
       },
       docxSkillIds: tickets ? ['replies'] : [],
       about: aboutReady(),

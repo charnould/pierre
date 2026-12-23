@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'bun:test'
 
+import { DEFAULT_INSURANCE_CONFIG, DEFAULT_INSURANCE_MESSAGES } from '../../../../shared/insurance'
 import { openDatastore } from '../../../utils/datastore-db'
 import {
   aboutReady,
   anyChatbotReady,
   defaultChatbotReady,
   deleteInternalChatbot,
+  insuranceConfig,
+  insuranceMessages,
   moduleActions,
   moduleInstructions,
   readSetupBytes,
@@ -14,6 +17,7 @@ import {
   repaymentMessages,
   repaymentReady,
   SetupError,
+  setupFileContentType,
   skillPrompt,
   ticketsReady,
   timezone,
@@ -359,5 +363,37 @@ describe('setup store', () => {
       expect(png).not.toBeNull()
       expect(Array.from(png!.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47])
     }
+  })
+
+  it('stores insurance config, messages, AGENTS.md and dynamic workflow .docx letters', async () => {
+    expect(insuranceConfig()).toEqual(DEFAULT_INSURANCE_CONFIG)
+    expect(insuranceMessages()).toHaveLength(6)
+    expect(skillPrompt('insurance')).toContain('{{workflow-payload}}')
+    expect(moduleActions('assurances').dossier).toContain('Appeler le locataire')
+
+    await writeSetup(
+      'insurance',
+      new TextEncoder().encode(JSON.stringify({ ...DEFAULT_INSURANCE_CONFIG, window_days: 30 }))
+    )
+    expect(insuranceConfig().window_days).toBe(30)
+
+    await writeSetup(
+      'insurance/messages',
+      new TextEncoder().encode(JSON.stringify(DEFAULT_INSURANCE_MESSAGES))
+    )
+    expect(insuranceMessages()).toHaveLength(6)
+
+    await writeSetup('insurance/AGENTS.md', new TextEncoder().encode('Ton sobre et clair.'))
+    expect(moduleInstructions('assurances')).toBe('Ton sobre et clair.')
+
+    expect(setupFileContentType('insurance/letters/courrier_1.docx')).toBe(
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    )
+    expect(setupFileContentType('insurance/letters/Bad-Name.docx')).toBeNull()
+    await writeSetup('insurance/letters/courrier_1.docx', new Uint8Array([0x50, 0x4b, 0x03, 0x04]))
+    expect(readSetupBytes('insurance/letters/courrier_1.docx')).not.toBeNull()
+    await expect(
+      writeSetup('insurance/letters/lrar_1.docx', new Uint8Array([0x00, 0x01, 0x02, 0x03]))
+    ).rejects.toThrow('docx requis.')
   })
 })

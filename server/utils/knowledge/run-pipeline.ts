@@ -172,7 +172,8 @@ const activitesModulesForProfile = (
     coreTables.size === 0 &&
     profileId !== 'replies' &&
     profileId !== 'repayment' &&
-    profileId !== 'relocation'
+    profileId !== 'relocation' &&
+    profileId !== 'insurance'
   ) {
     return []
   }
@@ -182,7 +183,7 @@ const activitesModulesForProfile = (
   if ((coreTables.has('patrimoine') && coreTables.has('baux')) || profileId === 'relocation') {
     modules.push('relocation')
   }
-  if (coreTables.has('baux')) modules.push('assurances')
+  if (coreTables.has('baux') || profileId === 'insurance') modules.push('assurances')
   return modules
 }
 

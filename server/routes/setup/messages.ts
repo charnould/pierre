@@ -17,7 +17,7 @@ export const verifyModuleMessage = async (c: AuthContext) => {
   const rawModule = record?.['module']
   let module: MessageModule = 'repayment'
   if (rawModule !== undefined) {
-    if (rawModule !== 'repayment' && rawModule !== 'relocation') {
+    if (rawModule !== 'repayment' && rawModule !== 'relocation' && rawModule !== 'insurance') {
       return c.json({ error: { code: 'invalid_body', message: 'module invalide.' } }, 400)
     }
     module = rawModule

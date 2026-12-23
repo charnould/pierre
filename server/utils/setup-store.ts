@@ -2,6 +2,12 @@ import type { ActivityModule } from '../../shared/activities'
 import { TRACE_MODES } from '../../shared/chat'
 import { validateExternalApplication } from '../../shared/external-application'
 import {
+  DEFAULT_INSURANCE_CONFIG,
+  DEFAULT_INSURANCE_MESSAGES,
+  type InsuranceConfig,
+  parseInsuranceConfig
+} from '../../shared/insurance'
+import {
   EMPTY_MODULE_ACTIONS,
   type ModuleActions,
   parseModuleActions
@@ -19,6 +25,7 @@ import { formatMarkdown } from './format-markdown'
 import { ModuleMessageError, parseModuleMessages, sortModuleMessages } from './module-messages'
 import { minimalChildEnv } from './paths'
 import aboutPrompt from './prompts/about.md' with { type: 'text' }
+import insurancePrompt from './prompts/insurance.md' with { type: 'text' }
 import mentionPrompt from './prompts/mention.md' with { type: 'text' }
 import relocationPrompt from './prompts/relocation.md' with { type: 'text' }
 import repaymentPrompt from './prompts/repayment.md' with { type: 'text' }
@@ -36,8 +43,14 @@ export const REPAYMENT_DOCUMENT_IDS = [
   'repayment/courrier.docx'
 ] as const
 
+const INSURANCE_LETTER_DOCX = /^insurance\/letters\/[a-z0-9_]+\.docx$/
+
 function isRepaymentDocument(id: string): boolean {
   return (REPAYMENT_DOCUMENT_IDS as readonly string[]).includes(id)
+}
+
+function isInsuranceLetterDocument(id: string): boolean {
+  return INSURANCE_LETTER_DOCX.test(id)
 }
 
 export class SetupError extends Error {
@@ -416,9 +429,17 @@ function parseRelocation(root: Record<string, unknown>): RelocationConfig {
   }
 }
 
-const MODULE_AGENTS_MD = /^(?:about|tickets|repayment|report|relocation)\/AGENTS\.md$/
+function parseInsurance(root: Record<string, unknown>): InsuranceConfig {
+  try {
+    return parseInsuranceConfig(root)
+  } catch (error) {
+    throw new SetupError(error instanceof Error ? error.message : 'insurance invalide.')
+  }
+}
+
+const MODULE_AGENTS_MD = /^(?:about|tickets|repayment|report|relocation|insurance)\/AGENTS\.md$/
 const AGENTS_MD =
-  /^(?:about|tickets|repayment|report|relocation)\/AGENTS\.md$|^chatbots\/[a-z0-9][a-z0-9_-]{0,63}\/AGENTS\.md$/
+  /^(?:about|tickets|repayment|report|relocation|insurance)\/AGENTS\.md$|^chatbots\/[a-z0-9][a-z0-9_-]{0,63}\/AGENTS\.md$/
 
 function agentsText(id: string): string | null {
   const text = readText(id)?.trim()
@@ -475,9 +496,24 @@ export function relocationConfig(): RelocationConfig {
   }
 }
 
-export function moduleEmailFrom(context: 'tickets' | 'repayment' | 'relocation'): string | null {
+export function insuranceConfig(): InsuranceConfig {
+  const root = jsonText('insurance')
+  if (!root) return DEFAULT_INSURANCE_CONFIG
+  try {
+    return parseInsuranceConfig(root)
+  } catch {
+    return DEFAULT_INSURANCE_CONFIG
+  }
+}
+
+export function moduleEmailFrom(
+  context: 'tickets' | 'repayment' | 'relocation' | 'insurance'
+): string | null {
   if (context === 'relocation') {
     return relocationConfig().senderEmail ?? null
+  }
+  if (context === 'insurance') {
+    return insuranceConfig().senderEmail ?? null
   }
   const root = jsonText(context)
   if (!root) return null
@@ -549,6 +585,7 @@ export function moduleActions(module: ActivityModule): ModuleActions {
   if (module === 'reclamations') return ticketsReady()?.actions ?? EMPTY_MODULE_ACTIONS
   if (module === 'impayes') return repaymentReady()?.actions ?? EMPTY_MODULE_ACTIONS
   if (module === 'relocation') return relocationConfig().actions
+  if (module === 'assurances') return insuranceConfig().actions
   return EMPTY_MODULE_ACTIONS
 }
 
@@ -572,6 +609,17 @@ export function relocationMessages() {
   }
 }
 
+export function insuranceMessages() {
+  const text = readText('insurance/messages') ?? JSON.stringify(DEFAULT_INSURANCE_MESSAGES)
+  try {
+    return sortModuleMessages(parseModuleMessages(text, 'insurance'))
+  } catch {
+    return sortModuleMessages(
+      parseModuleMessages(JSON.stringify(DEFAULT_INSURANCE_MESSAGES), 'insurance')
+    )
+  }
+}
+
 export function aboutReady(): { prompt: string } {
   return { prompt: agentsText('about/AGENTS.md') ?? '' }
 }
@@ -582,6 +630,7 @@ const BUILTIN_PROMPTS = {
   replies: repliesPrompt.trim(),
   repayment: repaymentPrompt.trim(),
   relocation: relocationPrompt.trim(),
+  insurance: insurancePrompt.trim(),
   mention: mentionPrompt.trim()
 } as const
 
@@ -595,6 +644,7 @@ export function moduleInstructions(module: ActivityModule | 'about'): string | n
   if (module === 'reclamations') return agentsText('tickets/AGENTS.md')
   if (module === 'impayes') return agentsText('repayment/AGENTS.md')
   if (module === 'relocation') return agentsText('relocation/AGENTS.md')
+  if (module === 'assurances') return agentsText('insurance/AGENTS.md')
   if (module === 'about') return agentsText('about/AGENTS.md')
   if (module === 'automatisations') return agentsText('report/AGENTS.md')
   return null
@@ -672,6 +722,7 @@ export function skillPrompt(id: string): string | null {
   if (id === 'replies') return ticketsReady() ? BUILTIN_PROMPTS.replies : null
   if (id === 'repayment') return repaymentReady() ? BUILTIN_PROMPTS.repayment : null
   if (id === 'relocation') return BUILTIN_PROMPTS.relocation
+  if (id === 'insurance') return BUILTIN_PROMPTS.insurance
   return null
 }
 
@@ -701,6 +752,7 @@ const SETUP_FILE_TYPES: ReadonlyMap<string, string> = new Map<string, string>([
 ])
 
 export function setupFileContentType(id: string): string | null {
+  if (isInsuranceLetterDocument(id)) return DOCX_MIME
   return SETUP_FILE_TYPES.get(id) ?? null
 }
 
@@ -742,15 +794,20 @@ export async function writeSetup(id: string, content: Uint8Array): Promise<void>
     writeRow(id, content)
     return
   }
-  if (id === 'tickets/letter.docx' || isRepaymentDocument(id)) {
+  if (id === 'tickets/letter.docx' || isRepaymentDocument(id) || isInsuranceLetterDocument(id)) {
     if (content.byteLength < 4 || content[0] !== 0x50 || content[1] !== 0x4b) {
       throw new SetupError('docx requis.')
     }
-    if (isRepaymentDocument(id) && content.byteLength > MAX_REPAYMENT_TEMPLATE_BYTES) {
+    if (
+      (isRepaymentDocument(id) || isInsuranceLetterDocument(id)) &&
+      content.byteLength > MAX_REPAYMENT_TEMPLATE_BYTES
+    ) {
       throw new SetupError('Le modèle Word dépasse 5 Mo.')
     }
-    const issue = repaymentTemplateIssue(id, content)
-    if (issue) throw new SetupError(issue)
+    if (id === 'tickets/letter.docx' || isRepaymentDocument(id)) {
+      const issue = repaymentTemplateIssue(id, content)
+      if (issue) throw new SetupError(issue)
+    }
     writeRow(id, content)
     return
   }
@@ -761,10 +818,15 @@ export async function writeSetup(id: string, content: Uint8Array): Promise<void>
     await writePhoneIcons(svg)
     return
   }
-  if (id === 'repayment/messages' || id === 'relocation/messages') {
+  if (id === 'repayment/messages' || id === 'relocation/messages' || id === 'insurance/messages') {
     const text = textOf(content)
-    const mod = id === 'relocation/messages' ? 'relocation' : 'repayment'
-    if (mod === 'relocation') {
+    const mod =
+      id === 'relocation/messages'
+        ? 'relocation'
+        : id === 'insurance/messages'
+          ? 'insurance'
+          : 'repayment'
+    if (mod === 'relocation' || mod === 'insurance') {
       try {
         const parsed = JSON.parse(text) as unknown
         if (Array.isArray(parsed) && parsed.length === 0) {
@@ -801,6 +863,7 @@ export async function writeSetup(id: string, content: Uint8Array): Promise<void>
     id === 'tickets' ||
     id === 'repayment' ||
     id === 'relocation' ||
+    id === 'insurance' ||
     id.startsWith('chatbots/')
   ) {
     const root = objectOf(textOf(content))
@@ -809,6 +872,7 @@ export async function writeSetup(id: string, content: Uint8Array): Promise<void>
     else if (id === 'tickets') stored = parseTickets(root)
     else if (id === 'repayment') stored = parseRepayment(root)
     else if (id === 'relocation') stored = parseRelocation(root)
+    else if (id === 'insurance') stored = parseInsurance(root)
     else if (id === 'chatbots/default') stored = parseDefaultChatbot(root)
     else {
       const chatbotId = id.slice('chatbots/'.length)

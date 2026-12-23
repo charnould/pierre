@@ -16,6 +16,7 @@ import { bulk } from './routes/bulk'
 import { chat } from './routes/chat'
 import { communications } from './routes/communications'
 import { datastore } from './routes/datastore'
+import { insurance } from './routes/insurance'
 import { intakes } from './routes/intakes'
 import { knowledge } from './routes/knowledge'
 import { ledger } from './routes/ledger'
@@ -223,6 +224,7 @@ export const createApp = () => {
   app.route('/tickets', tickets)
   app.route('/timeline', timeline)
   app.route('/ledger', ledger)
+  app.route('/insurance', insurance)
   app.route('/relocation', relocation)
   app.route('/repayment', repayment)
   app.route('/datastore', datastore)

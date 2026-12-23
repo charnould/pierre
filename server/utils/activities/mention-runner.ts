@@ -292,9 +292,11 @@ const resolveMentionBrain = (
         ? 'repayment'
         : module === 'relocation'
           ? 'relocation'
-          : module === 'automatisations'
-            ? 'report'
-            : '_base'
+          : module === 'assurances'
+            ? 'insurance'
+            : module === 'automatisations'
+              ? 'report'
+              : '_base'
   const knowledgeRoot = datastorePaths().knowledge
   const hasPreferred = existsSync(join(knowledgeRoot, preferredProfile, 'db.sqlite'))
   const hasBase = existsSync(join(knowledgeRoot, '_base', 'db.sqlite'))

@@ -27,6 +27,7 @@ import {
   TechniquePayloadSchema
 } from '../../../shared/activities'
 import { DESKTOP_AGENT_ACTOR, desktopAgentMentionHandle } from '../../../shared/agent-identity'
+import type { InsuranceAttestationStatus } from '../../../shared/insurance'
 import { parseRelocationTargetRef } from '../../../shared/relocation'
 import {
   assembleRepaymentCaseFile,
@@ -92,6 +93,7 @@ export const serializeTechnique = (technique: TechniquePayload): string | null =
   if (technique.document_sha256) cleaned.document_sha256 = technique.document_sha256
   if (technique.secours_sms) cleaned.secours_sms = technique.secours_sms
   if (technique.formulaire) cleaned.formulaire = technique.formulaire
+  if (technique.attestation) cleaned.attestation = technique.attestation
   if (technique.date_heure_modification) {
     cleaned.date_heure_modification = technique.date_heure_modification
   }
@@ -286,6 +288,16 @@ export const rowToActivity = (row: ActiviteDbRow): Activity => {
         subject: row.objet ?? '',
         content: row.contenu ?? '',
         details: parseDetails('brouillon_ia', row.details)
+      }
+    case 'attestation_assurance':
+      return {
+        ...base,
+        type: 'attestation_assurance',
+        status: row.statut as InsuranceAttestationStatus,
+        subject: row.objet,
+        content: row.contenu,
+        details: parseDetails('attestation_assurance', row.details),
+        attestation: technique.attestation ?? null
       }
   }
 }

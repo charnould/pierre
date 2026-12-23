@@ -1,4 +1,5 @@
 import {
+  type InsuranceMessage,
   type MessageModule,
   type ModuleMessage,
   moduleMessageKey,
@@ -154,6 +155,21 @@ function parseEmail(raw: string, module: MessageModule): ModuleMessage {
     }
   }
 
+  if (module === 'insurance') {
+    if (to !== 'locataire') fail('to', 'locataire requis.')
+    if (email) fail('email', 'interdit.')
+    return {
+      kind: 'email',
+      to: 'locataire',
+      group,
+      action,
+      label,
+      subject,
+      body: message,
+      email: null
+    }
+  }
+
   if (to !== 'locataire' && to !== 'caf') fail('to', 'locataire ou caf requis.')
   if (to === 'locataire' && email) fail('email', 'interdit.')
   if (to === 'caf' && !EMAIL_ADDRESS.test(email)) fail('email', 'adresse requise.')
@@ -171,6 +187,7 @@ function parseEmail(raw: string, module: MessageModule): ModuleMessage {
 
 export function parseModuleMessage(raw: string, module: 'repayment'): RepaymentMessage
 export function parseModuleMessage(raw: string, module: 'relocation'): RelocationMessage
+export function parseModuleMessage(raw: string, module: 'insurance'): InsuranceMessage
 export function parseModuleMessage(raw: string, module?: MessageModule): ModuleMessage
 export function parseModuleMessage(
   raw: string,
@@ -183,6 +200,7 @@ export function parseModuleMessage(
 
 export function parseModuleMessages(raw: string, module: 'repayment'): RepaymentMessage[]
 export function parseModuleMessages(raw: string, module: 'relocation'): RelocationMessage[]
+export function parseModuleMessages(raw: string, module: 'insurance'): InsuranceMessage[]
 export function parseModuleMessages(raw: string, module?: MessageModule): ModuleMessage[]
 export function parseModuleMessages(
   raw: string,

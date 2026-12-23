@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { DESKTOP_AGENT_ACTOR } from './agent-identity'
+import type { InsuranceAttestationStatus, InsuranceAttestationTechnique } from './insurance'
 import { RcsChoiceSchema, type RcsContenu } from './rcs-message'
 import { RELOCATION_DATE_COLUMNS } from './relocation'
 import {
@@ -68,7 +69,8 @@ export const ACTIVITY_TYPES = [
   'campagne',
   'automatisation',
   'collecte',
-  'brouillon_ia'
+  'brouillon_ia',
+  'attestation_assurance'
 ] as const
 export type ActivityType = (typeof ACTIVITY_TYPES)[number]
 
@@ -300,6 +302,26 @@ const AiDraftDetailsSchema = z
   })
   .strict()
 
+const InsuranceCheckSchema = z
+  .object({
+    cle: nonEmptyText,
+    libelle: nonEmptyText,
+    statut: z.enum(['pass', 'warn', 'fail'])
+  })
+  .strict()
+
+const InsuranceAttestationDetailsSchema = z
+  .object({
+    piece_id: nonEmptyText.optional(),
+    source: z.enum(['pepin', 'humain']),
+    assureur: z.string().nullable().optional(),
+    couverture_debut_le: z.string().nullable().optional(),
+    couverture_fin_le: z.string().nullable().optional(),
+    confiance: z.number().min(0).max(1).optional(),
+    controles: z.array(InsuranceCheckSchema)
+  })
+  .strict()
+
 export const ACTIVITY_DETAILS_SCHEMAS = {
   note: NoteDetailsSchema,
   tache: TaskDetailsSchema,
@@ -310,7 +332,8 @@ export const ACTIVITY_DETAILS_SCHEMAS = {
   campagne: CampaignDetailsSchema,
   automatisation: AutomationDetailsSchema,
   collecte: IntakeDetailsSchema,
-  brouillon_ia: AiDraftDetailsSchema
+  brouillon_ia: AiDraftDetailsSchema,
+  attestation_assurance: InsuranceAttestationDetailsSchema
 } as const
 
 type ActivityDetailsByType = {
@@ -355,6 +378,31 @@ const NoteReportSchema = z
   })
   .strict()
 
+const InsuranceAttestationTechniqueSchema = z
+  .object({
+    attendu: z
+      .object({
+        titulaire: z.string(),
+        adresse: z.string(),
+        echeance: z.string()
+      })
+      .strict()
+      .optional(),
+    lu: z
+      .object({
+        titulaire: z.string().nullable().optional(),
+        adresse: z.string().nullable().optional(),
+        assureur: z.string().nullable().optional(),
+        police: z.string().nullable().optional(),
+        periode: z.string().nullable().optional()
+      })
+      .strict()
+      .optional(),
+    motif: z.string().nullable().optional(),
+    signaux: z.array(nonEmptyText).optional()
+  })
+  .strict()
+
 export const TechniquePayloadSchema = z
   .object({
     interactions: z.record(z.string(), TeamInteractionSchema).optional(),
@@ -367,6 +415,7 @@ export const TechniquePayloadSchema = z
       .optional(),
     secours_sms: z.string().optional(),
     formulaire: RepaymentCaseFileFormPiiSchema.optional(),
+    attestation: InsuranceAttestationTechniqueSchema.optional(),
     date_heure_modification: utcTimestamp.optional(),
     modifie_par: z.string().optional(),
     id_conversation: nonEmptyText.optional(),
@@ -495,6 +544,15 @@ export type AiDraftActivity = ActivityBase & {
   details: ActivityDetailsByType['brouillon_ia']
 }
 
+type InsuranceAttestationActivity = ActivityBase & {
+  type: 'attestation_assurance'
+  status: InsuranceAttestationStatus
+  subject: string | null
+  content: string | null
+  details: ActivityDetailsByType['attestation_assurance']
+  attestation?: InsuranceAttestationTechnique | null
+}
+
 export type Activity =
   | NoteActivity
   | TaskActivity
@@ -506,6 +564,7 @@ export type Activity =
   | AutomationActivity
   | IntakeActivity
   | AiDraftActivity
+  | InsuranceAttestationActivity
 
 type InboxBoost = {
   reactor: string
@@ -540,6 +599,7 @@ export const ACTIVITY_CHANGE_FIELDS = [
   'etape',
   'referents',
   'etiquettes',
+  'pause',
   'disponibilite_du_logement_le',
   ...RELOCATION_DATE_COLUMNS
 ] as const

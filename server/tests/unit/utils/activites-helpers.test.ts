@@ -62,7 +62,7 @@ describe('shared/activities helpers', () => {
     expect(activityTimestamp(new Date('2026-08-15T09:17:00.123Z'))).toBe('2026-08-15T09:17:00Z')
   })
 
-  it('expose les 10 types et les 9 modules canoniques en français', () => {
+  it('expose les 11 types et les 9 modules canoniques en français', () => {
     expect(ACTIVITY_TYPES).toEqual([
       'note',
       'tache',
@@ -73,7 +73,8 @@ describe('shared/activities helpers', () => {
       'campagne',
       'automatisation',
       'collecte',
-      'brouillon_ia'
+      'brouillon_ia',
+      'attestation_assurance'
     ])
     expect(ACTIVITY_MODULES).toEqual([
       'impayes',

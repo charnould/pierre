@@ -219,6 +219,13 @@ export const createActivity = (
           throw new ActivitiesError('Une étape doit être une chaîne ou null')
         }
         after = typeof after === 'string' && after.trim() ? after.trim() : null
+      } else if (parsed.field === 'pause') {
+        if (parsed.module !== 'assurances') {
+          throw new ActivitiesError('Le champ pause est réservé au module assurances')
+        }
+        if (after !== 'oui' && after !== 'non' && after !== null) {
+          throw new ActivitiesError('La valeur de pause doit être oui, non ou null')
+        }
       } else {
         throw new ActivitiesError(`Champ de changement non pris en charge : ${parsed.field}`)
       }

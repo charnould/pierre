@@ -28,6 +28,12 @@ export const PROMPTS = [
     label: 'Relocation',
     access: 'relocation',
     autonomous: false
+  },
+  {
+    id: 'insurance',
+    label: 'Assurances',
+    access: 'insurance',
+    autonomous: false
   }
 ] as const
 

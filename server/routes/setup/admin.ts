@@ -27,6 +27,9 @@ const TEXT = new Set([
   'relocation',
   'relocation/AGENTS.md',
   'relocation/messages',
+  'insurance',
+  'insurance/AGENTS.md',
+  'insurance/messages',
   'chatbots/default',
   'chatbots/default/AGENTS.md'
 ])
@@ -71,6 +74,7 @@ export const getAdminSetup = (c: AuthContext) =>
       'chatbots/default': anyChatbotReady(),
       tickets: ticketsReady() != null,
       repayment: repaymentReady() != null,
+      insurance: true,
       relocation: true,
       'about/AGENTS.md': aboutReady() != null,
       'report/AGENTS.md': true
@@ -87,6 +91,8 @@ function affectsKnowledgeProfiles(id: string): boolean {
     (id.startsWith('repayment/') && id !== 'repayment/messages') ||
     id === 'relocation' ||
     id === 'relocation/AGENTS.md' ||
+    id === 'insurance' ||
+    id === 'insurance/AGENTS.md' ||
     id.startsWith('chatbots/')
   )
 }

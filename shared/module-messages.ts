@@ -1,10 +1,11 @@
 import type { RcsChoice } from './rcs-message'
 
-export type MessageModule = 'repayment' | 'relocation'
+export type MessageModule = 'repayment' | 'relocation' | 'insurance'
 
 type RepaymentEmailRecipient = 'locataire' | 'caf'
 export type RelocationRcsRecipient = 'candidat' | 'sortant' | 'entrant'
 export type RelocationEmailRecipient = 'candidat' | 'sortant' | 'entrant' | 'tiers'
+type InsuranceEmailRecipient = 'locataire'
 
 export type RepaymentRcsMessage = {
   kind: 'rcs'
@@ -53,7 +54,30 @@ export type RelocationEmailMessage = {
 
 export type RelocationMessage = RelocationRcsMessage | RelocationEmailMessage
 
-export type ModuleMessage = RepaymentMessage | RelocationMessage
+export type InsuranceRcsMessage = {
+  kind: 'rcs'
+  group: string
+  action: string
+  label: string
+  body: string
+  sms_fallback: string
+  choices: RcsChoice[]
+}
+
+export type InsuranceEmailMessage = {
+  kind: 'email'
+  to: InsuranceEmailRecipient
+  group: string
+  action: string
+  label: string
+  subject: string
+  body: string
+  email: null
+}
+
+export type InsuranceMessage = InsuranceRcsMessage | InsuranceEmailMessage
+
+export type ModuleMessage = RepaymentMessage | RelocationMessage | InsuranceMessage
 
 export function moduleMessageKey(message: Pick<ModuleMessage, 'group' | 'label'>): string {
   return `${message.group}\u0000${message.label}`
