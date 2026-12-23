@@ -362,3 +362,34 @@ test('governance contracts: package scripts, CLAUDE.md symlinks, and relative do
   }
   expect(broken).toEqual([])
 })
+
+test('production server code never imports from server/scripts/', async () => {
+  const prodServerFiles = (await listProductionTsFiles()).filter(
+    (file) =>
+      file === 'server/app.ts' ||
+      file === 'server/serve.ts' ||
+      file.startsWith('server/routes/') ||
+      file.startsWith('server/utils/') ||
+      file.startsWith('server/views/')
+  )
+  const importPattern = /(?:from\s+|import\s*\(\s*)['"]([^'"]+)['"]/g
+  const violations: string[] = []
+
+  for (const rel of prodServerFiles) {
+    const abs = resolve(root, rel)
+    const stripped = stripComments(await Bun.file(abs).text())
+    for (const match of stripped.matchAll(importPattern)) {
+      const specifier = match[1] ?? ''
+      if (!specifier.startsWith('.')) continue
+      const target = resolve(dirname(abs), specifier)
+      if (
+        target.startsWith(`${resolve(root, 'server/scripts')}/`) ||
+        target === resolve(root, 'server/scripts')
+      ) {
+        violations.push(`${rel} imports ${specifier}`)
+      }
+    }
+  }
+
+  expect(violations).toEqual([])
+})

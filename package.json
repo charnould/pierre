@@ -33,6 +33,7 @@
     }
   },
   "scripts": {
+    "demo": "bun server/scripts/demo/index.ts",
     "desktop:build": "bun desktop/build.ts",
     "desktop:dev": "bun desktop/dev.ts",
     "desktop:make": "bun desktop:build && bun run --cwd desktop make",
