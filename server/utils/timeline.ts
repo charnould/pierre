@@ -1035,6 +1035,25 @@ const projectActivityRows = (input: {
       continue
     }
 
+    if (row.type === 'attestation_assurance') {
+      events.push({
+        order: row.id_activite,
+        event: {
+          date: row.date_heure,
+          type: 'attestation_assurance',
+          module,
+          acteur: row.auteur,
+          ref: row.id_dossier,
+          ...desktopId,
+          ...(row.statut ? { statut: row.statut } : {}),
+          ...(row.objet ? { objet: row.objet } : {}),
+          ...(row.contenu ? { contenu: row.contenu } : {}),
+          ...compactObject(details)
+        }
+      })
+      continue
+    }
+
     // Other public activity types (collecte, campagne, automatisation)
     events.push({
       order: row.id_activite,
