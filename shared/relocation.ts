@@ -1,5 +1,6 @@
-import { firstListLine } from './core-data'
+import { formatMarioValue } from './mario-labels'
 import { type ModuleActions, parseModuleActions } from './module-actions'
+import type { TimelineDateFormat } from './timeline-date-format'
 
 // ---------------------------------------------------------------------------
 // 1. Constantes, catalogue de dates & configurations par défaut
@@ -80,11 +81,9 @@ export type RelocationThresholdPair = {
   critical: number
 }
 
-export type RelocationTimelineDateFormat = 'none' | 'dd/mm' | 'dd/mm/yy'
-
 export type RelocationUiSettings = {
   hiddenMilestones: RelocationHideableMilestone[]
-  timelineDateFormat: RelocationTimelineDateFormat
+  timelineDateFormat: TimelineDateFormat
   vacancyThresholds: {
     days: RelocationThresholdPair
     lossEuros: RelocationThresholdPair
@@ -524,9 +523,11 @@ export function sortWorkOrders<T extends RelocationWorkOrder>(orders: readonly T
 }
 
 export function workOrderTitle(
-  t: Pick<RelocationWorkOrder, 'prestations' | 'nom_prestataire' | 'id_bon_travaux'>
+  t: Pick<RelocationWorkOrder, 'corps_etat' | 'nom_prestataire' | 'id_bon_travaux'>
 ): string {
-  return firstListLine(t.prestations) ?? t.nom_prestataire ?? t.id_bon_travaux
+  const marioTrades = (t.corps_etat ?? []).map(formatMarioValue).filter(Boolean)
+  if (marioTrades.length > 0) return marioTrades.join(' · ')
+  return t.nom_prestataire ?? t.id_bon_travaux
 }
 
 const minDate = (values: readonly (string | null | undefined)[]): string | null => {

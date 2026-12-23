@@ -114,7 +114,8 @@ describe('shared/relocation — indicators, native truth table, milestones & fac
         fin_travaux_prevue_le: '2026-06-25',
         debut_travaux_reel_le: '2026-05-25',
         fin_travaux_reelle_le: '2026-06-20',
-        facturation_soldee_le: null
+        facturation_soldee_le: null,
+        corps_etat: ['peinture', 'platrerie']
       },
       {
         id_bon_travaux: 'BT-2',
@@ -133,7 +134,7 @@ describe('shared/relocation — indicators, native truth table, milestones & fac
 
     const [firstWork, secondWork] = works
     if (!firstWork || !secondWork) throw new Error('missing works')
-    expect(workOrderTitle(firstWork)).toBe('Peinture séjour')
+    expect(workOrderTitle(firstWork)).toBe('Peinture · Plâtrerie')
     expect(workOrderTitle(secondWork)).toBe('Elec SA')
 
     const ind = computeRelocationIndicators({
