@@ -1,6 +1,6 @@
 // Moteur et runner de OTTO-bench intégré à OTTO (`otto bench`).
 // - Harnais unique et reproductible : Pi (`pi -p --mode json --no-session ...`)
-// - Modèle TPC-H : baseline officielle CSV/SQLite (Habitat Côte-d’Or) ou toute projection externe (dossier, .zip, .sqlite ou fichier autonome)
+// - Modèle TPC-H : baseline officielle CSV/SQLite (Pierre Habitat) ou toute projection externe (dossier, .zip, .sqlite ou fichier autonome)
 // - Préparation unique du jeu de données (template immuable cloné en lecture seule par question)
 // - Prompt 100 % agnostique du schéma et du format (<session> + 1 question métier + contrat JSON + abstention)
 

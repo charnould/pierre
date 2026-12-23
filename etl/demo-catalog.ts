@@ -1,4 +1,4 @@
-// Référentiel statique du parc fictif « Habitat Côte-d'Or » (Core Data HLM v1.0).
+// Référentiel statique du parc fictif « Pierre Habitat » (Core Data HLM v1.0).
 // Codes INSEE réels de Côte-d'Or et Saône-et-Loire limitrophe, tout le reste est fictif.
 
 export type FundingCode = 'plai' | 'plus' | 'pls' | 'pli' | 'libre'

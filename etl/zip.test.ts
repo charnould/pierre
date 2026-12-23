@@ -8,7 +8,7 @@ import { inspectZipLayout, readZip, writeZip } from './zip'
 describe('zip : lecteur et écrivain natif Bun', () => {
   it('réalise un roundtrip complet (vide, UTF-8, STORE, DEFLATE, gros CSV, timestamp DOS)', () => {
     const fixedTime = new Date(2026, 10, 15, 14, 30, 12).getTime()
-    const bigCsv = `id,val\n${Array.from({ length: 1000 }, (_, i) => `${i},Habitat Côte-d’Or`).join('\n')}\n`
+    const bigCsv = `id,val\n${Array.from({ length: 1000 }, (_, i) => `${i},Pierre Habitat`).join('\n')}\n`
 
     const bytes = writeZip([
       { name: 'vide.txt', data: '', mtimeMs: fixedTime },

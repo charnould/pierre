@@ -1,5 +1,5 @@
 // Tests du benchmark Core Data HLM unifié dans OTTO (`otto bench`) :
-// 1. Intégrité de otto-bench.json et vérification de la vérité terrain Q01..Q50 sur Habitat Côte-d’Or SQLite
+// 1. Intégrité de otto-bench.json et vérification de la vérité terrain Q01..Q50 sur Pierre Habitat SQLite
 // 2. Préparation de gabarit unique sans manifeste (baseline CSV, baseline SQLite, sources externes)
 // 3. Neutralité stricte des 50 prompts (zéro fuite de schéma, de format ou d’indice d’abstention)
 // 4. Parseur JSONL Pi (texte, tours, outils, tokens, coût USD, erreur fournisseur) et moteur de notation
@@ -119,7 +119,7 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
     expect(report.abstention_total).toBe(5)
   })
 
-  it('scelle les réponses attendues Q01..Q50 contre Habitat Côte-d’Or généré en SQLite', async () => {
+  it('scelle les réponses attendues Q01..Q50 contre Pierre Habitat généré en SQLite', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'otto-bench-truth-'))
     const sqlitePath = join(dir, 'hco.sqlite')
     let db: Database | null = null

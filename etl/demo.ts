@@ -1,5 +1,5 @@
 // Générateur déterministe d’un jeu de référence Core Data HLM v1.0.
-// Parc fictif « Habitat Côte-d’Or » (~510 logements / ~675 lots), 0 ERROR et 0 WARNING.
+// Parc fictif « Pierre Habitat » (~510 logements / ~675 lots), 0 ERROR et 0 WARNING.
 
 import { type Row } from '../shared/csv'
 import {
@@ -2601,6 +2601,104 @@ export const generateCoreData = (today: string): CoreData => {
         })
       }
     }
+  }
+
+  // =========================================================================
+  // CALIBRATION DÉMO « PIERRE HABITAT » : COORDONNÉES & ASSURANCE MRH
+  // =========================================================================
+  const DEMO_EMAIL = 'charnould@pierre-ia.org'
+  const DEMO_MOBILE = '+33621804969'
+  const hasMobilePhone = (phones: readonly string[]): boolean =>
+    phones.some((phone) => phone.startsWith('+336') || phone.startsWith('+337'))
+  const unifyContacts = (record: { emails: string[]; phones: string[] }): void => {
+    const hadEmail = record.emails.length > 0
+    const hadMobile = hasMobilePhone(record.phones)
+    if (hadEmail) record.emails = [DEMO_EMAIL]
+    if (hadMobile || (hadEmail && record.phones.length > 0)) {
+      record.phones = [DEMO_MOBILE]
+    } else if (record.phones.length > 0) {
+      record.phones = [...new Set(record.phones)]
+    }
+  }
+
+  for (const bail of baux) unifyContacts(bail)
+  for (const cand of candidatures) unifyContacts(cand)
+
+  // Calibrer `echeance_assurance_habitation_le` sur tous les logements occupés (~20 par cas-métier)
+  const occupiedHousingLeases = baux.filter((bail) => {
+    const lot = lotById.get(bail.lot)
+    return (
+      lot !== undefined &&
+      lot.nature === 'logement' &&
+      lot.occupant === bail.id &&
+      bail.liberation === ''
+    )
+  })
+
+  const noContactPool = occupiedHousingLeases.filter(
+    (bail) => bail.emails.length === 0 && !hasMobilePhone(bail.phones)
+  )
+  const noContactSet = new Set(noContactPool.map((bail) => bail.id))
+  for (const bail of occupiedHousingLeases) {
+    if (noContactPool.length >= 20) break
+    if (
+      noContactSet.has(bail.id) ||
+      bail.type !== 'personne_physique' ||
+      bail.nom === 'BECQUEREL Henri' ||
+      bail.nom === 'CURIE Marie' ||
+      bail.assuranceLedger ||
+      bail.debut.slice(5) === '02-29' ||
+      bail.debut > addDays(today, -90)
+    ) {
+      continue
+    }
+    bail.emails = []
+    bail.phones = noContactPool.length % 2 === 0 ? [] : ['+33380102030']
+    noContactPool.push(bail)
+    noContactSet.add(bail.id)
+  }
+
+  noContactPool.slice(0, 20).forEach((bail, index) => {
+    bail.finAssurance = addDays(today, 2 + ((index * 19) % 38))
+  })
+  noContactPool.slice(20).forEach((bail, index) => {
+    bail.finAssurance = addDays(today, 55 + ((index * 23) % 300))
+  })
+
+  const contactableOccupied = occupiedHousingLeases.filter(
+    (bail) => !noContactSet.has(bail.id) && bail.emails.length > 0 && hasMobilePhone(bail.phones)
+  )
+  const assignedInsurance = new Set<string>()
+
+  const aValiderTargets = contactableOccupied
+    .filter((bail) => bail.debut <= addDays(today, -90))
+    .slice(0, 20)
+  aValiderTargets.forEach((bail, index) => {
+    assignedInsurance.add(bail.id)
+    bail.finAssurance = addDays(today, -4 + Math.floor((index * 24) / 19))
+  })
+
+  const enCoursTargets = contactableOccupied
+    .filter((bail) => !assignedInsurance.has(bail.id))
+    .slice(0, 20)
+  enCoursTargets.forEach((bail, index) => {
+    assignedInsurance.add(bail.id)
+    bail.finAssurance = addDays(today, 2 + Math.floor((index * 37) / 19))
+  })
+
+  const overdueTargets = contactableOccupied
+    .filter((bail) => !assignedInsurance.has(bail.id) && bail.debut <= addDays(today, -90))
+    .slice(0, 20)
+  overdueTargets.forEach((bail, index) => {
+    assignedInsurance.add(bail.id)
+    bail.finAssurance = index < 15 ? addDays(today, -(3 + index * 4)) : ''
+  })
+
+  let futureIdx = 0
+  for (const bail of occupiedHousingLeases) {
+    if (noContactSet.has(bail.id) || assignedInsurance.has(bail.id)) continue
+    bail.finAssurance = addDays(today, 45 + ((futureIdx * 37) % 320))
+    futureIdx += 1
   }
 
   // =========================================================================

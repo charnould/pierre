@@ -389,5 +389,23 @@ describe('couverture exhaustive des 5 énumérations, 118 colonnes et invariants
     const curie = data.baux.find((b) => b['noms_titulaires'] === 'CURIE Marie')
     expect(curie).toBeDefined()
     expect(bailById.has(curie!['id_bail']!)).toBe(true)
+
+    // Calibration démo Pierre Habitat : coordonnées unifiées & échéances MRH
+    for (const row of data.baux) {
+      if (row['emails_titulaires']) {
+        expect(row['emails_titulaires']).toBe('charnould@pierre-ia.org')
+      }
+      if (row['telephones_titulaires'] && /\+33[67]/.test(row['telephones_titulaires'])) {
+        expect(row['telephones_titulaires']).toBe('+33621804969')
+      }
+    }
+    const activeWindowCutoff = addDays(TODAY, 40)
+    const activeInsuranceLeases = occupiedHousings.filter((p) => {
+      const b = bailById.get(p['id_bail_occupant'] ?? '')
+      if (!b || b['liberation_physique_le'] !== '') return false
+      const due = b['echeance_assurance_habitation_le'] ?? ''
+      return due === '' || due <= activeWindowCutoff
+    })
+    expect(activeInsuranceLeases.length).toBe(80)
   })
 })
