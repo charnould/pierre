@@ -1,7 +1,9 @@
 import type { Database } from 'bun:sqlite'
 
 import {
+  type ActivityFeedSyncData,
   type ActivityListItem,
+  type ActivityModule,
   actorToken,
   mentionOf,
   type TeamInteractions
@@ -146,13 +148,11 @@ const listInbox = (
   return sliced.map((entry) => entry.item)
 }
 
-export const listActivities = (
-  actor: string,
-  options: ListActivitiesOptions = {}
+const queryActivitiesOnDb = (
+  db: Database,
+  viewerHandle: string,
+  options: ListActivitiesOptions
 ): ActivityListItem[] => {
-  const viewerHandle = toActorHandle(actor)
-  const { db } = readDatastore()
-
   if (options.inbox) {
     return listInbox(db, viewerHandle, options)
   }
@@ -238,4 +238,88 @@ export const listActivities = (
     .all(...params)
 
   return rows.map((row) => toListItem(row, viewerHandle))
+}
+
+export const listActivities = (
+  actor: string,
+  options: ListActivitiesOptions = {}
+): ActivityListItem[] => {
+  const viewerHandle = toActorHandle(actor)
+  const { db } = readDatastore()
+  return queryActivitiesOnDb(db, viewerHandle, options)
+}
+
+export type QueryActivityFeedOptions = {
+  modules: ActivityModule[]
+  authors: string[]
+  unreadOnly: boolean
+  inboxLimit: number
+  authoredLimit: number
+  tasksLimit: number
+}
+
+export const queryActivityFeed = (
+  db: Database,
+  actor: string,
+  options: QueryActivityFeedOptions
+): ActivityFeedSyncData => {
+  if (options.modules.length === 0) {
+    return { notifications: [], authored: [], tasksMine: [], tasksDelegated: [] }
+  }
+
+  const viewerHandle = toActorHandle(actor)
+  const modulePlaceholders = options.modules.map(() => '?').join(', ')
+
+  db.run('BEGIN DEFERRED')
+  try {
+    const notifications = listInbox(db, viewerHandle, {
+      modules: options.modules,
+      inbox: true,
+      unreadOnly: options.unreadOnly,
+      limit: options.inboxLimit,
+      offset: 0
+    })
+
+    const authored =
+      options.authors.length === 0
+        ? []
+        : queryActivitiesOnDb(db, viewerHandle, {
+            modules: options.modules,
+            authors: options.authors,
+            limit: options.authoredLimit,
+            offset: 0
+          })
+
+    const taskRows = db
+      .query<ActiviteDbRow, Array<string | number>>(
+        `SELECT * FROM activites
+         WHERE type = 'tache'
+           AND statut = 'ouvert'
+           AND module IN (${modulePlaceholders})
+           AND (instr(COALESCE(details, ''), ?) > 0 OR auteur = ?)
+         ORDER BY COALESCE(echeance_le, '9999-12-31') ASC, id_activite ASC`
+      )
+      .all(...options.modules, `"${viewerHandle}"`, viewerHandle)
+
+    const tasksMine: ActivityListItem[] = []
+    const tasksDelegated: ActivityListItem[] = []
+    for (const row of taskRows) {
+      const item = toListItem(row, viewerHandle)
+      if (item.type !== 'tache') continue
+      if (item.details.assignes.includes(viewerHandle)) {
+        if (tasksMine.length < options.tasksLimit) tasksMine.push(item)
+      } else if (item.author === viewerHandle) {
+        if (tasksDelegated.length < options.tasksLimit) tasksDelegated.push(item)
+      }
+      if (tasksMine.length >= options.tasksLimit && tasksDelegated.length >= options.tasksLimit) {
+        break
+      }
+    }
+
+    db.run('COMMIT')
+    return { notifications, authored, tasksMine, tasksDelegated }
+  } catch (error) {
+    db.run('ROLLBACK')
+    throw error
+  }
 }

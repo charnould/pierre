@@ -16,7 +16,7 @@ import {
   hasAgentMention,
   isMentionRunning
 } from '../utils/activities/mention-runner'
-import { listActivities as queryActivities } from '../utils/activities/query'
+import { listActivities as queryActivities, queryActivityFeed } from '../utils/activities/query'
 import { getActivity } from '../utils/activities/rows'
 import {
   ActivitiesError,
@@ -59,7 +59,8 @@ export const ActivityFeedQuery = z.object({
     .default('false')
     .transform((value) => value === 'true'),
   inboxLimit: z.coerce.number().int().positive().max(500).default(50),
-  authoredLimit: z.coerce.number().int().positive().max(500).default(50)
+  authoredLimit: z.coerce.number().int().positive().max(500).default(50),
+  tasksLimit: z.coerce.number().int().positive().max(500).default(50)
 })
 
 export const ListActivitiesQuery = z
@@ -147,9 +148,9 @@ const syncActivityFeed = (c: AuthContext) => {
   }
 
   const modules = activityModulesForUser(user)
-  const { version } = readDatastore()
+  const { db, version } = readDatastore()
   const etags = currentFeedEtags(version)
-  const feedKey = `${actor}|${modules.join(',')}|${parsed.data.unreadOnly ? 1 : 0}|${parsed.data.inboxLimit}|${parsed.data.authoredLimit}|${parsed.data.authors.join(',')}`
+  const feedKey = `${actor}|${modules.join(',')}|${parsed.data.unreadOnly ? 1 : 0}|${parsed.data.inboxLimit}|${parsed.data.authoredLimit}|${parsed.data.tasksLimit}|${parsed.data.authors.join(',')}`
   const ifNoneMatch = c.req.header('If-None-Match')
   const cachedEtag = etags.get(feedKey)
   if (cachedEtag && ifNoneMatch === cachedEtag) {
@@ -158,24 +159,14 @@ const syncActivityFeed = (c: AuthContext) => {
     return c.body(null, 304)
   }
 
-  const data: ActivityFeedSyncData = {
-    notifications: queryActivities(actor, {
-      modules,
-      inbox: true,
-      unreadOnly: parsed.data.unreadOnly,
-      limit: parsed.data.inboxLimit,
-      offset: 0
-    }),
-    authored:
-      parsed.data.authors.length === 0
-        ? []
-        : queryActivities(actor, {
-            modules,
-            authors: parsed.data.authors,
-            limit: parsed.data.authoredLimit,
-            offset: 0
-          })
-  }
+  const data = queryActivityFeed(db, actor, {
+    modules,
+    authors: parsed.data.authors,
+    unreadOnly: parsed.data.unreadOnly,
+    inboxLimit: parsed.data.inboxLimit,
+    authoredLimit: parsed.data.authoredLimit,
+    tasksLimit: parsed.data.tasksLimit
+  })
   const etag = etagForActivityFeed(data)
   if (etags.size >= 256) etags.clear()
   etags.set(feedKey, etag)

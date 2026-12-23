@@ -651,12 +651,15 @@ export type GetActivityFeedSyncParams = {
   unreadOnly: boolean
   inboxLimit: number
   authoredLimit: number
+  tasksLimit: number
   etag?: string
 }
 
 export type ActivityFeedSyncData = {
   notifications: ActivityListItem[]
   authored: ActivityListItem[]
+  tasksMine: ActivityListItem[]
+  tasksDelegated: ActivityListItem[]
 }
 
 export type ActivityFeedSyncResult =
