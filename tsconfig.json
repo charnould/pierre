@@ -4,6 +4,7 @@
     { "path": "cli" },
     { "path": "config" },
     { "path": "desktop" },
+    { "path": "docs" },
     { "path": "etl" },
     { "path": "marketing" },
     { "path": "server" }

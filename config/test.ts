@@ -13,10 +13,14 @@ const SUITES = {
   config: {
     cwd: join(ROOT, 'config'),
     config: EMPTY_CONFIG,
-    args: ['test', 'checks', 'release.test.ts']
+    args: ['test', 'release.test.ts']
   },
   shared: { cwd: join(ROOT, 'shared'), config: EMPTY_CONFIG, args: ['test'] },
-  cli: { cwd: join(ROOT, 'cli'), config: EMPTY_CONFIG, args: ['test', 'tests'] },
+  cli: {
+    cwd: join(ROOT, 'cli'),
+    config: EMPTY_CONFIG,
+    args: ['test', 'tests']
+  },
   etl: { cwd: join(ROOT, 'etl'), config: EMPTY_CONFIG, args: ['test'] },
   server: {
     cwd: join(ROOT, 'server'),

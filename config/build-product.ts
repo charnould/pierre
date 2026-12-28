@@ -33,7 +33,9 @@ function run(cmd: string[], cwd = ROOT): string {
 }
 
 async function readVersion(packagePath: string): Promise<string> {
-  const pkg = (await Bun.file(join(ROOT, packagePath)).json()) as { version?: unknown }
+  const pkg = (await Bun.file(join(ROOT, packagePath)).json()) as {
+    version?: unknown
+  }
   if (typeof pkg.version !== 'string' || !pkg.version) {
     throw new Error(`Missing version in ${packagePath}`)
   }
@@ -89,7 +91,9 @@ async function packageLinuxServerLibs(serverDir: string, outDir: string) {
     throw new Error(`No shared libraries found in ${transcribeDir}`)
   }
   const transcribeTarget = join(outDir, 'libtranscribe.tar.gz')
-  const archiveBytes = await new Bun.Archive(archiveEntries, { compress: 'gzip' }).bytes()
+  const archiveBytes = await new Bun.Archive(archiveEntries, {
+    compress: 'gzip'
+  }).bytes()
   await Bun.write(transcribeTarget, archiveBytes)
   chmodSync(transcribeTarget, 0o644)
 }

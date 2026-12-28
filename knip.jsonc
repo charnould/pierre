@@ -6,12 +6,7 @@
   "ignoreBinaries": ["lint"],
   "workspaces": {
     ".": {
-      "entry": [
-        "config/release.test.ts",
-        "config/checks/*.test.ts",
-        "config/root-tests/*.test.ts",
-        "shared/**/*.test.ts"
-      ],
+      "entry": ["config/release.test.ts", "config/root-tests/*.test.ts", "shared/**/*.test.ts"],
       "ignoreDependencies": [
         // bun lint loads this plugin from bunfig.toml, which Knip cannot trace.
         "@shadcn/lint"

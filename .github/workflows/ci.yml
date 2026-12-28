@@ -47,14 +47,13 @@ jobs:
       - run: bun knip
 
   typecheck:
-    name: Typecheck (bun check + astro check)
+    name: Typecheck (bun check)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
       - run: bun check
-      - run: bun run --cwd docs typecheck
       - run: bun run --cwd docs lint:docs
 
   test-core:

@@ -262,7 +262,7 @@ function productVersions(policy: ReleasePolicy): string[] {
     .split('\n')
     .map((tag) => tagVersion(tag, policy))
     .filter(Boolean)
-    .sort(compareVersions)
+    .toSorted(compareVersions)
 }
 
 function releaseInfo(tag: string): ReleaseInfo | null {
@@ -282,7 +282,7 @@ function releaseInfo(tag: string): ReleaseInfo | null {
 }
 
 function assertAssets(release: ReleaseInfo, expectedAssets: string[]) {
-  const actual = release.assets.map((asset) => asset.name).sort()
+  const actual = release.assets.map((asset) => asset.name).toSorted()
   if (actual.join('\n') !== expectedAssets.join('\n')) {
     throw new Error(`Unexpected release assets:\n${actual.join('\n')}`)
   }
@@ -390,7 +390,7 @@ async function prepare(product: Product) {
   }
 
   const release = releaseInfo(tag)
-  const expectedAssets = policy.assets(version).sort()
+  const expectedAssets = policy.assets(version).toSorted()
   const expectedTitle = policy.title(tag)
   const shouldPublish = !(release && !release.isDraft)
   if (!shouldPublish) {
@@ -474,7 +474,7 @@ async function stage(product: Product, ref: string, assetDirectory: string) {
   if (!isExactSemver(version)) throw new Error(`${ref} has no valid ${product} version`)
   const tag = `${policy.prefix}${version}`
   const title = policy.title(tag)
-  const assetNames = policy.assets(version).sort()
+  const assetNames = policy.assets(version).toSorted()
 
   await generateInstallersAndChecksums(policy, ref, tag, assetDirectory, assetNames)
 
@@ -570,7 +570,7 @@ function publishChannel(
   releaseAssets: readonly ReleaseAsset[]
 ) {
   const assets: Record<string, string> = {}
-  const sorted = [...releaseAssets].sort((left, right) => left.name.localeCompare(right.name))
+  const sorted = [...releaseAssets].toSorted((left, right) => left.name.localeCompare(right.name))
   for (const asset of sorted) {
     if (!asset.digest?.startsWith('sha256:')) continue
     const hex = asset.digest.slice('sha256:'.length)
@@ -644,7 +644,7 @@ async function promote(product: Product) {
   const version = await currentVersion(policy)
   const tag = `${policy.prefix}${version}`
   const title = policy.title(tag)
-  const assetNames = policy.assets(version).sort()
+  const assetNames = policy.assets(version).toSorted()
   let release = releaseInfo(tag)
   if (!release) throw new Error(`Draft release ${tag} does not exist`)
   if (!release.isDraft) {

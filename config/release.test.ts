@@ -360,7 +360,7 @@ describe('release reconciliation', () => {
     const state = JSON.parse(await readFile(repo.state, 'utf8'))
     expect(state.release.isDraft).toBe(false)
     expect(state.release.name).toBe('server-1.1.0')
-    expect(state.release.assets.map((asset: { name: string }) => asset.name).sort()).toEqual([
+    expect(state.release.assets.map((asset: { name: string }) => asset.name).toSorted()).toEqual([
       'libonnxruntime.so.1',
       'libtranscribe.tar.gz',
       'pierre',
@@ -409,7 +409,12 @@ describe('release reconciliation', () => {
       JSON.stringify({
         releases: {
           'server-1.0.0': {
-            assets: [{ digest: 'sha256:abc123', name: 'pierre-linux-amd64.smolmachine' }],
+            assets: [
+              {
+                digest: 'sha256:abc123',
+                name: 'pierre-linux-amd64.smolmachine'
+              }
+            ],
             body: '',
             isDraft: false,
             isPrerelease: false,
@@ -443,7 +448,12 @@ describe('release reconciliation', () => {
       JSON.stringify({
         releases: {
           'server-1.0.0': {
-            assets: [{ digest: 'sha256:abc123', name: 'pierre-linux-amd64.smolmachine' }],
+            assets: [
+              {
+                digest: 'sha256:abc123',
+                name: 'pierre-linux-amd64.smolmachine'
+              }
+            ],
             body: '',
             isDraft: false,
             isPrerelease: false,
@@ -473,7 +483,12 @@ describe('release reconciliation', () => {
       JSON.stringify({
         releases: {
           'server-1.0.0': {
-            assets: [{ digest: 'sha256:abc123', name: 'pierre-linux-amd64.smolmachine' }],
+            assets: [
+              {
+                digest: 'sha256:abc123',
+                name: 'pierre-linux-amd64.smolmachine'
+              }
+            ],
             body: '',
             isDraft: true,
             isPrerelease: false,
@@ -549,7 +564,7 @@ describe('release reconciliation', () => {
     expect(state.release.isDraft).toBe(false)
     expect(state.release.isLatest).toBe(false)
     expect(state.release.name).toBe('otto-0.1.0')
-    expect(state.release.assets.map((a: { name: string }) => a.name).sort()).toEqual([
+    expect(state.release.assets.map((a: { name: string }) => a.name).toSorted()).toEqual([
       'checksums.txt',
       'install.ps1',
       'install.sh',
@@ -561,7 +576,7 @@ describe('release reconciliation', () => {
     const channels = state.channels
     expect(channels.isPrerelease).toBe(true)
     expect(channels.isLatest).toBe(false)
-    expect(channels.assets.map((a: { name: string }) => a.name).sort()).toEqual([
+    expect(channels.assets.map((a: { name: string }) => a.name).toSorted()).toEqual([
       'otto-install.ps1',
       'otto-install.sh',
       'otto.json'
@@ -570,7 +585,7 @@ describe('release reconciliation', () => {
       channels.assets.find((a: { name: string }) => a.name === 'otto.json').content
     )
     expect(ottoChannel.tag).toBe('otto-0.1.0')
-    expect(Object.keys(ottoChannel.assets).sort()).toEqual([
+    expect(Object.keys(ottoChannel.assets).toSorted()).toEqual([
       'checksums.txt',
       'install.ps1',
       'install.sh',
@@ -615,7 +630,7 @@ describe('release reconciliation', () => {
     expect(checksums).toContain(`${binaryHash}  pierre-cli-linux-x64\n`)
     expect(checksums).toContain('  install.sh\n')
     const state = JSON.parse(await readFile(repo.state, 'utf8'))
-    expect(state.channels.assets.map((a: { name: string }) => a.name).sort()).toEqual([
+    expect(state.channels.assets.map((a: { name: string }) => a.name).toSorted()).toEqual([
       'cli-install.sh',
       'cli.json'
     ])
@@ -751,7 +766,13 @@ describe('release reconciliation', () => {
         ],
         releases: {
           'cli-0.9.25': {
-            assets: [{ name: 'install.sh', digest, content: '#!/bin/sh\nTAG=cli-0.9.25\n' }],
+            assets: [
+              {
+                name: 'install.sh',
+                digest,
+                content: '#!/bin/sh\nTAG=cli-0.9.25\n'
+              }
+            ],
             body: '',
             isDraft: false,
             isPrerelease: false,
@@ -767,7 +788,7 @@ describe('release reconciliation', () => {
     const channels = state.channels
     expect(channels.isPrerelease).toBe(true)
     expect(channels.isLatest).toBe(false)
-    expect(channels.assets.map((a: { name: string }) => a.name).sort()).toEqual([
+    expect(channels.assets.map((a: { name: string }) => a.name).toSorted()).toEqual([
       'carl.json',
       'cli-install.sh',
       'cli.json',
@@ -775,8 +796,9 @@ describe('release reconciliation', () => {
       'server.json',
       'speech.json'
     ])
-    const readChannel = (name: string) =>
-      JSON.parse(channels.assets.find((a: { name: string }) => a.name === name).content)
+    function readChannel(name: string) {
+      return JSON.parse(channels.assets.find((a: { name: string }) => a.name === name).content)
+    }
     expect(readChannel('cli.json').tag).toBe('cli-0.9.25')
     expect(readChannel('server.json').tag).toBe('server-0.41.0')
     expect(readChannel('carl.json')).toEqual({

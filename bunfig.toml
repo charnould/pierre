@@ -6,46 +6,178 @@ printWidth = 100
 sortPackageJson = true
 sortImports = true
 sortTailwindcss = true
-ignorePatterns = ["**/*.js", "**/dist/**", "docs/public/**"]
+ignorePatterns = [
+  "server/assets/dist/**",
+  "desktop/src/assets/report/**",
+  "docs/public/**",
+  "server/microvm/guest/**"
+]
 
 [lint]
 typeAware = true
 plugins = ["@shadcn/lint"]
-ignorePatterns = ["**/*.js", "**/dist/**", "docs/public/**"]
+ignorePatterns = [
+  "server/assets/dist/**",
+  "desktop/src/assets/report/**",
+  "docs/public/**",
+  "server/microvm/guest/**"
+]
 
 [lint.categories]
 correctness = "error"
 
 [lint.rules]
 "jsx-a11y/*" = "off"
+"func-style" = ["error", "declaration", { allowTypeAnnotation = true }]
+"no-new" = "error"
+"no-unneeded-ternary" = "error"
+"no-useless-concat" = "error"
+"no-restricted-globals" = [
+  "error",
+  { name = "Buffer", message = "Avoid Node Buffer; use Uint8Array and Bun encodings." }
+]
+"no-restricted-imports" = [
+  "error",
+  { paths = [
+    { name = "node:crypto", message = "Use Bun.CryptoHasher or Web Crypto instead of node:crypto." },
+    { name = "node:buffer", message = "Avoid Node Buffer; use Uint8Array and Bun encodings." },
+    { name = "zod/v4", message = "Import from 'zod' directly instead of 'zod/v4'." }
+  ] }
+]
+"import/no-cycle" = "error"
+"import/no-named-as-default" = "error"
+"import/no-named-as-default-member" = "error"
 "react-hooks/rules-of-hooks" = "error"
 "react-hooks/exhaustive-deps" = "error"
 "react/no-unstable-nested-components" = ["error", { allowAsProps = true }]
 "react/jsx-no-constructed-context-values" = "error"
 "react/no-object-type-as-default-prop" = "error"
-"bun/no-negative-repeat-count" = "error"
 "bun/no-array-just-to-count" = "error"
-"bun/react-prefer-updater-function" = "error"
+"bun/no-literal-temp-dir" = "error"
+"bun/no-negative-repeat-count" = "error"
+"bun/no-unhandled-emitter-errors" = "error"
+"bun/prefer-builtin-sleep" = "error"
+"bun/react-no-latest-value-ref" = "error"
 "bun/react-no-local-render-helpers" = "error"
 "bun/react-no-namespace-hooks" = "error"
+"bun/react-prefer-updater-function" = "error"
+"unicorn/filename-case" = ["error", { case = "kebabCase" }]
 "unicorn/no-array-reverse" = "error"
+"unicorn/no-array-sort" = "error"
 "unicorn/prefer-array-find" = "error"
 "unicorn/require-module-specifiers" = "error"
+"@typescript-eslint/ban-ts-comment" = "error"
+"@typescript-eslint/consistent-type-definitions" = ["error", "type"]
+"@typescript-eslint/no-confusing-non-null-assertion" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
 "@typescript-eslint/no-shadow" = "error"
 "@typescript-eslint/no-unnecessary-boolean-literal-compare" = "error"
-"@typescript-eslint/no-unnecessary-type-conversion" = "error"
-"@typescript-eslint/no-unnecessary-type-arguments" = "error"
 "@typescript-eslint/no-unnecessary-template-expression" = "error"
-"@typescript-eslint/no-confusing-non-null-assertion" = "error"
-"no-unneeded-ternary" = "error"
-"no-useless-concat" = "error"
-"no-new" = "error"
-"import/no-named-as-default" = "error"
-"import/no-named-as-default-member" = "error"
+"@typescript-eslint/no-unnecessary-type-arguments" = "error"
+"@typescript-eslint/no-unnecessary-type-conversion" = "error"
+"@typescript-eslint/naming-convention" = [
+  "error",
+  { selector = "typeAlias", format = ["StrictPascalCase"], custom = { regex = "^Props$", match = false } },
+  { selector = "typeLike", format = ["StrictPascalCase"] },
+  { selector = "function", format = ["strictCamelCase"] },
+  { selector = "parameter", format = ["strictCamelCase"], leadingUnderscore = "allow" },
+  { selector = "variable", modifiers = ["global", "const"], types = ["boolean", "string", "number"], format = ["UPPER_CASE"] },
+  { selector = "variable", modifiers = ["global", "const"], filter = "(Schema|Context|Provider)$", format = ["StrictPascalCase"] },
+  { selector = "variable", modifiers = ["global", "const"], types = ["function"], format = [
+    "strictCamelCase"
+  ] },
+  { selector = "variable", modifiers = ["global", "const"], format = [
+    "strictCamelCase",
+    "UPPER_CASE"
+  ] },
+  { selector = "variable", format = ["strictCamelCase"], leadingUnderscore = "allow" },
+  { selector = ["classMethod", "classProperty", "accessor"], format = ["strictCamelCase"], leadingUnderscore = "allow" },
+  { selector = "enumMember", format = ["UPPER_CASE"] }
+]
 
 [lint.settings.shadcn]
 ui = "@/shared/components/ui"
 note = "See desktop/DESIGN.md for design rules and approved exceptions."
+
+[[lint.overrides]]
+files = ["**/*.tsx"]
+[lint.overrides.rules]
+"@typescript-eslint/naming-convention" = [
+  "error",
+  { selector = "typeAlias", format = ["StrictPascalCase"], custom = { regex = "^Props$", match = false } },
+  { selector = "typeLike", format = ["StrictPascalCase"] },
+  { selector = "function", format = ["strictCamelCase", "StrictPascalCase"] },
+  { selector = "parameter", format = ["strictCamelCase", "StrictPascalCase"], leadingUnderscore = "allow" },
+  { selector = "variable", modifiers = ["global", "const"], types = ["boolean", "string", "number"], format = ["UPPER_CASE"] },
+  { selector = "variable", modifiers = ["global", "const"], filter = "(Schema|Context|Provider)$", format = ["StrictPascalCase"] },
+  { selector = "variable", modifiers = ["global", "const"], types = ["function"], format = [
+    "strictCamelCase",
+    "StrictPascalCase"
+  ] },
+  { selector = "variable", modifiers = ["global", "const"], format = [
+    "strictCamelCase",
+    "UPPER_CASE"
+  ] },
+  { selector = "variable", format = ["strictCamelCase", "StrictPascalCase"], leadingUnderscore = "allow" },
+  { selector = ["classMethod", "classProperty", "accessor"], format = ["strictCamelCase"], leadingUnderscore = "allow" },
+  { selector = "enumMember", format = ["UPPER_CASE"] }
+]
+
+[[lint.overrides]]
+files = ["**/*.d.ts", "desktop/src/shared/types/window-api.ts"]
+[lint.overrides.rules]
+"@typescript-eslint/consistent-type-definitions" = "off"
+
+# mammoth requires Node Buffer for .docx parsing (documented in server/AGENTS.md).
+[[lint.overrides]]
+files = ["server/utils/knowledge/parse-upload.ts"]
+[lint.overrides.rules]
+"no-restricted-globals" = "off"
+
+# Bun-first runtime APIs in Bun-only production code.
+[[lint.overrides]]
+files = [
+  "server/app.ts",
+  "server/serve.ts",
+  "server/routes/**",
+  "server/utils/**",
+  "shared/**",
+  "cli/src/**",
+  "etl/**",
+  "config/**"
+]
+[lint.overrides.rules]
+"no-restricted-properties" = [
+  "error",
+  { object = "process", property = "env", message = "Use Bun.env instead of process.env." },
+  { object = "process", property = "argv", message = "Use Bun.argv instead of process.argv." }
+]
+
+# Server routes must validate JSON bodies through http-body.ts.
+[[lint.overrides]]
+files = ["server/routes/**"]
+[lint.overrides.rules]
+"no-restricted-syntax" = [
+  "error",
+  { selector = "CallExpression[callee.object.property.name='req'][callee.property.name='json']", message = "Use readJsonBody() or parseJsonBody() from server/utils/http-body.ts instead of c.req.json()." }
+]
+
+# Production server code must never import from server/scripts/.
+[[lint.overrides]]
+files = [
+  "server/app.ts",
+  "server/serve.ts",
+  "server/routes/**",
+  "server/utils/**",
+  "server/views/**"
+]
+[lint.overrides.rules]
+"import/no-restricted-paths" = [
+  "error",
+  { zones = [
+    { target = "./server", from = "./server/scripts", message = "Production server code must never import from server/scripts/." }
+  ] }
+]
 
 [[lint.overrides]]
 files = ["desktop/**"]
@@ -58,15 +190,47 @@ files = ["desktop/**"]
 "shadcn/require-static-classes" = "error"
 
 [[lint.overrides]]
-files = ["**/shared/components/ui/**"]
+files = ["desktop/src/**"]
 [lint.overrides.rules]
+"bun/prefer-builtin-sleep" = "off"
+"no-restricted-imports" = [
+  "error",
+  { paths = [{ name = "node:crypto", message = "Use Bun.CryptoHasher or Web Crypto instead of node:crypto." }, { name = "node:buffer", message = "Avoid Node Buffer; use Uint8Array and Bun encodings." }, { name = "zod/v4", message = "Import from 'zod' directly instead of 'zod/v4'." }, { name = "react", importNames = ["forwardRef", "useContext"], message = "Use React 19 ref props and use(Context) instead." }], patterns = [{ group = ["@base-ui/react", "@base-ui/react/*"], message = "Import Pierre primitives from @/shared/components/ui instead of @base-ui/react." }] }
+]
+"no-restricted-syntax" = [
+  "error",
+  { selector = "JSXMemberExpression[property.name='Provider']", message = "Use React 19 <Context value={...}> instead of <Context.Provider>." },
+  { selector = "TSTypeReference[typeName.right.name=/^(FC|FunctionComponent)$/]", message = "Type component props directly instead of React.FC." },
+  { selector = "ExportAllDeclaration", message = "Avoid pass-through re-exports; import canonical modules directly." },
+  { selector = "ExportNamedDeclaration[source]", message = "Avoid pass-through re-exports; import canonical modules directly." },
+  { selector = "JSXOpeningElement[name.name=/^(button|input|textarea|select|dialog)$/]", message = "Use Pierre primitives from @/shared/components/ui instead of raw HTML controls." }
+]
+
+[[lint.overrides]]
+files = ["**/shared/components/ui/**", "**/shared/components/reui/**"]
+[lint.overrides.rules]
+"no-restricted-imports" = [
+  "error",
+  { paths = [
+    { name = "node:crypto", message = "Use Bun.CryptoHasher or Web Crypto instead of node:crypto." },
+    { name = "node:buffer", message = "Avoid Node Buffer; use Uint8Array and Bun encodings." },
+    { name = "zod/v4", message = "Import from 'zod' directly instead of 'zod/v4'." }
+  ] }
+]
+"no-restricted-syntax" = "off"
 "shadcn/no-arbitrary-values" = "off"
 "shadcn/no-restyle" = "off"
 "shadcn/require-static-classes" = "off"
 
 [[lint.overrides]]
+files = ["desktop/src/shared/lib/utils.ts"]
+[lint.overrides.rules]
+"no-restricted-syntax" = "off"
+
+[[lint.overrides]]
 files = ["**/src/mascot/**"]
 [lint.overrides.rules]
+"no-restricted-syntax" = "off"
 "shadcn/no-inline-styles" = "off"
 "shadcn/no-raw-colors" = "off"
 
@@ -138,6 +302,8 @@ files = [
 [[lint.overrides]]
 files = ["**/*.test.ts", "**/*.test.tsx", "**/tests/**", "**/test/**"]
 [lint.overrides.rules]
+"bun/prefer-builtin-sleep" = "error"
+"no-restricted-syntax" = "off"
 "@typescript-eslint/require-await" = "off"
 "@typescript-eslint/no-unsafe-argument" = "off"
 "@typescript-eslint/no-unsafe-assignment" = "off"
