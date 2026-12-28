@@ -1,0 +1,12 @@
+{
+  "name": "@pierre/brand",
+  "private": true,
+  "license": "SEE LICENSE IN ../LICENSE.md",
+  "scripts": {
+    "icons": "bun scripts/generate-icons.ts",
+    "render": "bun scripts/render-poster.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:"
+  }
+}

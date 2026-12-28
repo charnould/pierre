@@ -1,0 +1,1045 @@
+<figure
+  class="op-plate"
+  data-otto-plasma
+  aria-label="Pipeline Core Data HLM et OTTO : exports bruts ERP cryptiques, normalisation otto build et livraison otto push en local dans OTTO, 7 fichiers CSV Core Data HLM envoyés vers PIERRE ou tout autre agent IA, score 49 sur 50 à OTTO-bench sans documentation"
+>
+  <div class="op-stage" data-op-stage>
+    <svg class="op-rails" data-op-rails aria-hidden="true"></svg>
+
+    <div class="op-grid">
+      <!-- Col 1 : SI/ERP · Exports bruts -->
+      <section class="op-col" data-op-col>
+        <header class="op-head op-head--raw">
+          <i class="op-head-dot" aria-hidden="true"></i>
+          SI/ERP · Exports bruts
+        </header>
+
+        <div class="op-card op-card--raw" data-op-box>
+          <div class="op-files">
+            <div class="op-file op-file--0" data-op-file><code>PAT_UG_26.CSV</code></div>
+            <div class="op-file op-file--1" data-op-file><code>LOC_BAIL_EXT.CSV</code></div>
+            <div class="op-file op-file--2" data-op-file><code>CPT_QUIT_05.CSV</code></div>
+            <div class="op-file op-file--3" data-op-file><code>GRC_INC_2026.CSV</code></div>
+            <div class="op-file op-file--4" data-op-file><code>SNE_DEM_FLUX.CSV</code></div>
+            <div class="op-file op-file--5" data-op-file><code>OT_BPU_TRV.CSV</code></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="op-gap" aria-hidden="true"></div>
+
+      <!-- Col 2 : OTTO · ETL open source -->
+      <section class="op-col" data-op-col>
+        <header class="op-head op-head--otto">
+          <i class="op-head-dot" aria-hidden="true"></i>
+          OTTO · ETL open source
+        </header>
+
+        <div class="op-card op-card--otto" data-op-box>
+          <div class="op-cmd-head">
+            <img class="op-sprite" src="./brand/otto.svg" width="32" height="32" alt="OTTO" />
+            <div class="op-cmd-copy">
+              <div class="op-act-title">
+                <code>otto build</code>
+                <span>normalise</span>
+              </div>
+              <p class="op-act-meta">
+                CSV
+                <i aria-hidden="true">·</i>
+                <span>UTF-8 · Local</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="op-act-build">
+            <ul class="op-norms">
+              <li data-op-norm>
+                <span class="op-norm-from">WIN-1252 ;</span>
+                <span class="op-norm-arr" aria-hidden="true">→</span>
+                <span class="op-norm-to">UTF-8 ,</span>
+              </li>
+              <li data-op-norm>
+                <span class="op-norm-from">14/05/2026</span>
+                <span class="op-norm-arr" aria-hidden="true">→</span>
+                <span class="op-norm-to">2026-05-14</span>
+              </li>
+              <li data-op-norm>
+                <span class="op-norm-from">1 234,50 €</span>
+                <span class="op-norm-arr" aria-hidden="true">→</span>
+                <span class="op-norm-to">1234.50</span>
+              </li>
+              <li data-op-norm>
+                <span class="op-norm-from">06 12 34…</span>
+                <span class="op-norm-arr" aria-hidden="true">→</span>
+                <span class="op-norm-to">+3361234…</span>
+              </li>
+              <li data-op-norm>
+                <span class="op-norm-from">OUI · N/A</span>
+                <span class="op-norm-arr" aria-hidden="true">→</span>
+                <span class="op-norm-to">true · ∅</span>
+              </li>
+              <li data-op-norm>
+                <span class="op-norm-from">F3 · T3B</span>
+                <span class="op-norm-arr" aria-hidden="true">→</span>
+                <span class="op-norm-to">T3</span>
+              </li>
+              <li data-op-norm>
+                <span class="op-norm-from">64,5 m²</span>
+                <span class="op-norm-arr" aria-hidden="true">→</span>
+                <span class="op-norm-to">64.5</span>
+              </li>
+              <li data-op-norm>
+                <span class="op-norm-from">21000 DIJON</span>
+                <span class="op-norm-arr" aria-hidden="true">→</span>
+                <span class="op-norm-to">21231</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <div class="op-gap" aria-hidden="true"></div>
+
+      <!-- Col 3 : Core Data HLM + relais OTTO otto push -->
+      <section class="op-col" data-op-col>
+        <header class="op-head op-head--core">
+          <i class="op-head-dot" aria-hidden="true"></i>
+          Core Data HLM
+        </header>
+
+        <div class="op-stack">
+          <div class="op-card op-card--core" data-op-box>
+            <ul class="op-strata">
+              <li class="op-row--req" data-op-band>
+                <i aria-hidden="true"></i>
+                <span>patrimoine.csv</span>
+              </li>
+              <li class="op-row--req" data-op-band>
+                <i aria-hidden="true"></i>
+                <span>baux.csv</span>
+              </li>
+              <li class="op-row--auto" data-op-band>
+                <i aria-hidden="true"></i>
+                <span>communes.csv</span>
+                <em class="op-auto">auto</em>
+              </li>
+              <li class="op-row--opt" data-op-band>
+                <i aria-hidden="true"></i>
+                <span>ecritures_locataires.csv</span>
+              </li>
+              <li class="op-row--opt" data-op-band>
+                <i aria-hidden="true"></i>
+                <span>reclamations.csv</span>
+              </li>
+              <li class="op-row--opt" data-op-band>
+                <i aria-hidden="true"></i>
+                <span>candidatures.csv</span>
+              </li>
+              <li class="op-row--opt" data-op-band>
+                <i aria-hidden="true"></i>
+                <span>prestations_travaux.csv</span>
+              </li>
+            </ul>
+          </div>
+
+          <div class="op-vdrop op-vdrop--push" data-op-drop aria-hidden="true">
+            <span class="op-vdrop-track"></span>
+            <span class="op-vdrop-arrow"></span>
+            <span class="op-vdrop-glow"></span>
+          </div>
+
+          <div class="op-card op-card--push" data-op-box>
+            <img
+              class="op-sprite"
+              src="./brand/otto.svg"
+              width="32"
+              height="32"
+              alt=""
+              aria-hidden="true"
+            />
+            <div class="op-cmd-copy">
+              <div class="op-act-title">
+                <code>otto push</code>
+                <span>envoie</span>
+              </div>
+              <p class="op-act-meta">
+                HTTPS
+                <i aria-hidden="true">·</i>
+                <span>API · SQLite</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="op-gap" aria-hidden="true"></div>
+
+      <!-- Col 4 : Destinataires + OTTO-bench -->
+      <section class="op-col" data-op-col>
+        <header class="op-head op-head--dest">
+          <i class="op-head-dot" aria-hidden="true"></i>
+          Destinataires
+        </header>
+
+        <div class="op-stack">
+          <div class="op-agent op-agent--pierre" data-op-agent>
+            <img class="op-sprite" src="./brand/pierre.svg" width="32" height="32" alt="PIERRE" />
+            <div class="op-agent-copy">
+              <span class="op-agent-name">PIERRE</span>
+              <span class="op-agent-sub">code ouvert</span>
+            </div>
+          </div>
+
+          <div class="op-agent op-agent--peers" data-op-agent>
+            <div class="op-agent-copy">
+              <span class="op-agent-name">Claude · ChatGPT · Mistral</span>
+            </div>
+          </div>
+
+          <div class="op-agent op-agent--open" data-op-agent>
+            <div class="op-agent-copy">
+              <span class="op-agent-name">OpenClaw · Hermes · Pi</span>
+            </div>
+          </div>
+
+          <div class="op-vdrop op-vdrop--bench" data-op-drop aria-hidden="true">
+            <span class="op-vdrop-track"></span>
+            <span class="op-vdrop-arrow"></span>
+            <span class="op-vdrop-glow"></span>
+          </div>
+
+          <div class="op-bench" data-op-bench>
+            <div class="op-bench-head">
+              <img
+                class="op-sprite"
+                src="./brand/otto.svg"
+                width="32"
+                height="32"
+                alt=""
+                aria-hidden="true"
+              />
+              <div class="op-bench-copy">
+                <div class="op-bench-row">
+                  <span class="op-bench-title">OTTO-bench</span>
+                  <span class="op-score">49<em aria-hidden="true">/</em>50</span>
+                </div>
+                <span class="op-bench-sub">« Zéro doc. »</span>
+              </div>
+            </div>
+            <div class="op-matrix" data-op-matrix aria-hidden="true"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</figure>
+
+<style>
+  .op-plate {
+    --op-bg: #03050c;
+    --op-dot: rgba(154, 182, 255, 0.14);
+    --op-surface: #070b18;
+    --op-surface-hi: #0d142a;
+    --op-well: #040711;
+    --op-border: rgba(146, 174, 255, 0.3);
+    --op-line: rgba(138, 168, 255, 0.18);
+    --op-line-strong: rgba(176, 202, 255, 0.48);
+    --op-rail: rgba(148, 178, 255, 0.28);
+
+    --op-ink: #f8faff;
+    --op-ink-2: #d4e0fa;
+    --op-muted: #869bc8;
+
+    --op-amber: #ff6b2b;
+    --op-amber-lit: #ff9c6e;
+    --op-rose: #ff2e93;
+    --op-gold: #ffd426;
+    --op-cyan: #00f0ff;
+    --op-cyan-lit: #d4fcff;
+    --op-violet: #b478ff;
+    --op-coral: #ff3d7f;
+    --op-sky: #38bdf8;
+    --op-solar: #ffbe2e;
+    --op-emerald: #00ff9d;
+
+    --op-ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+    margin: 0;
+    border-radius: var(--radius-xl);
+    border: 1px solid var(--op-border);
+    background: var(--op-bg);
+    color: var(--op-ink);
+    font-family: var(--font-mono);
+    font-weight: 400;
+    overflow: hidden;
+    box-shadow:
+      0 1px 0 inset rgba(210, 226, 255, 0.14),
+      0 32px 72px -28px rgba(2, 4, 14, 0.96),
+      0 0 0 1px rgba(130, 160, 255, 0.08);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .op-plate code {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+  }
+
+  /* Scène : obsidienne + nappe spectrale photonique + grille micro-points */
+  .op-stage {
+    position: relative;
+    padding: 18px 18px 20px;
+    background:
+      radial-gradient(360px 250px at 10% 52%, rgba(255, 107, 43, 0.13), transparent 70%),
+      radial-gradient(320px 210px at 14% 78%, rgba(255, 46, 147, 0.09), transparent 70%),
+      radial-gradient(420px 280px at 36% 46%, rgba(0, 240, 255, 0.13), transparent 68%),
+      radial-gradient(400px 260px at 63% 34%, rgba(180, 120, 255, 0.15), transparent 70%),
+      radial-gradient(340px 220px at 88% 20%, rgba(255, 61, 127, 0.14), transparent 70%),
+      radial-gradient(340px 220px at 88% 82%, rgba(0, 255, 157, 0.13), transparent 70%),
+      radial-gradient(circle, var(--op-dot) 1px, transparent 1px), var(--op-bg);
+    background-size:
+      100% 100%,
+      100% 100%,
+      100% 100%,
+      100% 100%,
+      100% 100%,
+      100% 100%,
+      16px 16px,
+      100% 100%;
+  }
+
+  /* Couche SVG unique : fibres chanfreinées 45°, prises circulaires, pointes ▶ et prisme ◇ */
+  .op-rails {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 3;
+    overflow: visible;
+  }
+
+  .op-rail-base,
+  .op-rail-glow,
+  .op-rail-bloom,
+  .op-rail-flow {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .op-rail-base {
+    stroke: var(--op-rail);
+    stroke-width: 1.5;
+  }
+
+  .op-rail-glow {
+    stroke-width: 2;
+    opacity: 0;
+    transition: opacity 240ms ease;
+  }
+
+  .op-rail-bloom {
+    stroke-width: 8.5;
+    opacity: 0;
+  }
+
+  .op-rail-flow {
+    stroke-width: 2.5;
+    opacity: 0;
+  }
+
+  .op-spark,
+  .op-spark-trail {
+    fill: #ffffff;
+    opacity: 0;
+  }
+
+  .op-port-ring {
+    fill: var(--op-bg);
+    stroke: var(--op-line-strong);
+    stroke-width: 1.25;
+    transition: stroke 220ms ease;
+  }
+
+  .op-port-pin,
+  .op-node-core {
+    fill: var(--op-line-strong);
+    transition: fill 200ms ease;
+  }
+
+  .op-port-tip {
+    fill: var(--op-line-strong);
+    stroke: var(--op-bg);
+    stroke-width: 0.75;
+    stroke-linejoin: round;
+    transition: fill 200ms ease;
+  }
+
+  .op-node-frame {
+    fill: var(--op-surface);
+    stroke: var(--op-line-strong);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    transition: stroke 220ms ease;
+  }
+
+  .op-dock-ring {
+    fill: none;
+    stroke-width: 1.5;
+    opacity: 0;
+  }
+
+  /* Grille 4 colonnes */
+  .op-grid {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns:
+      minmax(0, 0.94fr) 28px minmax(0, 1.24fr) 30px minmax(0, 1.12fr)
+      50px minmax(0, 1.08fr);
+    align-items: stretch;
+  }
+
+  .op-col,
+  .op-stack {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .op-stack {
+    flex: 1 1 auto;
+  }
+
+  /* En-têtes de colonnes + losanges optiques */
+  .op-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 18px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    letter-spacing: -0.01em;
+    color: var(--op-ink);
+    white-space: nowrap;
+  }
+
+  .op-head--raw {
+    --op-c: var(--op-amber);
+  }
+  .op-head--otto {
+    --op-c: var(--op-cyan);
+  }
+  .op-head--core {
+    --op-c: var(--op-violet);
+  }
+  .op-head--dest {
+    --op-c: var(--op-coral);
+  }
+
+  .op-head-dot {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: 1px;
+    transform: rotate(45deg);
+    background: var(--op-c);
+    box-shadow: 0 0 10px var(--op-c);
+  }
+
+  /* Cartes : bordure teintée + reflet spéculaire supérieur pilotés par --op-c */
+  .op-card,
+  .op-agent,
+  .op-bench {
+    position: relative;
+    border-radius: var(--radius-lg);
+    border: 1px solid color-mix(in srgb, var(--op-c) 36%, transparent);
+    background: linear-gradient(180deg, var(--op-surface-hi) 0%, var(--op-surface) 100%);
+    box-shadow: 0 1px 0 inset color-mix(in srgb, var(--op-c) 24%, #ffffff 12%);
+    transition:
+      border-color 250ms ease,
+      box-shadow 250ms ease;
+  }
+
+  .op-card {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .op-card.is-hot,
+  .op-agent.is-on,
+  .op-bench.is-on {
+    border-color: color-mix(in srgb, var(--op-c) 94%, transparent);
+    box-shadow:
+      0 1px 0 inset color-mix(in srgb, var(--op-c) 48%, #ffffff 52%),
+      0 0 0 1px color-mix(in srgb, var(--op-c) 28%, transparent),
+      0 0 38px -7px color-mix(in srgb, var(--op-c) 76%, transparent);
+  }
+
+  /* ─── Col 1 · Exports bruts ERP ─── */
+  .op-card--raw {
+    --op-c: var(--op-amber);
+    padding: 11px 10px;
+  }
+
+  .op-files {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+    flex: 1 1 auto;
+  }
+
+  .op-file {
+    padding: 6px 9px;
+    border-radius: var(--radius);
+    border: 1px dashed color-mix(in srgb, var(--op-fc) 72%, transparent);
+    background: color-mix(in srgb, var(--op-fc) 15%, transparent);
+    font-size: 11px;
+    letter-spacing: -0.01em;
+    color: var(--op-ink);
+    white-space: nowrap;
+    transition:
+      transform 300ms var(--op-ease),
+      border-color 200ms ease,
+      box-shadow 200ms ease;
+  }
+
+  .op-file--0 {
+    --op-fc: var(--op-amber);
+    width: 92%;
+    transform: rotate(-1.2deg);
+  }
+  .op-file--1 {
+    --op-fc: var(--op-rose);
+    width: 96%;
+    margin-left: 4%;
+    transform: rotate(0.85deg);
+  }
+  .op-file--2 {
+    --op-fc: var(--op-gold);
+    width: 92%;
+    margin-left: 1%;
+    transform: rotate(-0.7deg);
+  }
+  .op-file--3 {
+    --op-fc: var(--op-amber);
+    width: 96%;
+    margin-left: 3%;
+    transform: rotate(1deg);
+  }
+  .op-file--4 {
+    --op-fc: var(--op-rose);
+    width: 95%;
+    transform: rotate(-0.6deg);
+  }
+  .op-file--5 {
+    --op-fc: var(--op-gold);
+    width: 90%;
+    margin-left: 5%;
+    transform: rotate(0.7deg);
+  }
+
+  .op-file.is-fire {
+    border-style: solid;
+    border-color: var(--op-fc);
+    transform: translateX(3px) rotate(0deg);
+    box-shadow: 0 0 18px -2px color-mix(in srgb, var(--op-fc) 74%, transparent);
+  }
+
+  /* ─── Col 2 & Relais Col 3 · OTTO (otto build + otto push) ─── */
+  .op-card--otto {
+    --op-c: var(--op-cyan);
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .op-cmd-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--op-line);
+    background: linear-gradient(90deg, rgba(0, 240, 255, 0.13) 0%, transparent 74%);
+  }
+
+  .op-sprite {
+    display: block;
+    flex: none;
+    image-rendering: pixelated;
+    transition: filter 240ms ease;
+  }
+
+  .is-hot .op-sprite,
+  .is-on .op-sprite {
+    filter: drop-shadow(0 0 12px color-mix(in srgb, var(--op-c) 90%, transparent));
+  }
+
+  .op-cmd-copy,
+  .op-agent-copy,
+  .op-bench-copy {
+    min-width: 0;
+  }
+
+  .op-act-build {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 12px;
+    transition: background-color 240ms ease;
+  }
+
+  .op-card--otto.is-hot .op-act-build {
+    background: rgba(0, 240, 255, 0.15);
+  }
+
+  .op-act-title {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--op-ink);
+    white-space: nowrap;
+  }
+
+  .op-act-title span {
+    font-size: 11px;
+    color: var(--op-muted);
+  }
+
+  .op-act-meta {
+    margin: 2px 0 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    color: var(--op-ink-2);
+    white-space: nowrap;
+  }
+
+  .op-act-meta i {
+    font-style: normal;
+    color: var(--op-muted);
+  }
+
+  .op-norms {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .op-norms li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    padding: 3px 7px;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(138, 168, 255, 0.16);
+    background: linear-gradient(
+      90deg,
+      rgba(255, 107, 43, 0.06) 0%,
+      var(--op-well) 46%,
+      rgba(0, 240, 255, 0.06) 100%
+    );
+    font-size: 10.5px;
+    line-height: 1.2;
+    transition:
+      border-color 180ms ease,
+      background-color 180ms ease,
+      box-shadow 180ms ease;
+  }
+
+  .op-norms li.is-lit {
+    border-color: rgba(0, 240, 255, 0.92);
+    background: linear-gradient(
+      90deg,
+      rgba(255, 107, 43, 0.14) 0%,
+      rgba(0, 240, 255, 0.18) 65%,
+      rgba(0, 240, 255, 0.24) 100%
+    );
+    box-shadow: 0 0 18px -4px rgba(0, 240, 255, 0.8);
+  }
+
+  .op-norm-from,
+  .op-norm-to {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .op-norm-from {
+    color: var(--op-amber-lit);
+  }
+
+  .op-norm-arr {
+    color: var(--op-muted);
+    transition: color 180ms ease;
+  }
+
+  .op-norms li.is-lit .op-norm-arr {
+    color: var(--op-cyan-lit);
+  }
+
+  .op-norm-to {
+    text-align: right;
+    color: var(--op-cyan);
+  }
+
+  /* ─── Col 3 · Core Data HLM + relais otto push ─── */
+  .op-card--core {
+    --op-c: var(--op-violet);
+    flex: 0 0 auto;
+    padding: 11px;
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--op-c) 10%, transparent) 0%, transparent 48%),
+      linear-gradient(180deg, var(--op-surface-hi) 0%, var(--op-surface) 100%);
+  }
+
+  .op-card--push {
+    --op-c: var(--op-cyan);
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    background:
+      linear-gradient(90deg, color-mix(in srgb, var(--op-c) 14%, transparent) 0%, transparent 74%),
+      linear-gradient(180deg, var(--op-surface-hi) 0%, var(--op-surface) 100%);
+  }
+
+  .op-strata {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .op-strata li {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 3.5px 5px;
+    border-radius: var(--radius-sm);
+    font-size: 11.5px;
+    line-height: 1.25;
+    color: var(--op-ink-2);
+    transition:
+      color 200ms ease,
+      background-color 200ms ease;
+  }
+
+  .op-strata li i {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    transition:
+      background-color 200ms ease,
+      box-shadow 200ms ease,
+      transform 200ms var(--op-ease);
+  }
+
+  .op-row--req i {
+    background: var(--op-violet);
+  }
+
+  .op-row--auto i {
+    background: var(--op-cyan);
+  }
+
+  .op-row--opt i {
+    border: 1.5px solid var(--op-violet);
+    opacity: 0.85;
+  }
+
+  .op-strata li span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .op-auto {
+    margin-left: auto;
+    font-style: normal;
+    font-size: 10.5px;
+    color: var(--op-cyan);
+    white-space: nowrap;
+  }
+
+  .op-strata li.is-lit {
+    color: var(--op-ink);
+    background: rgba(180, 120, 255, 0.17);
+  }
+
+  .op-strata li.is-lit i {
+    transform: scale(1.28);
+    box-shadow: 0 0 10px var(--op-violet);
+  }
+
+  .op-strata li.op-row--opt.is-lit i {
+    background: var(--op-violet);
+    opacity: 1;
+  }
+
+  .op-strata li.op-row--auto.is-lit {
+    background: rgba(0, 240, 255, 0.15);
+  }
+
+  .op-strata li.op-row--auto.is-lit i {
+    box-shadow: 0 0 10px var(--op-cyan);
+  }
+
+  /* ─── Col 4 · Destinataires + OTTO-bench ─── */
+  .op-agent {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 11px;
+    background:
+      linear-gradient(90deg, color-mix(in srgb, var(--op-c) 13%, transparent) 0%, transparent 68%),
+      linear-gradient(180deg, var(--op-surface-hi) 0%, var(--op-surface) 100%);
+  }
+
+  .op-agent + .op-agent {
+    margin-top: 6px;
+  }
+
+  .op-agent--pierre {
+    --op-c: var(--op-coral);
+  }
+  .op-agent--peers {
+    --op-c: var(--op-sky);
+  }
+  .op-agent--open {
+    --op-c: var(--op-solar);
+  }
+
+  .op-agent-name {
+    display: block;
+    font-size: 11.5px;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: var(--op-ink);
+  }
+
+  .op-agent-sub {
+    display: block;
+    margin-top: 1px;
+    font-size: 10px;
+    color: var(--op-muted);
+  }
+
+  /* Jonctions verticales fléchées (Core Data HLM → otto push et Destinataires → OTTO-bench) */
+  .op-vdrop {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .op-vdrop--push {
+    --op-from: var(--op-violet);
+    --op-to: var(--op-cyan);
+    min-height: 22px;
+  }
+
+  .op-vdrop--bench {
+    --op-from: var(--op-solar);
+    --op-to: var(--op-emerald);
+  }
+
+  .op-vdrop-track {
+    width: 1.5px;
+    height: 100%;
+    background: var(--op-rail);
+    transition:
+      background 220ms ease,
+      box-shadow 220ms ease;
+  }
+
+  .op-vdrop-arrow {
+    position: absolute;
+    bottom: 2px;
+    left: 50%;
+    width: 7px;
+    height: 7px;
+    margin-left: -3.5px;
+    border-right: 1.5px solid var(--op-line-strong);
+    border-bottom: 1.5px solid var(--op-line-strong);
+    transform: rotate(45deg);
+    transition:
+      border-color 220ms ease,
+      filter 220ms ease;
+  }
+
+  .op-vdrop.is-on .op-vdrop-track {
+    background: linear-gradient(180deg, var(--op-from) 0%, var(--op-to) 100%);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--op-to) 75%, transparent);
+  }
+
+  .op-vdrop.is-on .op-vdrop-arrow {
+    border-color: var(--op-to);
+    filter: drop-shadow(0 0 6px var(--op-to));
+  }
+
+  .op-vdrop-glow {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    width: 5px;
+    height: 5px;
+    margin-left: -2.5px;
+    border-radius: 999px;
+    background: #ffffff;
+    box-shadow: 0 0 12px 3px var(--op-to);
+    opacity: 0;
+  }
+
+  /* Bloc OTTO-bench (Émeraude Quantique) */
+  .op-bench {
+    --op-c: var(--op-emerald);
+    padding: 10px 12px 11px;
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--op-c) 10%, transparent) 0%, transparent 52%),
+      linear-gradient(180deg, var(--op-surface-hi) 0%, var(--op-surface) 100%);
+  }
+
+  .op-bench-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 9px;
+  }
+
+  .op-bench-copy {
+    flex: 1 1 auto;
+  }
+
+  .op-bench-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .op-bench-title {
+    font-size: 12px;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--op-ink);
+    white-space: nowrap;
+  }
+
+  .op-score {
+    font-size: 13px;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--op-emerald);
+    text-shadow: 0 0 14px rgba(0, 255, 157, 0.58);
+    white-space: nowrap;
+  }
+
+  .op-score em {
+    font-style: normal;
+    opacity: 0.68;
+    margin: 0 1px;
+  }
+
+  .op-bench-sub {
+    display: block;
+    margin-top: 2px;
+    font-size: 10px;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: var(--op-muted);
+  }
+
+  .op-matrix {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    gap: 3px;
+  }
+
+  .op-matrix i {
+    display: block;
+    aspect-ratio: 1;
+    border-radius: 1px;
+    background: rgba(0, 255, 157, 0.64);
+    transition:
+      background-color 160ms ease,
+      box-shadow 160ms ease;
+  }
+
+  .op-matrix i.is-mid {
+    background: rgba(0, 255, 157, 0.78);
+  }
+
+  .op-matrix i.is-top {
+    background: #26ffb0;
+  }
+
+  .op-matrix i.is-shimmer {
+    background: #f2fffa;
+    box-shadow: 0 0 10px var(--op-emerald);
+  }
+
+  .op-matrix i.is-miss {
+    background: transparent;
+    border: 1px dashed rgba(138, 168, 228, 0.48);
+  }
+
+  /* ─── Responsive tablette & mobile ─── */
+  @media (max-width: 1080px) {
+    .op-rails,
+    .op-gap {
+      display: none;
+    }
+
+    .op-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .op-stage {
+      padding: 16px 14px 18px;
+    }
+
+    .op-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .op-file,
+    .op-card,
+    .op-act-build,
+    .op-norms li,
+    .op-norm-arr,
+    .op-strata li,
+    .op-strata li i,
+    .op-agent,
+    .op-bench,
+    .op-matrix i {
+      transition:
+        color 200ms ease,
+        border-color 200ms ease,
+        background-color 200ms ease;
+    }
+  }
+</style>
