@@ -24,7 +24,7 @@ const toResult = (existing: ReadonlySet<DatastoreTable>): DatastoreTablesResult 
   )
 })
 
-export function get_datastore_tables(): DatastoreTablesResult {
+export function getDatastoreTables(): DatastoreTablesResult {
   const path = datastorePaths().database
   if (!existsSync(path)) return toResult(new Set())
   const db = openDatastore({ path, readonly: true })

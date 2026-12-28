@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 
 import { getMe } from '../../../../../routes/account'
 import type { User } from '../../../../../utils/_schema'
-import { set_user_preferences } from '../../../../../utils/automations/store'
+import { setUserPreferences } from '../../../../../utils/automations/store'
 import { createTestUser } from '../../../../test-user'
 import { use_identity_test_env } from '../../../utils/identity-test-env'
 
@@ -33,7 +33,7 @@ beforeEach(async () => {
 
 describe('GET /me', () => {
   it('returns the preferred name with the authenticated principal', async () => {
-    set_user_preferences(user.email, {
+    setUserPreferences(user.email, {
       pinnedAutomationIds: [],
       displayName: null,
       preferredName: 'Alice'

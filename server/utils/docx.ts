@@ -35,9 +35,7 @@ export async function docxToPdf(
       ...(options?.fonts ? { fonts: options.fonts } : {}),
       ...(options?.remoteFonts === false
         ? {
-            fontFetch: async () => {
-              throw new Error('police distante')
-            }
+            fontFetch: () => Promise.reject(new Error('police distante'))
           }
         : {})
     })

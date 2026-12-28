@@ -1,47 +1,50 @@
 import { Database } from 'bun:sqlite'
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import { Hono } from 'hono'
 
 import type { User } from '../../../utils/_schema'
-import { getAuth } from '../../../utils/auth'
-import { authenticate, authenticateAdministratorApi } from '../../../utils/authenticate-user'
+import { postSignInEmail, postSignOut } from '../../../utils/auth'
+import { authenticate, authenticateOtto } from '../../../utils/authenticate-user'
+import { createOttoToken, revokeOttoToken } from '../../../utils/otto-tokens'
 import { datastorePaths } from '../../../utils/paths'
 import { createTestUser } from '../../test-user'
 import { use_identity_test_env } from './identity-test-env'
 
-const SECRET = '0123456789abcdef0123456789abcdef'
-const ORIGINAL_AUTH_SECRET = Bun.env['AUTH_SECRET']
-const ORIGINAL_AUTH_BEARER = Bun.env['AUTH_BEARER']
-
 use_identity_test_env('_test_authenticate_user')
 
-beforeAll(() => {
-  Bun.env['AUTH_SECRET'] = SECRET
-  Bun.env['AUTH_BEARER'] = 'knowledge-test-token'
-})
-
-afterAll(() => {
-  if (ORIGINAL_AUTH_SECRET === undefined) delete Bun.env['AUTH_SECRET']
-  else Bun.env['AUTH_SECRET'] = ORIGINAL_AUTH_SECRET
-  if (ORIGINAL_AUTH_BEARER === undefined) delete Bun.env['AUTH_BEARER']
-  else Bun.env['AUTH_BEARER'] = ORIGINAL_AUTH_BEARER
-})
-
 describe('authenticate', () => {
-  test('accepts standard Bearer authentication for the knowledge API', async () => {
-    const app = new Hono<{ Variables: { user: User } }>()
-    app.use('*', authenticateAdministratorApi)
-    app.get('/knowledge', (c) => c.json({ email: c.get('user').email }))
+  test('accepts SQLite revocable Bearer OTTO tokens exclusively on /otto', async () => {
+    const { token, summary } = createOttoToken('Test OTTO')
+    const app = new Hono()
+    app.use('*', authenticateOtto)
+    app.post('/otto', (c) => c.json({ ok: true }))
 
-    const unauthorized = await app.request('/knowledge')
+    const unauthorized = await app.request('/otto', { method: 'POST' })
     expect(unauthorized.status).toBe(401)
+    expect(await unauthorized.json()).toEqual({
+      error: { code: 'unauthorized', message: 'Authentication required' }
+    })
 
-    const authorized = await app.request('/knowledge', {
-      headers: { Authorization: 'Bearer knowledge-test-token' }
+    const wrong = await app.request('/otto', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer wrong-token' }
+    })
+    expect(wrong.status).toBe(401)
+
+    const authorized = await app.request('/otto', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` }
     })
     expect(authorized.status).toBe(200)
-    expect(await authorized.json()).toEqual({ email: 'cli@pierre.local' })
+    expect(await authorized.json()).toEqual({ ok: true })
+
+    expect(revokeOttoToken(summary.id)).toBe(true)
+    const revoked = await app.request('/otto', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` }
+    })
+    expect(revoked.status).toBe(401)
   })
 
   test('returns JSON 401 for anonymous desktop and communication requests', async () => {
@@ -63,7 +66,7 @@ describe('authenticate', () => {
     }
   })
 
-  test('resolves a Better Auth session for protected routes', async () => {
+  test('resolves a native session cookie, slides after 24h, enforces CSRF and revokes on sign-out', async () => {
     await createTestUser(
       {
         email: 'session-test@example.org',
@@ -75,9 +78,11 @@ describe('authenticate', () => {
     )
 
     const app = new Hono<{ Variables: { user: User } }>()
-    app.all('/auth/*', (c) => getAuth().handler(c.req.raw))
+    app.post('/auth/sign-in/email', postSignInEmail)
+    app.post('/auth/sign-out', postSignOut)
     app.use('/test', authenticate)
     app.get('/test', (c) => c.json({ email: c.get('user').email }))
+    app.post('/test', (c) => c.json({ ok: true }))
 
     const login = await app.request('/auth/sign-in/email', {
       method: 'POST',
@@ -94,19 +99,42 @@ describe('authenticate', () => {
 
     const setCookie = login.headers
       .getSetCookie()
-      .find((cookie) => cookie.includes('pierre.session_token='))
+      .find((cookie) => cookie.includes('pierre.session='))
     expect(setCookie).toBeDefined()
+    const cookieHeader = setCookie!.split(';', 1)[0]!
 
+    // Push updated_at back > 24h to verify sliding cookie refresh
     using db = new Database(datastorePaths().database)
-    db.run('UPDATE session SET expiresAt = ?', [new Date(Date.now() + 86_400_000).toISOString()])
+    db.run('UPDATE sessions SET updated_at = ?', [
+      new Date(Date.now() - 25 * 3600_000).toISOString()
+    ])
 
     const response = await app.request('/test', {
-      headers: { cookie: setCookie!.split(';', 1)[0]! }
+      headers: { cookie: cookieHeader }
     })
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ email: 'session-test@example.org' })
     expect(
-      response.headers.getSetCookie().some((cookie) => cookie.includes('pierre.session_token='))
+      response.headers.getSetCookie().some((cookie) => cookie.includes('pierre.session='))
     ).toBe(true)
+
+    // Cross-site POST is blocked with 403
+    const csrfBlocked = await app.request('/test', {
+      method: 'POST',
+      headers: { cookie: cookieHeader, Origin: 'https://evil.example' }
+    })
+    expect(csrfBlocked.status).toBe(403)
+
+    // Sign-out revokes immediately
+    const signOut = await app.request('/auth/sign-out', {
+      method: 'POST',
+      headers: { cookie: cookieHeader }
+    })
+    expect(signOut.status).toBe(200)
+
+    const afterSignOut = await app.request('/test', {
+      headers: { cookie: cookieHeader }
+    })
+    expect(afterSignOut.status).toBe(401)
   })
 })

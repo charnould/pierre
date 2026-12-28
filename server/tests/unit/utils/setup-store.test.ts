@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'bun:test'
 
+import { DEFAULT_INSURANCE_CONFIG, DEFAULT_INSURANCE_MESSAGES } from '../../../../shared/insurance'
 import { openDatastore } from '../../../utils/datastore-db'
 import {
+  aboutReady,
   anyChatbotReady,
   defaultChatbotReady,
   deleteInternalChatbot,
+  insuranceConfig,
+  insuranceMessages,
+  moduleActions,
+  moduleInstructions,
   readSetupBytes,
   REPAYMENT_DOCUMENT_IDS,
   repaymentGaps,
   repaymentMessages,
   repaymentReady,
   SetupError,
+  setupFileContentType,
   skillPrompt,
   ticketsReady,
   timezone,
@@ -24,8 +31,10 @@ withTestDatastore('setup_store', { scope: 'each', init: 'migrate' })
 function repaymentBody(schedule?: object): string {
   return JSON.stringify({
     phases: ['Non traités', 'Partis'],
-    caseActions: ['Analyser'],
-    batchActions: ['Relancer'],
+    actions: {
+      dossier: ['Analyser'],
+      lot: ['Relancer']
+    },
     tags: ['décès'],
     ...(schedule ? { schedule } : {})
   })
@@ -81,9 +90,9 @@ describe('setup store', () => {
     const db = openDatastore()
     try {
       const row = db
-        .query<{ content: Uint8Array }, [string]>('SELECT content FROM setup WHERE id = ?')
+        .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
         .get('global')
-      expect(new TextDecoder().decode(row!.content)).toBe(
+      expect(new TextDecoder().decode(row!.value)).toBe(
         '{\n  "name": "PIERRE",\n  "timezone": "Europe/Paris"\n}\n'
       )
     } finally {
@@ -112,9 +121,9 @@ describe('setup store', () => {
     const db = openDatastore()
     try {
       const row = db
-        .query<{ content: Uint8Array }, [string]>('SELECT content FROM setup WHERE id = ?')
+        .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
         .get('chatbots/default')
-      const stored = JSON.parse(new TextDecoder().decode(row!.content)) as Record<string, unknown>
+      const stored = JSON.parse(new TextDecoder().decode(row!.value)) as Record<string, unknown>
       expect('enabled' in stored).toBe(false)
       expect('reasoning_effort' in stored).toBe(false)
     } finally {
@@ -191,7 +200,7 @@ describe('setup store', () => {
     const db = openDatastore()
     try {
       db.run(
-        'INSERT INTO setup (id, content) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET content = excluded.content',
+        'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
         ['repayment/messages', new TextEncoder().encode('{')]
       )
     } finally {
@@ -217,6 +226,52 @@ describe('setup store', () => {
     await expect(writeSetup('tickets', new TextEncoder().encode(body))).rejects.toBeInstanceOf(
       SetupError
     )
+  })
+
+  it('validates actions: { dossier, lot? } and exposes moduleActions()', async () => {
+    await expect(
+      writeSetup(
+        'tickets',
+        new TextEncoder().encode(
+          JSON.stringify({
+            buckets: [{ id: 'non_traitees', label: 'Réclamations' }],
+            actions: { dossier: ['Analyser'], extra: [] },
+            tags: ['Urgent']
+          })
+        )
+      )
+    ).rejects.toThrow('clé inconnue')
+
+    await expect(
+      writeSetup(
+        'tickets',
+        new TextEncoder().encode(
+          JSON.stringify({
+            buckets: [{ id: 'non_traitees', label: 'Réclamations' }],
+            actions: { dossier: ['Analyser', 'Analyser'] },
+            tags: ['Urgent']
+          })
+        )
+      )
+    ).rejects.toThrow('en double')
+
+    await writeSetup(
+      'tickets',
+      new TextEncoder().encode(
+        JSON.stringify({
+          buckets: [{ id: 'non_traitees', label: 'Réclamations' }],
+          actions: { dossier: ['Analyser le dossier'] },
+          tags: ['Urgent']
+        })
+      )
+    )
+    await writeSetup('tickets/AGENTS.md', new TextEncoder().encode('Répondre.'))
+    await writeSetup('tickets/letter.docx', new Uint8Array([0x50, 0x4b, 0x03, 0x04]))
+    expect(moduleActions('reclamations')).toEqual({
+      dossier: ['Analyser le dossier'],
+      lot: []
+    })
+    expect(moduleActions('automatisations')).toEqual({ dossier: [], lot: [] })
   })
 
   it('considers chatbots ready when an internal agent is complete without a public default', async () => {
@@ -248,6 +303,53 @@ describe('setup store', () => {
     expect(anyChatbotReady()).toBe(false)
   })
 
+  it('considers default public chatbot ready without a custom icon uploaded', async () => {
+    await writeSetup(
+      'chatbots/default',
+      new TextEncoder().encode(
+        JSON.stringify({
+          id: 'default',
+          display: 'Public',
+          community_knowledge: true,
+          trace: 'collapsed',
+          attachments: false,
+          greetings: ['Bonjour'],
+          examples: ['Question ?'],
+          disclaimer: 'Vérifiez.'
+        })
+      )
+    )
+    expect(defaultChatbotReady()).toBeNull()
+
+    await writeSetup('chatbots/default/AGENTS.md', new TextEncoder().encode('réfléchis'))
+    expect(defaultChatbotReady()).not.toBeNull()
+  })
+
+  it('treats module AGENTS.md as optional and allows clearing them', async () => {
+    expect(aboutReady()).toEqual({ prompt: '' })
+    await writeSetup(
+      'tickets',
+      new TextEncoder().encode(
+        JSON.stringify({
+          buckets: [{ id: 'non_traitees', label: 'Réclamations' }],
+          actions: { dossier: ['Analyser le dossier'] },
+          tags: ['Urgent']
+        })
+      )
+    )
+    await writeSetup('tickets/letter.docx', new Uint8Array([0x50, 0x4b, 0x03, 0x04]))
+    expect(ticketsReady()).not.toBeNull()
+    expect(moduleInstructions('reclamations')).toBeNull()
+
+    await writeSetup('tickets/AGENTS.md', new TextEncoder().encode('Ton médiéval.'))
+    expect(moduleInstructions('reclamations')).toBe('Ton médiéval.')
+    await writeSetup('tickets/AGENTS.md', new TextEncoder().encode('   '))
+    expect(moduleInstructions('reclamations')).toBeNull()
+
+    await writeSetup('report/AGENTS.md', new TextEncoder().encode('Synthèse direction.'))
+    expect(moduleInstructions('automatisations')).toBe('Synthèse direction.')
+  })
+
   it('rasterizes icon.svg into PNG phone icons', async () => {
     const svg =
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#000"/></svg>'
@@ -261,5 +363,37 @@ describe('setup store', () => {
       expect(png).not.toBeNull()
       expect(Array.from(png!.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47])
     }
+  })
+
+  it('stores insurance config, messages, AGENTS.md and dynamic workflow .docx letters', async () => {
+    expect(insuranceConfig()).toEqual(DEFAULT_INSURANCE_CONFIG)
+    expect(insuranceMessages()).toHaveLength(6)
+    expect(skillPrompt('insurance')).toContain('{{workflow-payload}}')
+    expect(moduleActions('assurances').dossier).toContain('Appeler le locataire')
+
+    await writeSetup(
+      'insurance',
+      new TextEncoder().encode(JSON.stringify({ ...DEFAULT_INSURANCE_CONFIG, window_days: 30 }))
+    )
+    expect(insuranceConfig().window_days).toBe(30)
+
+    await writeSetup(
+      'insurance/messages',
+      new TextEncoder().encode(JSON.stringify(DEFAULT_INSURANCE_MESSAGES))
+    )
+    expect(insuranceMessages()).toHaveLength(6)
+
+    await writeSetup('insurance/AGENTS.md', new TextEncoder().encode('Ton sobre et clair.'))
+    expect(moduleInstructions('assurances')).toBe('Ton sobre et clair.')
+
+    expect(setupFileContentType('insurance/letters/courrier_1.docx')).toBe(
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    )
+    expect(setupFileContentType('insurance/letters/Bad-Name.docx')).toBeNull()
+    await writeSetup('insurance/letters/courrier_1.docx', new Uint8Array([0x50, 0x4b, 0x03, 0x04]))
+    expect(readSetupBytes('insurance/letters/courrier_1.docx')).not.toBeNull()
+    await expect(
+      writeSetup('insurance/letters/lrar_1.docx', new Uint8Array([0x00, 0x01, 0x02, 0x03]))
+    ).rejects.toThrow('docx requis.')
   })
 })

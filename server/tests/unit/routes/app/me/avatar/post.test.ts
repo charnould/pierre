@@ -7,7 +7,7 @@ import {
   postAvatar as post_app_me_avatar
 } from '../../../../../../routes/account'
 import type { User } from '../../../../../../utils/_schema'
-import { user_has_avatar } from '../../../../../../utils/user-avatars'
+import { userHasAvatar } from '../../../../../../utils/user-avatars'
 import { createTestUser } from '../../../../../test-user'
 import { use_identity_test_env } from '../../../../utils/identity-test-env'
 
@@ -68,7 +68,7 @@ describe('POST /me/avatar + GET /avatars/:email', () => {
     }
     expect(body.data.hasAvatar).toBe(true)
     expect(body.data.avatarBytes).toBeGreaterThan(0)
-    expect(user_has_avatar('alice.martin@exemple.fr')).toBe(true)
+    expect(userHasAvatar('alice.martin@exemple.fr')).toBe(true)
 
     const get = await app.fetch(
       new Request(`http://localhost/avatars/${encodeURIComponent('alice.martin@exemple.fr')}`)

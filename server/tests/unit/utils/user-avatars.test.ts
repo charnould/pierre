@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 
-import { encode_user_avatar } from '../../../utils/avatar-image'
+import { encodeUserAvatar } from '../../../utils/avatar-image'
 import {
-  clear_user_avatar,
-  get_user_avatar,
-  list_avatar_meta,
-  set_user_avatar,
-  user_has_avatar
+  clearUserAvatar,
+  getUserAvatar,
+  listAvatarMeta,
+  setUserAvatar,
+  userHasAvatar
 } from '../../../utils/user-avatars'
 import { createTestUser } from '../../test-user'
 import { use_identity_test_env } from './identity-test-env'
@@ -26,23 +26,23 @@ describe('user-avatars store', () => {
       chatbotIds: ['default']
     })
 
-    expect(user_has_avatar('alice.martin@exemple.fr')).toBe(false)
-    expect(get_user_avatar('alice.martin@exemple.fr')).toBeNull()
-    expect(list_avatar_meta().size).toBe(0)
+    expect(userHasAvatar('alice.martin@exemple.fr')).toBe(false)
+    expect(getUserAvatar('alice.martin@exemple.fr')).toBeNull()
+    expect(listAvatarMeta().size).toBe(0)
 
-    const encoded = await encode_user_avatar(PNG_1x1)
+    const encoded = await encodeUserAvatar(PNG_1x1)
     if ('error' in encoded) throw new Error(encoded.error)
-    set_user_avatar('alice.martin@exemple.fr', encoded)
+    setUserAvatar('alice.martin@exemple.fr', encoded)
 
-    expect(user_has_avatar('alice.martin@exemple.fr')).toBe(true)
-    expect(get_user_avatar('alice.martin@exemple.fr')?.byteLength).toBe(encoded.byteLength)
-    expect(list_avatar_meta().get('alice.martin@exemple.fr')).toEqual({
+    expect(userHasAvatar('alice.martin@exemple.fr')).toBe(true)
+    expect(getUserAvatar('alice.martin@exemple.fr')?.byteLength).toBe(encoded.byteLength)
+    expect(listAvatarMeta().get('alice.martin@exemple.fr')).toEqual({
       bytes: encoded.byteLength,
       version: 1
     })
 
-    clear_user_avatar('alice.martin@exemple.fr')
-    expect(user_has_avatar('alice.martin@exemple.fr')).toBe(false)
-    expect(get_user_avatar('alice.martin@exemple.fr')).toBeNull()
+    clearUserAvatar('alice.martin@exemple.fr')
+    expect(userHasAvatar('alice.martin@exemple.fr')).toBe(false)
+    expect(getUserAvatar('alice.martin@exemple.fr')).toBeNull()
   })
 })

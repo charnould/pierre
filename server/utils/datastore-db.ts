@@ -21,13 +21,17 @@ export function closeReadonlyDatastore(path?: string): void {
     readonlyHandles.delete(path)
     try {
       entry.db.close()
-    } catch {}
+    } catch {
+      // Handle may already be closed.
+    }
     return
   }
   for (const entry of readonlyHandles.values()) {
     try {
       entry.db.close()
-    } catch {}
+    } catch {
+      // Handle may already be closed.
+    }
   }
   readonlyHandles.clear()
 }
@@ -47,7 +51,11 @@ export function openDatastore(options?: {
   db.run('PRAGMA foreign_keys = ON')
   db.run('PRAGMA temp_store = MEMORY')
   db.run('PRAGMA cache_size = -32768')
-  if (!options?.readonly) db.run('PRAGMA synchronous = NORMAL')
+  db.run('PRAGMA mmap_size = 268435456')
+  if (!options?.readonly) {
+    db.run('PRAGMA synchronous = NORMAL')
+    db.run('PRAGMA journal_size_limit = 67108864')
+  }
   return db
 }
 
@@ -69,7 +77,9 @@ export function readDatastore(path?: string): { db: Database; version: string } 
       readonlyHandles.delete(target)
       try {
         entry.db.close()
-      } catch {}
+      } catch {
+        // Previous handle may already be closed.
+      }
     }
     const db = openDatastore({ path: target, readonly: true })
     entry = {
@@ -83,4 +93,32 @@ export function readDatastore(path?: string): { db: Database; version: string } 
   }
   const dataVersion = entry.dataVersionQuery.get()?.data_version ?? 0
   return { db: entry.db, version: `${entry.id}:${dataVersion}` }
+}
+
+/**
+ * Memoizes read-only datastore lookups keyed by `K` and invalidates automatically
+ * whenever `readDatastore()` reports a new SQLite `PRAGMA data_version` or handle.
+ */
+export function createVersionedCache<K, V>(maxSize = 512) {
+  let cachedVersion = ''
+  const entries = new Map<K, V>()
+
+  return {
+    getOrLoad(key: K, load: (db: Database) => V): V {
+      const { db, version } = readDatastore()
+      if (cachedVersion !== version) {
+        cachedVersion = version
+        entries.clear()
+      }
+      if (entries.has(key)) return entries.get(key) as V
+      const value = load(db)
+      if (entries.size >= maxSize) entries.clear()
+      entries.set(key, value)
+      return value
+    },
+    clear(): void {
+      cachedVersion = ''
+      entries.clear()
+    }
+  }
 }

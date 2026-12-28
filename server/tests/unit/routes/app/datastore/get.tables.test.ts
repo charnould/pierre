@@ -5,7 +5,7 @@ import { Hono } from 'hono'
 
 import { listDatastoreTables as get_app_datastore_tables } from '../../../../../routes/datastore'
 import { DATASTORE_TABLES, type DatastoreTablesResult } from '../../../../../utils/datastore-tables'
-import { import_rows } from '../../../../../utils/knowledge/sqlite-table-import'
+import { importRows } from '../../../../../utils/knowledge/sqlite-table-import'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 
 const paths = withTestDatastore('datastore_tables_api', { scope: 'each' })
@@ -28,13 +28,13 @@ describe('GET /datastore', () => {
     expect(
       body.tables.every((row) => (DATASTORE_TABLES as readonly string[]).includes(row.name))
     ).toBe(true)
-    expect(body.tables.every((row) => row.exists === false)).toBe(true)
+    expect(body.tables.every((row) => !row.exists)).toBe(true)
   })
 
   it('returns 200 with imported tables marked present', async () => {
     const db = new Database(DATASTORE_SQLITE)
     try {
-      await import_rows(db, 'travaux', [{ id_travaux: 'TRV-1' }])
+      await importRows(db, 'bons_travaux', [{ id_bon_travaux: 'TRV-1' }])
     } finally {
       db.close()
     }
@@ -44,7 +44,7 @@ describe('GET /datastore', () => {
 
     const { data: body } = (await res.json()) as { data: DatastoreTablesResult }
 
-    expect(body.tables.find((row) => row.name === 'travaux')?.exists).toBe(true)
+    expect(body.tables.find((row) => row.name === 'bons_travaux')?.exists).toBe(true)
     expect(body.tables.filter((row) => row.exists)).toHaveLength(1)
   })
 })

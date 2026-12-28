@@ -30,7 +30,7 @@ export class DatastoreVersionError extends Error {
   }
 }
 
-const validate_migrations = (migrations: readonly DatastoreMigration[]): void => {
+const validateMigrations = (migrations: readonly DatastoreMigration[]): void => {
   for (const [index, migration] of migrations.entries()) {
     const expected = index + 1
     if (migration.version !== expected) {
@@ -39,7 +39,7 @@ const validate_migrations = (migrations: readonly DatastoreMigration[]): void =>
   }
 }
 
-const run_migration = (db: Database, migration: DatastoreMigration): void => {
+const runMigration = (db: Database, migration: DatastoreMigration): void => {
   db.run('BEGIN IMMEDIATE')
   try {
     db.run(migration.sql)
@@ -55,11 +55,11 @@ const run_migration = (db: Database, migration: DatastoreMigration): void => {
 }
 
 const apply = (db: Database, migrations: readonly DatastoreMigration[]): number[] => {
-  for (const migration of migrations) run_migration(db, migration)
+  for (const migration of migrations) runMigration(db, migration)
   return migrations.map((migration) => migration.version)
 }
 
-const recreate_missing_tables = (db: Database, migrations: readonly DatastoreMigration[]): void => {
+const recreateMissingTables = (db: Database, migrations: readonly DatastoreMigration[]): void => {
   const reference = new Database(':memory:')
   try {
     for (const migration of migrations) reference.run(migration.sql)
@@ -114,7 +114,7 @@ const bootstrap = (path: string, migrations: readonly DatastoreMigration[]): num
   }
 }
 
-const open_existing = (path: string): Database => {
+const openExisting = (path: string): Database => {
   try {
     return openDatastore({ path })
   } catch (error) {
@@ -122,7 +122,7 @@ const open_existing = (path: string): Database => {
   }
 }
 
-const applied_version = (db: Database, migrations: readonly DatastoreMigration[]): number => {
+const appliedVersion = (db: Database, migrations: readonly DatastoreMigration[]): number => {
   let applied: Array<{ version: number; name: string }>
   try {
     applied = db
@@ -151,19 +151,190 @@ const applied_version = (db: Database, migrations: readonly DatastoreMigration[]
   return current
 }
 
-export const migrate_datastore = async (
+const OBSOLETE_TABLES = [
+  'account',
+  'activities',
+  'carl_qualifications',
+  'cases',
+  'session',
+  'suivi_dossiers',
+  'activity_mentions',
+  'activity_user_states',
+  'communication_deliveries',
+  'setup',
+  'telemetry_events',
+  'comptes',
+  'travaux',
+  'verification'
+] as const
+
+const REQUIRED_TABLES = [
+  'activites',
+  'documents',
+  'lease_balances',
+  'model_qualifications',
+  'otto_tokens',
+  'sessions',
+  'settings',
+  'telemetry'
+] as const
+
+const REQUIRED_INDEXES = [
+  'idx_users_login',
+  'idx_sessions_user',
+  'idx_sessions_expires',
+  'idx_activites_dossier',
+  'idx_activites_changements',
+  'idx_activites_bail',
+  'idx_activites_lot',
+  'idx_activites_ouvertes',
+  'idx_activites_dossier_impayes_actif',
+  'idx_activites_fournisseur',
+  'idx_activites_idempotence',
+  'idx_activites_modifie_le',
+  'idx_documents_dossier',
+  'idx_documents_valides_modifie',
+  'idx_model_qualifications_date',
+  'idx_telemetry_created_at'
+] as const
+
+const hasColumn = (db: Database, table: string, column: string): boolean =>
+  db
+    .query<{ name: string }, []>(`PRAGMA table_info("${table}")`)
+    .all()
+    .some((row) => row.name === column)
+
+const assertNoObsoleteTables = (db: Database): void => {
+  const tables = new Set(
+    db
+      .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+      .all()
+      .map((row) => row.name)
+  )
+  const obsolete = OBSOLETE_TABLES.filter((name) => tables.has(name))
+  if (obsolete.length > 0) {
+    throw new Error('Datastore schema is outdated. Delete datastore.sqlite and restart.')
+  }
+}
+
+const assertCurrentSchemaBaseline = (db: Database): void => {
+  const tables = new Set(
+    db
+      .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+      .all()
+      .map((row) => row.name)
+  )
+  const indexes = new Set(
+    db
+      .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'index'`)
+      .all()
+      .map((row) => row.name)
+  )
+  const missingTables = REQUIRED_TABLES.filter((name) => !tables.has(name))
+  const missingIndexes = REQUIRED_INDEXES.filter((name) => !indexes.has(name))
+  if (
+    missingTables.length > 0 ||
+    missingIndexes.length > 0 ||
+    !hasColumn(db, 'users', 'password_hash') ||
+    !hasColumn(db, 'activites', 'id_activite') ||
+    !hasColumn(db, 'activites', 'module') ||
+    !hasColumn(db, 'activites', 'modifie_le') ||
+    !hasColumn(db, 'activites', 'details') ||
+    !hasColumn(db, 'activites', 'technique') ||
+    hasColumn(db, 'activites', 'rattachement') ||
+    !hasColumn(db, 'model_qualifications', 'date_heure') ||
+    !hasColumn(db, 'lease_balances', 'id_bail')
+  ) {
+    throw new Error('Datastore schema is outdated. Delete datastore.sqlite and restart.')
+  }
+}
+
+const repairBaselineConstraints = (db: Database): void => {
+  const llmRuns = db
+    .query<{ sql: string | null }, []>(
+      `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'llm_runs'`
+    )
+    .get()
+  const needsLlmRunsRepair = Boolean(llmRuns?.sql && !llmRuns.sql.includes("'mention'"))
+
+  const hasKnowledgeRecords =
+    db
+      .query<{ n: number }, []>(
+        `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'knowledge_records'`
+      )
+      .get()?.n === 1
+  const staleMentionSources = hasKnowledgeRecords
+    ? db
+        .query<{ id: string; payload: string }, []>(
+          `SELECT id, payload FROM knowledge_records
+           WHERE kind = 'source'
+             AND EXISTS (
+               SELECT 1 FROM json_each(json_extract(payload, '$.profile_ids'))
+               WHERE value = 'mention'
+             )`
+        )
+        .all()
+    : []
+
+  if (!needsLlmRunsRepair && staleMentionSources.length === 0) return
+
+  db.run('BEGIN IMMEDIATE')
+  try {
+    if (needsLlmRunsRepair) {
+      db.run(`CREATE TABLE llm_runs_next (
+        id TEXT PRIMARY KEY NOT NULL,
+        started_at TEXT NOT NULL,
+        operation TEXT NOT NULL CHECK (operation IN ('chat', 'workflow', 'automation', 'mention')),
+        status TEXT NOT NULL CHECK (status IN ('success', 'error', 'aborted', 'timeout')),
+        duration_ms INTEGER NOT NULL,
+        tokens_total INTEGER,
+        payload TEXT NOT NULL CHECK (json_valid(payload) AND json_type(payload) = 'object')
+      ) STRICT`)
+      db.run(
+        `INSERT INTO llm_runs_next (id, started_at, operation, status, duration_ms, tokens_total, payload)
+         SELECT id, started_at, operation, status, duration_ms, tokens_total, payload FROM llm_runs`
+      )
+      db.run('DROP TABLE llm_runs')
+      db.run('ALTER TABLE llm_runs_next RENAME TO llm_runs')
+      db.run(
+        'CREATE INDEX idx_llm_runs_started_at ON llm_runs (started_at DESC, operation, tokens_total)'
+      )
+    }
+    for (const row of staleMentionSources) {
+      const parsed = JSON.parse(row.payload) as { profile_ids?: unknown }
+      if (!Array.isArray(parsed.profile_ids)) continue
+      parsed.profile_ids = parsed.profile_ids.filter((id) => id !== 'mention')
+      db.run('UPDATE knowledge_records SET payload = ? WHERE id = ?', [
+        JSON.stringify(parsed),
+        row.id
+      ])
+    }
+    db.run('COMMIT')
+  } catch (error) {
+    db.run('ROLLBACK')
+    throw error
+  }
+}
+
+export const migrateDatastore = async (
   path: string,
   migrations: readonly DatastoreMigration[] = APP_MIGRATIONS
 ): Promise<readonly number[]> => {
-  validate_migrations(migrations)
+  validateMigrations(migrations)
   closeReadonlyDatastore(path)
   if (!(await Bun.file(path).exists())) return bootstrap(path, migrations)
 
-  const db = open_existing(path)
+  const db = openExisting(path)
   try {
-    const current = applied_version(db, migrations)
+    const current = appliedVersion(db, migrations)
+    const isCurrentBaseline = migrations[0]?.sql === baselineSql
+    if (isCurrentBaseline && current > 0) assertNoObsoleteTables(db)
     const applied = apply(db, migrations.slice(current))
-    recreate_missing_tables(db, migrations)
+    recreateMissingTables(db, migrations)
+    if (isCurrentBaseline) {
+      repairBaselineConstraints(db)
+      assertCurrentSchemaBaseline(db)
+    }
     return applied
   } finally {
     db.close()

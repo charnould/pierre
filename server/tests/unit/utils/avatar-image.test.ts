@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import {
-  AVATAR_MAX_UPLOAD_BYTES,
-  AVATAR_SIZE,
-  encode_user_avatar
-} from '../../../utils/avatar-image'
+import { AVATAR_MAX_UPLOAD_BYTES, AVATAR_SIZE, encodeUserAvatar } from '../../../utils/avatar-image'
 
 const PNG_1x1 = Uint8Array.fromBase64(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
@@ -12,7 +8,7 @@ const PNG_1x1 = Uint8Array.fromBase64(
 
 describe('encode_user_avatar', () => {
   test('re-encodes a PNG to 256² WebP', async () => {
-    const out = await encode_user_avatar(PNG_1x1)
+    const out = await encodeUserAvatar(PNG_1x1)
     if ('error' in out) throw new Error(out.error)
     const meta = await new Bun.Image(out).metadata()
     expect(meta.width).toBe(AVATAR_SIZE)
@@ -21,14 +17,14 @@ describe('encode_user_avatar', () => {
   })
 
   test('rejects empty and invalid bytes', async () => {
-    expect(await encode_user_avatar(new Uint8Array())).toEqual({ error: 'empty image' })
-    expect(await encode_user_avatar(new Uint8Array([1, 2, 3, 4]))).toEqual({
+    expect(await encodeUserAvatar(new Uint8Array())).toEqual({ error: 'empty image' })
+    expect(await encodeUserAvatar(new Uint8Array([1, 2, 3, 4]))).toEqual({
       error: 'invalid image'
     })
   })
 
   test('rejects oversized uploads', async () => {
     const huge = new Uint8Array(AVATAR_MAX_UPLOAD_BYTES + 1)
-    expect(await encode_user_avatar(huge)).toEqual({ error: 'image too large' })
+    expect(await encodeUserAvatar(huge)).toEqual({ error: 'image too large' })
   })
 })

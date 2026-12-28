@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 
+import { type ModelName } from '../../shared/models'
 import microvmVersions from '../microvm/versions.json' with { type: 'json' }
 
 // In the compiled executable every module shares the entry directory, and --asset
@@ -10,17 +11,17 @@ export const SERVER_ROOT = existsSync(join(moduleDir, 'assets/dist/manifest.json
   ? moduleDir
   : resolve(moduleDir, '..')
 
+export const COMMUNITY_KNOWLEDGE_DIR = existsSync(join(SERVER_ROOT, 'knowledge'))
+  ? join(SERVER_ROOT, 'knowledge')
+  : resolve(SERVER_ROOT, '../docs/public/core-intelligence-hlm/knowledge')
+
 // Set by systemd on the VPS. Absent on the Mac, where everything stays in the repo.
 const PIERRE_HOME = Bun.env['PIERRE_HOME'] || undefined
 const DATASTORES_ROOT = PIERRE_HOME ?? join(SERVER_ROOT, 'datastores')
 
-export const CARL_DIR = PIERRE_HOME
-  ? join(PIERRE_HOME, 'models', 'carl')
-  : join(SERVER_ROOT, 'models', 'carl')
-
-export const SPEECH_DIR = PIERRE_HOME
-  ? join(PIERRE_HOME, 'models', 'speech')
-  : join(SERVER_ROOT, 'models', 'speech')
+export function modelDir(name: ModelName): string {
+  return PIERRE_HOME ? join(PIERRE_HOME, 'models', name) : join(SERVER_ROOT, 'models', name)
+}
 
 let datastoreRoot = DATASTORES_ROOT
 const rootChangeListeners = new Set<() => void>()
@@ -87,3 +88,22 @@ export const SMOLVM_BIN = PIERRE_HOME
       `smolvm-${microvmVersions.smolvm.version}-${process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x86_64'}`,
       'smolvm'
     )
+
+const CHILD_ENV_KEYS = [
+  'PATH',
+  'HOME',
+  'XDG_CACHE_HOME',
+  'XDG_DATA_HOME',
+  'TMPDIR',
+  'LANG',
+  'TZ'
+] as const
+
+export function minimalChildEnv(): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const key of CHILD_ENV_KEYS) {
+    const value = Bun.env[key]
+    if (value !== undefined && value !== '') env[key] = value
+  }
+  return env
+}

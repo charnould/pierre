@@ -3,7 +3,6 @@ export function clientAddress(request: Request): string {
   const address = forwarded
     ?.split(',')
     .map((part) => part.trim())
-    .filter(Boolean)
-    .at(-1)
+    .findLast(Boolean)
   return address || 'local'
 }

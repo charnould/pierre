@@ -1,4 +1,4 @@
-import { z } from 'zod/v4'
+import { z } from 'zod'
 
 import { TRACE_MODES } from '../../shared/chat'
 import { type BusinessModuleId, isBusinessModuleId } from '../../shared/modules'

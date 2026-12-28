@@ -16,9 +16,9 @@ const proved = {
 export function filledRepaymentCaseFile(): RepaymentCaseFile {
   const caseFile = emptyRepaymentCaseFile()
   const common = caseFile.donnees_communes
-  common.identification = { id_client: 'CLI-1', id_locataire: 'LOC-1', id_lot: 'LOT-1' }
+  common.identification = { id_client: 'CLI-1', id_bail: 'BAIL-1', id_lot: 'LOT-1' }
   common.logement = { adresse: '1 rue des Lilas', code_postal: '21000', commune: 'Dijon' }
-  common.bail.debut_bail = '2020-01-01'
+  common.bail.debut_bail_le = '2020-01-01'
   common.compte_locataire.solde_compte_en_euros = 1200
   common.compte_locataire.date_arrete_compte = '2026-11-01'
   common.compte_locataire.date_premier_loyer_impaye = '2026-01-05'
@@ -97,12 +97,11 @@ export function filledRepaymentCaseFile(): RepaymentCaseFile {
       ...proved
     }
   ]
-  caseFile.diagnostic_social_financier.consentement_recherche_pour_dsf = 'accorde'
-  caseFile.diagnostic_social_financier.position_et_solutions_proposees_par_menage =
-    'Rester dans le logement.'
-  caseFile.diagnostic_social_financier.observations_bailleur = 'Le bail peut se poursuivre.'
-  caseFile.diagnostic_social_financier.orientation_logement.orientation = 'maintien'
-  caseFile.diagnostic_social_financier.appreciation_echeancier = 'soutenable'
+  caseFile.diagnostic.consentement_dsf = 'accorde'
+  caseFile.diagnostic.position_menage = 'Rester dans le logement.'
+  caseFile.diagnostic.observations_bailleur = 'Le bail peut se poursuivre.'
+  caseFile.diagnostic.orientation_logement = 'maintien'
+  caseFile.diagnostic.appreciation_echeancier = 'soutenable'
   caseFile.echeancier = blankSchedule()
   caseFile.echeancier.echeances = [blankInstallment('2026-06-01', 100)]
   return caseFile

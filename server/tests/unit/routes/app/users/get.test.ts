@@ -3,9 +3,9 @@ import { describe, expect, it } from 'bun:test'
 import { Hono } from 'hono'
 
 import { listUsers as get_app_users } from '../../../../../routes/account'
-import { set_user_preferences } from '../../../../../utils/automations/store'
-import { encode_user_avatar } from '../../../../../utils/avatar-image'
-import { set_user_avatar } from '../../../../../utils/user-avatars'
+import { setUserPreferences } from '../../../../../utils/automations/store'
+import { encodeUserAvatar } from '../../../../../utils/avatar-image'
+import { setUserAvatar } from '../../../../../utils/user-avatars'
 import { createTestUser } from '../../../../test-user'
 import { use_identity_test_env } from '../../../utils/identity-test-env'
 
@@ -37,14 +37,14 @@ describe('GET /users', () => {
       moduleIds: [],
       chatbotIds: ['default']
     })
-    set_user_preferences('bob.leroy@exemple.fr', {
+    setUserPreferences('bob.leroy@exemple.fr', {
       pinnedAutomationIds: [],
       displayName: null,
       preferredName: null
     })
-    const encoded = await encode_user_avatar(PNG_1x1)
+    const encoded = await encodeUserAvatar(PNG_1x1)
     if ('error' in encoded) throw new Error(encoded.error)
-    set_user_avatar('bob.leroy@exemple.fr', encoded)
+    setUserAvatar('bob.leroy@exemple.fr', encoded)
 
     const res = await fetch_users()
     expect(res.status).toBe(200)

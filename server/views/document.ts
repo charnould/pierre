@@ -17,6 +17,8 @@ export function htmlPage(params: {
       <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="${VIEWPORT}" />
+        <link rel="icon" href="/branding/icons/icon.svg" type="image/svg+xml" />
+        <link rel="apple-touch-icon" href="/branding/icons/apple-touch-icon.png" />
         <link rel="stylesheet" href="${params.stylesheet ?? chatCss}" />
         ${params.head ?? html``}
         <title>${params.title}</title>

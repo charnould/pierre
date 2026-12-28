@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 
-import { login_from_email } from './activities/rows'
+import { type ActivityModule, loginFromEmail } from '../../shared/activities'
 
 export type CollaboratorActor = {
   email: string
@@ -32,7 +32,7 @@ export function canonicalMentions(
   const emailSet = new Set(emails)
   const byLogin = new Map<string, string[]>()
   for (const email of emails) {
-    const login = login_from_email(email)
+    const login = loginFromEmail(email)
     byLogin.set(login, [...(byLogin.get(login) ?? []), email])
   }
   return [
@@ -68,4 +68,48 @@ export function canManageCollaboratorResource(owner: string, actor: Collaborator
 
 export function notificationRecipients(owner: string, mentions: readonly string[]): string[] {
   return [...new Set([owner, ...mentions].map(normalizeCollaboratorPrincipal).filter(Boolean))]
+}
+
+const COLLABORATOR_TABLE_BY_MODULE = {
+  collectes: 'intakes',
+  automatisations: 'automations'
+} as const
+
+export type CollaboratorActivityModule = keyof typeof COLLABORATOR_TABLE_BY_MODULE
+
+export function visibleCollaboratorResourceIds(
+  db: Database,
+  module: CollaboratorActivityModule,
+  actor: CollaboratorActor
+): string[] | undefined {
+  if (actor.isAdministrator) return undefined
+  const table = COLLABORATOR_TABLE_BY_MODULE[module]
+  const rows = db
+    .query<{ id: string; created_by: string; mentions: string }, []>(
+      `SELECT id, created_by, mentions FROM ${table}`
+    )
+    .all()
+  return rows
+    .filter((row) =>
+      canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)
+    )
+    .map((row) => row.id)
+}
+
+export function canAccessCollaboratorActivityTarget(
+  db: Database,
+  module: ActivityModule,
+  targetRef: string,
+  actor: CollaboratorActor
+): boolean {
+  if (actor.isAdministrator) return true
+  if (module !== 'collectes' && module !== 'automatisations') return true
+  const table = COLLABORATOR_TABLE_BY_MODULE[module]
+  const row = db
+    .query<{ created_by: string; mentions: string }, [string]>(
+      `SELECT created_by, mentions FROM ${table} WHERE id = ?`
+    )
+    .get(targetRef)
+  if (!row) return false
+  return canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)
 }

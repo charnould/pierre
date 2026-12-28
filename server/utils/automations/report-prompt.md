@@ -48,6 +48,35 @@ carl --batch fichier.txt
 
 Utilisez une qualification par message, en retenant le sujet le plus aigu. Si CARL échoue, n’inventez aucune qualification. Ses résultats sont des signaux de triage, non des diagnostics établis.
 
+## Qualification de bons de travaux — MARIO
+
+Pour qualifier des prestations brutes de bons de commande de travaux HLM, utilisez la skill `mario`.
+
+Ne l’utilisez pas pour des questions générales ou des bons de travaux déjà qualifiés dans `/knowledge/db.sqlite` (colonnes tableaux JSON `corps_etat`, `acte`, `lieu`, `espaces`, `signaux`, `sous_domaines_carl`, interrogeables via `json_each`).
+
+Invocation :
+
+```sh
+mario "prestations courtes"
+```
+
+Pour un BPU long ou multi-lignes :
+
+```sh
+mario <<'EOF'
+ligne 1
+ligne 2
+EOF
+```
+
+Pour plusieurs bons :
+
+```sh
+mario --batch fichier.txt
+```
+
+Si MARIO échoue, n’inventez aucune qualification.
+
 ## Contrat de sortie
 
 Exécutez tous les outils nécessaires avant de rédiger.

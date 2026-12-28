@@ -13,7 +13,7 @@ import {
 } from '../../../utils/repayment-documents'
 import { filledChronology, filledRepaymentCaseFile } from '../../repayment-document-fixture'
 
-const templates = join(import.meta.dir, '../../../../docs/04-core-intelligence-hlm/templates')
+const templates = join(import.meta.dir, '../../../../docs/public/core-intelligence-hlm/templates')
 const caseFile = filledRepaymentCaseFile()
 
 const template = (name: string) =>
@@ -83,7 +83,7 @@ describe('documents d’apurement', () => {
 
   it('refuse d’exporter quand une balise du modèle n’est pas renseignée', async () => {
     const incomplete = filledRepaymentCaseFile()
-    incomplete.donnees_communes.bail.debut_bail = null
+    incomplete.donnees_communes.bail.debut_bail_le = null
     await expect(
       renderRepaymentDocument({
         document: 'diagnostic',

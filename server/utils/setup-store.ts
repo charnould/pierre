@@ -1,17 +1,37 @@
+import type { ActivityModule } from '../../shared/activities'
 import { TRACE_MODES } from '../../shared/chat'
 import { validateExternalApplication } from '../../shared/external-application'
+import {
+  DEFAULT_INSURANCE_CONFIG,
+  DEFAULT_INSURANCE_MESSAGES,
+  type InsuranceConfig,
+  parseInsuranceConfig
+} from '../../shared/insurance'
+import {
+  EMPTY_MODULE_ACTIONS,
+  type ModuleActions,
+  parseModuleActions
+} from '../../shared/module-actions'
+import {
+  DEFAULT_RELOCATION_CONFIG,
+  parseRelocationConfig,
+  type RelocationConfig
+} from '../../shared/relocation'
 import { MAX_SCHEDULE_MONTHS } from '../../shared/repayment-case-file'
 import { RECLASSIFY_PHASE, resolveRepaymentPhase } from '../../shared/repayment-phases'
 import reportPrompt from './automations/report-prompt.md' with { type: 'text' }
 import { openDatastore, readDatastore } from './datastore-db'
 import { formatMarkdown } from './format-markdown'
+import { ModuleMessageError, parseModuleMessages, sortModuleMessages } from './module-messages'
+import { minimalChildEnv } from './paths'
+import aboutPrompt from './prompts/about.md' with { type: 'text' }
+import insurancePrompt from './prompts/insurance.md' with { type: 'text' }
+import mentionPrompt from './prompts/mention.md' with { type: 'text' }
+import relocationPrompt from './prompts/relocation.md' with { type: 'text' }
+import repaymentPrompt from './prompts/repayment.md' with { type: 'text' }
+import repliesPrompt from './prompts/replies.md' with { type: 'text' }
 import { PROVIDERS_SETUP_ID } from './providers'
 import { MAX_REPAYMENT_TEMPLATE_BYTES, repaymentTemplateIssue } from './repayment-documents'
-import {
-  parseRepaymentMessages,
-  RepaymentMessageError,
-  sortRepaymentMessages
-} from './repayment-messages'
 
 const CHATBOT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const EMAIL_FIELDS = ['logo_inline_cid', 'message'] as const
@@ -23,8 +43,14 @@ export const REPAYMENT_DOCUMENT_IDS = [
   'repayment/courrier.docx'
 ] as const
 
+const INSURANCE_LETTER_DOCX = /^insurance\/letters\/[a-z0-9_]+\.docx$/
+
 function isRepaymentDocument(id: string): boolean {
   return (REPAYMENT_DOCUMENT_IDS as readonly string[]).includes(id)
+}
+
+function isInsuranceLetterDocument(id: string): boolean {
+  return INSURANCE_LETTER_DOCX.test(id)
 }
 
 export class SetupError extends Error {
@@ -34,7 +60,7 @@ export class SetupError extends Error {
   }
 }
 
-type Row = { id: string; content: Uint8Array }
+type Row = { key: string; value: Uint8Array }
 
 const textDecoder = new TextDecoder()
 const textEncoder = new TextEncoder()
@@ -43,6 +69,23 @@ const textOf = (content: Uint8Array): string => textDecoder.decode(content)
 
 const bytesOf = (text: string): Uint8Array => textEncoder.encode(text)
 
+type TicketsSetup = Record<string, unknown> & {
+  actions: ModuleActions
+  buckets?: unknown[]
+}
+
+type RepaymentSetup = Record<string, unknown> & {
+  actions: ModuleActions
+  phases: string[]
+  tags: string[]
+}
+
+type ChatbotSetup = Record<string, unknown> & {
+  id: string
+  display: string
+  community_knowledge: boolean
+}
+
 type SetupCache = {
   version: string
   rows: Map<string, Uint8Array | null>
@@ -50,10 +93,10 @@ type SetupCache = {
   lengths: Map<string, number>
   jsons: Map<string, Record<string, unknown> | null>
   prefixes: Map<string, string[]>
-  ticketsReady?: { value: any | null }
+  ticketsReady?: { value: TicketsSetup | null }
   repaymentGaps?: string[]
-  repaymentReady?: { value: any | null }
-  defaultChatbotReady?: { value: any | null }
+  repaymentReady?: { value: RepaymentSetup | null }
+  defaultChatbotReady?: { value: ChatbotSetup | null }
 }
 
 let setupCache: SetupCache | null = null
@@ -78,7 +121,7 @@ function rowByteLength(id: string): number {
   const cached = cache.lengths.get(id)
   if (cached !== undefined) return cached
   const row = db
-    .query<{ n: number | null }, [string]>('SELECT length(content) AS n FROM setup WHERE id = ?')
+    .query<{ n: number | null }, [string]>('SELECT length(value) AS n FROM settings WHERE key = ?')
     .get(id)
   const length = row?.n ?? -1
   cache.lengths.set(id, length)
@@ -92,8 +135,8 @@ function hasRow(id: string): boolean {
 function readRow(id: string): Uint8Array | null {
   const { db, cache } = currentCache()
   if (cache.rows.has(id)) return cache.rows.get(id) ?? null
-  const row = db.query<Row, [string]>('SELECT id, content FROM setup WHERE id = ?').get(id)
-  const bytes = row ? new Uint8Array(row.content) : null
+  const row = db.query<Row, [string]>('SELECT key, value FROM settings WHERE key = ?').get(id)
+  const bytes = row ? new Uint8Array(row.value) : null
   cache.rows.set(id, bytes)
   cache.lengths.set(id, bytes ? bytes.byteLength : -1)
   return bytes
@@ -112,7 +155,7 @@ function writeRow(id: string, content: Uint8Array): void {
   const db = openDatastore()
   try {
     db.run(
-      'INSERT INTO setup (id, content) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET content = excluded.content',
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
       [id, content]
     )
   } finally {
@@ -125,9 +168,9 @@ function listIds(prefix: string): string[] {
   const cached = cache.prefixes.get(prefix)
   if (cached) return cached
   const ids = db
-    .query<{ id: string }, [string]>('SELECT id FROM setup WHERE id LIKE ? ORDER BY id')
+    .query<{ key: string }, [string]>('SELECT key FROM settings WHERE key LIKE ? ORDER BY key')
     .all(`${prefix}%`)
-    .map((row) => row.id)
+    .map((row) => row.key)
   cache.prefixes.set(prefix, ids)
   return ids
 }
@@ -207,18 +250,18 @@ function onlyKeys(root: object, allowed: readonly string[], label: string): void
   }
 }
 
-function isIana(timezone: string): boolean {
+function isIana(tz: string): boolean {
   try {
-    Intl.DateTimeFormat(undefined, { timeZone: timezone })
+    Intl.DateTimeFormat(undefined, { timeZone: tz })
     return true
   } catch {
     return false
   }
 }
 
-function chatbotFields(root: Record<string, unknown>, id: string): Record<string, unknown> {
+function chatbotFields(root: Record<string, unknown>, id: string): ChatbotSetup {
   if (root['id'] !== id) throw new SetupError('id incohérent.')
-  requireString(root['display'], 'display')
+  const display = requireString(root['display'], 'display')
   if (typeof root['community_knowledge'] !== 'boolean')
     throw new SetupError('community_knowledge requis.')
   if (typeof root['attachments'] !== 'boolean') throw new SetupError('attachments requis.')
@@ -230,57 +273,62 @@ function chatbotFields(root: Record<string, unknown>, id: string): Record<string
   if ('instructions' in root || 'prompt' in root)
     throw new SetupError('prompt système hors du JSON.')
   const { reasoning_effort: _, ...clean } = root
-  return clean
+  return { ...clean, id, display, community_knowledge: root['community_knowledge'] }
 }
 
-function optionalEmail(root: any, label: string) {
-  if (!('email_from' in root) || root.email_from == null || root.email_from === '') return
-  if (typeof root.email_from !== 'string' || !EMAIL_ADDRESS.test(root.email_from.trim())) {
+function optionalEmail(root: Record<string, unknown>, label: string) {
+  const emailFrom = root['email_from']
+  if (!('email_from' in root) || emailFrom == null || emailFrom === '') return
+  if (typeof emailFrom !== 'string' || !EMAIL_ADDRESS.test(emailFrom.trim())) {
     throw new SetupError(`${label}.email_from invalide.`)
   }
 }
 
-function parseTickets(root: any): any {
-  buckets(root.buckets, ['non_traitees'], 'tickets')
-  const actions = root.actions
-  if (actions == null || typeof actions !== 'object' || Array.isArray(actions)) {
-    throw new SetupError('tickets.actions requis.')
+function moduleActionsFrom(raw: unknown, label: string): ModuleActions {
+  try {
+    return parseModuleActions(raw, label)
+  } catch (error) {
+    throw new SetupError(error instanceof Error ? error.message : `${label}.actions invalide.`)
   }
-  labels((actions as { dossier?: unknown }).dossier, 'tickets.actions.dossier')
-  labels(root.tags, 'tickets.tags')
+}
+
+function parseTickets(root: Record<string, unknown>): TicketsSetup {
+  buckets(root['buckets'], ['non_traitees'], 'tickets')
+  const actions = moduleActionsFrom(root['actions'], 'tickets')
+  labels(root['tags'], 'tickets.tags')
   if ('prompt' in root) throw new SetupError('prompt système hors du JSON.')
-  if ('external_application' in root && root.external_application != null) {
+  if ('external_application' in root && root['external_application'] != null) {
     const errors = validateExternalApplication(
-      root.external_application,
+      root['external_application'],
       'tickets.external_application'
     )
     if (errors.length > 0) throw new SetupError(errors.join('\n'))
   }
   optionalEmail(root, 'tickets')
-  return root
+  return {
+    ...root,
+    actions,
+    ...(Array.isArray(root['buckets']) ? { buckets: root['buckets'] } : {})
+  }
 }
 
-function parseRepayment(root: any): any {
-  onlyKeys(
-    root,
-    ['phases', 'caseActions', 'batchActions', 'tags', 'senderEmail', 'schedule'],
-    'repayment'
-  )
-  const phases = uniqueLabels(root.phases, 'repayment.phases')
+function parseRepayment(root: Record<string, unknown>): RepaymentSetup {
+  onlyKeys(root, ['phases', 'actions', 'tags', 'senderEmail', 'schedule'], 'repayment')
+  const phases = uniqueLabels(root['phases'], 'repayment.phases')
   if (phases.length < 2) throw new SetupError('repayment.phases requiert au moins deux phases.')
   if (phases.includes(RECLASSIFY_PHASE)) {
     throw new SetupError(`repayment.phases « ${RECLASSIFY_PHASE} » est réservé.`)
   }
-  uniqueLabels(root.caseActions, 'repayment.caseActions')
-  uniqueLabels(root.batchActions, 'repayment.batchActions')
-  uniqueLabels(root.tags, 'repayment.tags')
-  if ('senderEmail' in root && root.senderEmail != null && root.senderEmail !== '') {
-    if (typeof root.senderEmail !== 'string' || !EMAIL_ADDRESS.test(root.senderEmail.trim())) {
+  const actions = moduleActionsFrom(root['actions'], 'repayment')
+  const tags = uniqueLabels(root['tags'], 'repayment.tags')
+  const senderEmail = root['senderEmail']
+  if ('senderEmail' in root && senderEmail != null && senderEmail !== '') {
+    if (typeof senderEmail !== 'string' || !EMAIL_ADDRESS.test(senderEmail.trim())) {
       throw new SetupError('repayment.senderEmail invalide.')
     }
   }
-  parseSchedule(root.schedule)
-  return root
+  parseSchedule(root['schedule'])
+  return { ...root, actions, phases, tags }
 }
 
 function parseAllowedDays(value: unknown): void {
@@ -366,35 +414,52 @@ function parseSchedule(value: unknown): void {
   }
 }
 
-function parseGlobal(root: any): { name: string; timezone: string } {
-  const name = requireString(root.name, 'name')
-  const timezone = requireString(root.timezone, 'timezone')
-  if (!isIana(timezone)) throw new SetupError('fuseau IANA requis.')
-  return { name, timezone }
+function parseGlobal(root: Record<string, unknown>): { name: string; timezone: string } {
+  const agentName = requireString(root['name'], 'name')
+  const tz = requireString(root['timezone'], 'timezone')
+  if (!isIana(tz)) throw new SetupError('fuseau IANA requis.')
+  return { name: agentName, timezone: tz }
 }
 
+function parseRelocation(root: Record<string, unknown>): RelocationConfig {
+  try {
+    return parseRelocationConfig(root)
+  } catch (error) {
+    throw new SetupError(error instanceof Error ? error.message : 'relocation invalide.')
+  }
+}
+
+function parseInsurance(root: Record<string, unknown>): InsuranceConfig {
+  try {
+    return parseInsuranceConfig(root)
+  } catch (error) {
+    throw new SetupError(error instanceof Error ? error.message : 'insurance invalide.')
+  }
+}
+
+const MODULE_AGENTS_MD = /^(?:about|tickets|repayment|report|relocation|insurance)\/AGENTS\.md$/
 const AGENTS_MD =
-  /^(?:about|tickets|repayment)\/AGENTS\.md$|^chatbots\/[a-z0-9][a-z0-9_-]{0,63}\/AGENTS\.md$/
+  /^(?:about|tickets|repayment|report|relocation|insurance)\/AGENTS\.md$|^chatbots\/[a-z0-9][a-z0-9_-]{0,63}\/AGENTS\.md$/
 
 function agentsText(id: string): string | null {
   const text = readText(id)?.trim()
   return text ? text : null
 }
 
-function parseDefaultChatbot(root: Record<string, unknown>): Record<string, unknown> {
+function parseDefaultChatbot(root: Record<string, unknown>): ChatbotSetup {
   const { enabled: _, ...rest } = root
   const clean = chatbotFields(rest, 'default')
   if ('custom_data' in clean) throw new SetupError('custom_data retiré.')
   return clean
 }
 
-function parseInternalChatbot(root: Record<string, unknown>, id: string): Record<string, unknown> {
+function parseInternalChatbot(root: Record<string, unknown>, id: string): ChatbotSetup {
   const clean = chatbotFields(root, id)
   if ('enabled' in clean || 'custom_data' in clean) throw new SetupError('champ public interdit.')
   return clean
 }
 
-function jsonText(id: string): any | null {
+function jsonText(id: string): Record<string, unknown> | null {
   const { cache } = currentCache()
   if (cache.jsons.has(id)) return cache.jsons.get(id) ?? null
   const text = readText(id)
@@ -421,7 +486,35 @@ export function resolveStoredRepaymentPhase(stored: string | null | undefined): 
   return resolveRepaymentPhase(stored, repaymentPhases())
 }
 
-export function moduleEmailFrom(context: 'tickets' | 'repayment'): string | null {
+export function relocationConfig(): RelocationConfig {
+  const root = jsonText('relocation')
+  if (!root) return DEFAULT_RELOCATION_CONFIG
+  try {
+    return parseRelocationConfig(root)
+  } catch {
+    return DEFAULT_RELOCATION_CONFIG
+  }
+}
+
+export function insuranceConfig(): InsuranceConfig {
+  const root = jsonText('insurance')
+  if (!root) return DEFAULT_INSURANCE_CONFIG
+  try {
+    return parseInsuranceConfig(root)
+  } catch {
+    return DEFAULT_INSURANCE_CONFIG
+  }
+}
+
+export function moduleEmailFrom(
+  context: 'tickets' | 'repayment' | 'relocation' | 'insurance'
+): string | null {
+  if (context === 'relocation') {
+    return relocationConfig().senderEmail ?? null
+  }
+  if (context === 'insurance') {
+    return insuranceConfig().senderEmail ?? null
+  }
   const root = jsonText(context)
   if (!root) return null
   try {
@@ -435,15 +528,15 @@ export function moduleEmailFrom(context: 'tickets' | 'repayment'): string | null
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-export function ticketsReady(): any | null {
+export function ticketsReady(): TicketsSetup | null {
   const { cache } = currentCache()
   if (cache.ticketsReady) return cache.ticketsReady.value
   const root = jsonText('tickets')
-  let ready: any | null = null
+  let ready: TicketsSetup | null = null
   if (root) {
     try {
-      parseTickets(root)
-      if (hasRow('tickets/letter.docx') && agentsText('tickets/AGENTS.md')) ready = root
+      const parsed = parseTickets(root)
+      if (hasRow('tickets/letter.docx')) ready = parsed
     } catch {
       ready = null
     }
@@ -475,35 +568,87 @@ export function repaymentGaps(): string[] {
   for (const id of REPAYMENT_DOCUMENT_IDS) {
     if (!hasRow(id)) gaps.push(REPAYMENT_DOCUMENT_LABELS[id])
   }
-  if (!agentsText('repayment/AGENTS.md')) gaps.push('Prompt système')
   cache.repaymentGaps = gaps
   return [...gaps]
 }
 
-export function repaymentReady(): any | null {
+export function repaymentReady(): RepaymentSetup | null {
   const { cache } = currentCache()
   if (cache.repaymentReady) return cache.repaymentReady.value
-  const ready = repaymentGaps().length === 0 ? jsonText('repayment') : null
+  const root = jsonText('repayment')
+  const ready = repaymentGaps().length === 0 && root ? parseRepayment(root) : null
   cache.repaymentReady = { value: ready }
   return ready
+}
+
+export function moduleActions(module: ActivityModule): ModuleActions {
+  if (module === 'reclamations') return ticketsReady()?.actions ?? EMPTY_MODULE_ACTIONS
+  if (module === 'impayes') return repaymentReady()?.actions ?? EMPTY_MODULE_ACTIONS
+  if (module === 'relocation') return relocationConfig().actions
+  if (module === 'assurances') return insuranceConfig().actions
+  return EMPTY_MODULE_ACTIONS
 }
 
 export function repaymentMessages() {
   const text = readText('repayment/messages')
   if (!text || !repaymentReady()) return []
   try {
-    return sortRepaymentMessages(parseRepaymentMessages(text))
+    return sortModuleMessages(parseModuleMessages(text, 'repayment'))
   } catch {
     return []
   }
 }
 
-export function aboutReady(): { prompt: string } | null {
-  const prompt = agentsText('about/AGENTS.md')
-  return prompt ? { prompt } : null
+export function relocationMessages() {
+  const text = readText('relocation/messages')
+  if (!text) return []
+  try {
+    return sortModuleMessages(parseModuleMessages(text, 'relocation'))
+  } catch {
+    return []
+  }
 }
 
-const REPORT_PROMPT = reportPrompt.trim()
+export function insuranceMessages() {
+  const text = readText('insurance/messages') ?? JSON.stringify(DEFAULT_INSURANCE_MESSAGES)
+  try {
+    return sortModuleMessages(parseModuleMessages(text, 'insurance'))
+  } catch {
+    return sortModuleMessages(
+      parseModuleMessages(JSON.stringify(DEFAULT_INSURANCE_MESSAGES), 'insurance')
+    )
+  }
+}
+
+export function aboutReady(): { prompt: string } {
+  return { prompt: agentsText('about/AGENTS.md') ?? '' }
+}
+
+const BUILTIN_PROMPTS = {
+  about: aboutPrompt.trim(),
+  report: reportPrompt.trim(),
+  replies: repliesPrompt.trim(),
+  repayment: repaymentPrompt.trim(),
+  relocation: relocationPrompt.trim(),
+  insurance: insurancePrompt.trim(),
+  mention: mentionPrompt.trim()
+} as const
+
+export type BuiltinPromptId = keyof typeof BUILTIN_PROMPTS
+
+export function builtinPrompt(id: BuiltinPromptId): string {
+  return BUILTIN_PROMPTS[id]
+}
+
+export function moduleInstructions(module: ActivityModule | 'about'): string | null {
+  if (module === 'reclamations') return agentsText('tickets/AGENTS.md')
+  if (module === 'impayes') return agentsText('repayment/AGENTS.md')
+  if (module === 'relocation') return agentsText('relocation/AGENTS.md')
+  if (module === 'assurances') return agentsText('insurance/AGENTS.md')
+  if (module === 'about') return agentsText('about/AGENTS.md')
+  if (module === 'automatisations') return agentsText('report/AGENTS.md')
+  return null
+}
 
 export function emailReady(): boolean {
   const html = readText('email/html') ?? ''
@@ -511,16 +656,15 @@ export function emailReady(): boolean {
   return rowByteLength('email/logo.png') > 0
 }
 
-export function defaultChatbotReady(): any | null {
+export function defaultChatbotReady(): ChatbotSetup | null {
   const { cache } = currentCache()
   if (cache.defaultChatbotReady) return cache.defaultChatbotReady.value
   const root = jsonText('chatbots/default')
-  let ready: Record<string, unknown> | null = null
+  let ready: ChatbotSetup | null = null
   if (root) {
     try {
       const chatbot = parseDefaultChatbot(root)
-      const icon = readText('chatbots/icons/icon.svg') ?? ''
-      if (icon.includes('<svg') && agentsText('chatbots/default/AGENTS.md')) ready = chatbot
+      if (agentsText('chatbots/default/AGENTS.md')) ready = chatbot
     } catch {
       ready = null
     }
@@ -530,16 +674,16 @@ export function defaultChatbotReady(): any | null {
 }
 
 export function name(): string {
-  const value = jsonText('global')?.name
+  const value = jsonText('global')?.['name']
   return typeof value === 'string' && value.trim() ? value.trim() : 'PIERRE'
 }
 
 export function timezone(): string {
-  const value = jsonText('global')?.timezone
+  const value = jsonText('global')?.['timezone']
   return typeof value === 'string' && isIana(value.trim()) ? value.trim() : 'Europe/Paris'
 }
 
-export function internalChatbot(id: string): any | null {
+export function internalChatbot(id: string): ChatbotSetup | null {
   if (id === 'default' || !CHATBOT_ID.test(id)) return null
   const root = jsonText(`chatbots/${id}`)
   if (!root) return null
@@ -558,7 +702,8 @@ function listChatbots(): Array<{ id: string; display: string }> {
     .flatMap((rowId) => {
       const id = rowId.slice('chatbots/'.length)
       const config = id === 'default' ? jsonText('chatbots/default') : internalChatbot(id)
-      return config ? [{ id, display: String(config.display) }] : []
+      const display = config?.['display']
+      return typeof display === 'string' ? [{ id, display }] : []
     })
     .sort((a, b) => a.display.localeCompare(b.display, 'fr'))
 }
@@ -572,10 +717,12 @@ export function anyChatbotReady(): boolean {
 }
 
 export function skillPrompt(id: string): string | null {
-  if (id === 'about') return aboutReady()?.prompt ?? null
-  if (id === 'report') return REPORT_PROMPT
-  if (id === 'replies') return ticketsReady() ? agentsText('tickets/AGENTS.md') : null
-  if (id === 'repayment') return repaymentReady() ? agentsText('repayment/AGENTS.md') : null
+  if (id === 'about') return BUILTIN_PROMPTS.about
+  if (id === 'report') return BUILTIN_PROMPTS.report
+  if (id === 'replies') return ticketsReady() ? BUILTIN_PROMPTS.replies : null
+  if (id === 'repayment') return repaymentReady() ? BUILTIN_PROMPTS.repayment : null
+  if (id === 'relocation') return BUILTIN_PROMPTS.relocation
+  if (id === 'insurance') return BUILTIN_PROMPTS.insurance
   return null
 }
 
@@ -605,6 +752,7 @@ const SETUP_FILE_TYPES: ReadonlyMap<string, string> = new Map<string, string>([
 ])
 
 export function setupFileContentType(id: string): string | null {
+  if (isInsuranceLetterDocument(id)) return DOCX_MIME
   return SETUP_FILE_TYPES.get(id) ?? null
 }
 
@@ -613,12 +761,20 @@ async function writePhoneIcons(svg: string): Promise<void> {
   for (const [id, size] of PHONE_ICONS) {
     const proc = Bun.spawn(
       [bin, '-background', 'none', 'svg:-', '-resize', `${size}x${size}`, 'png:-'],
-      { stdin: new Blob([svg]), stdout: 'pipe', stderr: 'pipe' }
+      { stdin: new Blob([svg]), stdout: 'pipe', stderr: 'pipe', env: minimalChildEnv() }
     )
-    const bytes = new Uint8Array(await new Response(proc.stdout).arrayBuffer())
-    const code = await proc.exited
-    if (code !== 0 || bytes.byteLength === 0) throw new SetupError('icône illisible.')
-    writeRow(id, bytes)
+    const timer = setTimeout(() => proc.kill(), 10_000)
+    try {
+      const [bytes, , code] = await Promise.all([
+        new Response(proc.stdout).bytes(),
+        new Response(proc.stderr).bytes(),
+        proc.exited
+      ])
+      if (code !== 0 || bytes.byteLength === 0) throw new SetupError('icône illisible.')
+      writeRow(id, bytes)
+    } finally {
+      clearTimeout(timer)
+    }
   }
 }
 
@@ -638,15 +794,20 @@ export async function writeSetup(id: string, content: Uint8Array): Promise<void>
     writeRow(id, content)
     return
   }
-  if (id === 'tickets/letter.docx' || isRepaymentDocument(id)) {
+  if (id === 'tickets/letter.docx' || isRepaymentDocument(id) || isInsuranceLetterDocument(id)) {
     if (content.byteLength < 4 || content[0] !== 0x50 || content[1] !== 0x4b) {
       throw new SetupError('docx requis.')
     }
-    if (isRepaymentDocument(id) && content.byteLength > MAX_REPAYMENT_TEMPLATE_BYTES) {
+    if (
+      (isRepaymentDocument(id) || isInsuranceLetterDocument(id)) &&
+      content.byteLength > MAX_REPAYMENT_TEMPLATE_BYTES
+    ) {
       throw new SetupError('Le modèle Word dépasse 5 Mo.')
     }
-    const issue = repaymentTemplateIssue(id, content)
-    if (issue) throw new SetupError(issue)
+    if (id === 'tickets/letter.docx' || isRepaymentDocument(id)) {
+      const issue = repaymentTemplateIssue(id, content)
+      if (issue) throw new SetupError(issue)
+    }
     writeRow(id, content)
     return
   }
@@ -657,12 +818,29 @@ export async function writeSetup(id: string, content: Uint8Array): Promise<void>
     await writePhoneIcons(svg)
     return
   }
-  if (id === 'repayment/messages') {
+  if (id === 'repayment/messages' || id === 'relocation/messages' || id === 'insurance/messages') {
     const text = textOf(content)
+    const mod =
+      id === 'relocation/messages'
+        ? 'relocation'
+        : id === 'insurance/messages'
+          ? 'insurance'
+          : 'repayment'
+    if (mod === 'relocation' || mod === 'insurance') {
+      try {
+        const parsed = JSON.parse(text) as unknown
+        if (Array.isArray(parsed) && parsed.length === 0) {
+          deleteSetupRows([id])
+          return
+        }
+      } catch {
+        // handled below by parseModuleMessages
+      }
+    }
     try {
-      parseRepaymentMessages(text)
+      parseModuleMessages(text, mod)
     } catch (error) {
-      const message = error instanceof RepaymentMessageError ? error.message : 'messages invalides.'
+      const message = error instanceof ModuleMessageError ? error.message : 'messages invalides.'
       throw new SetupError(message)
     }
     writeRow(id, bytesOf(formatJson(JSON.parse(text))))
@@ -670,16 +848,31 @@ export async function writeSetup(id: string, content: Uint8Array): Promise<void>
   }
   if (AGENTS_MD.test(id)) {
     const formatted = await formatMarkdown(textOf(content))
-    if (!formatted) throw new SetupError('AGENTS.md vide.')
+    if (!formatted) {
+      if (MODULE_AGENTS_MD.test(id)) {
+        deleteSetupRows([id])
+        return
+      }
+      throw new SetupError('AGENTS.md vide.')
+    }
     writeRow(id, bytesOf(formatted))
     return
   }
-  if (id === 'global' || id === 'tickets' || id === 'repayment' || id.startsWith('chatbots/')) {
+  if (
+    id === 'global' ||
+    id === 'tickets' ||
+    id === 'repayment' ||
+    id === 'relocation' ||
+    id === 'insurance' ||
+    id.startsWith('chatbots/')
+  ) {
     const root = objectOf(textOf(content))
     let stored: unknown
     if (id === 'global') stored = parseGlobal(root)
     else if (id === 'tickets') stored = parseTickets(root)
     else if (id === 'repayment') stored = parseRepayment(root)
+    else if (id === 'relocation') stored = parseRelocation(root)
+    else if (id === 'insurance') stored = parseInsurance(root)
     else if (id === 'chatbots/default') stored = parseDefaultChatbot(root)
     else {
       const chatbotId = id.slice('chatbots/'.length)
@@ -711,7 +904,7 @@ export function deleteInternalChatbot(id: string): void {
 function deleteSetupRows(ids: readonly string[]): void {
   const db = openDatastore()
   try {
-    db.run(`DELETE FROM setup WHERE id IN (${ids.map(() => '?').join(', ')})`, [...ids])
+    db.run(`DELETE FROM settings WHERE key IN (${ids.map(() => '?').join(', ')})`, [...ids])
   } finally {
     db.close()
   }

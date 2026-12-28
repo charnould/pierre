@@ -1,14 +1,14 @@
 import { z } from 'zod'
 
-const ID_KEYS = ['id_client', 'id_locataire', 'id_lot', 'id_batiment'] as const
+const ID_KEYS = ['id_client', 'id_bail', 'id_lot', 'batiment'] as const
 const WORKFLOW_PAYLOAD_MARKER = '{{workflow-payload}}'
 
 const AboutWorkflowPayloadSchema = z
   .object({
     id_client: z.string().min(1).optional(),
-    id_locataire: z.string().min(1).optional(),
+    id_bail: z.string().min(1).optional(),
     id_lot: z.string().min(1).optional(),
-    id_batiment: z.string().min(1).optional(),
+    batiment: z.string().min(1).optional(),
     year_from: z.number().int(),
     year_to: z.number().int(),
     context: z.string().nullable().optional()
@@ -19,14 +19,14 @@ const AboutWorkflowPayloadSchema = z
     if (present.length === 1) return
     ctx.addIssue({
       code: 'custom',
-      message: 'exactly one of id_client, id_locataire, id_lot, id_batiment',
-      path: [present[0] ?? 'id_locataire']
+      message: 'exactly one of id_client, id_bail, id_lot, batiment',
+      path: [present[0] ?? 'id_bail']
     })
   })
 
 const RepaymentWorkflowPayloadSchema = z
   .object({
-    id_locataire: z.string().trim().min(1),
+    id_bail: z.string().trim().min(1),
     context: z.string().trim().min(1)
   })
   .strict()
@@ -38,10 +38,18 @@ const RepliesWorkflowPayloadSchema = z
   })
   .strict()
 
+const RelocationWorkflowPayloadSchema = z
+  .object({
+    id_lot: z.string().trim().min(1),
+    context: z.string().trim().min(1)
+  })
+  .strict()
+
 export type WorkflowPayload =
   | z.infer<typeof AboutWorkflowPayloadSchema>
   | z.infer<typeof RepaymentWorkflowPayloadSchema>
   | z.infer<typeof RepliesWorkflowPayloadSchema>
+  | z.infer<typeof RelocationWorkflowPayloadSchema>
 
 export function parseWorkflowPayload(raw: string, skillId = 'about'): WorkflowPayload | null {
   try {
@@ -50,7 +58,9 @@ export function parseWorkflowPayload(raw: string, skillId = 'about'): WorkflowPa
         ? RepaymentWorkflowPayloadSchema
         : skillId === 'replies'
           ? RepliesWorkflowPayloadSchema
-          : AboutWorkflowPayloadSchema
+          : skillId === 'relocation'
+            ? RelocationWorkflowPayloadSchema
+            : AboutWorkflowPayloadSchema
     const parsed = schema.safeParse(JSON.parse(raw))
     return parsed.success ? parsed.data : null
   } catch {
