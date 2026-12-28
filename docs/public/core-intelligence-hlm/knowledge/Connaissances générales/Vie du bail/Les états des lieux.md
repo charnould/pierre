@@ -20,7 +20,7 @@ Votre présence est indispensable au moment de l'état des lieux de sortie, lequ
 
 Si vous ne pouvez pas être présent, vous pouvez vous faire représenter par une personne majeure. Il suffit de prévenir votre bailleur par écrit en donnant à la personne choisie le pouvoir de signer tous formulaires et documents nécessaires à la bonne exécution de l'état des lieux.
 
-Si cette solution n'est pas possible, un huissier de justice peut vous représenter, mais il faut savoir que les frais de son intervention seront partagés entre votre bailleur et vous-même.
+Si cette solution n'est pas possible, un commissaire de justice peut vous représenter, mais il faut savoir que les frais de son intervention seront partagés entre votre bailleur et vous-même.
 
 ### Quels travaux dois-je réaliser avant l'état des lieux de sortie ?
 

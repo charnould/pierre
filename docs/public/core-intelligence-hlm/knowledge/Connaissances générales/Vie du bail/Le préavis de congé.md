@@ -40,8 +40,11 @@ Les violences doivent être commises sur l'époux ou sur l'enfant qui vit habitu
 
 L'époux qui quitte le logement doit donner son congé en y indiquant le motif du départ (violences) et y joindre l'un des documents suivants :
 
-- Copie de l'ordonnance de protection délivrée par le juge aux affaires familiales,
-- Copie de la condamnation pénale pour des faits de violences. Cette condamnation doit dater de moins de 6 mois.
+- Copie de l'ordonnance de protection délivrée par le juge aux affaires familiales ;
+- Copie de la condamnation pénale, même non définitive, pour des faits de violences. Cette condamnation doit dater de moins de 6 mois ;
+- Document prouvant que l'auteur des violences fait l'objet de poursuites (par exemple un « avis à victime ») ou d'une procédure alternative aux poursuites.
+
+Ces règles s'appliquent aussi au partenaire de Pacs et au concubin victimes de violences.
 
 ### Couple pacsé locataire du logement : comment mettre fin au bail ?
 

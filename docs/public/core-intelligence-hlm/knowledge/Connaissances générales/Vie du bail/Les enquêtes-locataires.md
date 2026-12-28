@@ -26,7 +26,7 @@ La réglementation impose aux bailleurs sociaux de vérifier chaque année la si
 
 Les informations communiquées permettent de calculer l’éventuel dépassement du plafond de ressources et de déterminer si vous êtes redevable du Supplément de Loyer de Solidarité (SLS) si les ressources dépassent de plus de 20 % ces plafonds. Il s’ajoute alors, chaque mois, au loyer principal et aux charges locatives.
 
-Toutefois, les familles qui résident en zones Quartier Prioritaire de la Ville (QPV) et/ou qui bénéficient de l’aide au logement (APL/AL) ne sont pas concernées.
+Toutefois, le SLS n’est pas dû pour les logements situés en Quartier Prioritaire de la politique de la Ville (QPV) ou en zone de revitalisation rurale (France ruralités revitalisation). Par ailleurs, le bailleur n’est pas obligé d’envoyer l’enquête SLS aux locataires qui perçoivent une aide au logement (APL/AL).
 
 **Qui est concerné par l’enquête SLS ?**
 
@@ -42,8 +42,8 @@ Si un locataire n'y répond pas dans le délai imparti, il peut s'exposer à :
 
 Les documents généralement demandés sont :
 
-- Le questionnaire recto-verso, complété avec tous les renseignements concernant toutes les personnes occupant le logement au 1er janvier 2024.
-- La copie de l’intégralité de l’avis d’impôt 2023 sur les revenus de l’année 2022 de toutes les personnes occupant le logement au 1er janvier 2024 (y compris ceux non mentionnés dans le bail) qu’elles soient imposables ou non à l’impôt sur le revenu
+- Le questionnaire recto-verso, complété avec tous les renseignements concernant toutes les personnes occupant le logement à la date indiquée dans l’enquête.
+- La copie de l’intégralité du dernier avis d’impôt sur le revenu de toutes les personnes occupant le logement à cette date (y compris ceux non mentionnés dans le bail) qu’elles soient imposables ou non à l’impôt sur le revenu
 - Le cas échéant, la copie des justificatifs attestant d’un changement de situation, (baisse significative des ressources, mariage, naissance, pacs, séparation, divorce…).
 
 Ces documents doivent impérativement et obligatoiremetn être envoyées au bailleur social pour lui permettre d’évaluer la situation du foyer du locataire au regard des plafonds de ressources réglementaires. Il est donc indispensable de joindre les justificatifs demandés pour toutes les personnes présentes au sein du logement.

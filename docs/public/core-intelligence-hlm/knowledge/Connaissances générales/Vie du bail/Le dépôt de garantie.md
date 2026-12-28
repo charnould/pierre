@@ -34,7 +34,7 @@ Le dépôt de garantie peut couvrir d’éventuels manquements du locataire en
 
 ## Peut-on utiliser le dépôt de garantie pour payer le dernier mois de loyer ?
 
-Non ! Vous devez, en tant que locataire, payer l’intégralité de votre loyer et ce jusqu’à la fin du bail. À défaut, le bailleur peut, après mise en demeure de payer, engager une procédure judiciaire à votre encontre par l’intermédiaire d’un huissier de justice.
+Non ! Vous devez, en tant que locataire, payer l’intégralité de votre loyer et ce jusqu’à la fin du bail. À défaut, le bailleur peut, après mise en demeure de payer, engager une procédure judiciaire à votre encontre par l’intermédiaire d’un commissaire de justice.
 
 Vous ne disposerez d’ailleurs d’aucune quittance de loyer dans ce cas précis (obligatoire lors d’une demande d’aide au logement).
 
