@@ -25,6 +25,7 @@ export async function remove(ctx: Context): Promise<number> {
       await must(ctx.runtime, 'apt-get', ['purge', '-y', 'caddy'], { env: aptEnv })
       for (const file of [
         paths.envFile,
+        paths.keyFile,
         paths.installLog,
         paths.assetSourceFile,
         paths.smolvmBin,
@@ -61,7 +62,7 @@ async function deleteMachines(ctx: Context) {
     XDG_DATA_HOME: smolvmData
   }
   const listed = await must(ctx.runtime, 'smolvm', ['machine', 'ls', '--json'], { env })
-  let names: string[] = []
+  let names: string[]
   try {
     const parsed = JSON.parse(listed.stdout || '[]') as unknown
     const rows = Array.isArray(parsed)

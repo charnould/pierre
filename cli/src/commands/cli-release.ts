@@ -5,10 +5,9 @@ import {
   checksumFor,
   commandVersion,
   expectSha256,
-  fetchReleases,
+  fetchProductChannel,
   fetchTo,
   releaseParts,
-  selectCliRelease,
   versionGreater
 } from '../lib/github.ts'
 import { type Context, withInterrupt } from '../lib/system.ts'
@@ -26,7 +25,7 @@ export async function stageCliUpdate(ctx: Context): Promise<'current' | 'updated
   let tag = forced
   if (!tag) {
     try {
-      tag = selectCliRelease(await fetchReleases(ctx))?.tag ?? ''
+      tag = (await fetchProductChannel(ctx, 'cli'))?.tag ?? ''
     } catch (error) {
       const message =
         error instanceof Error

@@ -10,8 +10,14 @@ import {
 } from 'node:fs'
 import { dirname } from 'node:path'
 
-import { reloadCaddy, writeCaddy, writeCaddyFile } from '../lib/caddy.ts'
-import { ensureLatestCarl } from '../lib/carl.ts'
+import { formatMasterKeyFile, generateMasterKeyEntry } from '../../../shared/crypto.ts'
+import {
+  caddyGoVersion,
+  isCaddyPqReady,
+  reloadCaddy,
+  writeCaddy,
+  writeCaddyFile
+} from '../lib/caddy.ts'
 import {
   type ConfigureFlags,
   formatEnv,
@@ -21,10 +27,12 @@ import {
   type ParsedEnv,
   parseHostArgs,
   readEnvMap,
+  writeMasterKeyAtomic,
   writePrivate
 } from '../lib/config.ts'
 import { withPierreLock } from '../lib/file-lock.ts'
 import { publishFile } from '../lib/fs.ts'
+import { CLI_MODEL_META, CLI_MODELS, ensureLatestModel } from '../lib/models.ts'
 import {
   activateServerRelease,
   findServerRelease,
@@ -33,7 +41,6 @@ import {
 } from '../lib/server-bundle.ts'
 import { waitForBody, writeServerUnit } from '../lib/server-service.ts'
 import { ensureSmolvm } from '../lib/smolvm-runtime.ts'
-import { ensureLatestSpeech } from '../lib/speech.ts'
 import { CommandFailed, type Context, must, requireMachine, runCommand } from '../lib/system.ts'
 import { say, sayError, spin } from '../lib/text.ts'
 
@@ -43,7 +50,6 @@ const PACKAGES = [
   'libvirglrenderer1',
   'nftables',
   'iproute2',
-  'unzip',
   'jq',
   'less',
   'debian-keyring',
@@ -176,15 +182,9 @@ async function ensureServer(ctx: Context) {
   activateServerRelease(ctx, await publishServerBundle(ctx, tag))
 }
 
-async function ensureCarl(ctx: Context) {
-  if ((await ensureLatestCarl(ctx)).status === 'unavailable') {
-    throw new CommandFailed(1, "Aucune version de carl n'est disponible.")
-  }
-}
-
-async function ensureSpeech(ctx: Context) {
-  if ((await ensureLatestSpeech(ctx)).status === 'unavailable') {
-    throw new CommandFailed(1, "Aucune version de dictée vocale n'est disponible.")
+async function ensureModelStep(ctx: Context, name: (typeof CLI_MODELS)[number]) {
+  if ((await ensureLatestModel(ctx, name)).status === 'unavailable') {
+    throw new CommandFailed(1, CLI_MODEL_META[name].unavailable)
   }
 }
 
@@ -195,7 +195,7 @@ async function activateInstallation(ctx: Context, env: ParsedEnv) {
   await writeCaddy(ctx, env.host)
 }
 
-async function installFailed(ctx: Context, step: string) {
+function installFailed(ctx: Context, step: string) {
   const { dim, reset } = ctx.runtime.palette
   ctx.runtime.writeOut(`\n  L’étape « ${step} » n’a pas abouti.\n`)
   ctx.runtime.writeOut(`  Relancez la même commande.\n\n`)
@@ -211,14 +211,16 @@ async function runInstallation(ctx: Context): Promise<number> {
     ['Micro-VM', () => ensureSmolvm(ctx)],
     ['Caddy', () => ensureCaddy(ctx)],
     ['Server', () => ensureServer(ctx)],
-    ['Carl', () => ensureCarl(ctx)],
-    ['Speech', () => ensureSpeech(ctx)]
+    ...CLI_MODELS.map((name): [string, () => Promise<void>] => [
+      CLI_MODEL_META[name].step,
+      () => ensureModelStep(ctx, name)
+    ])
   ]
   for (const [label, action] of steps) {
     try {
       await runInstallStep(ctx, label, action)
     } catch {
-      await installFailed(ctx, label)
+      installFailed(ctx, label)
       return 1
     }
   }
@@ -226,11 +228,14 @@ async function runInstallation(ctx: Context): Promise<number> {
 }
 
 async function activateHost(ctx: Context, flags: ConfigureFlags): Promise<number> {
-  const current = readEnvMap(ctx.runtime.paths.envFile)
+  const { bin, caddyFile, envFile, home, keyFile } = ctx.runtime.paths
+  const current = readEnvMap(envFile)
+  const hadKeyFile = existsSync(keyFile)
   const snapshot = {
     configured: isConfigured(ctx.runtime),
-    env: readOptional(ctx.runtime.paths.envFile),
-    caddy: readOptional(ctx.runtime.paths.caddyFile)
+    env: readOptional(envFile),
+    caddy: readOptional(caddyFile),
+    hadKeyFile
   }
   const merged = mergeConfiguration(current, flags)
   if (!merged.ok) {
@@ -238,7 +243,15 @@ async function activateHost(ctx: Context, flags: ConfigureFlags): Promise<number
     ctx.runtime.writeOut(`${INSTALL_USAGE}\n`)
     return 2
   }
-  writePrivate(ctx.runtime.paths.envFile, formatEnv(merged.env))
+  if (!hadKeyFile) {
+    const entry = generateMasterKeyEntry('k1')
+    try {
+      writeMasterKeyAtomic(keyFile, formatMasterKeyFile([entry]), 0o400)
+    } finally {
+      entry.raw.fill(0)
+    }
+  }
+  writePrivate(envFile, formatEnv(merged.env))
   try {
     await activateInstallation(ctx, merged.env)
     const local = await waitForBody(ctx.runtime, 'http://127.0.0.1:3000/up', 120)
@@ -254,13 +267,25 @@ async function activateHost(ctx: Context, flags: ConfigureFlags): Promise<number
     )
     return 1
   }
+  const bootstrap = await runCommand(ctx.runtime, bin, ['bootstrap-admin'], {
+    env: { ...ctx.runtime.env, PIERRE_HOME: home }
+  })
+  const initialPassword = bootstrap.code === 0 ? bootstrap.stdout.trim() : ''
+  const caddyGo = await caddyGoVersion(ctx)
   say(ctx, '')
   say(ctx, `  https://${merged.env.host}`)
-  if (!current.AUTH_PASSWORD) {
+  if (initialPassword) {
     const { bold, reset } = ctx.runtime.palette
     say(ctx, '')
     say(ctx, '  admin@pierre-ia.org')
-    say(ctx, `  ${bold}${merged.env.password}${reset}`)
+    say(ctx, `  ${bold}${initialPassword}${reset}`)
+  }
+  if (caddyGo && !isCaddyPqReady(caddyGo)) {
+    const { yellow, reset } = ctx.runtime.palette
+    say(
+      ctx,
+      `\n  ${yellow}Caddy compilé avec ${caddyGo.raw} (< go1.24) : mettez à jour Caddy pour activer TLS 1.3 X25519MLKEM768.${reset}`
+    )
   }
   return 0
 }
@@ -271,21 +296,26 @@ function readOptional(path: string): string | null {
 
 async function restoreConfiguration(
   ctx: Context,
-  snapshot: { configured: boolean; env: string | null; caddy: string | null }
+  snapshot: { configured: boolean; env: string | null; caddy: string | null; hadKeyFile: boolean }
 ): Promise<boolean> {
   let envRestored = false
   try {
     if (snapshot.env === null) rmSync(ctx.runtime.paths.envFile, { force: true })
     else writePrivate(ctx.runtime.paths.envFile, snapshot.env)
+    if (!snapshot.hadKeyFile) rmSync(ctx.runtime.paths.keyFile, { force: true })
     envRestored = true
-  } catch {}
+  } catch {
+    // Rollback continues so Caddy and services still attempt restoration.
+  }
 
   let caddyFileRestored = false
   try {
     if (snapshot.caddy === null) rmSync(ctx.runtime.paths.caddyFile, { force: true })
     else writeCaddyFile(ctx, snapshot.caddy)
     caddyFileRestored = true
-  } catch {}
+  } catch {
+    // Tracked via caddyFileRestored so caller reports partial rollback.
+  }
 
   let pierreRestored = false
   if (envRestored) {
@@ -296,7 +326,9 @@ async function restoreConfiguration(
         'pierre'
       ])
       pierreRestored = true
-    } catch {}
+    } catch {
+      // Tracked via pierreRestored so caller reports partial rollback.
+    }
   }
 
   let caddyRestored = false
@@ -308,7 +340,9 @@ async function restoreConfiguration(
         await reloadCaddy(ctx)
       }
       caddyRestored = true
-    } catch {}
+    } catch {
+      // Tracked via caddyRestored so caller reports partial rollback.
+    }
   }
 
   return envRestored && caddyFileRestored && pierreRestored && caddyRestored

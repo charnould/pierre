@@ -27,6 +27,7 @@ type Paths = {
   home: string
   lockFile: string
   envFile: string
+  keyFile: string
   installLog: string
   assetSourceFile: string
   serverRoot: string
@@ -128,6 +129,7 @@ function resolvePaths(env: Env): Paths {
     home,
     lockFile: envOr(env, 'PIERRE_LOCK_FILE', '/run/lock/pierre.lock'),
     envFile,
+    keyFile: envOr(env, 'PIERRE_KEY_FILE', '/etc/pierre.key'),
     installLog: envOr(env, 'PIERRE_INSTALL_LOG', '/var/log/pierre-install.log'),
     assetSourceFile: envOr(env, 'PIERRE_ASSET_SOURCE_FILE', '/etc/pierre-install-source'),
     serverRoot,
@@ -173,7 +175,7 @@ const paletteFor = (enabled: boolean): Palette =>
 
 const bunEnv = (): Env => {
   const env: Env = {}
-  for (const [key, value] of Object.entries(process.env)) env[key] = value
+  for (const [key, value] of Object.entries(Bun.env)) env[key] = value
   return env
 }
 
@@ -188,7 +190,7 @@ const hasControllingTty = () => {
 }
 
 const defaultStart = (command: string, args: string[], options?: SpawnOptions): Child => {
-  const env = options?.env ? { ...process.env, ...options.env } : undefined
+  const env = options?.env ? { ...Bun.env, ...options.env } : undefined
   if (options?.inherit) {
     const proc = Bun.spawn([command, ...args], {
       stdout: 'inherit',
@@ -204,17 +206,26 @@ const defaultStart = (command: string, args: string[], options?: SpawnOptions): 
   const stdin = options?.input ? new TextEncoder().encode(options.input) : 'ignore'
   if (options?.stdoutFile) {
     const stdoutFd = openSync(options.stdoutFile, options.append ? 'a' : 'w')
-    const proc = Bun.spawn([command, ...args], {
-      stdout: stdoutFd,
-      stderr: 'pipe',
-      stdin,
-      env
-    })
-    const finished = (async () => {
-      const stderr = await new Response(proc.stderr).text()
-      const code = await proc.exited
+    let proc: ReturnType<typeof Bun.spawn>
+    try {
+      proc = Bun.spawn([command, ...args], {
+        stdout: stdoutFd,
+        stderr: 'pipe',
+        stdin,
+        env
+      })
+    } catch (error) {
       closeSync(stdoutFd)
-      return { code, stdout: '', stderr }
+      throw error
+    }
+    const finished = (async () => {
+      try {
+        const stderr = await new Response(proc.stderr as ReadableStream<Uint8Array>).text()
+        const code = await proc.exited
+        return { code, stdout: '', stderr }
+      } finally {
+        closeSync(stdoutFd)
+      }
     })()
     return { finished, kill: () => proc.kill() }
   }
@@ -282,11 +293,10 @@ export type RuntimeOverrides = {
 export function createRuntime(overrides: RuntimeOverrides = {}): Runtime {
   const env = overrides.env ?? bunEnv()
   const paths = resolvePaths(env)
-  const tty = overrides.tty ?? process.stdout.isTTY === true
+  const tty = overrides.tty ?? process.stdout.isTTY
   const columns = overrides.columns ?? Number(env['COLUMNS'] || process.stdout.columns || 80)
   let interrupted = false
-  let runtime: Runtime
-  runtime = {
+  const runtime: Runtime = {
     env,
     paths,
     palette: paletteFor(tty && !env['NO_COLOR']),
@@ -313,34 +323,39 @@ export function createRuntime(overrides: RuntimeOverrides = {}): Runtime {
       overrides.download ??
       (async (url, dest) => {
         const controller = new AbortController()
-        await withInterrupt(
-          runtime,
-          () => controller.abort(),
-          async () => {
-            const response = await fetch(url, { signal: controller.signal })
-            if (!response.ok)
-              throw new CommandFailed(1, `Téléchargement impossible (${response.status}).`)
-            await Bun.write(dest, response)
-          }
-        )
+        const timeout = setTimeout(() => controller.abort(), 120_000)
+        try {
+          await withInterrupt(
+            runtime,
+            () => controller.abort(),
+            async () => {
+              const response = await fetch(url, { signal: controller.signal })
+              if (!response.ok)
+                throw new CommandFailed(1, `Téléchargement impossible (${response.status}).`)
+              await Bun.write(dest, response)
+            }
+          )
+        } finally {
+          clearTimeout(timeout)
+        }
       }),
     sleep: overrides.sleep ?? ((ms) => Bun.sleep(ms)),
     readLine:
       overrides.readLine ??
-      (async () => {
-        if (!existsSync('/dev/tty')) return null
+      (() => {
+        if (!existsSync('/dev/tty')) return Promise.resolve(null)
         const fd = openSync('/dev/tty', 'r')
-        const chunks: Buffer[] = []
-        const buffer = Buffer.alloc(256)
+        const decoder = new TextDecoder()
+        const chunk = new Uint8Array(256)
+        let text = ''
         try {
           for (;;) {
-            const count = readSync(fd, buffer, 0, buffer.length, null)
-            if (count <= 0) return null
-            chunks.push(Buffer.from(buffer.subarray(0, count)))
-            const text = Buffer.concat(chunks).toString('utf8')
+            const count = readSync(fd, chunk, 0, chunk.length, null)
+            if (count <= 0) return Promise.resolve(null)
+            text += decoder.decode(chunk.subarray(0, count), { stream: true })
             const end = text.indexOf('\n')
             if (end === -1) continue
-            return text.slice(0, end).replace(/\r$/, '')
+            return Promise.resolve(text.slice(0, end).replace(/\r$/, ''))
           }
         } finally {
           closeSync(fd)
@@ -352,7 +367,9 @@ export function createRuntime(overrides: RuntimeOverrides = {}): Runtime {
       interrupted = true
       try {
         runtime.onInterrupt?.()
-      } catch {}
+      } catch {
+        // Interrupt handler errors must not abort signal teardown.
+      }
     },
     consumeInterrupt: () => {
       const value = interrupted

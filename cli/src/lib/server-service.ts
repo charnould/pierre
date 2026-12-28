@@ -1,11 +1,10 @@
-import { renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { rmSync, writeFileSync } from 'node:fs'
 
-import { fsyncPath } from './fs.ts'
+import { publishFile } from './fs.ts'
 import { CommandFailed, type Context, must, runCommand, type Runtime } from './system.ts'
 
 function serverUnit(ctx: Context): string {
-  const { bin, envFile, home, serverCurrent, smolvmCache, smolvmData, smolvmHome } =
+  const { bin, envFile, home, keyFile, serverCurrent, smolvmCache, smolvmData, smolvmHome } =
     ctx.runtime.paths
   return `[Unit]
 Description=PIERRE
@@ -20,6 +19,7 @@ Environment=XDG_CACHE_HOME=${smolvmCache}
 Environment=XDG_DATA_HOME=${smolvmData}
 Environment=LD_LIBRARY_PATH=${serverCurrent}
 EnvironmentFile=${envFile}
+LoadCredential=master_key:${keyFile}
 ExecStart=${bin}
 Restart=on-failure
 RestartSec=2
@@ -32,10 +32,13 @@ WantedBy=multi-user.target
 async function writeUnit(ctx: Context, content: string) {
   const path = ctx.runtime.paths.unitFile
   const temporary = `${path}.new`
-  writeFileSync(temporary, content)
-  fsyncPath(temporary)
-  renameSync(temporary, path)
-  fsyncPath(dirname(path))
+  try {
+    writeFileSync(temporary, content)
+    publishFile(temporary, path)
+  } catch (error) {
+    rmSync(temporary, { force: true })
+    throw error
+  }
   await must(ctx.runtime, 'systemctl', ['daemon-reload'])
 }
 

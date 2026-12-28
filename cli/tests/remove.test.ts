@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { remove } from '../src/commands/remove.ts'
-import { configuredText, tempRoot, testContext } from './support.ts'
+import { configuredText, tempRoot, testContext, writeMasterKey } from './support.ts'
 
 async function readyCaddy(root: string) {
   await writeFile(join(root, 'caddy-key.gpg'), 'key')
@@ -24,6 +24,7 @@ describe('removal', () => {
     await writeFile(join(smolvmHome, 'machine'), 'x')
     await writeFile(join(root, 'Caddyfile'), '# Managed by PIERRE\n')
     await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeMasterKey(root)
     await writeFile(join(root, 'pierre.service'), 'unit\n')
     const ctx = testContext(root, { canPrompt: true, readLine: async () => 'oui' })
 
@@ -31,6 +32,7 @@ describe('removal', () => {
     expect(existsSync(join(cache, 'leftover'))).toBe(true)
     expect(existsSync(smolvmHome)).toBe(false)
     expect(existsSync(join(root, 'pierre.env'))).toBe(false)
+    expect(existsSync(join(root, 'pierre.key'))).toBe(false)
     expect(existsSync(join(root, 'pierre.service'))).toBe(false)
     expect(existsSync(join(root, 'Caddyfile'))).toBe(false)
   })

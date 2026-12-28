@@ -51,7 +51,7 @@ async function viewWithPager(ctx: Context): Promise<number> {
     append: true,
     env: { SYSTEMD_COLORS: '1' }
   })
-  let code = 0
+  let code: number
   try {
     const pager = await runCommand(ctx.runtime, 'less', ['-R', '+F', file], { inherit: true })
     code = pager.code

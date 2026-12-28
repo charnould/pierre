@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import microvmVersions from '../../../server/microvm/versions.json' with { type: 'json' }
 import { fsyncPath, replaceSymlink } from './fs.ts'
 import { expectSha256, verifyChecksumFile } from './github.ts'
-import { CommandFailed, type Context, must, runCommand } from './system.ts'
+import { CommandFailed, type Context, runCommand } from './system.ts'
 
 function fsyncTree(path: string) {
   const stat = lstatSync(path)
@@ -55,7 +55,12 @@ export async function ensureSmolvm(ctx: Context) {
       const archive = join(stage, 'smolvm.tar.gz')
       await ctx.runtime.download(target.url, archive)
       await expectSha256('smolvm.tar.gz', archive, target.sha256)
-      await must(ctx.runtime, 'tar', ['-xzf', archive, '-C', stage])
+      try {
+        await new Bun.Archive(Bun.file(archive)).extract(stage)
+      } catch (error) {
+        const message = error instanceof Error ? error.message.trim() : ''
+        throw new CommandFailed(1, message || 'Archive smolvm illisible.')
+      }
       await assertSmolvmTree(ctx, extracted, expected)
       fsyncTree(extracted)
       renameSync(extracted, release)

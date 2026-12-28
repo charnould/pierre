@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { backup } from '../src/commands/backup.ts'
 import { reset } from '../src/commands/reset.ts'
 import { restore } from '../src/commands/restore.ts'
-import { configuredText, tempRoot, testContext, writeExe, writeServerBundle } from './support.ts'
+import { tempRoot, testContext, writeConfigured, writeExe, writeServerBundle } from './support.ts'
 
 function writeSqliteBackup(path: string, label: string, withMigrations = true) {
   const db = new Database(path)
@@ -37,37 +37,26 @@ function seedResetDatabase(path: string) {
   try {
     db.run('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL)')
     db.run("INSERT INTO schema_migrations VALUES (1, 'baseline')")
-    db.run('CREATE TABLE conversations (conv_id TEXT PRIMARY KEY)')
+    db.run('CREATE TABLE conversations (id TEXT PRIMARY KEY)')
     db.run("INSERT INTO conversations VALUES ('c1')")
-    db.run('CREATE TABLE setup (id TEXT PRIMARY KEY, content BLOB NOT NULL)')
-    db.run("INSERT INTO setup VALUES ('providers', X'7631')")
+    db.run('CREATE TABLE settings (key TEXT PRIMARY KEY, value BLOB NOT NULL)')
+    db.run("INSERT INTO settings VALUES ('providers', X'7631')")
     db.run('CREATE TABLE user_profiles (id TEXT PRIMARY KEY)')
     db.run("INSERT INTO user_profiles VALUES ('p1')")
     db.run('CREATE TABLE users (id TEXT PRIMARY KEY, profile_id TEXT REFERENCES user_profiles(id))')
     db.run("INSERT INTO users VALUES ('u1', 'p1')")
-    db.run('CREATE TABLE session (id TEXT PRIMARY KEY, userId TEXT REFERENCES users(id))')
-    db.run("INSERT INTO session VALUES ('s1', 'u1')")
-    db.run('CREATE TABLE account (id TEXT PRIMARY KEY, userId TEXT REFERENCES users(id))')
-    db.run("INSERT INTO account VALUES ('a1', 'u1')")
+    db.run('CREATE TABLE sessions (token_hash BLOB PRIMARY KEY, user_id TEXT REFERENCES users(id))')
+    db.run("INSERT INTO sessions VALUES (X'01', 'u1')")
     db.run('CREATE TABLE telemetry (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT)')
-    db.run("INSERT INTO telemetry (event) VALUES ('boot')")
-    db.run('CREATE TABLE activites (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT)')
-    db.run(
-      "CREATE TRIGGER activites_no_delete BEFORE DELETE ON activites BEGIN SELECT RAISE(ABORT, 'append-only'); END"
-    )
-    db.run("INSERT INTO activites (body) VALUES ('hello')")
-    db.run(
-      'CREATE TABLE communication_dispatch_claims (activity_id INTEGER PRIMARY KEY REFERENCES activites(id))'
-    )
-    db.run('INSERT INTO communication_dispatch_claims VALUES (1)')
-    db.run(
-      'CREATE TABLE communication_provider_operations (activity_id INTEGER PRIMARY KEY REFERENCES activites(id))'
-    )
-    db.run('INSERT INTO communication_provider_operations VALUES (1)')
+    db.run("INSERT INTO telemetry (event) VALUES ('ia.discussion')")
+    db.run('CREATE TABLE activites (id_activite INTEGER PRIMARY KEY AUTOINCREMENT, contenu TEXT)')
+    db.run("INSERT INTO activites (contenu) VALUES ('hello')")
     db.run('CREATE TABLE bulk_operations (id TEXT PRIMARY KEY)')
     db.run("INSERT INTO bulk_operations VALUES ('b1')")
-    db.run('CREATE TABLE bulk_jobs (id TEXT PRIMARY KEY, bulk_operation_id TEXT NOT NULL)')
-    db.run("INSERT INTO bulk_jobs VALUES ('j1', 'b1')")
+    db.run(
+      'CREATE TABLE bulk_jobs (id TEXT PRIMARY KEY, bulk_operation_id TEXT NOT NULL, activity_id INTEGER REFERENCES activites(id_activite) ON DELETE SET NULL)'
+    )
+    db.run("INSERT INTO bulk_jobs VALUES ('j1', 'b1', 1)")
     db.run('CREATE TABLE intakes (id TEXT PRIMARY KEY)')
     db.run("INSERT INTO intakes VALUES ('i1')")
     db.run('CREATE TABLE intake_attestations (id TEXT PRIMARY KEY)')
@@ -78,6 +67,8 @@ function seedResetDatabase(path: string) {
     db.run("INSERT INTO knowledge_source_docs VALUES ('d1')")
     db.run('CREATE TABLE reclamations (id TEXT PRIMARY KEY)')
     db.run("INSERT INTO reclamations VALUES ('r1')")
+    db.run('CREATE TABLE lease_balances (id_locataire TEXT PRIMARY KEY, balance_cents INTEGER)')
+    db.run("INSERT INTO lease_balances VALUES ('LOC-1', 1000)")
     db.run('CREATE TABLE communes (code_insee TEXT PRIMARY KEY)')
     db.run("INSERT INTO communes VALUES ('75056')")
   } finally {
@@ -112,7 +103,7 @@ describe('datastore backup, restore and reset', () => {
       join(root, 'home', 'server', 'current', 'pierre'),
       "#!/bin/sh\nprintf '/var/lib/pierre/backups/datastore-20261121T100000Z.sqlite\\n'\n"
     )
-    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'gx.pierre-ia.org' }))
+    await writeConfigured(root, { HOST: 'gx.pierre-ia.org' })
     const ctx = testContext(root, { tty: true })
     expect(await backup(ctx.ctx)).toBe(0)
     expect(ctx.out()).toContain('Sauvegarde')
@@ -127,7 +118,7 @@ describe('datastore backup, restore and reset', () => {
   it('refuses to restore without a terminal and ignores non-dated backup names', async () => {
     const root = await tempRoot('pierre-restore-tty-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     writeSqliteBackup(live, 'current')
     await mkdir(join(root, 'home', 'backups'), { recursive: true })
@@ -147,7 +138,7 @@ describe('datastore backup, restore and reset', () => {
   it('validates the backup before stopping pierre', async () => {
     const root = await tempRoot('pierre-restore-invalid-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     writeSqliteBackup(live, 'current')
     const notSqlite = join(root, 'not-sqlite.sqlite')
@@ -169,7 +160,7 @@ describe('datastore backup, restore and reset', () => {
   it('restores the latest dated backup in 0600 and cleans wal, knowledge and workspaces', async () => {
     const root = await tempRoot('pierre-restore-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     writeSqliteBackup(live, 'current')
     await writeFile(`${live}-wal`, 'wal')
@@ -199,7 +190,7 @@ describe('datastore backup, restore and reset', () => {
   it('rolls back to the previous database when pierre fails to come up after restore', async () => {
     const root = await tempRoot('pierre-restore-rollback-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     writeSqliteBackup(live, 'current')
     const backupFile = join(root, 'other.sqlite')
@@ -238,7 +229,7 @@ describe('datastore backup, restore and reset', () => {
   it('refuses pierre reset outside a terminal and hides derived tables', async () => {
     const root = await tempRoot('pierre-reset-guard-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     seedResetDatabase(live)
 
@@ -255,6 +246,7 @@ describe('datastore backup, restore and reset', () => {
     expect(cancelled.out()).not.toContain('intake_attestations')
     expect(cancelled.out()).not.toContain('knowledge_source_docs')
     expect(cancelled.out()).not.toContain('reclamations')
+    expect(cancelled.out()).not.toContain('lease_balances')
     expect(cancelled.out()).not.toContain('communes')
     expect(cancelled.out()).not.toContain('schema_migrations')
     expect(cancelled.calls.some((call) => call.command === 'systemctl')).toBe(false)
@@ -263,7 +255,7 @@ describe('datastore backup, restore and reset', () => {
   it('resets the entire database with tout', async () => {
     const root = await tempRoot('pierre-reset-all-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     seedResetDatabase(live)
     await writeFile(`${live}-wal`, 'wal')
@@ -284,7 +276,7 @@ describe('datastore backup, restore and reset', () => {
   it('drops targeted tables with FK cascades, sqlite_sequence cleanup and folder cleanup', async () => {
     const root = await tempRoot('pierre-reset-targeted-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     seedResetDatabase(live)
     await mkdir(join(root, 'home', 'knowledge'), { recursive: true })
@@ -301,26 +293,23 @@ describe('datastore backup, restore and reset', () => {
     expect(existsSync(join(root, 'home', 'workspaces'))).toBe(false)
     expect(existsSync(join(root, 'home', 'knowledge'))).toBe(true)
 
-    // setup -> warns that providers are dropped too
+    // settings -> warns that providers are dropped too
     const setupCtx = testContext(root, {
       canPrompt: true,
-      readLine: answers(['setup', 'oui'])
+      readLine: answers(['settings', 'oui'])
     })
     expect(await reset(setupCtx.ctx, [])).toBe(0)
     expect(setupCtx.out()).toContain('prestataires supprimés')
-    expect(listTables(live)).not.toContain('setup')
+    expect(listTables(live)).not.toContain('settings')
 
-    // activites -> drops dependent communication tables despite append-only trigger
+    // activites -> detaches bulk_jobs.activity_id and cleans sqlite_sequence
     const actCtx = testContext(root, {
       canPrompt: true,
       readLine: answers(['activites', 'oui'])
     })
     expect(await reset(actCtx.ctx, [])).toBe(0)
-    expect(actCtx.out()).toContain('communication_dispatch_claims')
-    expect(actCtx.out()).toContain('communication_provider_operations')
+    expect(actCtx.out()).toContain('bulk_jobs.activity_id = NULL')
     expect(listTables(live)).not.toContain('activites')
-    expect(listTables(live)).not.toContain('communication_dispatch_claims')
-    expect(listTables(live)).not.toContain('communication_provider_operations')
     const seqDb = new Database(live, { readonly: true })
     try {
       expect(
@@ -330,6 +319,9 @@ describe('datastore backup, restore and reset', () => {
           )
           .get()?.n
       ).toBe(0)
+      expect(
+        seqDb.query<{ activity_id: number | null }, []>('SELECT activity_id FROM bulk_jobs').get()
+      ).toEqual({ activity_id: null })
     } finally {
       seqDb.close()
     }
@@ -386,6 +378,7 @@ describe('datastore backup, restore and reset', () => {
     expect(listTables(live)).not.toContain('knowledge_records')
     expect(listTables(live)).not.toContain('knowledge_source_docs')
     expect(listTables(live)).not.toContain('reclamations')
+    expect(listTables(live)).not.toContain('lease_balances')
     expect(listTables(live)).not.toContain('communes')
     expect(existsSync(join(root, 'home', 'knowledge'))).toBe(false)
   })

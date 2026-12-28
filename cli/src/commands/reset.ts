@@ -11,7 +11,9 @@ import { confirm, done, failed, say, sayError, spin } from '../lib/text.ts'
 const CORE_DATA_SET = new Set<string>(DATASTORE_TABLES)
 
 function isKnowledgeDerivedTable(name: string): boolean {
-  return name.startsWith('knowledge_source_') || CORE_DATA_SET.has(name) || name === 'communes'
+  return (
+    name.startsWith('knowledge_source_') || CORE_DATA_SET.has(name) || name === 'lease_balances'
+  )
 }
 
 function isIntakeDerivedTable(name: string): boolean {
@@ -26,6 +28,8 @@ type TableSummary = {
 type ResetPlan = {
   tables: string[]
   detachUserProfiles: boolean
+  detachBulkJobActivities: boolean
+  detachDocumentActivities: boolean
   removeKnowledge: boolean
   removeWorkspaces: boolean
   recreatesAdmin: boolean
@@ -68,12 +72,7 @@ function buildPlan(requested: string[], allTables: string[]): ResetPlan {
     if (existing.has(name)) selected.add(name)
   }
   if (selected.has('users')) {
-    addIfPresent('session')
-    addIfPresent('account')
-  }
-  if (selected.has('activites')) {
-    addIfPresent('communication_dispatch_claims')
-    addIfPresent('communication_provider_operations')
+    addIfPresent('sessions')
   }
   if (selected.has('bulk_operations')) {
     addIfPresent('bulk_jobs')
@@ -95,9 +94,15 @@ function buildPlan(requested: string[], allTables: string[]): ResetPlan {
   const recreatesAdmin = selected.has('users')
   const detachUserProfiles =
     selected.has('user_profiles') && !selected.has('users') && existing.has('users')
+  const detachBulkJobActivities =
+    selected.has('activites') && !selected.has('bulk_jobs') && existing.has('bulk_jobs')
+  const detachDocumentActivities =
+    selected.has('activites') && !selected.has('documents') && existing.has('documents')
   return {
     tables: [...selected],
     detachUserProfiles,
+    detachBulkJobActivities,
+    detachDocumentActivities,
     removeKnowledge,
     removeWorkspaces,
     recreatesAdmin
@@ -112,6 +117,12 @@ function dropTables(live: string, plan: ResetPlan): void {
     try {
       if (plan.detachUserProfiles) {
         db.run('UPDATE users SET profile_id = NULL WHERE profile_id IS NOT NULL')
+      }
+      if (plan.detachBulkJobActivities) {
+        db.run('UPDATE bulk_jobs SET activity_id = NULL WHERE activity_id IS NOT NULL')
+      }
+      if (plan.detachDocumentActivities) {
+        db.run('UPDATE documents SET id_activite = NULL WHERE id_activite IS NOT NULL')
       }
       for (const table of plan.tables) {
         db.run(`DROP TABLE IF EXISTS ${quoteIdent(table)}`)
@@ -194,7 +205,7 @@ export async function reset(ctx: Context, argv: string[] = []): Promise<number> 
   const width = Math.max(12, ...summary.visible.map((table) => table.name.length))
   const { dim, reset: clear } = ctx.runtime.palette
   for (const table of summary.visible) {
-    const gap = ' '.repeat(width - table.name.length + 2)
+    const gap = ' '.repeat(Math.max(2, width - table.name.length + 2))
     ctx.runtime.writeOut(`  ${table.name}${gap}${dim}${table.rows}${clear}\n`)
   }
   ctx.runtime.writeOut('\nTables à supprimer (séparées par des virgules, ou « tout ») : ')
@@ -225,6 +236,7 @@ export async function reset(ctx: Context, argv: string[] = []): Promise<number> 
       }
     })
     if (!ok) return 1
+    await announceBootstrappedAdmin(ctx)
     done(ctx, 'La base a été réinitialisée.')
     return 0
   }
@@ -257,10 +269,16 @@ export async function reset(ctx: Context, argv: string[] = []): Promise<number> 
   if (plan.detachUserProfiles) {
     say(ctx, 'Détachement : users.profile_id = NULL')
   }
+  if (plan.detachBulkJobActivities) {
+    say(ctx, 'Détachement : bulk_jobs.activity_id = NULL')
+  }
+  if (plan.detachDocumentActivities) {
+    say(ctx, 'Détachement : documents.id_activite = NULL')
+  }
   if (plan.recreatesAdmin) {
     say(ctx, 'Compte admin@pierre-ia.org recréé au redémarrage.')
   }
-  if (plan.tables.includes('setup')) {
+  if (plan.tables.includes('settings')) {
     say(ctx, 'Configuration applicative et prestataires supprimés.')
   }
   const dirs: string[] = []
@@ -283,6 +301,21 @@ export async function reset(ctx: Context, argv: string[] = []): Promise<number> 
     if (plan.removeWorkspaces) rmSync(join(home, 'workspaces'), { recursive: true, force: true })
   })
   if (!ok) return 1
+  if (plan.recreatesAdmin) await announceBootstrappedAdmin(ctx)
   done(ctx, 'Les tables ont été réinitialisées.')
   return 0
+}
+
+async function announceBootstrappedAdmin(ctx: Context): Promise<void> {
+  const { bin, home } = ctx.runtime.paths
+  const result = await runCommand(ctx.runtime, bin, ['bootstrap-admin'], {
+    env: { ...ctx.runtime.env, PIERRE_HOME: home }
+  })
+  const password = result.code === 0 ? result.stdout.trim() : ''
+  if (!password) return
+  const { bold, reset: clear } = ctx.runtime.palette
+  say(ctx, '')
+  say(ctx, '  admin@pierre-ia.org')
+  say(ctx, `  ${bold}${password}${clear}`)
+  say(ctx, '')
 }

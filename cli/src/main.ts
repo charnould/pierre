@@ -6,6 +6,7 @@ import { remove } from './commands/remove.ts'
 import { reset } from './commands/reset.ts'
 import { restart } from './commands/restart.ts'
 import { restore } from './commands/restore.ts'
+import { rotateKey } from './commands/rotate-key.ts'
 import { showStatus } from './commands/status.ts'
 import { update } from './commands/update.ts'
 import { withPierreLock } from './lib/file-lock.ts'
@@ -13,9 +14,16 @@ import { type Context, createRuntime, Exit, Interrupted, requireRoot } from './l
 import { sayError } from './lib/text.ts'
 import { CLI_VERSION } from './version.ts'
 
+function rejectExtraArgs(ctx: Context, rest: readonly string[]): boolean {
+  if (rest.length === 0) return false
+  sayError(ctx, `Argument inattendu : ${rest[0]}`)
+  return true
+}
+
 export async function run(argv: string[], ctx: Context): Promise<number> {
   const [command = '', ...rest] = argv
-  if (command === '--version') {
+  if (command === '--version' || command === '-v') {
+    if (rejectExtraArgs(ctx, rest)) return 2
     ctx.runtime.writeOut(`${ctx.version}\n`)
     return 0
   }
@@ -36,18 +44,25 @@ export async function run(argv: string[], ctx: Context): Promise<number> {
     case 'update':
       return breathe(ctx, () => update(ctx, rest))
     case 'restart':
+      if (rejectExtraArgs(ctx, rest)) return 2
       return breathe(ctx, () => locked(ctx, () => restart(ctx)))
     case 'backup':
+      if (rejectExtraArgs(ctx, rest)) return 2
       return breathe(ctx, () => locked(ctx, () => backup(ctx)))
     case 'restore':
       return breathe(ctx, () => locked(ctx, () => restore(ctx, rest)))
     case 'reset':
       return breathe(ctx, () => locked(ctx, () => reset(ctx, rest)))
+    case 'rotate-key':
+      return breathe(ctx, () => locked(ctx, () => rotateKey(ctx, rest)))
     case 'logs':
+      if (rejectExtraArgs(ctx, rest)) return 2
       return breathe(ctx, () => logs(ctx))
     case 'env':
+      if (rejectExtraArgs(ctx, rest)) return 2
       return printEnv(ctx)
     case 'remove':
+      if (rejectExtraArgs(ctx, rest)) return 2
       return breathe(ctx, () => locked(ctx, () => remove(ctx)))
     default:
       sayError(ctx, 'Commande inconnue.')
@@ -80,7 +95,7 @@ if (entrypoint) {
   }
   process.on('SIGINT', () => stop(130))
   process.on('SIGTERM', () => stop(143))
-  run(process.argv.slice(2), ctx)
+  run(Bun.argv.slice(2), ctx)
     .then((code) => {
       process.exitCode = interruptedCode ?? code
     })

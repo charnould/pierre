@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { CARL_MODEL_FILES } from '../../shared/carl-model.ts'
+import { MODEL_SPECS } from '../../shared/models.ts'
 import { installCliRelease } from '../src/commands/cli-release.ts'
 import { initEnv, printEnv } from '../src/commands/env.ts'
 import { installCommand } from '../src/commands/install.ts'
@@ -15,10 +15,14 @@ import { update } from '../src/commands/update.ts'
 import {
   configuredText,
   recordChecksum,
+  SMOLVM_VERSION,
   tempRoot,
   testContext,
   writeCarlZip,
+  writeConfigured,
   writeExe,
+  writeMarioZip,
+  writeMasterKey,
   writeServerBundle,
   writeSpeechModel,
   writeTranscribeArchive
@@ -37,7 +41,7 @@ async function writeServerChecksums(directory: string) {
 }
 
 describe('environment and health', () => {
-  it('prints host and auth fields in a stable order', async () => {
+  it('prints host, sizing fields and master key kid in a stable order without secrets', async () => {
     const root = await tempRoot('pierre-env-')
     const file = join(root, 'pierre.env')
     await writeFile(
@@ -46,33 +50,24 @@ describe('environment and health', () => {
         'CM_RCS_FROM=PIERRE',
         'AI_API_KEY=sk=value',
         'HOST=example.org',
-        'AUTH_PASSWORD=password1',
+        'AUTH_PASSWORD=legacy',
         `AUTH_SECRET=${'s'.repeat(32)}`,
-        'AUTH_BEARER=bearer',
-        'AI_TYPE=anthropic',
-        'AI_BASE_URL=https://api.anthropic.com',
-        'CM_RCS_PRODUCT_TOKEN=00000000-0000-0000-0000-000000000000',
-        'CM_RCS_WEBHOOK_SECRET=webhook',
-        'CM_EMAIL_DOMAIN=',
-        'CM_EMAIL_PRODUCT_TOKEN=',
-        'CM_EMAIL_ACCOUNT_ID=',
-        'CM_EMAIL_WEBHOOK_SECRET=',
+        'OTTO_TOKEN=legacy',
         ''
       ].join('\n')
     )
+    await writeMasterKey(root, 'k1')
     const ctx = testContext(root)
     expect(printEnv(ctx.ctx)).toBe(0)
     expect(ctx.out()).toBe(
       [
         'HOST=example.org',
-        'AUTH_PASSWORD=password1',
-        `AUTH_SECRET=${'s'.repeat(32)}`,
-        'AUTH_BEARER=bearer',
         'PUBLIC_CHAT_PER_MINUTE=',
         'SMOLVM_MAX_ACTIVE=',
         'SMOLVM_POOL_SIZE=',
         'SMOLVM_CPUS=',
         'SMOLVM_MEMORY_MIB=',
+        'MASTER_KEY_KID=k1',
         ''
       ].join('\n')
     )
@@ -81,18 +76,23 @@ describe('environment and health', () => {
     expect(missing.err()).toContain('PIERRE n’est pas configuré.')
   })
 
-  it('creates the local env file once and refuses /etc/pierre.env', async () => {
+  it('creates the local env and key files once and refuses /etc/pierre.env', async () => {
     const root = await tempRoot('pierre-env-init-')
     const ctx = testContext(root)
     expect(initEnv(ctx.ctx)).toBe(0)
     const file = join(root, 'pierre.env')
+    const keyFile = join(root, 'pierre.key')
     const first = readFileSync(file, 'utf8')
+    const firstKey = readFileSync(keyFile, 'utf8')
     expect(first.startsWith('HOST=localhost\n')).toBe(true)
-    expect(first).toContain('AUTH_SECRET=')
+    expect(first).not.toContain('AUTH_SECRET=')
+    expect(firstKey).toMatch(/^k1:[A-Za-z0-9_-]{86}\n$/)
     expect((statSync(file).mode & 0o777) === 0o600).toBe(true)
+    expect((statSync(keyFile).mode & 0o777) === 0o600).toBe(true)
     const again = testContext(root)
     expect(initEnv(again.ctx)).toBe(0)
     expect(readFileSync(file, 'utf8')).toBe(first)
+    expect(readFileSync(keyFile, 'utf8')).toBe(firstKey)
     const etc = testContext(root, { env: { PIERRE_ENV_FILE: '/etc/pierre.env' } })
     expect(initEnv(etc.ctx)).toBe(1)
     expect(etc.err()).toContain('/etc/pierre.env')
@@ -100,12 +100,13 @@ describe('environment and health', () => {
 
   it('requires the services and the public endpoint', async () => {
     const root = await tempRoot('pierre-health-')
-    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'gx.pierre-ia.org' }))
+    await writeConfigured(root, { HOST: 'gx.pierre-ia.org' })
     await writeServerBundle(root, 'server-0.40.6')
     const healthy = testContext(root, {
       request: async (url) => {
-        if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         if (url.includes('127.0.0.1:3000/carl')) return { status: 200, body: '{}', url }
+        if (url.includes('127.0.0.1:3000/mario')) return { status: 200, body: '{}', url }
         if (url.includes('api.anthropic.com')) return { status: 200, body: '', url }
         return { status: 200, body: 'ok', url }
       }
@@ -115,6 +116,7 @@ describe('environment and health', () => {
     expect(lines.find((line) => line.label === 'server')?.level).toBe('ok')
     expect(lines.find((line) => line.label === 'server')?.value).toBe('server-0.40.6')
     expect(lines.find((line) => line.label === 'carl')?.level).toBe('ok')
+    expect(lines.find((line) => line.label === 'mario')?.level).toBe('ok')
     expect(
       lines.some((line) => line.label === 'llm' || line.label === 'rcs' || line.label === 'email')
     ).toBe(false)
@@ -131,13 +133,14 @@ describe('environment and health', () => {
         kill: () => undefined
       }),
       request: async (url) => {
-        if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         return { status: 200, body: 'ok', url }
       }
     })
     const failed = await collectStatus(down.ctx)
     expect(failed.find((line) => line.label === 'server')?.level).toBe('bad')
     expect(failed.find((line) => line.label === 'carl')?.level).toBe('bad')
+    expect(failed.find((line) => line.label === 'mario')?.level).toBe('bad')
     expect(failed.find((line) => line.label === 'www')?.level).toBe('ok')
   })
 })
@@ -145,7 +148,7 @@ describe('environment and health', () => {
 describe('atomic installation', () => {
   it('remembers the asset directory without touching an existing configuration', async () => {
     const root = await tempRoot('pierre-atomic-')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const ctx = testContext(root, {
       env: { PIERRE_ASSET_DIR: '/tmp/pierre-assets' },
       start: () => ({
@@ -184,7 +187,11 @@ describe('atomic installation', () => {
         }
         if (name === 'smolvm' && args[0] === '--version') {
           return {
-            finished: Promise.resolve({ code: 0, stdout: 'smolvm 1.36.1\n', stderr: '' }),
+            finished: Promise.resolve({
+              code: 0,
+              stdout: `smolvm ${SMOLVM_VERSION}\n`,
+              stderr: ''
+            }),
             kill: () => undefined
           }
         }
@@ -207,7 +214,11 @@ describe('atomic installation', () => {
         const name = command.split('/').pop()
         if (name === 'smolvm' && args[0] === '--version') {
           return {
-            finished: Promise.resolve({ code: 0, stdout: 'smolvm 1.36.1\n', stderr: '' }),
+            finished: Promise.resolve({
+              code: 0,
+              stdout: `smolvm ${SMOLVM_VERSION}\n`,
+              stderr: ''
+            }),
             kill: () => undefined
           }
         }
@@ -236,22 +247,19 @@ describe('atomic installation', () => {
     const root = await tempRoot('pierre-stdin-')
     const ctx = testContext(root, {
       request: async (url) => {
-        if (url.includes('api.github.com')) {
-          return {
-            status: 200,
-            body: JSON.stringify([
-              {
-                tag_name: 'server-0.41.0',
-                draft: false,
-                prerelease: false,
-                assets: []
-              },
-              { tag_name: 'carl-1.2.0', draft: false, prerelease: false, assets: [] },
-              { tag_name: 'speech-1.0.0', draft: false, prerelease: false, assets: [] }
-            ]),
-            url
-          }
+        if (url.endsWith('/channels/server.json')) {
+          return { status: 200, body: JSON.stringify({ tag: 'server-0.41.0', assets: {} }), url }
         }
+        if (url.endsWith('/channels/carl.json')) {
+          return { status: 200, body: JSON.stringify({ tag: 'carl-1.2.0', assets: {} }), url }
+        }
+        if (url.endsWith('/channels/mario.json')) {
+          return { status: 200, body: JSON.stringify({ tag: 'mario-1.0.0', assets: {} }), url }
+        }
+        if (url.endsWith('/channels/speech.json')) {
+          return { status: 200, body: JSON.stringify({ tag: 'speech-1.0.0', assets: {} }), url }
+        }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         return { status: 200, body: url.includes('api.anthropic.com') ? '' : 'ok', url }
       }
     })
@@ -259,7 +267,7 @@ describe('atomic installation', () => {
     await writeExe(join(root, 'pierre'), '#!/bin/sh\necho server-0.41.0\n')
     await writeFile(join(root, 'libonnxruntime.so.1'), 'library')
     await writeFile(join(root, 'pierre-linux-amd64.smolmachine'), 'image')
-    await writeCarlZip(root)
+    await writeMarioZip(root)
     await writeSpeechModel(root)
     await writeServerChecksums(root)
     const code = await installCommand(ctx.ctx, ['--host', 'example.org'])
@@ -286,8 +294,12 @@ async function readyInstallation(root: string) {
   await readyCaddy(root)
   const carl = join(root, 'home', 'models', 'carl')
   await mkdir(carl, { recursive: true })
-  for (const name of CARL_MODEL_FILES) await writeFile(join(carl, name), name)
+  for (const name of MODEL_SPECS.carl.files) await writeFile(join(carl, name), name)
   await writeFile(join(carl, 'version'), 'carl-1.0.0\n')
+  const mario = join(root, 'home', 'models', 'mario')
+  await mkdir(mario, { recursive: true })
+  for (const name of MODEL_SPECS.mario.files) await writeFile(join(mario, name), name)
+  await writeFile(join(mario, 'version'), 'mario-1.0.0\n')
   const speech = join(root, 'home', 'models', 'speech')
   await mkdir(speech, { recursive: true })
   await writeFile(join(speech, 'model.gguf'), 'model.gguf')
@@ -324,7 +336,7 @@ describe('configuration', () => {
     await readyInstallation(root)
     const ctx = testContext(root, {
       request: async (url) => {
-        if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         if (url.includes('api.anthropic.com')) return { status: 200, body: '', url }
         if (url.startsWith('https://')) return { status: 0, body: '', url }
         return { status: 200, body: 'ok', url }
@@ -342,11 +354,12 @@ describe('configuration', () => {
     const previousCaddy =
       '# Managed by PIERRE\nold.example.org {\n\treverse_proxy 127.0.0.1:3000\n}\n'
     await writeFile(join(root, 'pierre.env'), previousEnv)
+    await writeMasterKey(root)
     await writeFile(join(root, 'Caddyfile'), previousCaddy)
     const ctx = testContext(root, {
       commandExists: (name) => name === 'caddy',
       request: async (url) => {
-        if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         if (url === 'https://new.example.org/up') return { status: 0, body: '', url }
         return { status: 200, body: 'ok', url }
       }
@@ -364,25 +377,30 @@ describe('configuration', () => {
     const previousCaddy =
       '# Managed by PIERRE\nold.example.org {\n\treverse_proxy 127.0.0.1:3000\n}\n'
     await writeFile(join(root, 'pierre.env'), previousEnv)
+    await writeMasterKey(root)
     await writeFile(join(root, 'Caddyfile'), previousCaddy)
     let pierreRestarts = 0
     let caddyReloads = 0
     const ctx = testContext(root, {
       commandExists: (name) => name === 'caddy',
       request: async (url) => {
-        if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         if (url === 'https://new.example.org/up') return { status: 0, body: '', url }
         return { status: 200, body: 'ok', url }
       },
-      start: (command, args) => {
+      start: (command, cmdArgs) => {
         const name = command.split('/').pop()
         if (name === 'smolvm') {
           return {
-            finished: Promise.resolve({ code: 0, stdout: 'smolvm 1.36.1\n', stderr: '' }),
+            finished: Promise.resolve({
+              code: 0,
+              stdout: `smolvm ${SMOLVM_VERSION}\n`,
+              stderr: ''
+            }),
             kill: () => undefined
           }
         }
-        if (name === 'systemctl' && args[0] === 'restart' && args[1] === 'pierre') {
+        if (name === 'systemctl' && cmdArgs[0] === 'restart' && cmdArgs[1] === 'pierre') {
           pierreRestarts += 1
           return {
             finished: Promise.resolve({
@@ -393,7 +411,7 @@ describe('configuration', () => {
             kill: () => undefined
           }
         }
-        if (name === 'systemctl' && args[0] === 'reload' && args[1] === 'caddy') {
+        if (name === 'systemctl' && cmdArgs[0] === 'reload' && cmdArgs[1] === 'caddy') {
           caddyReloads += 1
         }
         return {
@@ -411,7 +429,7 @@ describe('configuration', () => {
     expect(existsSync(join(root, 'Caddyfile.new'))).toBe(false)
   })
 
-  it('publishes the configuration and shows the first password once', async () => {
+  it('publishes the configuration, creates pierre.key in 0400 with LoadCredential, and shows the first password once', async () => {
     const root = await tempRoot('pierre-configure-ok-')
     await readyInstallation(root)
     const ctx = testContext(root)
@@ -420,14 +438,22 @@ describe('configuration', () => {
     expect(env).toContain('HOST=example.org')
     expect(env).not.toContain('AI_')
     expect(env).not.toContain('CM_')
+    expect(env).not.toContain('AUTH_')
+    expect(env).not.toContain('OTTO_')
+    const keyFile = join(root, 'pierre.key')
+    expect(existsSync(keyFile)).toBe(true)
+    expect(statSync(keyFile).mode & 0o777).toBe(0o400)
+    const firstKey = readFileSync(keyFile, 'utf8')
+    expect(firstKey).toMatch(/^k1:[A-Za-z0-9_-]{86}\n$/)
+    expect(readFileSync(join(root, 'pierre.service'), 'utf8')).toContain(
+      `LoadCredential=master_key:${keyFile}`
+    )
     expect(ctx.out()).toContain('admin@pierre-ia.org')
-    const password = env.match(/^AUTH_PASSWORD=(.*)$/m)?.[1] ?? ''
-    expect(password).toMatch(/^[a-kmnp-z2-9]{4}(?:-[a-kmnp-z2-9]{4}){3}$/)
-    expect(ctx.out()).toContain(password)
+    expect(ctx.out()).toContain('abcd-efgh-ijkl-mnop')
     const again = testContext(root)
     expect(await installCommand(again.ctx, ['--host', 'autre.exemple.org'])).toBe(0)
-    expect(again.out()).not.toContain(password)
-    expect(readFileSync(join(root, 'pierre.env'), 'utf8')).toContain(`AUTH_PASSWORD=${password}`)
+    expect(again.out()).not.toContain('abcd-efgh-ijkl-mnop')
+    expect(readFileSync(keyFile, 'utf8')).toBe(firstKey)
   })
 
   it('installs packages only while dpkg does not already have them', async () => {
@@ -437,9 +463,9 @@ describe('configuration', () => {
     let present = false
     const ctx = testContext(root, {
       commandExists: (name) => name === 'caddy',
-      start: (command, args) => {
+      start: (command, cmdArgs) => {
         const name = command.split('/').pop() ?? command
-        seen.push([name, ...args])
+        seen.push([name, ...cmdArgs])
         if (name === 'dpkg-query') {
           if (!present) {
             return {
@@ -447,7 +473,7 @@ describe('configuration', () => {
               kill: () => undefined
             }
           }
-          const stdout = args
+          const stdout = cmdArgs
             .filter((arg) => !arg.startsWith('-') && !arg.includes('$'))
             .map((pkg) => `${pkg} installed\n`)
             .join('')
@@ -456,10 +482,14 @@ describe('configuration', () => {
             kill: () => undefined
           }
         }
-        if (name === 'apt-get' && args[0] === 'install') present = true
+        if (name === 'apt-get' && cmdArgs[0] === 'install') present = true
         if (name === 'smolvm') {
           return {
-            finished: Promise.resolve({ code: 0, stdout: 'smolvm 1.36.1\n', stderr: '' }),
+            finished: Promise.resolve({
+              code: 0,
+              stdout: `smolvm ${SMOLVM_VERSION}\n`,
+              stderr: ''
+            }),
             kill: () => undefined
           }
         }
@@ -521,26 +551,34 @@ describe('configuration', () => {
 async function writeInstalledCarl(root: string, tag: string) {
   const dir = join(root, 'home', 'models', 'carl')
   await mkdir(dir, { recursive: true })
-  for (const name of CARL_MODEL_FILES) await writeFile(join(dir, name), name)
+  for (const name of MODEL_SPECS.carl.files) await writeFile(join(dir, name), name)
   await writeFile(join(dir, 'version'), `${tag}\n`)
+}
+
+function marioReleases(tag: string) {
+  return async (url: string) => {
+    if (url.endsWith('/channels/mario.json')) {
+      return {
+        status: 200,
+        body: JSON.stringify({ tag, assets: { 'model.zip': 'ab'.repeat(32) } }),
+        url
+      }
+    }
+    if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
+    return { status: 200, body: 'ok', url }
+  }
 }
 
 function carlReleases(tag: string) {
   return async (url: string) => {
-    if (url.includes('api.github.com')) {
+    if (url.endsWith('/channels/carl.json')) {
       return {
         status: 200,
-        body: JSON.stringify([
-          {
-            tag_name: tag,
-            draft: false,
-            prerelease: false,
-            assets: [{ name: 'model.zip', digest: `sha256:${'ab'.repeat(32)}` }]
-          }
-        ]),
+        body: JSON.stringify({ tag, assets: { 'model.zip': 'ab'.repeat(32) } }),
         url
       }
     }
+    if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
     return { status: 200, body: 'ok', url }
   }
 }
@@ -549,7 +587,7 @@ describe('separate updates', () => {
   it('does not download when the server is current and never touches the cli', async () => {
     const root = await tempRoot('pierre-update-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     await writeFile(join(root, 'pierre'), 'old cli')
     const ctx = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
     expect(await updateServer(ctx.ctx)).toBe(0)
@@ -563,7 +601,7 @@ describe('separate updates', () => {
   it('leaves a current server and a current carl without restarting', async () => {
     const root = await tempRoot('pierre-carl-current-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     await writeInstalledCarl(root, 'carl-1.0.0')
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.40.6' },
@@ -584,7 +622,7 @@ describe('separate updates', () => {
     await mkdir(assets)
     await writeCarlZip(assets)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.40.6', PIERRE_ASSET_DIR: assets },
       request: carlReleases('carl-1.2.0')
@@ -601,13 +639,36 @@ describe('separate updates', () => {
     expect(restarts).toHaveLength(1)
   })
 
+  it('installs a missing mario with taxonomy and fffd files and restarts once', async () => {
+    const root = await tempRoot('pierre-mario-missing-')
+    const assets = join(root, 'assets')
+    await mkdir(assets)
+    await writeMarioZip(assets)
+    await writeServerBundle(root, 'server-0.40.6')
+    await writeConfigured(root)
+    const ctx = testContext(root, {
+      env: { PIERRE_SERVER_TAG: 'server-0.40.6', PIERRE_ASSET_DIR: assets },
+      request: marioReleases('mario-1.0.0')
+    })
+    expect(await updateServer(ctx.ctx)).toBe(0)
+    expect(readFileSync(join(root, 'home', 'models', 'mario', 'version'), 'utf8')).toBe(
+      'mario-1.0.0\n'
+    )
+    expect(ctx.out()).toContain('mario-1.0.0 est installé.')
+    expect(existsSync(join(root, 'home', 'models', 'mario', 'taxonomy.index.json'))).toBe(true)
+    expect(existsSync(join(root, 'home', 'models', 'mario', 'fffd_table.json'))).toBe(true)
+    expect(
+      ctx.calls.filter((call) => call.command === 'systemctl' && call.args[0] === 'restart')
+    ).toHaveLength(1)
+  })
+
   it('reinstalls carl when the version matches but a model file is missing', async () => {
     const root = await tempRoot('pierre-carl-partial-')
     const assets = join(root, 'assets')
     await mkdir(assets)
     await writeCarlZip(assets)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const dir = join(root, 'home', 'models', 'carl')
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, 'model.onnx'), 'model')
@@ -635,11 +696,19 @@ describe('separate updates', () => {
     await writeFile(join(assets, 'libonnxruntime.so.1'), 'new library')
     await writeFile(join(assets, 'pierre-linux-amd64.smolmachine'), 'new microvm')
     await writeServerChecksums(assets)
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.41.0', PIERRE_ASSET_DIR: assets },
       request: carlReleases('carl-1.2.0')
     })
+    let carlInstalledBeforeStop = false
+    const startCommand = ctx.ctx.runtime.start
+    ctx.ctx.runtime.start = (command, args, options) => {
+      if (command === 'systemctl' && args[0] === 'stop') {
+        carlInstalledBeforeStop = existsSync(join(root, 'home', 'models', 'carl', 'model.onnx'))
+      }
+      return startCommand(command, args, options)
+    }
     expect(await updateServer(ctx.ctx)).toBe(0)
     expect(readFileSync(join(root, 'home', 'models', 'carl', 'model.onnx'), 'utf8')).toBe(
       'model.onnx'
@@ -655,15 +724,13 @@ describe('separate updates', () => {
     expect(
       ctx.calls.filter((call) => call.command === 'systemctl' && call.args[0] === 'restart')
     ).toHaveLength(0)
-    const unzip = ctx.calls.findIndex((call) => call.command.endsWith('unzip'))
-    expect(unzip).toBeGreaterThanOrEqual(0)
-    expect(unzip).toBeLessThan(stop)
+    expect(carlInstalledBeforeStop).toBe(true)
   })
 
   it('keeps the running server when carl cannot be downloaded', async () => {
     const root = await tempRoot('pierre-carl-fail-')
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.41.0' },
       request: carlReleases('carl-1.2.0'),
@@ -705,7 +772,7 @@ describe('separate updates', () => {
     const executed = join(root, 'executed')
     await mkdir(assets)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     await writeExe(join(assets, 'pierre'), `#!/bin/sh\ntouch "${executed}"\necho server-0.41.0\n`)
     await writeFile(join(assets, 'libonnxruntime.so.1'), 'new library')
     await writeFile(join(assets, 'pierre-linux-amd64.smolmachine'), 'new microvm')
@@ -732,14 +799,14 @@ describe('separate updates', () => {
     await writeFile(join(assets, 'libonnxruntime.so.1'), 'new library')
     await writeFile(join(assets, 'pierre-linux-amd64.smolmachine'), 'new microvm')
     await writeServerChecksums(assets)
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     await writeFile(join(root, 'pierre'), 'cli stays')
     await writeFile(join(root, 'home', 'datastore.sqlite'), 'database')
     let healthRequests = 0
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.41.0', PIERRE_ASSET_DIR: assets },
       request: async (url) => {
-        if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+        if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         healthRequests += 1
         return healthRequests <= 120
           ? { status: 0, body: '', url: '' }
@@ -792,7 +859,7 @@ describe('separate updates', () => {
     await writeFile(join(assets, 'libonnxruntime.so.1'), 'new library')
     await writeFile(join(assets, 'pierre-linux-amd64.smolmachine'), 'new microvm')
     await writeServerChecksums(assets)
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     await mkdir(join(root, 'home', 'server', 'current.new'))
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.41.0', PIERRE_ASSET_DIR: assets }
@@ -880,7 +947,7 @@ describe('separate updates', () => {
   it('does not treat an unreadable server version as up to date', async () => {
     const root = await tempRoot('pierre-bad-version-')
     await writeServerBundle(root, 'server-0.40.6', 'nope')
-    await writeFile(join(root, 'pierre.env'), configuredText())
+    await writeConfigured(root)
     const ctx = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
     expect(await updateServer(ctx.ctx)).toBe(1)
     expect(ctx.err()).toContain('illisible')
@@ -890,7 +957,7 @@ describe('separate updates', () => {
     const root = await tempRoot('pierre-caddy-sync-')
     await readyCaddy(root)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'example.org' }))
+    await writeConfigured(root, { HOST: 'example.org' })
     await writeFile(
       join(root, 'Caddyfile'),
       '# Managed by PIERRE\nexample.org {\n\treverse_proxy 127.0.0.1:3000\n}\n'
@@ -915,7 +982,7 @@ describe('separate updates', () => {
     const root = await tempRoot('pierre-caddy-unmanaged-')
     await readyCaddy(root)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'example.org' }))
+    await writeConfigured(root, { HOST: 'example.org' })
     const custom = 'example.org {\n\trespond "custom"\n}\n'
     await writeFile(join(root, 'Caddyfile'), custom)
     const ctx = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
@@ -930,7 +997,7 @@ describe('separate updates', () => {
     const root = await tempRoot('pierre-caddy-rollback-')
     await readyCaddy(root)
     await writeServerBundle(root, 'server-0.40.6')
-    await writeFile(join(root, 'pierre.env'), configuredText({ HOST: 'example.org' }))
+    await writeConfigured(root, { HOST: 'example.org' })
     const previous = '# Managed by PIERRE\nexample.org {\n\treverse_proxy 127.0.0.1:3000\n}\n'
     await writeFile(join(root, 'Caddyfile'), previous)
     let reloads = 0
@@ -941,6 +1008,16 @@ describe('separate updates', () => {
         if (name === 'pierre' && args[0] === '--version') {
           return {
             finished: Promise.resolve({ code: 0, stdout: 'server-0.40.6\n', stderr: '' }),
+            kill: () => undefined
+          }
+        }
+        if (name === 'smolvm' && args[0] === '--version') {
+          return {
+            finished: Promise.resolve({
+              code: 0,
+              stdout: `smolvm ${SMOLVM_VERSION}\n`,
+              stderr: ''
+            }),
             kill: () => undefined
           }
         }

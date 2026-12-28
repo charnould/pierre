@@ -166,7 +166,7 @@ export async function restore(ctx: Context, argv: string[]): Promise<number> {
       failed(
         ctx,
         restored
-          ? 'La restauration a échoué. La base précédente a été remise en place.'
+          ? `La restauration a échoué (vérifiez la correspondance de ${ctx.runtime.paths.keyFile}). La base précédente a été remise en place.`
           : 'La restauration a échoué et la base précédente n’a pas pu être relancée.'
       )
     } else {

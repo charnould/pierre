@@ -1,12 +1,11 @@
-import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { crc32 } from 'node:zlib'
 
-import { CARL_MODEL_FILES } from '../../shared/carl-model.ts'
-import { SPEECH_MODEL_FILE } from '../../shared/speech-model.ts'
+import microvmVersions from '../../server/microvm/versions.json' with { type: 'json' }
+import { formatMasterKeyFile, generateMasterKeyEntry } from '../../shared/crypto.ts'
+import { MODEL_SPECS } from '../../shared/models.ts'
 import { TRANSCRIBE_ARCHIVE } from '../src/lib/server-bundle.ts'
 import {
   type CommandResult,
@@ -17,12 +16,11 @@ import {
 } from '../src/lib/system.ts'
 import { CLI_VERSION } from '../src/version.ts'
 
+export const SMOLVM_VERSION = microvmVersions.smolvm.version
+
 export const configuredText = (changes: Record<string, string> = {}) =>
   [
     `HOST=${changes['HOST'] ?? 'example.org'}`,
-    `AUTH_PASSWORD=${changes['AUTH_PASSWORD'] ?? 'password-1234'}`,
-    `AUTH_SECRET=${changes['AUTH_SECRET'] ?? 'ab'.repeat(32)}`,
-    `AUTH_BEARER=${changes['AUTH_BEARER'] ?? 'cd'.repeat(32)}`,
     `PUBLIC_CHAT_PER_MINUTE=${changes['PUBLIC_CHAT_PER_MINUTE'] ?? '600'}`,
     `SMOLVM_MAX_ACTIVE=${changes['SMOLVM_MAX_ACTIVE'] ?? '96'}`,
     `SMOLVM_POOL_SIZE=${changes['SMOLVM_POOL_SIZE'] ?? '4'}`,
@@ -30,6 +28,19 @@ export const configuredText = (changes: Record<string, string> = {}) =>
     `SMOLVM_MEMORY_MIB=${changes['SMOLVM_MEMORY_MIB'] ?? '512'}`,
     ''
   ].join('\n')
+
+export const writeMasterKey = async (root: string, kid = 'k1') => {
+  const entry = generateMasterKeyEntry(kid)
+  const path = join(root, 'pierre.key')
+  await writeFile(path, formatMasterKeyFile([entry]))
+  await chmod(path, 0o400)
+  return path
+}
+
+export const writeConfigured = async (root: string, changes: Record<string, string> = {}) => {
+  await writeFile(join(root, 'pierre.env'), configuredText(changes))
+  if (!existsSync(join(root, 'pierre.key'))) await writeMasterKey(root)
+}
 
 export const writeExe = async (path: string, body: string) => {
   await writeFile(path, body)
@@ -39,9 +50,9 @@ export const writeExe = async (path: string, body: string) => {
 export async function tempRoot(prefix: string) {
   const root = await mkdtemp(join(tmpdir(), prefix))
   await mkdir(join(root, 'home'), { recursive: true })
-  const smolvmRelease = join(root, 'smolvm-runtime', 'releases', '1.36.1')
+  const smolvmRelease = join(root, 'smolvm-runtime', 'releases', SMOLVM_VERSION)
   await mkdir(smolvmRelease, { recursive: true })
-  await writeExe(join(smolvmRelease, 'smolvm'), '#!/bin/sh\necho "smolvm 1.36.1"\n')
+  await writeExe(join(smolvmRelease, 'smolvm'), `#!/bin/sh\necho "smolvm ${SMOLVM_VERSION}"\n`)
   const smolvm = await Bun.file(join(smolvmRelease, 'smolvm')).arrayBuffer()
   const digest = new Bun.CryptoHasher('sha256').update(smolvm).digest('hex')
   await writeFile(join(smolvmRelease, 'checksums.txt'), `${digest}  smolvm\n`)
@@ -54,7 +65,19 @@ export async function writeServerBundle(root: string, tag: string, version = tag
   const serverRoot = join(root, 'home', 'server')
   const release = join(serverRoot, 'releases', tag)
   await mkdir(release, { recursive: true })
-  await writeExe(join(release, 'pierre'), `#!/bin/sh\necho ${version}\n`)
+  await writeExe(
+    join(release, 'pierre'),
+    `#!/bin/sh
+if [ "$1" = "bootstrap-admin" ]; then
+  if [ ! -f "$PIERRE_HOME/.bootstrapped" ]; then
+    touch "$PIERRE_HOME/.bootstrapped"
+    echo "abcd-efgh-ijkl-mnop"
+  fi
+  exit 0
+fi
+echo ${version}
+`
+  )
   await writeFile(join(release, 'libonnxruntime.so.1'), 'library')
   await writeFile(join(release, 'pierre-linux-amd64.smolmachine'), 'microvm')
   await writeTranscribeArchive(release)
@@ -63,26 +86,21 @@ export async function writeServerBundle(root: string, tag: string, version = tag
 }
 
 export async function writeTranscribeArchive(directory: string) {
-  const stage = await mkdtemp(join(tmpdir(), 'pierre-transcribe-'))
-  await mkdir(join(stage, 'transcribe'), { recursive: true })
-  await writeFile(join(stage, 'transcribe', 'libtranscribe.so'), 'library')
-  const archive = join(directory, TRANSCRIBE_ARCHIVE)
-  const tar = Bun.spawn(['tar', '-czf', archive, '-C', stage, 'transcribe'], {
-    stdout: 'ignore',
-    stderr: 'pipe'
-  })
-  if ((await tar.exited) !== 0) {
-    throw new Error(await new Response(tar.stderr).text())
-  }
+  const archive = new Bun.Archive(
+    { 'transcribe/libtranscribe.so': 'library' },
+    { compress: 'gzip' }
+  )
+  await Bun.write(join(directory, TRANSCRIBE_ARCHIVE), archive)
 }
 
 export async function writeSpeechModel(directory: string) {
-  await writeFile(join(directory, SPEECH_MODEL_FILE), SPEECH_MODEL_FILE)
-  await recordChecksum(directory, SPEECH_MODEL_FILE)
+  const name = MODEL_SPECS.speech.asset
+  await writeFile(join(directory, name), name)
+  await recordChecksum(directory, name)
 }
 
 export async function recordChecksum(directory: string, name: string) {
-  const digest = createHash('sha256')
+  const digest = new Bun.CryptoHasher('sha256')
     .update(await readFile(join(directory, name)))
     .digest('hex')
   const file = join(directory, 'checksums.txt')
@@ -98,49 +116,18 @@ export async function recordChecksum(directory: string, name: string) {
   await writeFile(file, `${kept.join('\n')}\n`)
 }
 
-function storedZip(files: Array<{ name: string; data: Buffer }>): Buffer {
-  const locals: Buffer[] = []
-  const centrals: Buffer[] = []
-  let offset = 0
-  for (const file of files) {
-    const name = Buffer.from(file.name)
-    const checksum = crc32(file.data)
-    const local = Buffer.alloc(30 + name.length)
-    local.writeUInt32LE(0x04034b50, 0)
-    local.writeUInt16LE(20, 4)
-    local.writeUInt32LE(checksum, 14)
-    local.writeUInt32LE(file.data.length, 18)
-    local.writeUInt32LE(file.data.length, 22)
-    local.writeUInt16LE(name.length, 26)
-    name.copy(local, 30)
-    locals.push(local, file.data)
-    const central = Buffer.alloc(46 + name.length)
-    central.writeUInt32LE(0x02014b50, 0)
-    central.writeUInt16LE(20, 4)
-    central.writeUInt16LE(20, 6)
-    central.writeUInt32LE(checksum, 16)
-    central.writeUInt32LE(file.data.length, 20)
-    central.writeUInt32LE(file.data.length, 24)
-    central.writeUInt16LE(name.length, 28)
-    central.writeUInt32LE(offset, 42)
-    name.copy(central, 46)
-    centrals.push(central)
-    offset += local.length + file.data.length
-  }
-  const directory = Buffer.concat(centrals)
-  const end = Buffer.alloc(22)
-  end.writeUInt32LE(0x06054b50, 0)
-  end.writeUInt16LE(files.length, 8)
-  end.writeUInt16LE(files.length, 10)
-  end.writeUInt32LE(directory.length, 12)
-  end.writeUInt32LE(offset, 16)
-  return Buffer.concat([...locals, directory, end])
+async function writeModelZip(directory: string, files: readonly string[]) {
+  const entries = Object.fromEntries(files.map((name) => [name, name]))
+  await Bun.write(join(directory, 'model.zip'), new Bun.Archive(entries, { format: 'zip' }))
+  await recordChecksum(directory, 'model.zip')
 }
 
 export async function writeCarlZip(directory: string) {
-  const files = CARL_MODEL_FILES.map((name) => ({ name, data: Buffer.from(name) }))
-  await writeFile(join(directory, 'model.zip'), storedZip(files))
-  await recordChecksum(directory, 'model.zip')
+  await writeModelZip(directory, MODEL_SPECS.carl.files)
+}
+
+export async function writeMarioZip(directory: string) {
+  await writeModelZip(directory, MODEL_SPECS.mario.files)
 }
 
 export function testContext(root: string, overrides: RuntimeOverrides = {}) {
@@ -153,6 +140,7 @@ export function testContext(root: string, overrides: RuntimeOverrides = {}) {
     PIERRE_HOME_DIR: join(root, 'home'),
     PIERRE_LOCK_FILE: join(root, 'pierre.lock'),
     PIERRE_ENV_FILE: join(root, 'pierre.env'),
+    PIERRE_KEY_FILE: join(root, 'pierre.key'),
     PIERRE_INSTALL_LOG: join(root, 'install.log'),
     PIERRE_ASSET_SOURCE_FILE: join(root, 'asset-source'),
     PIERRE_CMD: join(root, 'pierre'),
@@ -186,7 +174,7 @@ export function testContext(root: string, overrides: RuntimeOverrides = {}) {
       await writeFile(dest, url)
     },
     request: async (url) => {
-      if (url.includes('api.github.com')) return { status: 200, body: '[]', url }
+      if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
       return { status: 200, body: 'ok', url }
     },
     start: (command, args, options) => {
@@ -201,8 +189,15 @@ export function testContext(root: string, overrides: RuntimeOverrides = {}) {
         if (output) writeFileSync(output, 'key')
         return child({ code: 0, stdout: '', stderr: '' })
       }
+      if (name === 'caddy') {
+        return child({ code: 0, stdout: 'go1.24.2\n', stderr: '' })
+      }
       if (STUBBED.has(name)) return child({ code: 0, stdout: '', stderr: '' })
-      const proc = Bun.spawn([command, ...args], { stdout: 'pipe', stderr: 'pipe' })
+      const proc = Bun.spawn([command, ...args], {
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env: options?.env ? { ...process.env, ...options.env } : undefined
+      })
       return {
         finished: Promise.all([
           new Response(proc.stdout).text(),

@@ -20,5 +20,6 @@ export function replaceSymlink(path: string, target: string) {
   const next = `${path}.new`
   rmSync(next, { force: true })
   symlinkSync(target, next)
-  publishFile(next, path)
+  renameSync(next, path)
+  fsyncPath(dirname(path))
 }
