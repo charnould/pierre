@@ -6,7 +6,20 @@
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import {
+  CONTRACT_BY_TABLE,
+  CORE_DATA_CONTRACT,
+  CORE_DATA_SPEC_VERSION,
+  CORE_META_FILENAME,
+  type CoreColumnContract,
+  type CoreMeta,
+  type DatastoreTable,
+  isSentinel,
+  normalizeHierarchy,
+  toCanonicalToken
+} from '../shared/core-data'
 import { parseCsvStream } from '../shared/csv'
+import { createPalette, statusMark } from '../shared/terminal-ui'
 import { auditBundleData, type AuditReport, formatReport } from './audit'
 import { type BundleData, type OutputFormat, type TableData, writeBundle } from './bundle'
 import {
@@ -30,18 +43,6 @@ import {
   normalizeDateString,
   normalizeDateTimeToLocal
 } from './dates'
-import {
-  type ColumnSchema,
-  CORE_DATA_SCHEMA,
-  type CoreMeta,
-  type CoreTableName,
-  isSentinel,
-  MANIFEST_FILENAME,
-  normalizeHierarchy,
-  SCHEMA_BY_TABLE,
-  SPEC_VERSION,
-  toCanonicalToken
-} from './schema'
 import { inspectZipLayout, readZip } from './zip'
 
 type TransformStats = {
@@ -84,14 +85,14 @@ export type BuildResult = {
 }
 
 type RawSourceFile = {
-  table: CoreTableName
+  table: DatastoreTable
   originalName: string
   bytes: Uint8Array | null
   mtimeMs: number
 }
 
 type LoadedSource = {
-  tables: Map<CoreTableName, RawSourceFile>
+  tables: Map<DatastoreTable, RawSourceFile>
   metaBytes: Uint8Array | null
 }
 
@@ -121,28 +122,28 @@ function emptyStats(): TransformStats {
   }
 }
 
-const TABLE_MATCHERS: ReadonlyMap<string, CoreTableName> = (() => {
-  const map = new Map<string, CoreTableName>()
-  for (const table of CORE_DATA_SCHEMA) {
+const TABLE_MATCHERS: ReadonlyMap<string, DatastoreTable> = (() => {
+  const map = new Map<string, DatastoreTable>()
+  for (const table of CORE_DATA_CONTRACT) {
     map.set(table.filename.toLowerCase(), table.table)
     map.set(`${table.table}.csv`, table.table)
   }
   return map
 })()
 
-function matchTableName(filename: string): CoreTableName | undefined {
+function matchTableName(filename: string): DatastoreTable | undefined {
   return TABLE_MATCHERS.get(filename.toLowerCase())
 }
 
 function isMetaJsonName(filename: string): boolean {
   const lower = filename.toLowerCase()
-  return lower === MANIFEST_FILENAME || lower === 'meta.json'
+  return lower === CORE_META_FILENAME || lower === 'meta.json'
 }
 
 async function loadFromDirectory(dirPath: string): Promise<LoadedSource> {
   const entries = await readdir(dirPath, { withFileTypes: true })
   const selectedTables = new Map<
-    CoreTableName,
+    DatastoreTable,
     { name: string; fullPath: string; prefixed: boolean }
   >()
   let selectedMeta: { fullPath: string; prefixed: boolean } | null = null
@@ -152,7 +153,7 @@ async function loadFromDirectory(dirPath: string): Promise<LoadedSource> {
     if (!entry.isFile()) continue
 
     if (isMetaJsonName(entry.name)) {
-      const prefixed = entry.name.toLowerCase() === MANIFEST_FILENAME
+      const prefixed = entry.name.toLowerCase() === CORE_META_FILENAME
       if (selectedMeta && selectedMeta.prefixed && !prefixed) continue
       selectedMeta = { fullPath: join(dirPath, entry.name), prefixed }
       continue
@@ -209,7 +210,7 @@ async function loadFromZip(zipPath: string): Promise<LoadedSource> {
   }
 
   const layout = inspectZipLayout(archive)
-  const tables = new Map<CoreTableName, RawSourceFile>()
+  const tables = new Map<DatastoreTable, RawSourceFile>()
   let metaBytes: Uint8Array | null = null
   let metaPrefixed = false
 
@@ -217,7 +218,7 @@ async function loadFromZip(zipPath: string): Promise<LoadedSource> {
     if (normalized.includes('/')) continue
 
     if (isMetaJsonName(normalized)) {
-      const isPrefixed = normalized.toLowerCase() === MANIFEST_FILENAME
+      const isPrefixed = normalized.toLowerCase() === CORE_META_FILENAME
       if (metaBytes && metaPrefixed && !isPrefixed) continue
       metaBytes = entry.bytes()
       metaPrefixed = isPrefixed
@@ -349,7 +350,7 @@ function normalizeRealString(raw: string, isEuros: boolean, isPercent = false): 
   return fracPart !== '' ? `${sign}${intPart}.${fracPart}` : `${sign}${intPart}`
 }
 
-function inferExtraColumnSchema(name: string): ColumnSchema {
+function inferExtraColumnSchema(name: string): CoreColumnContract {
   const base = { name, required: false, description: '' } as const
   if (name.endsWith('_hierarchie')) {
     return {
@@ -403,7 +404,7 @@ function fastTrim(raw: string): string {
 
 function normalizeCell(
   raw: string,
-  col: ColumnSchema,
+  col: CoreColumnContract,
   noPii: boolean,
   defaultPhoneRegion: FrenchPhoneRegion,
   timeZone: string,
@@ -602,7 +603,7 @@ async function normalizeTable(
   stats: TransformStats
 ): Promise<TableData> {
   stats.filesRead++
-  const schema = SCHEMA_BY_TABLE.get(raw.table)!
+  const schema = CONTRACT_BY_TABLE.get(raw.table)!
   const bytes = raw.bytes!
   raw.bytes = null
   const text = decodeRawText(bytes, stats)
@@ -611,7 +612,7 @@ async function normalizeTable(
 
   let header: string[] | null = null
   let sourceOrder: number[] = []
-  let schemasByOutIndex: Array<ColumnSchema | null> = []
+  let schemasByOutIndex: Array<CoreColumnContract | null> = []
   let colCount = 0
   const rows: string[][] = []
 
@@ -701,7 +702,7 @@ function parsePreservedMeta(
       if (typeof rawDate !== 'string') continue
       const matched = matchTableName(rawFile.trim())
       if (!matched) continue
-      const canonicalFile = SCHEMA_BY_TABLE.get(matched)!.filename
+      const canonicalFile = CONTRACT_BY_TABLE.get(matched)!.filename
       const trimmedDate = rawDate.trim()
       if (trimmedDate) rawStamps.set(canonicalFile, trimmedDate)
     }
@@ -710,7 +711,7 @@ function parsePreservedMeta(
   return { timeZone, rawStamps }
 }
 
-const OTHER_TABLES: readonly CoreTableName[] = [
+const OTHER_TABLES: readonly DatastoreTable[] = [
   'baux',
   'ecritures_locataires',
   'reclamations',
@@ -718,7 +719,7 @@ const OTHER_TABLES: readonly CoreTableName[] = [
   'bons_travaux'
 ]
 
-const META_ORDER: readonly CoreTableName[] = [
+const META_ORDER: readonly DatastoreTable[] = [
   'patrimoine',
   'baux',
   'communes',
@@ -787,11 +788,11 @@ export async function buildBundle(
   const inferredTimeZone = inferTimeZoneFromDepartments(departments)
   const timeZone = preservedMeta.timeZone ?? inferredTimeZone
 
-  const communesColumns = SCHEMA_BY_TABLE.get('communes')!.columns.map((c) => c.name)
+  const communesColumns = CONTRACT_BY_TABLE.get('communes')!.columns.map((c) => c.name)
   const communesRows = buildCommunesTuples(inseeCodes)
   stats.communesGenerated = communesRows.length
 
-  const tables = new Map<CoreTableName, TableData>()
+  const tables = new Map<DatastoreTable, TableData>()
   tables.set('patrimoine', patrimoineData)
   tables.set('communes', { columns: communesColumns, rows: communesRows })
 
@@ -820,7 +821,7 @@ export async function buildBundle(
   const extractions: Record<string, string> = {}
   for (const tableName of META_ORDER) {
     if (!tables.has(tableName)) continue
-    const filename = SCHEMA_BY_TABLE.get(tableName)!.filename
+    const filename = CONTRACT_BY_TABLE.get(tableName)!.filename
     let stamp: string
     if (dateOverride !== undefined) stamp = dateOverride
     else if (tableName === 'patrimoine') stamp = patStamp
@@ -833,7 +834,7 @@ export async function buildBundle(
     extractions[filename] = stamp
   }
   const meta: CoreMeta = {
-    version_standard: SPEC_VERSION,
+    version_standard: CORE_DATA_SPEC_VERSION,
     fuseau_horaire_iana: timeZone,
     extractions
   }
@@ -866,13 +867,7 @@ export async function buildBundle(
 }
 
 export function formatBuildReport(result: BuildResult, options?: { color?: boolean }): string {
-  const color = options?.color ?? false
-  const bold = color ? '\u001b[1m' : ''
-  const dim = color ? '\u001b[2m' : ''
-  const green = color ? '\u001b[32m' : ''
-  const red = color ? '\u001b[31m' : ''
-  const reset = color ? '\u001b[0m' : ''
-
+  const c = createPalette(options?.color ?? false)
   const lines: string[] = []
   const s = result.stats
   const highlights: string[] = []
@@ -900,13 +895,15 @@ export function formatBuildReport(result: BuildResult, options?: { color?: boole
   highlights.push(`${s.communesGenerated} commune(s) générée(s)`)
 
   if (result.published) {
-    lines.push(`${bold}${green}PUBLIÉ${reset} ${dim}(${result.format})${reset} → ${result.output}`)
+    lines.push(
+      `  ${statusMark(c, 'ok')}  ${c.bold}PUBLIÉ${c.reset} ${c.dim}(${result.format})${c.reset} → ${result.output}`
+    )
   } else {
     lines.push(
-      `${bold}${red}BLOQUÉ${reset} — aucune sortie écrite (${result.report.summary.errors} erreur(s) bloquante(s) après transformation)`
+      `  ${statusMark(c, 'bad')}  ${c.bold}BLOQUÉ${c.reset} — aucune sortie écrite (${result.report.summary.errors} erreur(s) bloquante(s) après transformation)`
     )
   }
-  lines.push(`${dim}Transformations :${reset} ${highlights.join(' · ')}`)
+  lines.push(`     ${c.dim}Transformations${c.reset}  ${highlights.join(' · ')}`)
   lines.push('')
   lines.push(formatReport(result.report, options).trimEnd())
   return `${lines.join('\n')}\n`

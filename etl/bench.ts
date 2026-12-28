@@ -10,16 +10,17 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 
 import rawBenchmark from '../docs/public/core-data-hlm/otto-bench.json' with { type: 'json' }
+import {
+  CONTRACT_BY_FILENAME,
+  CORE_DATA_CONTRACT,
+  CORE_META_FILENAME,
+  type CoreMeta,
+  toCanonicalToken
+} from '../shared/core-data'
+import { createPalette, statusMark } from '../shared/terminal-ui'
 import { SQLITE_META_TABLE } from './bundle'
 import { todayParis } from './dates'
 import { generateCoreData, serializeCoreData, writeCoreData } from './demo'
-import {
-  CORE_DATA_SCHEMA,
-  type CoreMeta,
-  MANIFEST_FILENAME,
-  SCHEMA_BY_FILENAME,
-  toCanonicalToken
-} from './schema'
 import { OTTO_VERSION } from './update'
 import { inspectZipLayout, readZip } from './zip'
 
@@ -214,7 +215,7 @@ export type BenchRunOptions = {
 
 export const BENCHMARK_SPEC: BenchmarkSpec = rawBenchmark as BenchmarkSpec
 
-const BUSINESS_FILENAMES: ReadonlySet<string> = new Set(CORE_DATA_SCHEMA.map((t) => t.filename))
+const BUSINESS_FILENAMES: ReadonlySet<string> = new Set(CORE_DATA_CONTRACT.map((t) => t.filename))
 const DEFAULT_CONCURRENCY = 4
 const DEFAULT_TIMEOUT_MS = 240_000
 
@@ -565,7 +566,7 @@ export function buildBenchmarkSessionTag(
     const filename = rawFilename.trim()
     const stamp = rawStamp.trim()
     if (!filename || !stamp) continue
-    const table = SCHEMA_BY_FILENAME.get(filename)
+    const table = CONTRACT_BY_FILENAME.get(filename)
     const label = table ? table.table : filename
     const list = byStamp.get(stamp)
     if (list) list.push(label)
@@ -830,7 +831,7 @@ export async function prepareBenchTemplate(opts: {
       const files: string[] = []
       for (const rel of entries) {
         const src = join(opts.source, rel)
-        if (rel === MANIFEST_FILENAME) {
+        if (rel === CORE_META_FILENAME) {
           meta = parseCoreMetaSafe(await Bun.file(src).text())
           continue
         }
@@ -880,7 +881,7 @@ export async function prepareBenchTemplate(opts: {
       for (const { entry, normalized } of layout.entries) {
         const rel = sanitizeRelativePath(normalized)
         if (!rel) continue
-        if (rel === MANIFEST_FILENAME) {
+        if (rel === CORE_META_FILENAME) {
           meta = parseCoreMetaSafe(entry.text())
           continue
         }
@@ -1352,28 +1353,18 @@ function formatCost(usd: number): string {
 }
 
 export function formatProgressLine(outcome: QuestionOutcome, opts?: { color?: boolean }): string {
-  const color = opts?.color ?? false
-  const green = color ? '\u001b[32m' : ''
-  const red = color ? '\u001b[31m' : ''
-  const dim = color ? '\u001b[2m' : ''
-  const reset = color ? '\u001b[0m' : ''
-
-  const mark = outcome.passed ? `${green}[OK  ]${reset}` : `${red}[FAIL]${reset}`
+  const c = createPalette(opts?.color ?? false)
+  const mark = statusMark(c, outcome.passed ? 'ok' : 'bad')
   const metaParts = [`${(outcome.duration_ms / 1000).toFixed(1)} s`]
   if (outcome.turns !== undefined) metaParts.push(`${outcome.turns} t`)
   if (outcome.tokens !== undefined) metaParts.push(`${outcome.tokens} tok`)
   if (outcome.cost_usd !== undefined) metaParts.push(formatCost(outcome.cost_usd))
   const detail = outcome.passed ? '' : ` — ${outcome.reason ?? 'écart'}`
-  return `  ${mark} ${outcome.id} ${dim}(${metaParts.join(', ')})${reset}${detail}\n`
+  return `  ${mark}  ${c.bold}${outcome.id}${c.reset}  ${c.dim}${metaParts.join(' · ')}${c.reset}${detail}\n`
 }
 
 export function formatBenchReport(report: BenchRunReport, opts?: { color?: boolean }): string {
-  const color = opts?.color ?? false
-  const bold = color ? '\u001b[1m' : ''
-  const dim = color ? '\u001b[2m' : ''
-  const green = color ? '\u001b[32m' : ''
-  const red = color ? '\u001b[31m' : ''
-  const reset = color ? '\u001b[0m' : ''
+  const c = createPalette(opts?.color ?? false)
 
   const modelLabel =
     report.resolved_model && report.resolved_model !== report.model
@@ -1392,16 +1383,16 @@ export function formatBenchReport(report: BenchRunReport, opts?: { color?: boole
   }
   metrics.push(`${Math.round(report.duration_ms / 1000)} s`)
 
-  const scoreColor = report.score === report.total ? green : red
+  const scoreLevel = report.score === report.total ? 'ok' : 'bad'
   const lines = [
-    `${bold}OTTO-bench v${report.benchmark_version}${reset} · ${report.dataset_format}${sourcePart} · ${report.harness} · ${bold}${modelLabel}${reset}${thinkingPart}`,
-    `Score : ${scoreColor}${bold}${report.score}/${report.total}${reset} · Abstention : ${report.abstention_score}/${report.abstention_total} ${dim}· ${metrics.join(' · ')}${reset}`
+    `  ${statusMark(c, scoreLevel)}  ${c.bold}OTTO-bench v${report.benchmark_version}${c.reset} ${c.dim}·${c.reset} ${report.dataset_format}${sourcePart} ${c.dim}·${c.reset} ${report.harness} ${c.dim}·${c.reset} ${c.bold}${modelLabel}${c.reset}${thinkingPart}`,
+    `     Score ${c.bold}${report.score}/${report.total}${c.reset} ${c.dim}·${c.reset} Abstention ${report.abstention_score}/${report.abstention_total} ${c.dim}· ${metrics.join(' · ')}${c.reset}`
   ]
 
   for (const outcome of report.outcomes) {
-    const mark = outcome.passed ? `${green}[OK  ]${reset}` : `${red}[FAIL]${reset}`
+    const mark = statusMark(c, outcome.passed ? 'ok' : 'bad')
     const detail = outcome.passed ? '' : ` — ${outcome.reason ?? 'écart'}`
-    lines.push(`  ${mark} ${outcome.id}${detail}`)
+    lines.push(`  ${mark}  ${outcome.id}${detail}`)
   }
 
   return `${lines.join('\n')}\n`

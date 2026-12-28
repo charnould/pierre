@@ -5,9 +5,14 @@ import { Database } from 'bun:sqlite'
 import { mkdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 
+import {
+  CONTRACT_BY_TABLE,
+  CORE_META_FILENAME,
+  type CoreMeta,
+  type DatastoreTable
+} from '../shared/core-data'
 import { toCsvTuples } from '../shared/csv'
 import { DDL_TABLE_ORDER, generateSqliteIndexDdl, generateSqliteTableDdl } from './projections'
-import { type CoreMeta, type CoreTableName, MANIFEST_FILENAME, SCHEMA_BY_TABLE } from './schema'
 import { writeZip, type ZipWriteEntry } from './zip'
 
 export type TableData = {
@@ -17,7 +22,7 @@ export type TableData = {
 
 export type BundleData = {
   meta: CoreMeta
-  tables: ReadonlyMap<CoreTableName, TableData>
+  tables: ReadonlyMap<DatastoreTable, TableData>
 }
 
 export type OutputFormat = 'dir' | 'zip' | 'sqlite'
@@ -66,7 +71,7 @@ async function writeSqliteBundle(outputPath: string, bundle: BundleData): Promis
       PRAGMA foreign_keys = OFF;
     `)
 
-    const presentTables = new Set<CoreTableName>(bundle.tables.keys())
+    const presentTables = new Set<DatastoreTable>(bundle.tables.keys())
     db.exec(generateSqliteTableDdl(presentTables))
     db.exec(META_SQLITE_DDL)
 
@@ -74,7 +79,7 @@ async function writeSqliteBundle(outputPath: string, bundle: BundleData): Promis
     for (const tableName of DDL_TABLE_ORDER) {
       const data = bundle.tables.get(tableName)
       if (!data) continue
-      const schema = SCHEMA_BY_TABLE.get(tableName)!
+      const schema = CONTRACT_BY_TABLE.get(tableName)!
       for (const col of data.columns) {
         if (!schema.columnByName.has(col)) {
           db.exec(`ALTER TABLE "${tableName}" ADD COLUMN "${col}" TEXT;`)
@@ -94,7 +99,7 @@ async function writeSqliteBundle(outputPath: string, bundle: BundleData): Promis
       for (const tableName of DDL_TABLE_ORDER) {
         const data = bundle.tables.get(tableName)
         if (!data || data.columns.length === 0) continue
-        const schema = SCHEMA_BY_TABLE.get(tableName)!
+        const schema = CONTRACT_BY_TABLE.get(tableName)!
         const cols = data.columns
         const colCount = cols.length
         const colKinds = new Uint8Array(colCount)
@@ -173,11 +178,11 @@ async function writeSqliteBundle(outputPath: string, bundle: BundleData): Promis
 
 export function serializeBundleToFiles(bundle: BundleData): Map<string, string> {
   const files = new Map<string, string>()
-  files.set(MANIFEST_FILENAME, serializeMetaJson(bundle.meta))
+  files.set(CORE_META_FILENAME, serializeMetaJson(bundle.meta))
   for (const tableName of DDL_TABLE_ORDER) {
     const data = bundle.tables.get(tableName)
     if (!data) continue
-    const schema = SCHEMA_BY_TABLE.get(tableName)!
+    const schema = CONTRACT_BY_TABLE.get(tableName)!
     files.set(schema.filename, toCsvTuples(data.columns, data.rows))
   }
   return files
@@ -185,12 +190,12 @@ export function serializeBundleToFiles(bundle: BundleData): Map<string, string> 
 
 export function bundleToZipBytes(bundle: BundleData): Uint8Array<ArrayBuffer> {
   const entries: ZipWriteEntry[] = [
-    { name: MANIFEST_FILENAME, data: serializeMetaJson(bundle.meta) }
+    { name: CORE_META_FILENAME, data: serializeMetaJson(bundle.meta) }
   ]
   for (const tableName of DDL_TABLE_ORDER) {
     const data = bundle.tables.get(tableName)
     if (!data) continue
-    const schema = SCHEMA_BY_TABLE.get(tableName)!
+    const schema = CONTRACT_BY_TABLE.get(tableName)!
     entries.push({
       name: schema.filename,
       data: toCsvTuples(data.columns, data.rows)

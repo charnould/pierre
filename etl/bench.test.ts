@@ -11,6 +11,7 @@ import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { CORE_DATA_SPEC_RELEASE } from '../shared/core-data'
 import {
   BENCHMARK_SPEC,
   buildBenchmarkSessionTag,
@@ -27,7 +28,6 @@ import {
 import { SQLITE_META_TABLE } from './bundle'
 import { type CliIo, runCli } from './cli'
 import { generateCoreData, writeCoreData } from './demo'
-import { SPEC_RELEASE } from './schema'
 import { writeZip } from './zip'
 
 const BENCHMARK_DOC_PATH = join(import.meta.dir, '../docs/content/core-data-hlm/benchmark.md')
@@ -101,7 +101,7 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
     const spec = BENCHMARK_SPEC
     expect(spec.benchmark).toBe('otto-bench')
     expect(spec.benchmark_version).toBe('1.0-alpha.2')
-    expect(spec.spec_release).toBe(SPEC_RELEASE)
+    expect(spec.spec_release).toBe(CORE_DATA_SPEC_RELEASE)
     expect(spec.questions).toHaveLength(50)
     expect(spec.questions.filter((q) => q.comparison === 'impossible')).toHaveLength(5)
     expect(verifyBenchmarkSpec(spec)).toEqual([])
@@ -1182,7 +1182,7 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
     const md = await Bun.file(BENCHMARK_DOC_PATH).text()
 
     expect(md).toContain('OTTO-bench')
-    expect(md).toContain(`v${SPEC_RELEASE}`)
+    expect(md).toContain(`v${CORE_DATA_SPEC_RELEASE}`)
     expect(md).toContain(`v${spec.benchmark_version}`)
     expect(md).toContain('/core-data-hlm/otto-bench.json')
     expect(md).toContain('otto bench')

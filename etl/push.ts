@@ -4,8 +4,9 @@
 import { readdir, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
+import { CORE_DATA_SPEC_VERSION, CORE_META_FILENAME } from '../shared/core-data'
+import { createPalette, statusMark } from '../shared/terminal-ui'
 import { auditBundleForPush, type AuditReport, type FileDigest, formatReport } from './audit'
-import { MANIFEST_FILENAME, SPEC_VERSION } from './schema'
 import { OTTO_VERSION } from './update'
 
 export type PushEncoding = 'zstd' | 'gzip' | 'identity'
@@ -24,7 +25,7 @@ const ANNEX_CONTENT_TYPES: ReadonlyArray<readonly [extension: string, contentTyp
 const IGNORED_DIR_ENTRIES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini'])
 
 function contentTypeForFilename(filename: string): string {
-  if (filename === MANIFEST_FILENAME) return 'application/json; charset=utf-8'
+  if (filename === CORE_META_FILENAME) return 'application/json; charset=utf-8'
   const lower = filename.toLowerCase()
   for (const [ext, mime] of ANNEX_CONTENT_TYPES) {
     if (lower.endsWith(ext)) return mime
@@ -339,7 +340,7 @@ async function preparePushSource(
       return {
         mode: 'core',
         valid: audit.report.valid,
-        specVersion: audit.report.specVersion ?? SPEC_VERSION,
+        specVersion: audit.report.specVersion ?? CORE_DATA_SPEC_VERSION,
         digests: audit.digests,
         readFileBytes: audit.readFileBytes,
         close: audit.close,
@@ -371,7 +372,7 @@ async function preparePushSource(
       return {
         mode: 'core',
         valid: audit.report.valid,
-        specVersion: audit.report.specVersion ?? SPEC_VERSION,
+        specVersion: audit.report.specVersion ?? CORE_DATA_SPEC_VERSION,
         digests: audit.digests,
         readFileBytes: audit.readFileBytes,
         close: audit.close,
@@ -584,26 +585,20 @@ function formatDuration(ms: number): string {
 }
 
 export function formatPushReport(result: PushResult, options?: { color?: boolean }): string {
-  const color = options?.color ?? false
-  const bold = color ? '\u001b[1m' : ''
-  const dim = color ? '\u001b[2m' : ''
-  const green = color ? '\u001b[32m' : ''
-  const red = color ? '\u001b[31m' : ''
-  const cyan = color ? '\u001b[36m' : ''
-  const reset = color ? '\u001b[0m' : ''
+  const c = createPalette(options?.color ?? false)
 
   if (!result.pushed) {
     const errors = result.report?.summary.errors ?? 0
     const warnings = result.report?.summary.warnings ?? 0
     const lines = [
-      `${bold}${red}BLOQUÉ${reset} — aucun transfert effectué (${errors} erreur(s), ${warnings} avertissement(s))`,
+      `  ${statusMark(c, 'bad')}  ${c.bold}BLOQUÉ${c.reset} — aucun transfert effectué (${errors} erreur(s), ${warnings} avertissement(s))`,
       ...(result.report ? ['', formatReport(result.report, options).trimEnd()] : [])
     ]
     return `${lines.join('\n')}\n`
   }
 
   if (result.unchanged) {
-    return `${bold}${cyan}INCHANGÉ${reset} → ${result.url}\n${dim}Transfert :${reset} ${result.filesReused} fichier(s) déjà à jour · 0 o envoyé · ${formatDuration(result.durationMs)}\n`
+    return `  ${statusMark(c, 'warn')}  ${c.bold}INCHANGÉ${c.reset} → ${result.url}\n     ${c.dim}Transfert${c.reset}  ${result.filesReused} fichier(s) déjà à jour ${c.dim}·${c.reset} 0 o envoyé ${c.dim}·${c.reset} ${formatDuration(result.durationMs)}\n`
   }
 
   const ratio = result.rawBytes > 0 ? Math.round((result.wireBytes / result.rawBytes) * 100) : 100
@@ -612,5 +607,5 @@ export function formatPushReport(result: PushResult, options?: { color?: boolean
     result.filesSent > 0
       ? `${formatBytes(result.wireBytes)} / ${formatBytes(result.rawBytes)} (${ratio} %)`
       : '0 o'
-  return `${bold}${green}POUSSÉ${reset} ${dim}(${encodingLabel})${reset} → ${result.url}\n${dim}Transfert :${reset} ${result.filesSent} envoyé(s), ${result.filesReused} réutilisé(s) · ${bytesInfo} · ${formatDuration(result.durationMs)}\n`
+  return `  ${statusMark(c, 'ok')}  ${c.bold}POUSSÉ${c.reset} ${c.dim}(${encodingLabel})${c.reset} → ${result.url}\n     ${c.dim}Transfert${c.reset}  ${result.filesSent} envoyé(s), ${result.filesReused} réutilisé(s) ${c.dim}·${c.reset} ${bytesInfo} ${c.dim}·${c.reset} ${formatDuration(result.durationMs)}\n`
 }

@@ -4,17 +4,17 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { CONTRACT_BY_TABLE, CORE_DATA_SPEC_VERSION, type DatastoreTable } from '../shared/core-data'
 import { auditBundle } from './audit'
 import { type BundleData, SQLITE_META_TABLE, type TableData, writeBundle } from './bundle'
 import { buildCommunesTuples } from './communes'
-import { type CoreTableName, SCHEMA_BY_TABLE, SPEC_VERSION } from './schema'
 
 function makeSampleBundle(): BundleData {
   const stamp = '2026-12-02T06:00:00'
-  const tables = new Map<CoreTableName, TableData>()
+  const tables = new Map<DatastoreTable, TableData>()
 
   tables.set('communes', {
-    columns: SCHEMA_BY_TABLE.get('communes')!.columns.map((c) => c.name),
+    columns: CONTRACT_BY_TABLE.get('communes')!.columns.map((c) => c.name),
     rows: buildCommunesTuples(['21231'])
   })
   tables.set('patrimoine', {
@@ -37,7 +37,7 @@ function makeSampleBundle(): BundleData {
 
   return {
     meta: {
-      version_standard: SPEC_VERSION,
+      version_standard: CORE_DATA_SPEC_VERSION,
       fuseau_horaire_iana: 'Europe/Paris',
       extractions: {
         'core.patrimoine.csv': stamp,

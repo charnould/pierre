@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { CONTRACT_BY_TABLE, CORE_DATA_SPEC_VERSION, type DatastoreTable } from '../shared/core-data'
 import { type Row } from '../shared/csv'
 import { type BundleData, type TableData, writeBundle } from './bundle'
 import { buildCommunesTuples } from './communes'
@@ -14,7 +15,6 @@ import {
   type PushEncoding,
   resolveAuthToken
 } from './push'
-import { type CoreTableName, SCHEMA_BY_TABLE, SPEC_VERSION } from './schema'
 import { sha256Bytes } from './update'
 
 type MockReceiverOptions = {
@@ -150,10 +150,10 @@ function startMockReceiver(options: MockReceiverOptions = {}) {
 }
 
 function makeMinimalBundle(stamp: string): BundleData {
-  const tables = new Map<CoreTableName, TableData>()
-  const communesCols = SCHEMA_BY_TABLE.get('communes')!.columns.map((c) => c.name)
-  const patCols = SCHEMA_BY_TABLE.get('patrimoine')!.columns.map((c) => c.name)
-  const bauxCols = SCHEMA_BY_TABLE.get('baux')!.columns.map((c) => c.name)
+  const tables = new Map<DatastoreTable, TableData>()
+  const communesCols = CONTRACT_BY_TABLE.get('communes')!.columns.map((c) => c.name)
+  const patCols = CONTRACT_BY_TABLE.get('patrimoine')!.columns.map((c) => c.name)
+  const bauxCols = CONTRACT_BY_TABLE.get('baux')!.columns.map((c) => c.name)
 
   function blankRow(cols: readonly string[], values: Row): string[] {
     return cols.map((c) => values[c] ?? '')
@@ -196,7 +196,7 @@ function makeMinimalBundle(stamp: string): BundleData {
   })
   return {
     meta: {
-      version_standard: SPEC_VERSION,
+      version_standard: CORE_DATA_SPEC_VERSION,
       fuseau_horaire_iana: 'Europe/Paris',
       extractions: {
         'core.patrimoine.csv': stamp,

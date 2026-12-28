@@ -5,9 +5,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { CONTRACT_BY_TABLE } from '../shared/core-data'
 import { type CliIo, runCli } from './cli'
 import { generateCoreData } from './demo'
-import { SCHEMA_BY_TABLE } from './schema'
 import {
   assetNameFor,
   checkPassiveUpdate,
@@ -38,31 +38,55 @@ function hasAnsi(text: string): boolean {
   return text.includes('\u001b[')
 }
 
-describe('OTTO (7 verbes)', () => {
-  it('affiche l’aide, la version de l’exécutable (otto-x.y.z), rejette les anciens verbes et erreurs d’usage (code 2)', async () => {
-    const help = await runCaptured(['--help'])
-    expect(help.code).toBe(0)
-    expect(help.out).toContain('spec v1.0.0-beta.7')
-    expect(help.out).toContain('otto audit <source> [--strict] [--no-pii] [--json]')
-    expect(help.out).toContain(
-      'otto build <source> <sortie> [--no-pii] [--date YYYY-MM-DD[THH:MM:SS]] [--json]'
+describe('OTTO (8 verbes)', () => {
+  it('affiche l’écran d’accueil auto-porteur, la version (otto-x.y.z), rejette --help, les anciens verbes et erreurs d’usage (code 2)', async () => {
+    const home = await runCaptured([])
+    expect(home.code).toBe(0)
+    expect(home.err).toBe('')
+    expect(home.out).toContain('  PIERRE\n  OTTO  ')
+    expect(home.out).toContain('Core Data HLM v1.0.0-beta.7')
+    expect(home.out).toContain('audit   <source> [--strict] [--no-pii] [--json]')
+    expect(home.out).toContain(
+      'build   <source> <sortie> [--no-pii] [--date YYYY-MM-DD[THH:MM:SS]] [--json]'
     )
-    expect(help.out).toContain('otto push <source> <url> [--strict] [--no-pii] [--json]')
-    expect(help.out).toContain('otto demo [sortie] [--date YYYY-MM-DD]')
-    expect(help.out).toContain(
-      'otto schema [core|datapackage|sqlite|postgres|duckdb|sqlserver|oracle|db2|mysql]'
+    expect(home.out).toContain('push    <source> <url> [--strict] [--no-pii] [--json]')
+    expect(home.out).toContain(
+      'pull    <url> <sortie> [--tables <a,b>] [--since <iso>] [--no-documents] [--json]'
     )
-    expect(help.out).toContain(
-      'otto bench [source] --model <id> [--thinking <niveau>] [--format csv|sqlite] [--question <Qxx>] [--concurrency <n>] [--json]'
+    expect(home.out).toContain('demo    [sortie] [--date YYYY-MM-DD]')
+    expect(home.out).toContain(
+      'schema  [core|datapackage|sqlite|postgres|duckdb|sqlserver|oracle|db2|mysql]'
     )
-    expect(help.out).toContain('otto update [--check]')
+    expect(home.out).toContain(
+      'bench   [source] --model <id> [--thinking <niveau>] [--format csv|sqlite] [--question <Qxx>] [--concurrency <n>] [--json]'
+    )
+    expect(home.out).toContain('update  [--check]')
+    expect(hasAnsi(home.out)).toBe(false)
+
+    const ttyHome = await runCaptured([], {
+      tty: true,
+      columns: 100,
+      env: { COLORTERM: 'truecolor' }
+    })
+    expect(ttyHome.code).toBe(0)
+    expect(ttyHome.out).toContain('\u001b[38;2;')
+    expect(ttyHome.out).toContain('▀')
+
+    const noColorHome = await runCaptured([], {
+      tty: true,
+      columns: 100,
+      env: { NO_COLOR: '1', COLORTERM: 'truecolor' }
+    })
+    expect(hasAnsi(noColorHome.out)).toBe(false)
 
     const ver = await runCaptured(['--version'])
     expect(ver.code).toBe(0)
     expect(ver.out.trim()).toBe(OTTO_VERSION)
     expect(ver.out.trim()).toMatch(/^otto-\d+\.\d+\.\d+$/u)
 
-    expect((await runCaptured([])).code).toBe(2)
+    expect((await runCaptured(['--help'])).code).toBe(2)
+    expect((await runCaptured(['-h'])).code).toBe(2)
+    expect((await runCaptured(['audit', '--help'])).code).toBe(2)
     expect((await runCaptured(['inconnue'])).code).toBe(2)
     // Zéro alias legacy
     expect((await runCaptured(['validate', '.'])).code).toBe(2)
@@ -120,7 +144,7 @@ describe('OTTO (7 verbes)', () => {
 
       db.exec('BEGIN')
       for (const [name, rows] of tables) {
-        const schema = SCHEMA_BY_TABLE.get(name)!
+        const schema = CONTRACT_BY_TABLE.get(name)!
         const cols = schema.columns.map((c) => c.name)
         const stmt = db.prepare(
           `INSERT INTO ${name} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`

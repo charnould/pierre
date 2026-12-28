@@ -7,6 +7,7 @@ import { mkdir, rename } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 import { type Row, toCsv } from '../shared/csv'
+import { createPalette, statusMark } from '../shared/terminal-ui'
 import {
   fetchWithRetry,
   normalizePushUrl,
@@ -377,20 +378,19 @@ export async function pullBundle(
 }
 
 export function formatPullReport(result: PullResult, options: { color?: boolean } = {}): string {
-  const green = options.color ? '\x1b[32m' : ''
-  const dim = options.color ? '\x1b[2m' : ''
-  const reset = options.color ? '\x1b[0m' : ''
+  const c = createPalette(options.color ?? false)
   const totalRows = result.tables.reduce((acc, t) => acc + t.rows, 0)
   const lines = [
-    `${green}✓${reset} ${result.output} ${dim}(${result.format}, ${result.tables.length} tables, ${totalRows} lignes, ${result.durationMs} ms)${reset}`
+    `  ${statusMark(c, 'ok')}  ${c.bold}SYNCHRONISÉ${c.reset} ${c.dim}(${result.format})${c.reset} → ${result.output}`,
+    `     ${c.dim}${result.tables.length} tables · ${totalRows} lignes · ${result.durationMs} ms${c.reset}`
   ]
   for (const t of result.tables) {
     const delta = t.sinceUsed ? ` depuis ${t.sinceUsed}` : ''
-    lines.push(`  ${t.name}: ${t.rows} lignes${dim}${delta}${reset}`)
+    lines.push(`     ${c.cyan}${t.name}${c.reset} ${t.rows} lignes${c.dim}${delta}${c.reset}`)
   }
   if (result.documentsDownloaded > 0 || result.documentsReused > 0) {
     lines.push(
-      `  documents: ${result.documentsDownloaded} téléchargé(s), ${result.documentsReused} déjà à jour`
+      `     ${c.dim}documents${c.reset} ${result.documentsDownloaded} téléchargé(s), ${result.documentsReused} déjà à jour`
     )
   }
   return `${lines.join('\n')}\n`

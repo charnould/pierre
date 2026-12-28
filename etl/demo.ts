@@ -1,6 +1,16 @@
 // Générateur déterministe d’un jeu de référence Core Data HLM v1.0.
 // Parc fictif « Pierre Habitat » (~510 logements / ~675 lots), 0 ERROR et 0 WARNING.
 
+import {
+  type CONTEXTE_INTERVENTION,
+  CONTRACT_BY_TABLE,
+  CORE_DATA_SPEC_VERSION,
+  type CoreMeta,
+  type DatastoreTable,
+  type DECISION_CALEOL,
+  type NATURE_DU_LOT,
+  type STATUT_PATRIMONIAL
+} from '../shared/core-data'
 import { type Row } from '../shared/csv'
 import {
   type BundleData,
@@ -31,16 +41,6 @@ import {
   SECTORS,
   TRADE_SPECS
 } from './demo-catalog'
-import {
-  type CONTEXTE_INTERVENTION,
-  type CoreMeta,
-  type CoreTableName,
-  type DECISION_CALEOL,
-  type NATURE_DU_LOT,
-  SCHEMA_BY_TABLE,
-  SPEC_VERSION,
-  type STATUT_PATRIMONIAL
-} from './schema'
 
 const TIMEZONE = 'Europe/Paris'
 
@@ -54,16 +54,16 @@ function accessibiliteOf(id: string, pmr: boolean | null): string {
 }
 
 const PATRIMOINE_COLUMNS = [
-  ...SCHEMA_BY_TABLE.get('patrimoine')!.columns.map((c) => c.name),
+  ...CONTRACT_BY_TABLE.get('patrimoine')!.columns.map((c) => c.name),
   'extra_reference_porte'
 ] as const
 
-const COMMUNES_COLUMNS = SCHEMA_BY_TABLE.get('communes')!.columns.map((c) => c.name)
-const BAUX_COLUMNS = SCHEMA_BY_TABLE.get('baux')!.columns.map((c) => c.name)
-const ECRITURES_COLUMNS = SCHEMA_BY_TABLE.get('ecritures_locataires')!.columns.map((c) => c.name)
-const RECLAMATIONS_COLUMNS = SCHEMA_BY_TABLE.get('reclamations')!.columns.map((c) => c.name)
-const CANDIDATURES_COLUMNS = SCHEMA_BY_TABLE.get('candidatures')!.columns.map((c) => c.name)
-const BONS_TRAVAUX_COLUMNS = SCHEMA_BY_TABLE.get('bons_travaux')!.columns.map((c) => c.name)
+const COMMUNES_COLUMNS = CONTRACT_BY_TABLE.get('communes')!.columns.map((c) => c.name)
+const BAUX_COLUMNS = CONTRACT_BY_TABLE.get('baux')!.columns.map((c) => c.name)
+const ECRITURES_COLUMNS = CONTRACT_BY_TABLE.get('ecritures_locataires')!.columns.map((c) => c.name)
+const RECLAMATIONS_COLUMNS = CONTRACT_BY_TABLE.get('reclamations')!.columns.map((c) => c.name)
+const CANDIDATURES_COLUMNS = CONTRACT_BY_TABLE.get('candidatures')!.columns.map((c) => c.name)
+const BONS_TRAVAUX_COLUMNS = CONTRACT_BY_TABLE.get('bons_travaux')!.columns.map((c) => c.name)
 
 type Nature = (typeof NATURE_DU_LOT)[number]
 type StatutPatrimonial = (typeof STATUT_PATRIMONIAL)[number]
@@ -2738,7 +2738,7 @@ export function generateCoreData(today: string): CoreData {
   // SÉRIALISATION DU MANIFESTE ET DES 7 TABLES CORE DATA HLM v1.0
   // =========================================================================
   const meta: CoreMeta = {
-    version_standard: SPEC_VERSION,
+    version_standard: CORE_DATA_SPEC_VERSION,
     fuseau_horaire_iana: TIMEZONE,
     extractions: {
       'core.patrimoine.csv': extractionStamp,
@@ -2905,7 +2905,7 @@ export function generateCoreData(today: string): CoreData {
   }
 }
 
-const TABLES: ReadonlyArray<readonly [CoreTableName, readonly string[]]> = [
+const TABLES: ReadonlyArray<readonly [DatastoreTable, readonly string[]]> = [
   ['communes', COMMUNES_COLUMNS],
   ['patrimoine', PATRIMOINE_COLUMNS],
   ['baux', BAUX_COLUMNS],
@@ -2916,7 +2916,7 @@ const TABLES: ReadonlyArray<readonly [CoreTableName, readonly string[]]> = [
 ]
 
 function toBundle(data: CoreData): BundleData {
-  const tables = new Map<CoreTableName, TableData>()
+  const tables = new Map<DatastoreTable, TableData>()
   for (const [tableName, columns] of TABLES) {
     const rawRows = data[tableName]
     const colCount = columns.length

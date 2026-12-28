@@ -6,9 +6,10 @@ import { dirname, join } from 'node:path'
 
 import { fetchChannel } from '../shared/github-releases.ts'
 import { releaseParts, versionGreater } from '../shared/release-tag.ts'
+import { createPalette, statusMark } from '../shared/terminal-ui.ts'
 import packageJson from './package.json' with { type: 'json' }
 
-export const OTTO_SEMVER = packageJson.version
+const OTTO_SEMVER = packageJson.version
 export const OTTO_VERSION = `otto-${OTTO_SEMVER}`
 
 const REPO_DOWNLOAD = 'https://github.com/charnould/pierre/releases/download'
@@ -192,10 +193,8 @@ export async function checkPassiveUpdate(options: {
     return null
   }
 
-  const yellow = color ? '\u001b[33m' : ''
-  const dim = color ? '\u001b[2m' : ''
-  const reset = color ? '\u001b[0m' : ''
-  return `${yellow}Mise à jour disponible : ${latestTag}${reset} ${dim}(installée : ${currentVersion}) — lancer « otto update »${reset}\n`
+  const c = createPalette(color)
+  return `  ${statusMark(c, 'warn')}  Mise à jour disponible : ${c.yellow}${latestTag}${c.reset} ${c.dim}(installée : ${currentVersion}) — otto update${c.reset}\n`
 }
 
 export async function runUpdate(options: {
@@ -217,34 +216,33 @@ export async function runUpdate(options: {
   const downloadBytes = deps.downloadBytes ?? defaultDownloadBytes
   const downloadText = deps.downloadText ?? defaultDownloadText
   const verifyVersion = deps.verifyBinaryVersion ?? defaultVerifyBinaryVersion
-
-  const green = color ? '\u001b[32m' : ''
-  const yellow = color ? '\u001b[33m' : ''
-  const reset = color ? '\u001b[0m' : ''
+  const c = createPalette(color)
 
   if (!checkOnly && !isCompiledBinary(execPath)) {
     stderr(
-      `Erreur : la mise à jour automatique ne s’applique qu’à l’exécutable compilé (exécuté via ${execBasename(execPath)}). Utiliser « otto update --check » pour vérifier la dernière version.\n`
+      `  ${statusMark(c, 'bad')}  La mise à jour automatique ne s’applique qu’à l’exécutable compilé (exécuté via ${execBasename(execPath)}). Utiliser « otto update --check » pour vérifier la dernière version.\n`
     )
     return 2
   }
 
   const latest = await fetchChannel('otto', (url) => loadPage(url, ACTIVE_TIMEOUT_MS))
   if (!latest) {
-    stdout(`Aucune release publique otto disponible (installée : ${currentVersion}).\n`)
+    stdout(
+      `  ${statusMark(c, 'warn')}  Aucune release publique otto disponible ${c.dim}(installée : ${currentVersion})${c.reset}.\n`
+    )
     return 0
   }
 
   writeCache(cachePath, { checkedAt: now(), latestTag: latest.tag })
 
   if (!versionGreater(latest.tag, currentVersion)) {
-    stdout(`${green}${currentVersion} est déjà à jour.${reset}\n`)
+    stdout(`  ${statusMark(c, 'ok')}  ${currentVersion} est déjà à jour.\n`)
     return 0
   }
 
   if (checkOnly) {
     stdout(
-      `${yellow}Mise à jour disponible : ${latest.tag}${reset} (installée : ${currentVersion}).\n`
+      `  ${statusMark(c, 'warn')}  Mise à jour disponible : ${c.yellow}${latest.tag}${c.reset} ${c.dim}(installée : ${currentVersion})${c.reset}.\n`
     )
     return 0
   }
@@ -313,6 +311,6 @@ export async function runUpdate(options: {
     if (!moved) rmSync(tmpPath, { force: true })
   }
 
-  stdout(`${green}Mis à jour : ${currentVersion} → ${latest.tag}${reset}\n`)
+  stdout(`  ${statusMark(c, 'ok')}  Mis à jour : ${currentVersion} → ${latest.tag}\n`)
   return 0
 }

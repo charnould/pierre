@@ -2,16 +2,16 @@
 // et Frictionless Data Package v2 (`datapackage.json`, compatible schema.data.gouv.fr / Validata).
 
 import {
-  type ColumnSchema,
+  CONTRACT_BY_TABLE,
+  CORE_DATA_CONTRACT,
   CORE_DATA_RAW,
-  CORE_DATA_SCHEMA,
-  type CoreTableName,
-  RECOMMENDED_ECRITURE_SIGNS,
-  SCHEMA_BY_TABLE,
-  SPEC_RELEASE,
-  SPEC_VERSION,
-  type TableSchema
-} from './schema'
+  CORE_DATA_SPEC_RELEASE,
+  CORE_DATA_SPEC_VERSION,
+  type CoreColumnContract,
+  type CoreDataContract,
+  type DatastoreTable,
+  RECOMMENDED_ECRITURE_SIGNS
+} from '../shared/core-data'
 
 const SQL_DIALECTS = [
   'sqlite',
@@ -29,7 +29,7 @@ export type SchemaTarget = (typeof SCHEMA_TARGETS)[number]
 
 // Ordre respectant les FK critiques (ERROR) : `communes` et `baux` avant `patrimoine` et `ecritures_locataires`.
 // `core.meta.json` est un manifeste JSON consommé hors SQL (jamais créé en table DDL).
-export const DDL_TABLE_ORDER: readonly CoreTableName[] = [
+export const DDL_TABLE_ORDER: readonly DatastoreTable[] = [
   'communes',
   'baux',
   'patrimoine',
@@ -39,20 +39,21 @@ export const DDL_TABLE_ORDER: readonly CoreTableName[] = [
   'ecritures_locataires'
 ]
 
-const DDL_INDEXES: ReadonlyArray<readonly [name: string, table: CoreTableName, columns: string]> = [
-  ['idx_patrimoine_id_bail_occupant', 'patrimoine', 'id_bail_occupant'],
-  ['idx_patrimoine_batiment', 'patrimoine', 'batiment'],
-  ['idx_patrimoine_code_commune_insee', 'patrimoine', 'code_commune_insee'],
-  ['idx_baux_id_lot_principal', 'baux', 'id_lot_principal'],
-  ['idx_baux_id_client', 'baux', 'id_client'],
-  ['idx_ecritures_locataires_id_bail_exigible', 'ecritures_locataires', 'id_bail, exigible_le'],
-  ['idx_reclamations_id_lot', 'reclamations', 'id_lot'],
-  ['idx_reclamations_id_bail', 'reclamations', 'id_bail'],
-  ['idx_candidatures_id_lot', 'candidatures', 'id_lot'],
-  ['idx_bons_travaux_id_lot', 'bons_travaux', 'id_lot'],
-  ['idx_bons_travaux_id_bail', 'bons_travaux', 'id_bail'],
-  ['idx_bons_travaux_id_reclamation', 'bons_travaux', 'id_reclamation']
-]
+const DDL_INDEXES: ReadonlyArray<readonly [name: string, table: DatastoreTable, columns: string]> =
+  [
+    ['idx_patrimoine_id_bail_occupant', 'patrimoine', 'id_bail_occupant'],
+    ['idx_patrimoine_batiment', 'patrimoine', 'batiment'],
+    ['idx_patrimoine_code_commune_insee', 'patrimoine', 'code_commune_insee'],
+    ['idx_baux_id_lot_principal', 'baux', 'id_lot_principal'],
+    ['idx_baux_id_client', 'baux', 'id_client'],
+    ['idx_ecritures_locataires_id_bail_exigible', 'ecritures_locataires', 'id_bail, exigible_le'],
+    ['idx_reclamations_id_lot', 'reclamations', 'id_lot'],
+    ['idx_reclamations_id_bail', 'reclamations', 'id_bail'],
+    ['idx_candidatures_id_lot', 'candidatures', 'id_lot'],
+    ['idx_bons_travaux_id_lot', 'bons_travaux', 'id_lot'],
+    ['idx_bons_travaux_id_bail', 'bons_travaux', 'id_bail'],
+    ['idx_bons_travaux_id_reclamation', 'bons_travaux', 'id_reclamation']
+  ]
 
 type DialectProfile = {
   prologue?: string
@@ -63,7 +64,7 @@ type DialectProfile = {
   datetime: string
   bool: string
   boolCheck?: boolean
-  text: (col: ColumnSchema) => string
+  text: (col: CoreColumnContract) => string
   createTable: (table: string) => string
   tableFooter: string
   inlineUnique: boolean
@@ -182,7 +183,7 @@ const DIALECT_PROFILES: Record<SqlDialect, DialectProfile> = {
   }
 }
 
-function sqlType(col: ColumnSchema, profile: DialectProfile): string {
+function sqlType(col: CoreColumnContract, profile: DialectProfile): string {
   if (col.type === 'INTEGER') return profile.integer
   if (col.type === 'REAL') return col.format === 'euros' ? profile.euros : profile.real
   if (col.type === 'DATE') return profile.date
@@ -191,7 +192,11 @@ function sqlType(col: ColumnSchema, profile: DialectProfile): string {
   return profile.text(col)
 }
 
-function sqlColumnDef(col: ColumnSchema, table: TableSchema, profile: DialectProfile): string {
+function sqlColumnDef(
+  col: CoreColumnContract,
+  table: CoreDataContract,
+  profile: DialectProfile
+): string {
   const parts = [col.name, sqlType(col, profile)]
   if (col.required) parts.push('NOT NULL')
   if (col.name === table.primaryKey) parts.push('PRIMARY KEY')
@@ -212,12 +217,12 @@ function sqlColumnDef(col: ColumnSchema, table: TableSchema, profile: DialectPro
 }
 
 /** DDL SQLite des tables uniquement (sans index, pour chargement massif rapide suivi de `generateSqliteIndexDdl`). */
-export function generateSqliteTableDdl(presentTables: ReadonlySet<CoreTableName>): string {
+export function generateSqliteTableDdl(presentTables: ReadonlySet<DatastoreTable>): string {
   const profile = DIALECT_PROFILES.sqlite
   const lines: string[] = []
   for (const name of DDL_TABLE_ORDER) {
     if (!presentTables.has(name)) continue
-    const table = SCHEMA_BY_TABLE.get(name)!
+    const table = CONTRACT_BY_TABLE.get(name)!
     lines.push(profile.createTable(table.table))
     lines.push(table.columns.map((col) => sqlColumnDef(col, table, profile)).join(',\n'))
     lines.push(profile.tableFooter)
@@ -226,7 +231,7 @@ export function generateSqliteTableDdl(presentTables: ReadonlySet<CoreTableName>
 }
 
 /** DDL SQLite des index secondaires pour les tables présentes (exécuté après INSERT massif). */
-export function generateSqliteIndexDdl(presentTables: ReadonlySet<CoreTableName>): string {
+export function generateSqliteIndexDdl(presentTables: ReadonlySet<DatastoreTable>): string {
   const profile = DIALECT_PROFILES.sqlite
   const lines: string[] = []
   for (const [indexName, table, columns] of DDL_INDEXES) {
@@ -240,7 +245,7 @@ export function generateSqliteIndexDdl(presentTables: ReadonlySet<CoreTableName>
 function generateDdl(dialect: SqlDialect): string {
   const profile = DIALECT_PROFILES[dialect]
   const lines: string[] = [
-    `-- Core Data HLM v${SPEC_VERSION} (${SPEC_RELEASE}) — DDL ${dialect}`,
+    `-- Core Data HLM v${CORE_DATA_SPEC_VERSION} (${CORE_DATA_SPEC_RELEASE}) — DDL ${dialect}`,
     '-- Source unique : core-data-hlm.json (Apache-2.0)',
     `-- Ordre de chargement recommandé : ${DDL_TABLE_ORDER.join(', ')}`,
     ''
@@ -253,9 +258,9 @@ function generateDdl(dialect: SqlDialect): string {
   const uniqueIndexes: Array<{ name: string; table: string; column: string }> = []
 
   for (const name of DDL_TABLE_ORDER) {
-    const table = SCHEMA_BY_TABLE.get(name)!
+    const table = CONTRACT_BY_TABLE.get(name)!
     const badge = table.required ? 'Requis' : 'Optionnel'
-    lines.push(`-- ${table.filename} (${badge} — ${table.entity})`)
+    lines.push(`-- ${table.filename} (${badge} — ${table.label})`)
     lines.push(profile.createTable(table.table))
     const defs = table.columns.map((col) => sqlColumnDef(col, table, profile))
     if (profile.tableLevelFk) {
@@ -299,12 +304,12 @@ function generateDdl(dialect: SqlDialect): string {
   return lines.join('\n')
 }
 
-const FRICTIONLESS_PATTERNS: Partial<Record<NonNullable<ColumnSchema['format']>, string>> = {
+const FRICTIONLESS_PATTERNS: Partial<Record<NonNullable<CoreColumnContract['format']>, string>> = {
   code_commune_insee: '^(\\d{5}|2[AB]\\d{3})$',
   mois_concerne: '^\\d{4}-(0[1-9]|1[0-2])$'
 }
 
-function toFrictionlessField(col: ColumnSchema): Record<string, unknown> {
+function toFrictionlessField(col: CoreColumnContract): Record<string, unknown> {
   let type: string
   let format: string | undefined
   let trueValues: string[] | undefined
@@ -364,7 +369,7 @@ function toFrictionlessDataPackage(): Record<string, unknown> {
     $schema: 'https://datapackage.org/profiles/2.0/datapackage.json',
     name: 'core-data-hlm',
     title: 'Core Data HLM',
-    version: SPEC_RELEASE,
+    version: CORE_DATA_SPEC_RELEASE,
     licenses: [
       {
         name: CORE_DATA_RAW.license,
@@ -372,7 +377,7 @@ function toFrictionlessDataPackage(): Record<string, unknown> {
       }
     ],
     recommended_ecriture_signs: RECOMMENDED_ECRITURE_SIGNS,
-    resources: CORE_DATA_SCHEMA.map((table) => {
+    resources: CORE_DATA_CONTRACT.map((table) => {
       const foreignKeys = table.columns
         .filter((col) => col.foreignKey && !col.listKind)
         .map((col) => ({
@@ -387,7 +392,7 @@ function toFrictionlessDataPackage(): Record<string, unknown> {
       return {
         name: table.table,
         path: table.filename,
-        title: table.entity,
+        title: table.label,
         scheme: 'file',
         format: 'csv',
         mediatype: 'text/csv',

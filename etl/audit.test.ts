@@ -3,12 +3,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { type CoreMeta } from '../shared/core-data'
 import { toCsv } from '../shared/csv'
 import { auditBundle, formatReport, type MemoryBundle } from './audit'
 import { serializeMetaJson } from './bundle'
 import { buildCommunesRows } from './communes'
 import { generateCoreData, writeCoreData } from './demo'
-import { type CoreMeta } from './schema'
 import { writeZip } from './zip'
 
 const DATE_REF = '2026-12-02'
@@ -1036,7 +1036,7 @@ describe('audit : règles durcies en ERROR et conservation des 22 WARNING ERP', 
       extraColumns: ['patrimoine.extra_type_chauffage']
     })
     const formatted = formatReport(nominal)
-    expect(formatted).toContain('RGPD   : 3 cellule(s) PII')
+    expect(formatted).toContain('RGPD      3 cellule(s) PII')
     expect(formatted).toContain('extra_* (hors PII) : patrimoine.extra_type_chauffage')
 
     // Audit --no-pii : échoue en ERR_PII_PRESENT sans jamais exposer les valeurs PII brutes.

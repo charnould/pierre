@@ -8,15 +8,15 @@ import { dirname, join } from 'node:path'
 
 import * as XLSX from 'xlsx'
 
+import { CONTRACT_BY_TABLE } from '../shared/core-data'
 import { parseCsvStream, toCsv } from '../shared/csv'
 import { type CommuneRecord } from './communes'
-import { SCHEMA_BY_TABLE } from './schema'
 import { readZip, type ZipArchive } from './zip'
 
 const COMMUNES_PATH = join(import.meta.dir, 'communes.csv')
 const FORMER_COG_PATH = join(import.meta.dir, 'former-cog.csv')
 
-const COMMUNES_COLUMNS = SCHEMA_BY_TABLE.get('communes')!.columns.map((column) => column.name)
+const COMMUNES_COLUMNS = CONTRACT_BY_TABLE.get('communes')!.columns.map((column) => column.name)
 const FORMER_COG_COLUMNS = ['ancien_code', 'code_commune_insee'] as const
 
 const REQUEST_TIMEOUT_MS = 30_000

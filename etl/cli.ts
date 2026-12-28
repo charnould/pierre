@@ -1,9 +1,19 @@
 #!/usr/bin/env bun
-// OTTO — outil ETL, audit, schéma et benchmark Core Data HLM (audit, build, push, demo, schema, bench, update).
+// OTTO — outil ETL, audit, schéma et benchmark Core Data HLM (audit, build, push, pull, demo, schema, bench, update).
 // Compilable en exécutable autonome : bun build --compile --no-compile-autoload-dotenv etl/cli.ts --outfile otto
 
 import { resolve } from 'node:path'
 
+import { CORE_DATA_SPEC_RELEASE } from '../shared/core-data'
+import { OTTO_SPRITE } from '../shared/terminal-sprites'
+import {
+  createPalette,
+  detectTerminal,
+  padDisplay,
+  renderBanner,
+  statusMark,
+  type TerminalCapabilities
+} from '../shared/terminal-ui'
 import { auditBundle, formatReport } from './audit'
 import {
   BENCH_FORMATS,
@@ -21,43 +31,80 @@ import { generateCoreData, writeCoreData } from './demo'
 import { formatSchemaTarget, SCHEMA_TARGETS, type SchemaTarget } from './projections'
 import { formatPullReport, pullBundle } from './pull'
 import { formatPushReport, pushBundle, type PushDeps } from './push'
-import { SPEC_RELEASE } from './schema'
 import {
   checkPassiveUpdate,
   cleanupOldBinary,
-  OTTO_SEMVER,
   OTTO_VERSION,
   runUpdate,
   type UpdateDeps
 } from './update'
 
-const USAGE = `otto ${OTTO_SEMVER} — outil ETL, audit, schéma et benchmark Core Data HLM (spec v${SPEC_RELEASE})
+const COMMAND_COLUMN = 8
 
-Usage :
-  otto audit <source> [--strict] [--no-pii] [--json]
-  otto build <source> <sortie> [--no-pii] [--date YYYY-MM-DD[THH:MM:SS]] [--json]
-  otto push <source> <url> [--strict] [--no-pii] [--json]
-  otto pull <url> <sortie> [--tables <a,b>] [--since <iso>] [--no-documents] [--json]
-  otto demo [sortie] [--date YYYY-MM-DD]
-  otto schema [${SCHEMA_TARGETS.join('|')}]
-  otto bench [source] --model <id> [--thinking <niveau>] [--format ${BENCH_FORMATS.join('|')}] [--question <Qxx>] [--concurrency <n>] [--json]
-  otto update [--check]
-  otto --help | --version
+const COMMANDS: ReadonlyArray<readonly [verb: string, signature: string, description: string]> = [
+  [
+    'audit',
+    '<source> [--strict] [--no-pii] [--json]',
+    'Audite la conformité d’un lot (dossier, .zip, .sqlite)'
+  ],
+  [
+    'build',
+    '<source> <sortie> [--no-pii] [--date YYYY-MM-DD[THH:MM:SS]] [--json]',
+    'Transforme un export brut et publie un lot conforme'
+  ],
+  [
+    'push',
+    '<source> <url> [--strict] [--no-pii] [--json]',
+    'Audite et pousse un lot ou des annexes (OTTO_TOKEN[_FILE])'
+  ],
+  [
+    'pull',
+    '<url> <sortie> [--tables <a,b>] [--since <iso>] [--no-documents] [--json]',
+    'Synchronise un miroir local (.sqlite ou dossier) depuis /otto'
+  ],
+  ['demo', '[sortie] [--date YYYY-MM-DD]', 'Génère le jeu de démonstration Pierre Habitat'],
+  [
+    'schema',
+    `[${SCHEMA_TARGETS.join('|')}]`,
+    'Exporte le contrat JSON, Data Package ou le DDL SQL'
+  ],
+  [
+    'bench',
+    `[source] --model <id> [--thinking <niveau>] [--format ${BENCH_FORMATS.join('|')}] [--question <Qxx>] [--concurrency <n>] [--json]`,
+    'Exécute le benchmark IA OTTO-bench via Pi'
+  ],
+  ['update', '[--check]', 'Vérifie et met à jour l’exécutable autonome']
+]
 
-Formats détectés par extension : dossier CSV, archive .zip ou base .sqlite (build/demo en sortie, audit/push en entrée ; push accepte aussi un fichier ou dossier annexe .csv/.md/.docx/.xls/.xlsx/.xlsm/.xlsb ; bench accepte tout dossier, .zip ou fichier).
-Authentification push : OTTO_TOKEN ou OTTO_TOKEN_FILE (HTTPS obligatoire hors loopback).
-Harnais OTTO-bench : Pi (« pi » dans le PATH ; --format s’applique uniquement à la baseline sans [source]).
-
-Codes de sortie :
-  0  Lot conforme (ou commande réussie)
-  1  Lot non conforme (au moins une erreur, ou un avertissement avec --strict)
-  2  Erreur d’usage ou d’entrée/sortie
-`
+function renderHome(terminal: TerminalCapabilities): string {
+  const { bold, dim, reset } = createPalette(terminal.colorDepth !== 'none')
+  const banner = renderBanner({
+    sprite: OTTO_SPRITE,
+    lines: [
+      `${dim}PIERRE${reset}`,
+      `${bold}OTTO${reset}  ${dim}${OTTO_VERSION}${reset}`,
+      'ETL, audit, schéma et benchmark',
+      `${dim}Core Data HLM v${CORE_DATA_SPEC_RELEASE}${reset}`
+    ],
+    terminal
+  })
+  const indent = ' '.repeat(2 + COMMAND_COLUMN)
+  const commands = COMMANDS.map(
+    ([verb, signature, description]) =>
+      `  ${bold}${padDisplay(verb, COMMAND_COLUMN)}${reset}${signature}\n${indent}${dim}${description}${reset}`
+  ).join('\n')
+  const footer = [
+    `  ${bold}--version${reset}  ${dim}Affiche la version (${OTTO_VERSION})${reset}`,
+    `  ${dim}Formats : dossier CSV, .zip, .sqlite · Push : OTTO_TOKEN[_FILE] · Codes : 0 ok, 1 non conforme, 2 usage${reset}`
+  ].join('\n')
+  return `\n${banner}\n\n${commands}\n\n${footer}\n\n`
+}
 
 export type CliIo = {
   cwd?: string
   env?: Record<string, string | undefined>
   tty?: boolean
+  columns?: number
   stdout: (text: string) => void
   stderr: (text: string) => void
   updateDeps?: UpdateDeps
@@ -100,9 +147,6 @@ async function runAudit(
       strict = true
     } else if (arg === '--no-pii') {
       noPii = true
-    } else if (arg === '-h' || arg === '--help') {
-      io.stdout(USAGE)
-      return 0
     } else if (arg.startsWith('-')) {
       throw new Error(`Option inconnue : ${arg}`)
     } else if (target === null) {
@@ -159,9 +203,6 @@ async function runBuild(
         )
       }
       date = value
-    } else if (arg === '-h' || arg === '--help') {
-      io.stdout(USAGE)
-      return 0
     } else if (arg.startsWith('-')) {
       throw new Error(`Option inconnue : ${arg}`)
     } else if (source === null) {
@@ -215,9 +256,6 @@ async function runPush(
       noPii = true
     } else if (arg === '--json') {
       json = true
-    } else if (arg === '-h' || arg === '--help') {
-      io.stdout(USAGE)
-      return 0
     } else if (arg.startsWith('-')) {
       throw new Error(`Option inconnue : ${arg}`)
     } else if (source === null) {
@@ -265,9 +303,6 @@ async function runPull(
       noDocuments = true
     } else if (arg === '--json') {
       json = true
-    } else if (arg === '-h' || arg === '--help') {
-      io.stdout(USAGE)
-      return 0
     } else if (arg === '--since' || arg.startsWith('--since=')) {
       ;[since, i] = readOptValue(args, i, '--since')
     } else if (arg === '--tables' || arg.startsWith('--tables=')) {
@@ -334,9 +369,6 @@ async function runDemo(
         throw new Error(`Date invalide pour --date : YYYY-MM-DD attendu (« ${value} »).`)
       }
       date = value
-    } else if (arg === '-h' || arg === '--help') {
-      io.stdout(USAGE)
-      return 0
     } else if (arg.startsWith('-')) {
       throw new Error(`Option inconnue : ${arg}`)
     } else if (output === null) {
@@ -357,9 +389,10 @@ async function runDemo(
       row['statut_patrimonial'] === 'en_exploitation' &&
       row['id_bail_occupant'] === ''
   ).length
-  io.stdout(`${resolved}\n`)
+  const p = createPalette(color)
+  io.stdout(`  ${statusMark(p, 'ok')}  ${resolved}\n`)
   io.stdout(
-    `${date} — ${data.patrimoine.length} lots (${housings} logements, ${vacants} vacants), ${data.baux.length} baux, ${data.communes.length} communes, ${data.ecritures_locataires.length} écritures, ${data.reclamations.length} réclamations, ${data.candidatures.length} candidatures, ${data.bons_travaux.length} bons\n`
+    `     ${p.dim}${date} · ${data.patrimoine.length} lots (${housings} logements, ${vacants} vacants) · ${data.baux.length} baux · ${data.communes.length} communes · ${data.ecritures_locataires.length} écritures · ${data.reclamations.length} réclamations · ${data.candidatures.length} candidatures · ${data.bons_travaux.length} bons${p.reset}\n`
   )
   await notifyIfUpdateAvailable(io, env, tty, color)
   return 0
@@ -369,10 +402,6 @@ function runSchema(args: readonly string[], io: CliIo): number {
   let target: SchemaTarget | null = null
 
   for (const arg of args) {
-    if (arg === '-h' || arg === '--help') {
-      io.stdout(USAGE)
-      return 0
-    }
     if (arg.startsWith('-')) {
       throw new Error(`Option inconnue : ${arg}`)
     }
@@ -422,9 +451,6 @@ async function runBench(
     const arg = args[i]!
     if (arg === '--json') {
       json = true
-    } else if (arg === '-h' || arg === '--help') {
-      io.stdout(USAGE)
-      return 0
     } else if (arg === '--model' || arg.startsWith('--model=')) {
       ;[model, i] = readOptValue(args, i, '--model')
     } else if (arg === '--thinking' || arg.startsWith('--thinking=')) {
@@ -511,9 +537,6 @@ async function runUpdateCmd(
   for (const arg of args) {
     if (arg === '--check') {
       checkOnly = true
-    } else if (arg === '-h' || arg === '--help') {
-      io.stdout(USAGE)
-      return 0
     } else {
       throw new Error(`Option ou argument inconnu : ${arg}`)
     }
@@ -531,15 +554,14 @@ async function runUpdateCmd(
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
   const env = io.env ?? Bun.env
   const tty = io.tty ?? false
-  const color = tty && !env['NO_COLOR']
+  const columns = io.columns ?? Number(env['COLUMNS'] || 80)
+  const terminal = detectTerminal(env, tty, columns)
+  const color = terminal.colorDepth !== 'none'
+  const palette = createPalette(color)
 
   const [command, ...rest] = argv
   if (!command) {
-    io.stderr(USAGE)
-    return 2
-  }
-  if (command === '-h' || command === '--help') {
-    io.stdout(USAGE)
+    io.stdout(renderHome(terminal))
     return 0
   }
   if (command === '-v' || command === '--version') {
@@ -557,11 +579,12 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     if (command === 'schema') return runSchema(rest, io)
     if (command === 'bench') return await runBench(rest, io, env, tty, color)
     if (command === 'update') return await runUpdateCmd(rest, io, env, color)
-    io.stderr(`Commande inconnue : ${command}\n\n${USAGE}`)
+    io.stderr(`  ${statusMark(palette, 'bad')}  Commande inconnue : ${command}\n`)
+    io.stderr(`     ${palette.dim}Lancer « otto » pour voir les commandes.${palette.reset}\n`)
     return 2
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    io.stderr(`Erreur : ${message}\n`)
+    io.stderr(`  ${statusMark(palette, 'bad')}  ${message}\n`)
     return 2
   }
 }
@@ -570,6 +593,7 @@ if (import.meta.main) {
   cleanupOldBinary()
   const code = await runCli(Bun.argv.slice(2), {
     tty: process.stdout.isTTY,
+    columns: Number(Bun.env['COLUMNS'] || process.stdout.columns || 80),
     stdout: (text) => process.stdout.write(text),
     stderr: (text) => process.stderr.write(text)
   })

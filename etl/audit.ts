@@ -6,7 +6,22 @@ import { Database } from 'bun:sqlite'
 import { readdir, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
+import {
+  CANONICAL_TOKEN_RE,
+  CONTRACT_BY_FILENAME,
+  CONTRACT_BY_TABLE,
+  CORE_DATA_CONTRACT,
+  CORE_META_FILENAME,
+  type CoreColumnContract,
+  type CoreDataContract,
+  type DatastoreTable,
+  EXTRA_COLUMN_RE,
+  FORBIDDEN_EXTRA_ALIASES,
+  isSentinel,
+  RECOMMENDED_ECRITURE_SIGNS
+} from '../shared/core-data'
 import { csvField, CsvSyntaxError, parseCsvStream } from '../shared/csv'
+import { createPalette, padDisplay, statusMark } from '../shared/terminal-ui'
 import { type BundleData, serializeMetaJson, SQLITE_META_TABLE, type TableData } from './bundle'
 import { lookupCommune, resolveFormerCog } from './communes'
 import { isValidCanonicalEmail, isValidCanonicalPhone } from './contacts'
@@ -17,20 +32,6 @@ import {
   isValidIanaTimeZone,
   isValidLocalDateTime
 } from './dates'
-import {
-  CANONICAL_TOKEN_RE,
-  type ColumnSchema,
-  CORE_DATA_SCHEMA,
-  type CoreTableName,
-  EXTRA_COLUMN_RE,
-  FORBIDDEN_EXTRA_ALIASES,
-  isSentinel,
-  MANIFEST_FILENAME,
-  RECOMMENDED_ECRITURE_SIGNS,
-  SCHEMA_BY_FILENAME,
-  SCHEMA_BY_TABLE,
-  type TableSchema
-} from './schema'
 import { inspectZipLayout, readZip, type ZipEntry } from './zip'
 
 type Severity = 'ERROR' | 'WARNING'
@@ -112,7 +113,7 @@ type CsvStreamSource = () => Promise<Uint8Array> | AsyncIterable<Uint8Array> | U
 
 type TableInput =
   | { kind: 'csv'; source: CsvStreamSource }
-  | { kind: 'sqlite'; db: Database; tableName: CoreTableName }
+  | { kind: 'sqlite'; db: Database; tableName: DatastoreTable }
   | { kind: 'memory'; table: TableData }
 
 type MetaInput = { kind: 'bytes'; source: CsvStreamSource } | { kind: 'string'; text: string }
@@ -130,7 +131,7 @@ const MAX_EXAMPLES = 5
 const SPEC_VERSION_RE = /^(\d+)\.(\d+)$/u
 const textEncoder = new TextEncoder()
 
-const OPTIONAL_MODULES: readonly CoreTableName[] = [
+const OPTIONAL_MODULES: readonly DatastoreTable[] = [
   'ecritures_locataires',
   'reclamations',
   'candidatures',
@@ -216,7 +217,7 @@ function isCoreLikeName(name: string): boolean {
   return name.toLowerCase().startsWith('core.')
 }
 function isNormativeFilename(name: string): boolean {
-  return name === MANIFEST_FILENAME || SCHEMA_BY_FILENAME.has(name)
+  return name === CORE_META_FILENAME || CONTRACT_BY_FILENAME.has(name)
 }
 
 function isTrimChar(c: number): boolean {
@@ -437,8 +438,8 @@ function formatCsvRowLine(fields: readonly string[]): string {
   return `${line}\n`
 }
 
-function sqliteTableToCsvBytes(db: Database, tableName: CoreTableName): Uint8Array<ArrayBuffer> {
-  const schema = SCHEMA_BY_TABLE.get(tableName)!
+function sqliteTableToCsvBytes(db: Database, tableName: DatastoreTable): Uint8Array<ArrayBuffer> {
+  const schema = CONTRACT_BY_TABLE.get(tableName)!
   const stmt = db.query<Record<string, unknown>, []>(`SELECT * FROM "${tableName}"`)
   const columns = stmt.columnNames
   const colCount = columns.length
@@ -468,10 +469,10 @@ function resolveFromMemory(input: MemoryBundle, collector: Collector): ResolvedB
   const allFilenames = new Set<string>()
   const entries = input instanceof Map ? [...input.entries()] : Object.entries(input)
   for (const [name, content] of entries) {
-    if (name === MANIFEST_FILENAME) {
+    if (name === CORE_META_FILENAME) {
       meta = { kind: 'bytes', source: () => content }
       allFilenames.add(name)
-    } else if (SCHEMA_BY_FILENAME.has(name)) {
+    } else if (CONTRACT_BY_FILENAME.has(name)) {
       tables.set(name, { kind: 'csv', source: () => content })
       allFilenames.add(name)
     } else if (isCoreLikeName(name)) {
@@ -486,9 +487,9 @@ function resolveFromMemory(input: MemoryBundle, collector: Collector): ResolvedB
 
 function resolveFromBundleData(bundle: BundleData): ResolvedBundle {
   const tables = new Map<string, TableInput>()
-  const allFilenames = new Set<string>([MANIFEST_FILENAME])
+  const allFilenames = new Set<string>([CORE_META_FILENAME])
   for (const [tableName, table] of bundle.tables) {
-    const filename = SCHEMA_BY_TABLE.get(tableName)!.filename
+    const filename = CONTRACT_BY_TABLE.get(tableName)!.filename
     tables.set(filename, { kind: 'memory', table })
     allFilenames.add(filename)
   }
@@ -527,7 +528,7 @@ async function resolveFromDirectory(
       const fullPath = join(dirPath, entry.name)
       fullPaths.set(entry.name, fullPath)
       allFilenames.add(entry.name)
-      if (entry.name === MANIFEST_FILENAME) {
+      if (entry.name === CORE_META_FILENAME) {
         meta = { kind: 'bytes', source: fileReadSource(fullPath) }
       } else {
         tables.set(entry.name, {
@@ -594,7 +595,7 @@ async function resolveFromZip(zipPath: string, collector: Collector): Promise<Re
     if (isNormativeFilename(normalized)) {
       zipEntries.set(normalized, entry)
       allFilenames.add(normalized)
-      if (normalized === MANIFEST_FILENAME) {
+      if (normalized === CORE_META_FILENAME) {
         meta = { kind: 'bytes', source: () => entry.bytes() }
       } else {
         tables.set(normalized, { kind: 'csv', source: () => entry.bytes() })
@@ -647,12 +648,12 @@ function resolveFromSqlite(sqlitePath: string): ResolvedBundle {
           .get()
         if (typeof metaRow?.manifest === 'string') {
           metaText = metaRow.manifest
-          allFilenames.add(MANIFEST_FILENAME)
+          allFilenames.add(CORE_META_FILENAME)
         }
         continue
       }
 
-      const schema = SCHEMA_BY_TABLE.get(name as CoreTableName)
+      const schema = CONTRACT_BY_TABLE.get(name as DatastoreTable)
       if (!schema) continue
       tables.set(schema.filename, {
         kind: 'sqlite',
@@ -683,11 +684,11 @@ function resolveFromSqlite(sqlitePath: string): ResolvedBundle {
     tables,
     allFilenames,
     readCanonicalBytes: (filename) => {
-      if (filename === MANIFEST_FILENAME) {
+      if (filename === CORE_META_FILENAME) {
         if (metaText === null) return Promise.reject(new Error(`Manifeste absent : ${sqlitePath}`))
         return Promise.resolve(normalizeLfBytes(textEncoder.encode(metaText)))
       }
-      const schema = SCHEMA_BY_FILENAME.get(filename)
+      const schema = CONTRACT_BY_FILENAME.get(filename)
       if (!schema) return Promise.reject(new Error(`Table absente : ${filename}`))
       return Promise.resolve(normalizeLfBytes(sqliteTableToCsvBytes(db, schema.table)))
     },
@@ -730,7 +731,7 @@ type HeaderPlan = {
 }
 
 function validateHeader(
-  schema: TableSchema,
+  schema: CoreDataContract,
   header: readonly string[],
   collector: Collector
 ): HeaderPlan {
@@ -874,7 +875,7 @@ function validateHeader(
 
 function parseReal(
   value: string,
-  col: ColumnSchema,
+  col: CoreColumnContract,
   file: string,
   line: number,
   collector: Collector
@@ -945,7 +946,7 @@ function parseReal(
 
 function parseStructuredList(
   raw: string,
-  col: ColumnSchema,
+  col: CoreColumnContract,
   file: string,
   line: number,
   collector: Collector
@@ -1048,7 +1049,7 @@ function parseStructuredList(
 
 function checkNumericBounds(
   value: number,
-  col: ColumnSchema,
+  col: CoreColumnContract,
   file: string,
   line: number,
   collector: Collector
@@ -1075,7 +1076,7 @@ function checkNumericBounds(
 
 function parseCellInto(
   raw: string,
-  col: ColumnSchema,
+  col: CoreColumnContract,
   idx: number,
   texts: Array<string | null>,
   nums: Float64Array,
@@ -1414,7 +1415,7 @@ type RowView = {
   items: Array<string[] | null>
 }
 
-function schemaIndexOf(schema: TableSchema, colName: string): number {
+function schemaIndexOf(schema: CoreDataContract, colName: string): number {
   for (let i = 0; i < schema.columns.length; i++) {
     if (schema.columns[i]!.name === colName) return i
   }
@@ -1444,7 +1445,7 @@ function wrapHashingStream(
 }
 
 async function streamTable(
-  schema: TableSchema,
+  schema: CoreDataContract,
   input: TableInput,
   dateRef: string | null,
   fkTargets: ReadonlyMap<string, ForeignKeyLookup>,
@@ -1819,11 +1820,11 @@ async function runAuditResolved(
   // Vérification des 4 fichiers socles requis (`core.meta.json` + 3 CSV socles).
   if (bundle.meta === null) {
     collector.error('ERR_MISSING_REQUIRED_FILE', {
-      file: MANIFEST_FILENAME,
-      message: `Manifeste obligatoire absent du lot : ${MANIFEST_FILENAME}.`
+      file: CORE_META_FILENAME,
+      message: `Manifeste obligatoire absent du lot : ${CORE_META_FILENAME}.`
     })
   }
-  for (const schema of CORE_DATA_SCHEMA) {
+  for (const schema of CORE_DATA_CONTRACT) {
     if (schema.required && !bundle.tables.has(schema.filename)) {
       collector.error('ERR_MISSING_REQUIRED_FILE', {
         file: schema.filename,
@@ -1844,11 +1845,11 @@ async function runAuditResolved(
       if (digests) {
         const hasher = new LfSha256Hasher()
         hasher.updateText(text)
-        digests.set(MANIFEST_FILENAME, hasher.digest())
+        digests.set(CORE_META_FILENAME, hasher.digest())
       }
       if (text.charCodeAt(0) === 0xfeff) {
         collector.error('ERR_UTF8_BOM', {
-          file: MANIFEST_FILENAME,
+          file: CORE_META_FILENAME,
           message: 'BOM UTF-8 interdit ; ré-encoder le fichier en UTF-8 sans BOM.'
         })
         text = text.slice(1)
@@ -1858,7 +1859,7 @@ async function runAuditResolved(
       if (digests) {
         const hasher = new LfSha256Hasher()
         hasher.update(rawBytes)
-        digests.set(MANIFEST_FILENAME, hasher.digest())
+        digests.set(CORE_META_FILENAME, hasher.digest())
       }
       let payloadBytes: Uint8Array = rawBytes
       if (
@@ -1868,7 +1869,7 @@ async function runAuditResolved(
         payloadBytes[2] === 0xbf
       ) {
         collector.error('ERR_UTF8_BOM', {
-          file: MANIFEST_FILENAME,
+          file: CORE_META_FILENAME,
           message: 'BOM UTF-8 interdit ; ré-encoder le fichier en UTF-8 sans BOM.'
         })
         payloadBytes = payloadBytes.subarray(3)
@@ -1880,7 +1881,7 @@ async function runAuditResolved(
         }).decode(payloadBytes)
       } catch (error) {
         collector.error('ERR_META_INVALID_JSON', {
-          file: MANIFEST_FILENAME,
+          file: CORE_META_FILENAME,
           message: `Manifeste JSON invalide : ${error instanceof Error ? error.message : String(error)}`
         })
       }
@@ -1892,7 +1893,7 @@ async function runAuditResolved(
         parsed = JSON.parse(text) as unknown
       } catch (error) {
         collector.error('ERR_META_INVALID_JSON', {
-          file: MANIFEST_FILENAME,
+          file: CORE_META_FILENAME,
           message: `Manifeste JSON invalide : ${error instanceof Error ? error.message : String(error)}`
         })
       }
@@ -1901,7 +1902,7 @@ async function runAuditResolved(
     if (parsed !== null) {
       if (typeof parsed !== 'object' || Array.isArray(parsed)) {
         collector.error('ERR_META_INVALID_JSON', {
-          file: MANIFEST_FILENAME,
+          file: CORE_META_FILENAME,
           message: 'core.meta.json doit contenir un objet JSON à la racine.'
         })
       } else {
@@ -1910,9 +1911,9 @@ async function runAuditResolved(
         for (const key of Object.keys(obj)) {
           if (!allowedKeys.has(key)) {
             collector.error('ERR_META_UNKNOWN_FIELD', {
-              file: MANIFEST_FILENAME,
+              file: CORE_META_FILENAME,
               column: key,
-              message: `Champ inconnu dans ${MANIFEST_FILENAME} : « ${key} ».`
+              message: `Champ inconnu dans ${CORE_META_FILENAME} : « ${key} ».`
             })
           }
         }
@@ -1920,7 +1921,7 @@ async function runAuditResolved(
         const rawVersion = obj['version_standard']
         if (typeof rawVersion !== 'string' || rawVersion === '') {
           collector.error('ERR_META_MISSING_FIELD', {
-            file: MANIFEST_FILENAME,
+            file: CORE_META_FILENAME,
             column: 'version_standard',
             message: 'Champ obligatoire manquant ou invalide : « version_standard ».'
           })
@@ -1928,14 +1929,14 @@ async function runAuditResolved(
           const match = SPEC_VERSION_RE.exec(rawVersion)
           if (!match) {
             collector.error('ERR_INVALID_SPEC_VERSION', {
-              file: MANIFEST_FILENAME,
+              file: CORE_META_FILENAME,
               column: 'version_standard',
               value: rawVersion,
               message: `Version du standard invalide (« ${rawVersion} ») : format MAJOR.MINOR attendu.`
             })
           } else if (match[1] !== '1') {
             collector.error('ERR_UNSUPPORTED_SPEC_VERSION', {
-              file: MANIFEST_FILENAME,
+              file: CORE_META_FILENAME,
               column: 'version_standard',
               value: rawVersion,
               message: `Version majeure non prise en charge par ce validateur v1.x : « ${rawVersion} ».`
@@ -1948,13 +1949,13 @@ async function runAuditResolved(
         const rawTz = obj['fuseau_horaire_iana']
         if (typeof rawTz !== 'string' || rawTz === '') {
           collector.error('ERR_META_MISSING_FIELD', {
-            file: MANIFEST_FILENAME,
+            file: CORE_META_FILENAME,
             column: 'fuseau_horaire_iana',
             message: 'Champ obligatoire manquant ou invalide : « fuseau_horaire_iana ».'
           })
         } else if (!isValidIanaTimeZone(rawTz)) {
           collector.error('ERR_INVALID_TIMEZONE', {
-            file: MANIFEST_FILENAME,
+            file: CORE_META_FILENAME,
             column: 'fuseau_horaire_iana',
             value: rawTz,
             message: `Fuseau horaire IANA invalide : « ${rawTz} » (ex. Europe/Paris).`
@@ -1970,7 +1971,7 @@ async function runAuditResolved(
           Array.isArray(rawExtractions)
         ) {
           collector.error('ERR_META_MISSING_FIELD', {
-            file: MANIFEST_FILENAME,
+            file: CORE_META_FILENAME,
             column: 'extractions',
             message: 'Champ obligatoire manquant ou invalide : « extractions » (objet attendu).'
           })
@@ -1978,27 +1979,27 @@ async function runAuditResolved(
           for (const [fichier, rawStamp] of Object.entries(
             rawExtractions as Record<string, unknown>
           )) {
-            if (fichier === MANIFEST_FILENAME) {
+            if (fichier === CORE_META_FILENAME) {
               collector.error('ERR_META_SELF_REFERENCE', {
-                file: MANIFEST_FILENAME,
+                file: CORE_META_FILENAME,
                 column: 'extractions',
                 value: fichier,
-                message: `${MANIFEST_FILENAME} ne doit pas se référencer lui-même.`
+                message: `${CORE_META_FILENAME} ne doit pas se référencer lui-même.`
               })
               continue
             }
-            if (!SCHEMA_BY_FILENAME.has(fichier)) {
+            if (!CONTRACT_BY_FILENAME.has(fichier)) {
               collector.error('ERR_META_UNKNOWN_FILE', {
-                file: MANIFEST_FILENAME,
+                file: CORE_META_FILENAME,
                 column: 'extractions',
                 value: fichier,
-                message: `Nom de fichier inconnu dans ${MANIFEST_FILENAME} : « ${fichier} ».`
+                message: `Nom de fichier inconnu dans ${CORE_META_FILENAME} : « ${fichier} ».`
               })
               continue
             }
             if (typeof rawStamp !== 'string' || !isValidLocalDateTime(rawStamp)) {
               collector.error('ERR_INVALID_DATETIME', {
-                file: MANIFEST_FILENAME,
+                file: CORE_META_FILENAME,
                 column: `extractions.${fichier}`,
                 value:
                   typeof rawStamp === 'string'
@@ -2012,7 +2013,7 @@ async function runAuditResolved(
             }
             if (timeZone && isNonExistentLocalTime(rawStamp, timeZone)) {
               collector.warn('WARN_DST_NONEXISTENT_TIME', {
-                file: MANIFEST_FILENAME,
+                file: CORE_META_FILENAME,
                 column: `extractions.${fichier}`,
                 value: rawStamp,
                 message: `Horaire inexistant au passage à l’heure d’été dans ${timeZone} : ${rawStamp}.`
@@ -2027,19 +2028,19 @@ async function runAuditResolved(
           for (const delivered of bundle.tables.keys()) {
             if (!metaEntries.has(delivered)) {
               collector.error('ERR_META_MISSING_ENTRY', {
-                file: MANIFEST_FILENAME,
+                file: CORE_META_FILENAME,
                 value: delivered,
-                message: `Fichier livré absent de ${MANIFEST_FILENAME} : « ${delivered} ».`
+                message: `Fichier livré absent de ${CORE_META_FILENAME} : « ${delivered} ».`
               })
             }
           }
           for (const listed of metaEntries.keys()) {
             if (!bundle.tables.has(listed)) {
               collector.error('ERR_META_EXTRA_ENTRY', {
-                file: MANIFEST_FILENAME,
+                file: CORE_META_FILENAME,
                 column: 'extractions',
                 value: listed,
-                message: `Fichier déclaré dans ${MANIFEST_FILENAME} mais absent de l’export : « ${listed} ».`
+                message: `Fichier déclaré dans ${CORE_META_FILENAME} mais absent de l’export : « ${listed} ».`
               })
             }
           }
@@ -2049,7 +2050,7 @@ async function runAuditResolved(
           const communesMeta = metaEntries.get('core.communes.csv')
           if (patMeta && bauxMeta && patMeta.dateRef !== bauxMeta.dateRef) {
             collector.error('ERR_SOCLE_DATE_MISMATCH', {
-              file: MANIFEST_FILENAME,
+              file: CORE_META_FILENAME,
               column: 'extractions.core.baux.csv',
               value: `${patMeta.dateRef} != ${bauxMeta.dateRef}`,
               message: `core.patrimoine.csv (${patMeta.dateRef}) et core.baux.csv (${bauxMeta.dateRef}) doivent partager la même date civile.`
@@ -2057,7 +2058,7 @@ async function runAuditResolved(
           }
           if (patMeta && communesMeta && patMeta.dateRef !== communesMeta.dateRef) {
             collector.error('ERR_SOCLE_DATE_MISMATCH', {
-              file: MANIFEST_FILENAME,
+              file: CORE_META_FILENAME,
               column: 'extractions.core.communes.csv',
               value: `${patMeta.dateRef} != ${communesMeta.dateRef}`,
               message: `core.patrimoine.csv (${patMeta.dateRef}) et core.communes.csv (${communesMeta.dateRef}) doivent partager la même date civile.`
@@ -2079,7 +2080,7 @@ async function runAuditResolved(
 
   const communesInput = bundle.tables.get('core.communes.csv')
   if (communesInput) {
-    const schema = SCHEMA_BY_TABLE.get('communes')!
+    const schema = CONTRACT_BY_TABLE.get('communes')!
     const iCode = schemaIndexOf(schema, 'code_commune_insee')
     const summary = await streamTable(
       schema,
@@ -2113,7 +2114,7 @@ async function runAuditResolved(
 
   const patrimoineInput = bundle.tables.get('core.patrimoine.csv')
   if (patrimoineInput) {
-    const schema = SCHEMA_BY_TABLE.get('patrimoine')!
+    const schema = CONTRACT_BY_TABLE.get('patrimoine')!
     const patDateRef = dateRefOf(schema.filename)
     const iLot = schemaIndexOf(schema, 'id_lot')
     const iInsee = schemaIndexOf(schema, 'code_commune_insee')
@@ -2279,7 +2280,7 @@ async function runAuditResolved(
 
   const bauxInput = bundle.tables.get('core.baux.csv')
   if (bauxInput) {
-    const schema = SCHEMA_BY_TABLE.get('baux')!
+    const schema = CONTRACT_BY_TABLE.get('baux')!
     const bauxDateRef = dateRefOf(schema.filename)
     const iBail = schemaIndexOf(schema, 'id_bail')
     const iLot = schemaIndexOf(schema, 'id_lot_principal')
@@ -2469,7 +2470,7 @@ async function runAuditResolved(
   const candidatureLots = new Map<string, string | null>()
   const candInput = bundle.tables.get('core.candidatures.csv')
   if (candInput) {
-    const schema = SCHEMA_BY_TABLE.get('candidatures')!
+    const schema = CONTRACT_BY_TABLE.get('candidatures')!
     const candDateRef = dateRefOf(schema.filename)
     const iCand = schemaIndexOf(schema, 'id_candidature')
     const iLot = schemaIndexOf(schema, 'id_lot')
@@ -2566,7 +2567,7 @@ async function runAuditResolved(
   const reclamationIds = new Set<string>()
   const recInput = bundle.tables.get('core.reclamations.csv')
   if (recInput) {
-    const schema = SCHEMA_BY_TABLE.get('reclamations')!
+    const schema = CONTRACT_BY_TABLE.get('reclamations')!
     const recMeta = metaEntries.get(schema.filename)
     const iRec = schemaIndexOf(schema, 'id_reclamation')
     const iCreeA = schemaIndexOf(schema, 'date_heure_creation')
@@ -2713,7 +2714,7 @@ async function runAuditResolved(
   const travauxIds = new Set<string>()
   const travInput = bundle.tables.get('core.bons_travaux.csv')
   if (travInput) {
-    const schema = SCHEMA_BY_TABLE.get('bons_travaux')!
+    const schema = CONTRACT_BY_TABLE.get('bons_travaux')!
     const travDateRef = dateRefOf(schema.filename)
     const iBt = schemaIndexOf(schema, 'id_bon_travaux')
     const iPrest = schemaIndexOf(schema, 'prestations')
@@ -2836,7 +2837,7 @@ async function runAuditResolved(
   // --- Passe 8 : core.ecritures_locataires.csv (optionnel, streamé en 1 passe) ---
   const ecrituresInput = bundle.tables.get('core.ecritures_locataires.csv')
   if (ecrituresInput) {
-    const schema = SCHEMA_BY_TABLE.get('ecritures_locataires')!
+    const schema = CONTRACT_BY_TABLE.get('ecritures_locataires')!
     const ecrituresDateRef = dateRefOf(schema.filename)
     const soldeInitialByBail = new Map<string, { date: string; line: number }>()
     const minOtherDateByBail = new Map<string, string>()
@@ -2955,7 +2956,7 @@ async function runAuditResolved(
   }
 
   const modules = OPTIONAL_MODULES.filter((table) =>
-    bundle.tables.has(SCHEMA_BY_TABLE.get(table)!.filename)
+    bundle.tables.has(CONTRACT_BY_TABLE.get(table)!.filename)
   )
 
   const metrics: AuditMetrics = {
@@ -3057,46 +3058,25 @@ export async function auditBundleForPush(
   }
 }
 
-function palette(color: boolean) {
-  return color
-    ? {
-        bold: '\u001b[1m',
-        dim: '\u001b[2m',
-        red: '\u001b[31m',
-        green: '\u001b[32m',
-        yellow: '\u001b[33m',
-        cyan: '\u001b[36m',
-        reset: '\u001b[0m'
-      }
-    : {
-        bold: '',
-        dim: '',
-        red: '',
-        green: '',
-        yellow: '',
-        cyan: '',
-        reset: ''
-      }
-}
-
 export function formatReport(report: AuditReport, options?: { color?: boolean }): string {
-  const c = palette(options?.color ?? false)
+  const c = createPalette(options?.color ?? false)
   const lines: string[] = []
   const status = report.valid ? 'CONFORME' : 'NON CONFORME'
-  const statusTone = report.valid ? `${c.bold}${c.green}` : `${c.bold}${c.red}`
+  const statusLevel = report.valid ? 'ok' : 'bad'
   const versionLabel = report.specVersion ? `v${report.specVersion}` : 'version inconnue'
   const flags: string[] = []
   if (report.strict) flags.push('strict')
   if (report.noPii) flags.push('no-pii')
-  const flagSuffix = flags.length > 0 ? ` ${c.dim}[${flags.join(', ')}]${c.reset}` : ''
+  const metaParts = [`Core Data HLM ${versionLabel}`, ...flags].join(' · ')
   lines.push(
-    `${c.bold}Core Data HLM (${versionLabel})${c.reset} — ${statusTone}${status}${c.reset}${flagSuffix}`
+    `  ${statusMark(c, statusLevel)}  ${c.bold}${status}${c.reset}  ${c.dim}${metaParts}${c.reset}`
   )
-  lines.push(`${c.dim}Source :${c.reset} ${report.target}`)
+  lines.push('')
+  lines.push(`  ${c.dim}${padDisplay('Source', 10)}${c.reset}${report.target}`)
   const modulesLabel =
     report.metrics.modules.length > 0 ? report.metrics.modules.join(', ') : 'aucun'
   lines.push(
-    `${c.dim}Parc   :${c.reset} ${report.metrics.lots} lots (${report.metrics.logements} logements, ${report.metrics.vacants} vacants) · ${report.metrics.baux} baux · ${report.metrics.communes} communes · modules : ${modulesLabel}`
+    `  ${c.dim}${padDisplay('Parc', 10)}${c.reset}${report.metrics.lots} lots (${report.metrics.logements} logements, ${report.metrics.vacants} vacants) ${c.dim}·${c.reset} ${report.metrics.baux} baux ${c.dim}·${c.reset} ${report.metrics.communes} communes ${c.dim}·${c.reset} modules : ${modulesLabel}`
   )
   const rgpdParts: string[] = [
     report.pii.cells === 0
@@ -3106,46 +3086,38 @@ export function formatReport(report: AuditReport, options?: { color?: boolean })
   if (report.pii.extraColumns.length > 0) {
     rgpdParts.push(`extra_* (hors PII) : ${report.pii.extraColumns.join(', ')}`)
   }
-  lines.push(`${c.dim}RGPD   :${c.reset} ${rgpdParts.join(' · ')}`)
+  lines.push(`  ${c.dim}${padDisplay('RGPD', 10)}${c.reset}${rgpdParts.join(' · ')}`)
 
   if (report.files.length > 0) {
     lines.push('')
     for (const file of report.files) {
       lines.push(
-        `  ${c.cyan}${file.name.padEnd(30)}${c.reset} ${String(file.rows).padStart(7)} lignes ${c.dim}·${c.reset} ${file.columns} colonnes`
+        `  ${c.cyan}${padDisplay(file.name, 30)}${c.reset} ${String(file.rows).padStart(7)} lignes ${c.dim}·${c.reset} ${file.columns} colonnes`
       )
     }
   }
 
   lines.push('')
-  const errText =
-    report.summary.errors > 0
-      ? `${c.bold}${c.red}${report.summary.errors} erreur(s)${c.reset}`
-      : `${c.green}0 erreur(s)${c.reset}`
-  const warnText =
-    report.summary.warnings > 0
-      ? `${c.bold}${c.yellow}${report.summary.warnings} avertissement(s)${c.reset}`
-      : `${c.green}0 avertissement(s)${c.reset}`
+  const errMark = statusMark(c, report.summary.errors > 0 ? 'bad' : 'ok')
+  const warnMark = statusMark(c, report.summary.warnings > 0 ? 'warn' : 'ok')
   lines.push(
-    `Résumé : ${errText} ${c.dim}(${report.summary.errorRules} règle(s))${c.reset}, ${warnText} ${c.dim}(${report.summary.warningRules} règle(s))${c.reset}`
+    `  ${errMark}  ${c.bold}${report.summary.errors} erreur(s)${c.reset} ${c.dim}(${report.summary.errorRules} règle(s))${c.reset}   ${warnMark}  ${c.bold}${report.summary.warnings} avertissement(s)${c.reset} ${c.dim}(${report.summary.warningRules} règle(s))${c.reset}`
   )
 
   for (const group of report.issues) {
     lines.push('')
-    const tone = group.severity === 'ERROR' ? `${c.bold}${c.red}` : `${c.bold}${c.yellow}`
-    lines.push(
-      `${tone}[${group.severity}] ${group.code}${c.reset} ${c.dim}(×${group.count})${c.reset}`
-    )
+    const mark = statusMark(c, group.severity === 'ERROR' ? 'bad' : 'warn')
+    lines.push(`  ${mark}  ${c.bold}${group.code}${c.reset} ${c.dim}(×${group.count})${c.reset}`)
     for (const ex of group.examples) {
       const loc = [ex.file, ex.line !== undefined ? `L${ex.line}` : '', ex.column ?? '']
         .filter(Boolean)
         .join(':')
       const val = ex.value !== undefined ? ` ${c.dim}[${ex.value}]${c.reset}` : ''
-      lines.push(`  - ${c.cyan}${loc}${c.reset} — ${ex.message}${val}`)
+      lines.push(`     ${c.cyan}${loc}${c.reset} — ${ex.message}${val}`)
     }
     if (group.count > group.examples.length) {
       lines.push(
-        `  ${c.dim}... et ${group.count - group.examples.length} autre(s) occurrence(s)${c.reset}`
+        `     ${c.dim}… et ${group.count - group.examples.length} autre(s) occurrence(s)${c.reset}`
       )
     }
   }

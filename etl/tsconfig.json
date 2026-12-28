@@ -2,8 +2,12 @@
   "extends": "../config/tsconfig.base.json",
   "include": [
     "**/*.ts",
+    "../shared/core-data.ts",
     "../shared/csv.ts",
     "../shared/github-releases.ts",
-    "../shared/release-tag.ts"
+    "../shared/models.ts",
+    "../shared/release-tag.ts",
+    "../shared/terminal-sprites.ts",
+    "../shared/terminal-ui.ts"
   ]
 }

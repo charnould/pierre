@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'bun:test'
 import { join } from 'node:path'
 
+import {
+  CLASSE_DPE,
+  CONTEXTE_INTERVENTION,
+  CORE_DATA_CONTRACT,
+  CORE_DATA_SPEC_VERSION,
+  DECISION_CALEOL,
+  NATURE_DU_LOT,
+  RECOMMENDED_ECRITURE_SIGNS,
+  STATUT_PATRIMONIAL
+} from '../shared/core-data'
 import { csvField, parseCsvText, type Row, toCsv } from '../shared/csv'
 import { auditBundle } from './audit'
 import { BENCHMARK_SPEC } from './bench'
 import { addDays, debutForOffset, diffDays, nearestAnniversaryOffset } from './dates'
 import { generateCoreData, serializeCoreData, toZipBytes } from './demo'
-import {
-  CLASSE_DPE,
-  CONTEXTE_INTERVENTION,
-  CORE_DATA_SCHEMA,
-  DECISION_CALEOL,
-  NATURE_DU_LOT,
-  RECOMMENDED_ECRITURE_SIGNS,
-  SPEC_VERSION,
-  STATUT_PATRIMONIAL
-} from './schema'
 import { readZip } from './zip'
 
 const TODAY = BENCHMARK_SPEC.dataset.reference_date
@@ -70,7 +70,7 @@ describe('conformité Core Data HLM v1.0 et archive (demo)', () => {
       })
       expect(report.issues).toEqual([])
       expect(report.valid).toBe(true)
-      expect(report.specVersion).toBe(SPEC_VERSION)
+      expect(report.specVersion).toBe(CORE_DATA_SPEC_VERSION)
       expect(report.summary).toEqual({
         errors: 0,
         warnings: 0,
@@ -185,7 +185,7 @@ describe('conformité Core Data HLM v1.0 et archive (demo)', () => {
     }
 
     let normativeCount = 0
-    for (const table of CORE_DATA_SCHEMA) {
+    for (const table of CORE_DATA_CONTRACT) {
       const header = Object.keys(byTable[table.table]![0] ?? {})
       const expectedNormative = table.columns.map((c) => c.name)
       normativeCount += expectedNormative.length
@@ -272,7 +272,7 @@ describe('couverture exhaustive des 5 énumérations, 118 colonnes et invariants
       candidatures: data.candidatures,
       bons_travaux: data.bons_travaux
     }
-    for (const table of CORE_DATA_SCHEMA) {
+    for (const table of CORE_DATA_CONTRACT) {
       const rows = byTable[table.table]!
       for (const col of table.columns) {
         expect(rows.some((row) => (row[col.name] ?? '') !== '')).toBe(true)
@@ -314,7 +314,7 @@ describe('couverture exhaustive des 5 énumérations, 118 colonnes et invariants
       const report = await auditBundle(zipPath, { strict: true })
       expect(report.issues).toEqual([])
       expect(report.valid).toBe(true)
-      expect(report.specVersion).toBe(SPEC_VERSION)
+      expect(report.specVersion).toBe(CORE_DATA_SPEC_VERSION)
       expect(report.summary).toEqual({
         errors: 0,
         warnings: 0,

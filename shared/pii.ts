@@ -1,4 +1,4 @@
-import rawSchema from '../docs/public/core-data-hlm/core-data-hlm.json' with { type: 'json' }
+import { CORE_DATA_CONTRACT, toCanonicalToken } from './core-data'
 
 export type CorePiiColumn = {
   readonly table: string
@@ -8,27 +8,28 @@ export type CorePiiColumn = {
 }
 
 /** Colonnes directement identifiantes (`pii: true`) issues de la source unique `core-data-hlm.json`. */
-export const CORE_PII_COLUMNS: readonly CorePiiColumn[] = rawSchema.tables.flatMap((table) =>
-  table.columns
-    .filter((col) => 'pii' in col && col.pii === true)
+export const CORE_PII_COLUMNS: readonly CorePiiColumn[] = CORE_DATA_CONTRACT.flatMap((contract) =>
+  contract.columns
+    .filter((col) => col.pii === true)
     .map((col) => ({
-      table: table.name,
-      filename: table.filename,
+      table: contract.table,
+      filename: contract.filename,
       column: col.name,
       description: col.description
     }))
 )
 
 /** Colonnes de texte libre (`cleanliness: "free_text"`) exposées à un risque de PII incidente. */
-export const CORE_FREE_TEXT_COLUMNS: readonly CorePiiColumn[] = rawSchema.tables.flatMap((table) =>
-  table.columns
-    .filter((col) => col.cleanliness === 'free_text')
-    .map((col) => ({
-      table: table.name,
-      filename: table.filename,
-      column: col.name,
-      description: col.description
-    }))
+export const CORE_FREE_TEXT_COLUMNS: readonly CorePiiColumn[] = CORE_DATA_CONTRACT.flatMap(
+  (contract) =>
+    contract.columns
+      .filter((col) => col.cleanliness === 'free_text')
+      .map((col) => ({
+        table: contract.table,
+        filename: contract.filename,
+        column: col.name,
+        description: col.description
+      }))
 )
 
 export const CORE_PII_COLUMN_NAMES: ReadonlySet<string> = new Set(
@@ -66,23 +67,10 @@ export const ACTIVITES_INTERNAL_COLUMNS = [
 
 const ACTIVITES_INTERNAL_COLUMN_SET: ReadonlySet<string> = new Set(ACTIVITES_INTERNAL_COLUMNS)
 
-function normalizeColumnName(column: string): string {
-  return column
-    .normalize('NFC')
-    .trim()
-    .toLowerCase()
-    .replaceAll('œ', 'oe')
-    .replaceAll('æ', 'ae')
-    .normalize('NFD')
-    .replaceAll(/[\u0300-\u036f]/gu, '')
-    .replaceAll(/[^a-z0-9_]+/gu, '_')
-    .replaceAll(/^_+|_+$/gu, '')
-}
-
 export function isPiiColumn(column: string): boolean {
-  return CORE_PII_COLUMN_NAMES.has(normalizeColumnName(column))
+  return CORE_PII_COLUMN_NAMES.has(toCanonicalToken(column))
 }
 
 export function isActivitesInternalColumn(column: string): boolean {
-  return ACTIVITES_INTERNAL_COLUMN_SET.has(normalizeColumnName(column))
+  return ACTIVITES_INTERNAL_COLUMN_SET.has(toCanonicalToken(column))
 }
