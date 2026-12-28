@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 
-import { MODEL_SPECS } from '../../shared/models'
+import { modelFilesReady, readModelVersion } from '../../shared/models'
 import { modelDir } from './paths'
 
 const require = createRequire(import.meta.url)
@@ -33,19 +33,11 @@ export function speechLibraryDir(executable = process.execPath): string | null {
 }
 
 export function speechReady(): boolean {
-  try {
-    if (statSync(join(modelDir('morse'), MODEL_SPECS.morse.asset)).size === 0) return false
-  } catch {
-    return false
-  }
+  if (!modelFilesReady('morse', modelDir('morse'))) return false
   const dir = speechLibraryDir()
   return dir !== null && existsSync(join(dir, speechLibraryName()))
 }
 
 export function speechVersion(): string {
-  try {
-    return readFileSync(join(modelDir('morse'), 'version'), 'utf8').trim()
-  } catch {
-    return ''
-  }
+  return readModelVersion(modelDir('morse'))
 }

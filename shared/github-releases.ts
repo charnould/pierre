@@ -1,4 +1,5 @@
-import { MODEL_NAMES } from './models.ts'
+import { MODEL_NAMES, type ModelName } from './models.ts'
+import { releaseParts, versionGreater } from './release-tag.ts'
 
 type ReleaseAsset = { name: string; sha256: string }
 
@@ -78,6 +79,16 @@ export async function fetchChannel(
   const channel = parseChannel(response.body, product)
   if (!channel) throw new Error(`Le canal ${product} est illisible.`)
   return channel
+}
+
+export function latestModelTag(name: ModelName, tags: readonly string[]): string {
+  const prefix = `${name}-`
+  let best = ''
+  for (const tag of tags) {
+    if (!tag.startsWith(prefix) || !releaseParts(tag)) continue
+    if (!best || versionGreater(tag, best)) best = tag
+  }
+  return best
 }
 
 function parseAssets(value: unknown): ReleaseAsset[] {

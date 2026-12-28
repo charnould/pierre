@@ -1,4 +1,8 @@
-const RELEASE_TAG = /^(?:carl|cli|mario|morse|otto|server)-(\d+)\.(\d+)\.(\d+)$/
+import { MODEL_NAMES } from './models.ts'
+
+const RELEASE_TAG = new RegExp(
+  `^(?:${['cli', 'otto', 'server', ...MODEL_NAMES].join('|')})-(\\d+)\\.(\\d+)\\.(\\d+)$`
+)
 
 export function releaseParts(tag: string): [number, number, number] | null {
   const match = RELEASE_TAG.exec(tag)

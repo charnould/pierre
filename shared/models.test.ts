@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { latestModelTag, MODEL_SPECS, modelInstalled } from './models.ts'
+import { latestModelTag } from './github-releases.ts'
+import { installedModelTag, MODEL_SPECS, modelInstalled } from './models.ts'
 
 describe('model releases', () => {
   it('keeps the highest semver tag per model and ignores other products', () => {
@@ -35,6 +36,7 @@ describe('model releases', () => {
         expect(modelInstalled(name, dir, tag)).toBe(false)
         for (const file of files) writeFileSync(join(dir, file), file)
         expect(modelInstalled(name, dir, tag)).toBe(true)
+        expect(installedModelTag(name, dir)).toBe(tag)
         expect(modelInstalled(name, dir, `${name}-9.9.9`)).toBe(false)
       } finally {
         rmSync(dir, { recursive: true, force: true })

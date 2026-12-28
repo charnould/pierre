@@ -1,7 +1,13 @@
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { join } from 'node:path'
-
-import { releaseParts, versionGreater } from './release-tag.ts'
 
 export const MODEL_SPECS = {
   carl: {
@@ -35,6 +41,14 @@ export function isModelName(value: string): value is ModelName {
   return value in MODEL_SPECS
 }
 
+export function readModelVersion(dir: string): string {
+  try {
+    return readFileSync(join(dir, 'version'), 'utf8').trim()
+  } catch {
+    return ''
+  }
+}
+
 export function modelFilesReady(name: ModelName, dir: string): boolean {
   return MODEL_SPECS[name].files.every((file) => {
     try {
@@ -45,18 +59,51 @@ export function modelFilesReady(name: ModelName, dir: string): boolean {
   })
 }
 
-export function modelInstalled(name: ModelName, dir: string, tag: string): boolean {
-  const stamp = join(dir, 'version')
-  if (!existsSync(stamp) || readFileSync(stamp, 'utf8').trim() !== tag) return false
-  return modelFilesReady(name, dir)
+export function installedModelTag(name: ModelName, dir: string): string {
+  const tag = readModelVersion(dir)
+  return tag && modelFilesReady(name, dir) ? tag : ''
 }
 
-export function latestModelTag(name: ModelName, tags: readonly string[]): string {
-  const prefix = `${name}-`
-  let best = ''
-  for (const tag of tags) {
-    if (!tag.startsWith(prefix) || !releaseParts(tag)) continue
-    if (!best || versionGreater(tag, best)) best = tag
+export function modelInstalled(name: ModelName, dir: string, tag: string): boolean {
+  return Boolean(tag) && readModelVersion(dir) === tag && modelFilesReady(name, dir)
+}
+
+/** Extracts a downloaded model archive (if needed), validates files, stamps version, and swaps atomically. */
+export async function finalizeStagedModel(
+  name: ModelName,
+  stage: string,
+  dir: string,
+  tag: string
+): Promise<void> {
+  const spec = MODEL_SPECS[name]
+  if (spec.archive) {
+    const file = join(stage, spec.asset)
+    try {
+      await new Bun.Archive(Bun.file(file)).extract(stage)
+    } catch (error) {
+      const message = error instanceof Error ? error.message.trim() : ''
+      throw new Error(message || `L'archive de ${tag} est illisible.`, { cause: error })
+    }
+    rmSync(file, { force: true })
+    rmSync(join(stage, 'model.sha256'), { force: true })
   }
-  return best
+  for (const required of spec.files) {
+    if (!existsSync(join(stage, required))) {
+      throw new Error(`L'archive ne contient pas ${required}.`)
+    }
+  }
+  const stamp = join(stage, 'version')
+  writeFileSync(stamp, `${tag}\n`)
+  chmodSync(stamp, 0o644)
+
+  const previous = `${dir}.previous-${crypto.randomUUID()}`
+  const hadCurrent = existsSync(dir)
+  if (hadCurrent) renameSync(dir, previous)
+  try {
+    renameSync(stage, dir)
+  } catch (error) {
+    if (hadCurrent) renameSync(previous, dir)
+    throw error
+  }
+  if (hadCurrent) rmSync(previous, { recursive: true, force: true })
 }

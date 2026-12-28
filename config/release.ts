@@ -10,14 +10,16 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
+import { fileSha256 } from '../shared/crypto.ts'
 import {
   CHANNEL_PRODUCTS,
   type ChannelProduct,
   isChannelProduct,
+  latestModelTag,
   parseGitHubRelease,
   type Release
 } from '../shared/github-releases.ts'
-import { isModelName, latestModelTag } from '../shared/models.ts'
+import { isModelName } from '../shared/models.ts'
 import { isRecord } from '../shared/primitives.ts'
 import { releaseParts, versionGreater } from '../shared/release-tag.ts'
 
@@ -419,14 +421,6 @@ function tagRelease(tag: string, ref: string) {
   must(['git', 'push', 'origin', tag])
 }
 
-async function sha256(path: string): Promise<string> {
-  const hasher = new Bun.CryptoHasher('sha256')
-  for await (const chunk of Bun.file(path).stream()) {
-    hasher.update(chunk)
-  }
-  return hasher.digest('hex')
-}
-
 function fileAt(ref: string, path: string): string {
   const result = command(['git', 'show', `${ref}:${path}`])
   if (result.exitCode !== 0) {
@@ -461,7 +455,7 @@ async function generateInstallersAndChecksums(
     if (!(await Bun.file(path).exists()) || Bun.file(path).size === 0) {
       throw new Error(`Release asset is missing or empty: ${path}`)
     }
-    lines.push(`${await sha256(path)}  ${name}`)
+    lines.push(`${await fileSha256(path)}  ${name}`)
   }
   writeFileSync(join(assetDirectory, 'checksums.txt'), `${lines.join('\n')}\n`)
 }
@@ -520,7 +514,7 @@ async function stage(product: Product, ref: string, assetDirectory: string) {
   for (const path of assets) {
     const name = basename(path)
     const remote = release.assets.find((asset) => asset.name === name)?.digest
-    const local = `sha256:${await sha256(path)}`
+    const local = `sha256:${await fileSha256(path)}`
     if (remote !== local) throw new Error(`Digest mismatch for ${name}`)
     digests[name] = remote
   }

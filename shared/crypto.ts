@@ -26,6 +26,12 @@ export function sha512Hex(input: string | Uint8Array): string {
   return new Bun.CryptoHasher('sha512').update(input).digest('hex')
 }
 
+export async function fileSha256(path: string): Promise<string> {
+  const hasher = new Bun.CryptoHasher('sha256')
+  for await (const chunk of Bun.file(path).stream()) hasher.update(chunk)
+  return hasher.digest('hex')
+}
+
 export function hmacSha512(key: Uint8Array, data: string | Uint8Array): Uint8Array {
   return new Bun.CryptoHasher('sha512', key).update(data).digest()
 }

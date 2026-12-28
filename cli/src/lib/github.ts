@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+import { fileSha256 } from '../../../shared/crypto.ts'
 import {
   type Channel,
   type ChannelProduct,
@@ -8,7 +9,6 @@ import {
   parseGitHubRelease,
   type Release
 } from '../../../shared/github-releases.ts'
-import { releaseParts, versionGreater } from '../../../shared/release-tag.ts'
 import { CommandFailed, type Context, runCommand } from './system.ts'
 
 const REPO = 'https://github.com/charnould/pierre'
@@ -19,9 +19,6 @@ const API_HEADERS = {
 }
 const CHANNEL_HEADERS = { 'user-agent': 'pierre-cli' }
 const SHA256 = /^[a-f0-9]{64}$/
-
-export type { Channel, ChannelProduct, Release }
-export { releaseParts, versionGreater }
 
 export function assetDirectory(ctx: Context): string {
   const fromEnv = ctx.runtime.env['PIERRE_ASSET_DIR']
@@ -99,12 +96,6 @@ export async function fetchTo(ctx: Context, name: string, dest: string, release:
     const message = error instanceof Error ? error.message : 'Téléchargement impossible.'
     throw new CommandFailed(1, message)
   }
-}
-
-export async function fileSha256(file: string): Promise<string> {
-  const hasher = new Bun.CryptoHasher('sha256')
-  for await (const chunk of Bun.file(file).stream()) hasher.update(chunk)
-  return hasher.digest('hex')
 }
 
 export function checksumFor(checksums: string, name: string): string {

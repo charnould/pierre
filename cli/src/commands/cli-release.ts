@@ -1,14 +1,13 @@
 import { chmodSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+import { releaseParts, versionGreater } from '../../../shared/release-tag.ts'
 import {
   checksumFor,
   commandVersion,
   expectSha256,
   fetchProductChannel,
-  fetchTo,
-  releaseParts,
-  versionGreater
+  fetchTo
 } from '../lib/github.ts'
 import { type Context, withInterrupt } from '../lib/system.ts'
 import { done, failed, spin } from '../lib/text.ts'

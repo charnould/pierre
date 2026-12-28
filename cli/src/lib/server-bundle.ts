@@ -10,19 +10,18 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 
+import { fileSha256 } from '../../../shared/crypto.ts'
+import type { Channel, Release } from '../../../shared/github-releases.ts'
+import { releaseParts } from '../../../shared/release-tag.ts'
 import { fsyncPath, replaceSymlink } from './fs.ts'
 import {
   assetDirectory,
   assetSha256,
-  type Channel,
   commandVersion,
   expectSha256,
   fetchProductChannel,
   fetchRelease,
-  fetchTo,
-  fileSha256,
-  type Release,
-  releaseParts
+  fetchTo
 } from './github.ts'
 import { CommandFailed, type Context } from './system.ts'
 

@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs'
 
 import { MODEL_NAMES, type ModelName } from '../../../shared/models.ts'
+import { releaseParts, versionGreater } from '../../../shared/release-tag.ts'
 import { syncCaddy } from '../lib/caddy.ts'
 import { isConfigured } from '../lib/config.ts'
-import { commandVersion, releaseParts, versionGreater } from '../lib/github.ts'
+import { commandVersion } from '../lib/github.ts'
 import { ensureLatestModel, type ModelInstall, modelLabel } from '../lib/models.ts'
 import {
   activateServerRelease,

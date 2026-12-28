@@ -1,10 +1,15 @@
-import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { isModelName, MODEL_NAMES, type ModelName } from '../../../shared/models.ts'
+import {
+  isModelName,
+  MODEL_NAMES,
+  type ModelName,
+  readModelVersion
+} from '../../../shared/models.ts'
+import { releaseParts, versionGreater } from '../../../shared/release-tag.ts'
 import { caddyGoVersion, isCaddyPqReady } from '../lib/caddy.ts'
 import { isConfigured, readEnvValue } from '../lib/config.ts'
-import { commandVersion, fetchProductChannel, releaseParts, versionGreater } from '../lib/github.ts'
+import { commandVersion, fetchProductChannel } from '../lib/github.ts'
 import { renderStatus, type StatusLine } from '../lib/output.ts'
 import { serverInstalled } from '../lib/server-bundle.ts'
 import { isHealthyResponse } from '../lib/server-service.ts'
@@ -114,9 +119,8 @@ async function installedServer(ctx: Context): Promise<string> {
 }
 
 function installedStamp(ctx: Context, name: ModelName): string {
-  const file = join(ctx.runtime.paths.home, 'models', name, 'version')
-  if (!existsSync(file)) return 'absent'
-  return readFileSync(file, 'utf8').replace(/\s+/g, '') || 'absent'
+  const dir = join(ctx.runtime.paths.home, 'models', name)
+  return readModelVersion(dir).replace(/\s+/g, '') || 'absent'
 }
 
 async function serviceUp(ctx: Context): Promise<boolean> {

@@ -1,9 +1,11 @@
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { mkdtemp } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
+import { fileSha256 } from '../../shared/crypto'
 import { type Channel, fetchChannel } from '../../shared/github-releases'
 import {
+  finalizeStagedModel,
   isModelName,
   MODEL_NAMES,
   MODEL_SPECS,
@@ -15,12 +17,6 @@ import { modelDir } from './paths'
 
 const ARCHIVE = 'https://github.com/charnould/pierre/releases/download'
 const SHA256 = /^[a-f0-9]{64}$/
-
-async function sha256(file: string): Promise<string> {
-  const hasher = new Bun.CryptoHasher('sha256')
-  for await (const chunk of Bun.file(file).stream()) hasher.update(chunk)
-  return hasher.digest('hex')
-}
 
 async function installRelease(name: ModelName, dir: string, release: Channel): Promise<void> {
   const spec = MODEL_SPECS[name]
@@ -36,39 +32,10 @@ async function installRelease(name: ModelName, dir: string, release: Channel): P
     if (!response.ok) throw new Error(`Téléchargement de ${release.tag} impossible.`)
     const downloaded = join(stage, spec.asset)
     await Bun.write(downloaded, response)
-    if ((await sha256(downloaded)) !== digest) {
+    if ((await fileSha256(downloaded)) !== digest) {
       throw new Error(`Empreinte incorrecte pour ${spec.asset}.`)
     }
-    if (spec.archive) {
-      try {
-        await new Bun.Archive(Bun.file(downloaded)).extract(stage)
-      } catch (error) {
-        const message = error instanceof Error ? error.message.trim() : ''
-        throw new Error(message || `L'archive de ${release.tag} est illisible.`, { cause: error })
-      }
-      rmSync(downloaded, { force: true })
-      rmSync(join(stage, 'model.sha256'), { force: true })
-    }
-    for (const file of spec.files) {
-      if (!existsSync(join(stage, file))) {
-        throw new Error(`L'archive ne contient pas ${file}.`)
-      }
-    }
-    const stamp = join(stage, 'version')
-    writeFileSync(stamp, `${release.tag}\n`)
-    chmodSync(stamp, 0o644)
-
-    const previous = `${dir}.previous`
-    rmSync(previous, { recursive: true, force: true })
-    const hadCurrent = existsSync(dir)
-    if (hadCurrent) renameSync(dir, previous)
-    try {
-      renameSync(stage, dir)
-    } catch (error) {
-      if (hadCurrent) renameSync(previous, dir)
-      throw error
-    }
-    if (hadCurrent) rmSync(previous, { recursive: true, force: true })
+    await finalizeStagedModel(name, stage, dir, release.tag)
   } catch (error) {
     rmSync(stage, { recursive: true, force: true })
     throw error
