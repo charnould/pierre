@@ -1,12 +1,17 @@
 import { link, mkdir, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
-import { coreDataContractForFilename } from '../../../shared/core-data'
+import { type ActivityModule } from '../../../shared/activities'
+import { parseCoreMeta } from '../../../shared/core-data'
 import { intakeTableName } from '../../../shared/intakes'
-import { qualifyReclamations } from '../carl-reclamations'
 import { openDatastore } from '../datastore-db'
 import { datastorePaths } from '../paths'
-import { coreTablesMatch, ensurePostalReference, publishCoreTables } from './build-knowledge'
+import {
+  qualificationFingerprints,
+  qualifyMissingBonsTravaux,
+  qualifyMissingReclamations
+} from '../qualify-model'
+import { timezone } from '../setup-store'
 import {
   assertNoOutputCollisions,
   assignedKnowledgeItemKeys,
@@ -15,8 +20,11 @@ import {
   profileBuildFingerprint
 } from './catalog-rules'
 import type { KnowledgeDiagnostic, KnowledgeProjection } from './catalog-schema'
-import { listKnowledgeBuilds } from './knowledge-builds'
-import { getKnowledgeCatalogSnapshot, listKnowledgeSourceContents } from './knowledge-sources'
+import {
+  getKnowledgeCatalogSnapshot,
+  listKnowledgeSourceContents,
+  readOttoCoreMetaBytesInDb
+} from './knowledge-sources'
 import { listKnowledgeProfiles } from './profiles'
 import {
   assertProfileDatabase,
@@ -26,8 +34,7 @@ import {
   type ProfileDocument,
   publishedProfileFingerprint
 } from './project-profile'
-import { readDataTable, sourceTableName } from './source-tables'
-import type { DataRow } from './sqlite-table-import'
+import { sourceTableName } from './source-tables'
 
 export class KnowledgeCatalogChangedError extends Error {
   constructor() {
@@ -60,7 +67,7 @@ const publishDatabases = async (
 ): Promise<{ commit: () => Promise<void>; rollback: () => Promise<void> }> => {
   const published: Array<{ livePath: string; backupPath: string | null }> = []
   const rollback = async () => {
-    for (const publication of published.reverse()) {
+    for (const publication of published.toReversed()) {
       if (publication.backupPath) await rename(publication.backupPath, publication.livePath)
       else await rm(publication.livePath, { force: true })
     }
@@ -139,6 +146,56 @@ const pruneKnowledgeDirectories = async (
   )
 }
 
+const resolveProfileTimeZone = (): string => {
+  const db = openDatastore({ readonly: true })
+  try {
+    const raw = readOttoCoreMetaBytesInDb(db)
+    if (raw) {
+      const parsed = parseCoreMeta(new TextDecoder().decode(raw))
+      if (parsed.ok) return parsed.meta.fuseau_horaire_iana
+    }
+  } catch {
+    // fallback to instance timezone
+  } finally {
+    db.close()
+  }
+  return timezone()
+}
+
+const activitesModulesForProfile = (
+  profileId: string,
+  assigned: readonly KnowledgeProjection[]
+): ActivityModule[] => {
+  if (profileId === 'default') return []
+  const coreTables = new Set(assigned.map((p) => p.coreDataTable).filter(Boolean))
+  if (
+    coreTables.size === 0 &&
+    profileId !== 'replies' &&
+    profileId !== 'repayment' &&
+    profileId !== 'relocation' &&
+    profileId !== 'insurance'
+  ) {
+    return []
+  }
+  const modules: ActivityModule[] = ['bail']
+  if (coreTables.has('ecritures_locataires') || profileId === 'repayment') modules.push('impayes')
+  if (coreTables.has('reclamations') || profileId === 'replies') modules.push('reclamations')
+  if ((coreTables.has('patrimoine') && coreTables.has('baux')) || profileId === 'relocation') {
+    modules.push('relocation')
+  }
+  if (coreTables.has('baux') || profileId === 'insurance') modules.push('assurances')
+  return modules
+}
+
+const readQualificationFingerprints = (): Map<string, string> => {
+  const db = openDatastore({ readonly: true })
+  try {
+    return qualificationFingerprints(db)
+  } finally {
+    db.close()
+  }
+}
+
 export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePipelineResult> => {
   const paths = datastorePaths()
   const stagingRoot = join(paths.knowledge, '.staging', buildId)
@@ -155,50 +212,56 @@ export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePi
     assertNoOutputCollisions(snapshot.sources, new Set(knownIds))
     const projections = knowledgeProjections(snapshot, knownIds)
     const nextCore = coreDataFingerprint(snapshot.sources)
-    const previous = listKnowledgeBuilds().find((build) => build.status === 'succeeded')
-    const expectedCore = [
-      ...new Set(
-        snapshot.sources.flatMap((source) => {
-          const contract = coreDataContractForFilename(source.originalName)
-          return contract && source.fileType === 'csv' ? [contract.table] : []
-        })
-      )
-    ]
-    const coreReady = previous?.coreFingerprint === nextCore && coreTablesMatch(expectedCore)
-    let corePayloads: Map<string, { columns: string[]; rows: DataRow[] }> | null = null
-    if (!coreReady) {
-      corePayloads = new Map()
-      const db = openDatastore({ readonly: true })
-      try {
-        for (const source of snapshot.sources) {
-          const contract = coreDataContractForFilename(source.originalName)
-          if (!contract || source.fileType !== 'csv') continue
-          corePayloads.set(contract.table, readDataTable(db, sourceTableName(source.id)))
-        }
-      } finally {
-        db.close()
-      }
-      const reclamations = corePayloads.get('reclamations')
-      if (reclamations) {
-        corePayloads.set('reclamations', await qualifyReclamations(reclamations))
-      }
-    }
 
-    await ensurePostalReference()
-    const needsCommunity = profiles.some((profile) => profile.communityKnowledge)
+    await qualifyMissingReclamations()
+    await qualifyMissingBonsTravaux()
+    const qualStamps = readQualificationFingerprints()
+
+    const needsCommunity = true
     const community = needsCommunity ? await communityDocuments() : []
     const sourcesById = new Map(listKnowledgeSourceContents().map((item) => [item.id, item]))
     const candidates: Array<{ profileId: string; path: string }> = []
+
+    const baseProfile = {
+      id: '_base',
+      label: '_base',
+      kind: 'skill' as const,
+      communityKnowledge: true
+    }
+    const baseFingerprint = profileBuildFingerprint(baseProfile, [])
+    const baseLivePath = join(paths.knowledge, '_base', 'db.sqlite')
+    if (publishedProfileFingerprint(baseLivePath) !== baseFingerprint) {
+      const baseCandidate = join(stagingRoot, '_base', 'db.sqlite')
+      await mkdir(dirname(baseCandidate), { recursive: true })
+      buildProfileDatabase({
+        path: baseCandidate,
+        datastorePath: paths.database,
+        sqlTables: [],
+        documents: community,
+        fingerprint: baseFingerprint
+      })
+      assertProfileDatabase(baseCandidate)
+      candidates.push({ profileId: '_base', path: baseCandidate })
+    }
+
+    const profileTimeZone = resolveProfileTimeZone()
     for (const profile of profiles) {
       const assigned = projections.filter((projection) => projection.access === profile.id)
-      const fingerprint = profileBuildFingerprint(profile, assigned)
+      const profileQuals: Record<string, string> = {}
+      if (assigned.some((p) => p.coreDataTable === 'reclamations') && qualStamps.has('carl')) {
+        profileQuals['carl'] = qualStamps.get('carl')!
+      }
+      if (assigned.some((p) => p.coreDataTable === 'bons_travaux') && qualStamps.has('mario')) {
+        profileQuals['mario'] = qualStamps.get('mario')!
+      }
+      const activitesModules = activitesModulesForProfile(profile.id, assigned)
+      const fingerprint = profileBuildFingerprint(profile, assigned, profileQuals)
       const livePath = join(paths.knowledge, profile.id, 'db.sqlite')
       if (publishedProfileFingerprint(livePath) === fingerprint) continue
       const candidate = join(stagingRoot, profile.id, 'db.sqlite')
       await mkdir(dirname(candidate), { recursive: true })
       const sqlTables = assigned.flatMap((projection) => {
         if (projection.fileType === 'md' || projection.fileType === 'docx') return []
-        if (projection.coreDataTable && corePayloads) return []
         if (!projection.outputName) return []
         const source =
           projection.fileType === 'intake'
@@ -206,32 +269,28 @@ export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePi
             : (projection.coreDataTable ?? sourceTableName(projection.sourceId))
         return [{ source, target: projection.outputName }]
       })
-      const rowTables = assigned.flatMap((projection) => {
-        if (!projection.coreDataTable || !corePayloads) return []
-        const payload = corePayloads.get(projection.coreDataTable)
-        if (!payload) return []
-        return [
-          {
-            target: projection.outputName,
-            columns: payload.columns,
-            rows: payload.rows
-          }
-        ]
-      })
       const profileDescriptions = new Map<string, string>()
       for (const projection of assigned) {
         if (projection.outputName && projection.description) {
           profileDescriptions.set(projection.outputName, projection.description)
         }
       }
+      if (activitesModules.length > 0 && !profileDescriptions.has('activites')) {
+        profileDescriptions.set(
+          'activites',
+          'Journal unifié des activités métier PIERRE (notes, tâches, messages sortants/entrants, changements de suivi/ERP, dossiers impayés). Zéro PII.'
+        )
+      }
       buildProfileDatabase({
         path: candidate,
         datastorePath: paths.database,
         sqlTables,
-        rowTables,
         documents: documentsFor(assigned, profile.communityKnowledge ? community : [], sourcesById),
         fingerprint,
-        tableDescriptions: profileDescriptions
+        tableDescriptions: profileDescriptions,
+        ...(activitesModules.length > 0
+          ? { activites: { allowedModules: activitesModules, timeZone: profileTimeZone } }
+          : {})
       })
       assertProfileDatabase(candidate)
       candidates.push({ profileId: profile.id, path: candidate })
@@ -242,13 +301,15 @@ export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePi
     }
     const publication = await publishDatabases(candidates, paths.knowledge)
     try {
-      if (corePayloads) publishCoreTables(corePayloads)
       await publication.commit()
     } catch (error) {
       await publication.rollback()
       throw error
     }
-    await pruneKnowledgeDirectories(paths.knowledge, new Set(profiles.map((profile) => profile.id)))
+    await pruneKnowledgeDirectories(
+      paths.knowledge,
+      new Set(['_base', ...profiles.map((profile) => profile.id)])
+    )
     return {
       catalogFingerprint: snapshot.fingerprint,
       coreFingerprint: nextCore,

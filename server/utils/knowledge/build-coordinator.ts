@@ -15,6 +15,7 @@ import {
   updateKnowledgeBuild
 } from './knowledge-builds'
 import { getKnowledgeCatalogSnapshot } from './knowledge-sources'
+import { pruneExpiredOttoSessions } from './otto-staging'
 import { listKnowledgeProfiles } from './profiles'
 import { publishedProfileFingerprint } from './project-profile'
 import {
@@ -29,7 +30,7 @@ let currentBuild: KnowledgeBuild | null = null
 let pending: { trigger: KnowledgeBuildTrigger; requestedBy: string | null } | null = null
 
 const changesCatalog = (trigger: KnowledgeBuildTrigger): boolean =>
-  trigger === 'upload' ||
+  trigger === 'otto' ||
   trigger === 'patch' ||
   trigger === 'delete' ||
   trigger === 'chatbot' ||
@@ -37,16 +38,21 @@ const changesCatalog = (trigger: KnowledgeBuildTrigger): boolean =>
 
 const executeBuild = async (build: KnowledgeBuild): Promise<void> => {
   const heartbeat = setInterval(() => {
-    updateKnowledgeBuild(build.id, { heartbeatAt: new Date().toISOString() })
+    try {
+      updateKnowledgeBuild(build.id, { heartbeatAt: new Date().toISOString() })
+    } catch (error) {
+      console.error('[knowledge.heartbeat]', error)
+    }
   }, 30_000)
-  updateKnowledgeBuild(build.id, {
-    status: 'running',
-    startedAt: new Date().toISOString(),
-    ownerId: PROCESS_ID,
-    heartbeatAt: new Date().toISOString()
-  })
+  heartbeat.unref?.()
 
   try {
+    updateKnowledgeBuild(build.id, {
+      status: 'running',
+      startedAt: new Date().toISOString(),
+      ownerId: PROCESS_ID,
+      heartbeatAt: new Date().toISOString()
+    })
     while (true) {
       updateKnowledgeBuild(build.id, { heartbeatAt: new Date().toISOString() })
       let result: Awaited<ReturnType<typeof runKnowledgePipeline>>
@@ -167,6 +173,7 @@ export async function syncKnowledgeProfiles(): Promise<void> {
 }
 
 export const cleanupKnowledgeStaging = async (): Promise<void> => {
+  await pruneExpiredOttoSessions()
   const stagingRoot = join(datastorePaths().knowledge, '.staging')
   const entries = await readdir(stagingRoot, { withFileTypes: true }).catch(
     (error: NodeJS.ErrnoException) => {

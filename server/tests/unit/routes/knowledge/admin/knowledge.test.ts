@@ -7,15 +7,15 @@ import * as XLSX from 'xlsx'
 import {
   deleteKnowledgeSourceController,
   getKnowledge,
+  getKnowledgeSourcePreview,
   patchKnowledgeSource,
-  postInspectKnowledgeWorkbook,
   postKnowledgeSources,
+  putKnowledgeProfileSources,
   toKnowledgeSourceDto
 } from '../../../../../routes/knowledge/handlers'
 import type { User } from '../../../../../utils/_schema'
-import { authenticateAdministratorApi } from '../../../../../utils/authenticate-user'
 import { authorizeAdministrator } from '../../../../../utils/authorize-role'
-import { CORE_DATA_CONTRACT, DATASTORE_TABLES } from '../../../../../utils/datastore-tables'
+import { DATASTORE_TABLES } from '../../../../../utils/datastore-tables'
 import * as markdownFormatter from '../../../../../utils/format-markdown'
 import * as buildCoordinator from '../../../../../utils/knowledge/build-coordinator'
 import {
@@ -27,7 +27,6 @@ import { datastorePaths } from '../../../../../utils/paths'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../../seed-setup'
 
-const originalBearer = Bun.env['AUTH_BEARER']
 const ADMIN: User = {
   email: 'admin@example.org',
   isAdministrator: true,
@@ -36,12 +35,31 @@ const ADMIN: User = {
 }
 const USER: User = { ...ADMIN, email: 'user@example.org', isAdministrator: false }
 
-const coreCsv = (table: (typeof CORE_DATA_CONTRACT)[number]['table']) => {
-  const contract = CORE_DATA_CONTRACT.find((candidate) => candidate.table === table)!
-  return {
-    filename: contract.filename,
-    content: `id;valeur\n${table}-1;ok`
+const BASE_CORE_FILES: Record<string, string> = {
+  'core.patrimoine.csv':
+    'id_lot,statut_patrimonial,nature_du_lot,code_commune_insee\nLOT-1,en_exploitation,logement,21231\n',
+  'core.baux.csv':
+    'id_bail,id_client,id_lot_principal,type_titulaire,debut_bail_le\nBAIL-1,CLI-1,LOT-1,personne_physique,2020-01-01\n',
+  'core.communes.csv':
+    'code_commune_insee,nom_commune,code_departement,nom_departement,nom_region\n21231,Dijon,21,Côte-d’Or,Bourgogne-Franche-Comté\n'
+}
+
+const buildCoreZip = async (
+  extra: Record<string, string>,
+  options: { includeSocle?: boolean; stamp?: string } = {}
+) => {
+  const files = options.includeSocle === false ? { ...extra } : { ...BASE_CORE_FILES, ...extra }
+  const stamp = options.stamp ?? '2026-12-02T06:00:00'
+  const entries: Record<string, string> = { ...files }
+  if (options.includeSocle !== false && !('core.meta.json' in entries)) {
+    entries['core.meta.json'] = JSON.stringify({
+      version_standard: '1.0',
+      fuseau_horaire_iana: 'Europe/Paris',
+      extractions: Object.fromEntries(Object.keys(files).map((name) => [name, stamp]))
+    })
   }
+  const bytes = await new Bun.Archive(entries, { format: 'zip' }).bytes()
+  return new File([bytes], 'core-data-hlm.zip')
 }
 
 const buildWorkbookBytes = (sheets: Array<[string, unknown[][]]>) => {
@@ -60,34 +78,25 @@ app.use('*', async (c, next) => {
   await next()
 })
 app.get('/knowledge', authorizeAdministrator, getKnowledge)
-app.post('/knowledge/sources/inspect', authorizeAdministrator, postInspectKnowledgeWorkbook)
 app.post('/knowledge/sources', authorizeAdministrator, postKnowledgeSources)
+app.get('/knowledge/sources/:id/preview', authorizeAdministrator, getKnowledgeSourcePreview)
 app.patch('/knowledge/sources/:id', authorizeAdministrator, patchKnowledgeSource)
 app.delete('/knowledge/sources/:id', authorizeAdministrator, deleteKnowledgeSourceController)
-const cliApp = new Hono()
-cliApp.post(
-  '/knowledge/sources',
-  authenticateAdministratorApi,
-  authorizeAdministrator,
-  postKnowledgeSources
-)
+app.put('/knowledge/profiles/:profileId', authorizeAdministrator, putKnowledgeProfileSources)
 
-const request = (path: string, init: RequestInit = {}, actor: 'admin' | 'user' | null = 'admin') =>
-  app.request(path, {
-    ...init,
-    headers: {
-      ...(actor ? { 'x-test-user': actor } : {}),
-      ...init.headers
-    }
-  })
+const request = (
+  path: string,
+  init: RequestInit = {},
+  actor: 'admin' | 'user' | null = 'admin'
+) => {
+  const headers = new Headers(init.headers)
+  if (actor && !headers.has('x-test-user')) headers.set('x-test-user', actor)
+  return app.request(path, { ...init, headers })
+}
 
 withTestDatastore('admin_knowledge', {
   afterInit: async () => {
-    Bun.env['AUTH_BEARER'] = 'knowledge-api-test-token'
     await seedInstanceSetup()
-  },
-  beforeCleanup: () => {
-    Bun.env['AUTH_BEARER'] = originalBearer
   }
 })
 
@@ -105,13 +114,12 @@ describe('administrator knowledge API', () => {
       fileType: 'csv',
       sizeBytes: 1,
       contentHash: null,
-      origin: 'ui',
+      fileHash: null,
       title: 'reclamations',
       sheetName: null,
       headerRow: null,
       headerHash: null,
       profileIds: ['default'],
-      moduleIds: [],
       createdAt: '2026-09-10T12:00:00.000Z',
       updatedAt: '2026-09-10T12:00:00.000Z'
     })
@@ -121,17 +129,6 @@ describe('administrator knowledge API', () => {
 
   it('requires an administrator role', async () => {
     expect((await request('/knowledge', {}, 'user')).status).toBe(403)
-  })
-
-  it('accepts a Bearer-authenticated CLI upload on the shared route', async () => {
-    const form = new FormData()
-    form.set('files[]', new File(['# CLI'], 'Cli.md'))
-    const response = await cliApp.request('/knowledge/sources', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer knowledge-api-test-token' },
-      body: form
-    })
-    expect(response.status).toBe(201)
   })
 
   it('never rebuilds after UI configuration changes', async () => {
@@ -153,12 +150,22 @@ describe('administrator knowledge API', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           updatedAt: source.updatedAt,
-          title: 'Manuel',
-          profileIds: ['default'],
-          moduleIds: []
+          title: 'Manuel'
         })
       })
       expect(patched.status).toBe(200)
+
+      // PATCH rejects profileIds (profile assignments live exclusively on PUT /knowledge/profiles/:id)
+      const rejectedPatch = await request(`/knowledge/sources/${source.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          updatedAt: source.updatedAt,
+          title: 'Manuel',
+          profileIds: ['default']
+        })
+      })
+      expect(rejectedPatch.status).toBe(400)
 
       const replacement = new FormData()
       replacement.set('files[]', new File(['version 2'], 'Manuel.md'))
@@ -174,72 +181,6 @@ describe('administrator knowledge API', () => {
         200
       )
       expect(requestBuild).not.toHaveBeenCalled()
-    } finally {
-      requestBuild.mockRestore()
-    }
-  })
-
-  it('requests one build after a complete Bearer upload batch with changed assigned sources', async () => {
-    for (const name of ['Premier.md', 'Second.md']) {
-      const form = new FormData()
-      form.set('files[]', new File(['version 1'], name))
-      const uploaded = (await (
-        await request('/knowledge/sources', { method: 'POST', body: form })
-      ).json()) as {
-        data: { sources: Array<{ source: { id: string; updatedAt: string } }> }
-      }
-      const source = uploaded.data.sources[0]!.source
-      expect(
-        (
-          await request(`/knowledge/sources/${source.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              updatedAt: source.updatedAt,
-              title: name.replace('.md', ''),
-              profileIds: ['default'],
-              moduleIds: []
-            })
-          })
-        ).status
-      ).toBe(200)
-    }
-
-    const requestBuild = spyOn(buildCoordinator, 'requestKnowledgeBuild').mockImplementation(
-      () => null as never
-    )
-    try {
-      const changed = new FormData()
-      changed.append('files[]', new File(['version 2'], 'Premier.md'))
-      changed.append('files[]', new File(['version 2'], 'Second.md'))
-      const response = await cliApp.request('/knowledge/sources', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer knowledge-api-test-token' },
-        body: changed
-      })
-      expect(response.status).toBe(201)
-      expect(requestBuild).toHaveBeenCalledTimes(1)
-      expect(requestBuild.mock.calls[0]?.[0]).toBe('upload')
-
-      const identical = new FormData()
-      identical.append('files[]', new File(['version 2'], 'Premier.md'))
-      identical.append('files[]', new File(['version 2'], 'Second.md'))
-      await cliApp.request('/knowledge/sources', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer knowledge-api-test-token' },
-        body: identical
-      })
-
-      for (const content of ['version 1', 'version 2']) {
-        const unassigned = new FormData()
-        unassigned.set('files[]', new File([content], 'Non affecté.md'))
-        await cliApp.request('/knowledge/sources', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer knowledge-api-test-token' },
-          body: unassigned
-        })
-      }
-      expect(requestBuild).toHaveBeenCalledTimes(1)
     } finally {
       requestBuild.mockRestore()
     }
@@ -277,9 +218,7 @@ describe('administrator knowledge API', () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             updatedAt: source.updatedAt,
-            title: 'Guide renommé',
-            profileIds: [],
-            moduleIds: []
+            title: 'Guide renommé'
           })
         })
       ).json()) as { data: { source: { id: string; updatedAt: string } } }
@@ -292,16 +231,23 @@ describe('administrator knowledge API', () => {
       ).data.needsRebuild
     ).toBe(false)
 
-    await request(`/knowledge/sources/${source.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        updatedAt: source.updatedAt,
-        title: 'Guide renommé',
-        profileIds: ['default'],
-        moduleIds: []
+    const requestBuild = spyOn(buildCoordinator, 'requestKnowledgeBuild').mockImplementation(
+      () => null as never
+    )
+    try {
+      const assigned = await request('/knowledge/profiles/default', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceIds: [source.id] })
       })
-    })
+      expect(assigned.status).toBe(200)
+      expect(await assigned.json()).toEqual({
+        data: { profileId: 'default', sourceIds: [source.id], buildTriggered: true }
+      })
+      expect(requestBuild).toHaveBeenCalledTimes(1)
+    } finally {
+      requestBuild.mockRestore()
+    }
     expect(
       (
         (await (await request('/knowledge')).json()) as {
@@ -311,7 +257,7 @@ describe('administrator knowledge API', () => {
     ).toBe(true)
   })
 
-  it('marks an unassigned Core Data upload as unpublished', async () => {
+  it('marks an unassigned Core Data .zip upload as unpublished and rejects bare core.*.csv files', async () => {
     const build = createKnowledgeBuild('manual', null)
     completeKnowledgeBuild(build.id, {
       catalogFingerprint: getKnowledgeCatalogSnapshot().fingerprint,
@@ -320,10 +266,25 @@ describe('administrator knowledge API', () => {
       coreFingerprint: null
     })
 
-    const core = coreCsv('travaux')
-    const form = new FormData()
-    form.set('files[]', new File([core.content], core.filename))
-    await request('/knowledge/sources', { method: 'POST', body: form })
+    const bareForm = new FormData()
+    bareForm.set(
+      'files[]',
+      new File(['id_bon_travaux,bon_emis_le\nTRV-1,2026-11-01\n'], 'core.bons_travaux.csv')
+    )
+    const bareRes = await request('/knowledge/sources', { method: 'POST', body: bareForm })
+    expect(bareRes.status).toBe(400)
+    expect(await bareRes.json()).toMatchObject({ error: { code: 'core_zip_required' } })
+
+    const zipForm = new FormData()
+    zipForm.set(
+      'files[]',
+      await buildCoreZip({
+        'core.bons_travaux.csv': 'id_bon_travaux,bon_emis_le\nTRV-1,2026-11-01\n'
+      })
+    )
+    expect((await request('/knowledge/sources', { method: 'POST', body: zipForm })).status).toBe(
+      201
+    )
 
     expect(
       (
@@ -334,18 +295,18 @@ describe('administrator knowledge API', () => {
     ).toBe(true)
   })
 
-  it('recognizes an exact Core Data filename and accepts ordinary CSV files', async () => {
-    const core = coreCsv('reclamations')
-    const form = new FormData()
-    form.append('files[]', new File([core.content], core.filename))
-    form.append('files[]', new File(['nom;valeur\nalpha;1'], 'indicateurs.csv'))
-
-    const response = await request('/knowledge/sources', {
-      method: 'POST',
-      body: form
-    })
-    expect(response.status).toBe(201)
-    const body = (await response.json()) as {
+  it('imports Core Data from an OTTO .zip archive and accepts ordinary CSV files separately', async () => {
+    const zipForm = new FormData()
+    zipForm.set(
+      'files[]',
+      await buildCoreZip({
+        'core.reclamations.csv':
+          'id_reclamation,date_heure_creation,message_initial\nREQ-1,2026-12-01T08:00:00,Fuite\n'
+      })
+    )
+    const zipRes = await request('/knowledge/sources', { method: 'POST', body: zipForm })
+    expect(zipRes.status).toBe(201)
+    const zipBody = (await zipRes.json()) as {
       data: {
         sources: Array<{
           source: {
@@ -357,38 +318,60 @@ describe('administrator knowledge API', () => {
         }>
       }
     }
-    expect(body.data.sources[0]?.source).toMatchObject({
+    const recSource = zipBody.data.sources.find(
+      (item) => item.source.coreDataTable === 'reclamations'
+    )?.source
+    expect(recSource).toMatchObject({
       originalName: 'core.reclamations.csv',
       fileType: 'csv',
       title: 'reclamations',
       coreDataTable: 'reclamations'
     })
-    expect(body.data.sources[1]?.source).toMatchObject({
+
+    const ordinaryForm = new FormData()
+    ordinaryForm.set('files[]', new File(['nom;valeur\nalpha;1'], 'indicateurs.csv'))
+    const ordinaryRes = await request('/knowledge/sources', { method: 'POST', body: ordinaryForm })
+    expect(ordinaryRes.status).toBe(201)
+    const ordinaryBody = (await ordinaryRes.json()) as typeof zipBody
+    expect(ordinaryBody.data.sources[0]?.source).toMatchObject({
       originalName: 'indicateurs.csv',
       fileType: 'csv',
       coreDataTable: null
     })
   })
 
-  it('rejects invalid reserved names and keeps the previous file when the new CSV cannot be read', async () => {
+  it('rejects invalid Core Data names inside .zip and keeps the previous snapshot when the new CSV cannot be read', async () => {
     const wrongName = new FormData()
-    wrongName.set('files[]', new File(['a;b\n1;2'], 'Core.reclamations.csv'))
+    wrongName.set(
+      'files[]',
+      await buildCoreZip({ 'Core.reclamations.csv': 'a,b\n1,2\n' }, { includeSocle: false })
+    )
     expect((await request('/knowledge/sources', { method: 'POST', body: wrongName })).status).toBe(
       400
     )
 
-    const core = coreCsv('reclamations')
     const valid = new FormData()
-    valid.set('files[]', new File([core.content], core.filename))
+    valid.set(
+      'files[]',
+      await buildCoreZip({
+        'core.reclamations.csv': 'id_reclamation,date_heure_creation\nREQ-1,2026-12-01T08:00:00\n'
+      })
+    )
     const created = (await (
       await request('/knowledge/sources', { method: 'POST', body: valid })
     ).json()) as {
       data: { sources: Array<{ source: { contentHash: string; title: string } }> }
     }
-    expect(created.data.sources[0]?.source.title).toBe('reclamations')
+    const createdRec = created.data.sources.find((s) => s.source.title === 'reclamations')!.source
+    expect(createdRec.title).toBe('reclamations')
 
     const replacement = new FormData()
-    replacement.set('files[]', new File(['id_reclamation\nREQ-2'], core.filename))
+    replacement.set(
+      'files[]',
+      await buildCoreZip({
+        'core.reclamations.csv': 'id_reclamation,date_heure_creation\nREQ-2,2026-12-01T09:00:00\n'
+      })
+    )
     expect(
       (await request('/knowledge/sources', { method: 'POST', body: replacement })).status
     ).toBe(201)
@@ -396,18 +379,23 @@ describe('administrator knowledge API', () => {
     const listed = (await (await request('/knowledge')).json()) as {
       data: { sources: Array<{ contentHash: string; title: string }> }
     }
-    expect(listed.data.sources[0]?.contentHash).not.toBe(
-      created.data.sources[0]?.source.contentHash
-    )
-    expect(listed.data.sources[0]?.title).toBe('reclamations')
+    const listedRec = listed.data.sources.find((s) => s.title === 'reclamations')!
+    expect(listedRec.contentHash).not.toBe(createdRec.contentHash)
 
-    const comma = new FormData()
-    comma.set('files[]', new File(['nom,valeur\nalpha,1'], core.filename))
-    expect((await request('/knowledge/sources', { method: 'POST', body: comma })).status).toBe(400)
-    const afterComma = (await (await request('/knowledge')).json()) as {
-      data: { sources: Array<{ contentHash: string }> }
+    const broken = new FormData()
+    broken.set(
+      'files[]',
+      await buildCoreZip({
+        'core.reclamations.csv': 'id_reclamation,date_heure_creation\n"unterminated'
+      })
+    )
+    expect((await request('/knowledge/sources', { method: 'POST', body: broken })).status).toBe(400)
+    const afterBroken = (await (await request('/knowledge')).json()) as {
+      data: { sources: Array<{ contentHash: string; title: string }> }
     }
-    expect(afterComma.data.sources[0]?.contentHash).toBe(listed.data.sources[0]?.contentHash)
+    expect(afterBroken.data.sources.find((s) => s.title === 'reclamations')?.contentHash).toBe(
+      listedRec.contentHash
+    )
   })
 
   it('rejects non UTF-8 and comma-delimited ordinary CSV files', async () => {
@@ -422,10 +410,12 @@ describe('administrator knowledge API', () => {
     expect((await request('/knowledge/sources', { method: 'POST', body: comma })).status).toBe(400)
   })
 
-  it('accepts a header-only Core snapshot', async () => {
-    const contract = CORE_DATA_CONTRACT.find(({ table }) => table === 'travaux')!
+  it('accepts a header-only Core snapshot inside a .zip', async () => {
     const form = new FormData()
-    form.set('files[]', new File(['id_travaux'], contract.filename))
+    form.set(
+      'files[]',
+      await buildCoreZip({ 'core.bons_travaux.csv': 'id_bon_travaux,bon_emis_le\n' })
+    )
     expect((await request('/knowledge/sources', { method: 'POST', body: form })).status).toBe(201)
   })
 
@@ -445,9 +435,7 @@ describe('administrator knowledge API', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         updatedAt: source.updatedAt,
-        title: 'Suivi des indicateurs',
-        profileIds: [],
-        moduleIds: []
+        title: 'Suivi des indicateurs'
       })
     })
 
@@ -484,31 +472,10 @@ describe('administrator knowledge API', () => {
       })
     ])
     expect(body.data.profiles.some(({ kind }) => kind === 'skill')).toBe(true)
-    expect(body.data.coreDataTables.map(({ table }) => table)).toEqual(DATASTORE_TABLES)
+    expect(body.data.coreDataTables.map(({ table }) => table)).toEqual([...DATASTORE_TABLES])
   })
 
-  it('inspects a workbook without persisting anything', async () => {
-    const bytes = buildWorkbookBytes([
-      ['Patrimoine', [['Bandeau titre'], ['Code', 'Adresse'], ['RES-1', '10 rue des Lilas']]]
-    ])
-    const form = new FormData()
-    form.set('file', new File([bytes], 'Patrimoine.xlsx'))
-    const response = await request('/knowledge/sources/inspect', { method: 'POST', body: form })
-    expect(response.status).toBe(200)
-    const body = (await response.json()) as {
-      data: {
-        originalName: string
-        sheets: Array<{ name: string; totalRows: number; rows: Array<{ rowNumber: number }> }>
-      }
-    }
-    expect(body.data).toMatchObject({
-      originalName: 'Patrimoine.xlsx',
-      sheets: [{ name: 'Patrimoine', totalRows: 3 }]
-    })
-    expect(getKnowledgeCatalogSnapshot().sources).toHaveLength(0)
-  })
-
-  it('imports workbook sheets one by one via upsert, re-uploads silently when headerHash matches, and preserves sibling sheets & assignments on recovery', async () => {
+  it('persists unmerged Excel sheet grids on a single upload, previews via GET, reconfigures headerRow via PATCH, and degrades gracefully on header drift', async () => {
     const v1 = buildWorkbookBytes([
       ['Patrimoine', [['Extraction janvier'], ['Code', 'Nom'], ['A1', 'Résidence A']]],
       [
@@ -518,20 +485,19 @@ describe('administrator knowledge API', () => {
           ['Alice', '0600000001']
         ]
       ],
-      ['Ignoré', [['Note libre']]]
+      [
+        'Brouillon',
+        [
+          ['Col', 'col'],
+          ['x', 'x']
+        ]
+      ]
     ])
-    const firstSheet = new FormData()
-    firstSheet.set('files[]', new File([v1], 'Carnet.xlsx'))
-    firstSheet.set(
-      'sheet',
-      JSON.stringify({
-        sheetName: 'Patrimoine',
-        headerRow: 2,
-        title: 'Patrimoine immobilier'
-      })
-    )
-    const firstUploaded = await request('/knowledge/sources', { method: 'POST', body: firstSheet })
-    expect(firstUploaded.status).toBe(201)
+    const uploadForm = new FormData()
+    uploadForm.set('files[]', new File([v1], 'Carnet.xlsx'))
+    const uploadedRes = await request('/knowledge/sources', { method: 'POST', body: uploadForm })
+    expect(uploadedRes.status).toBe(201)
+
     type SheetUploadBody = {
       data: {
         sources: Array<{
@@ -540,24 +506,44 @@ describe('administrator knowledge API', () => {
             id: string
             title: string
             sheetName: string
-            headerRow: number
+            headerRow: number | null
             contentHash: string
-            headerHash: string
+            headerHash: string | null
             profileIds: string[]
             updatedAt: string
           }
         }>
       }
     }
-    const patrimoineV1 = ((await firstUploaded.json()) as SheetUploadBody).data.sources[0]!.source
-    expect(patrimoineV1).toMatchObject({
-      title: 'Patrimoine immobilier',
-      sheetName: 'Patrimoine',
-      headerRow: 2,
-      profileIds: []
+    const items = ((await uploadedRes.json()) as SheetUploadBody).data.sources
+    expect(items).toHaveLength(3)
+    const patrimoineV1 = items.find((i) => i.source.sheetName === 'Patrimoine')!.source
+    const contactsV1 = items.find((i) => i.source.sheetName === 'Contacts')!.source
+    const brouillonV1 = items.find((i) => i.source.sheetName === 'Brouillon')!.source
+    expect(patrimoineV1.headerRow).toBe(2)
+    expect(contactsV1.headerRow).toBe(1)
+    expect(brouillonV1.headerRow).toBeNull()
+
+    // Preview reads stored unmerged grid without re-uploading
+    const previewRes = await request(`/knowledge/sources/${patrimoineV1.id}/preview`)
+    expect(previewRes.status).toBe(200)
+    expect(await previewRes.json()).toMatchObject({
+      data: {
+        originalName: 'Carnet.xlsx',
+        sheet: { name: 'Patrimoine', totalRows: 3 }
+      }
     })
 
-    // Assign Patrimoine via PATCH to verify assignments survive single-sheet re-imports
+    // Cannot assign an unconfigured sheet without a valid headerRow
+    const badAssign = await request('/knowledge/profiles/default', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceIds: [brouillonV1.id] })
+    })
+    expect(badAssign.status).toBe(400)
+    expect(await badAssign.json()).toMatchObject({ error: { code: 'sheet_not_configured' } })
+
+    // Configure Patrimoine title via PATCH and assign to 'default' via PUT /knowledge/profiles/default
     expect(
       (
         await request(`/knowledge/sources/${patrimoineV1.id}`, {
@@ -565,34 +551,29 @@ describe('administrator knowledge API', () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             updatedAt: patrimoineV1.updatedAt,
-            title: 'Patrimoine immobilier',
-            profileIds: ['default'],
-            moduleIds: []
+            title: 'Patrimoine immobilier'
           })
         })
       ).status
     ).toBe(200)
-
-    // Second popup imports Contacts without deleting Patrimoine
-    const secondSheet = new FormData()
-    secondSheet.set('files[]', new File([v1], 'Carnet.xlsx'))
-    secondSheet.set(
-      'sheet',
-      JSON.stringify({
-        sheetName: 'Contacts',
-        headerRow: 1,
-        title: 'Contacts agences'
-      })
+    const buildSpy = spyOn(buildCoordinator, 'requestKnowledgeBuild').mockImplementation(
+      () => null as never
     )
-    const secondUploaded = await request('/knowledge/sources', {
-      method: 'POST',
-      body: secondSheet
-    })
-    expect(secondUploaded.status).toBe(201)
-    const contactsV1 = ((await secondUploaded.json()) as SheetUploadBody).data.sources[0]!.source
-    expect(getKnowledgeCatalogSnapshot().sources).toHaveLength(2)
+    try {
+      expect(
+        (
+          await request('/knowledge/profiles/default', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceIds: [patrimoineV1.id] })
+          })
+        ).status
+      ).toBe(200)
+    } finally {
+      buildSpy.mockRestore()
+    }
 
-    // Re-upload where only Patrimoine data changed (and banner date changed); Contacts untouched; Ignoré stays ignored.
+    // Re-upload where Patrimoine data changed (and banner changed); Contacts untouched
     const v2 = buildWorkbookBytes([
       [
         'Patrimoine',
@@ -604,52 +585,28 @@ describe('administrator knowledge API', () => {
           ['Nom', 'Téléphone'],
           ['Alice', '0600000001']
         ]
-      ],
-      ['Ignoré', [['Autre note']]]
+      ]
     ])
     const reupload = new FormData()
     reupload.set('files[]', new File([v2], 'Carnet.xlsx'))
     const reuploaded = await request('/knowledge/sources', { method: 'POST', body: reupload })
     expect(reuploaded.status).toBe(201)
     const reuploadBody = (await reuploaded.json()) as SheetUploadBody
-    expect(reuploadBody.data.sources).toHaveLength(2)
-    expect(reuploadBody.data.sources[0]).toMatchObject({
+    expect(reuploadBody.data.sources.find((i) => i.source.id === patrimoineV1.id)).toMatchObject({
       changed: true,
       source: {
-        id: patrimoineV1.id,
         title: 'Patrimoine immobilier',
+        headerRow: 2,
         headerHash: patrimoineV1.headerHash,
         profileIds: ['default']
       }
     })
-    expect(reuploadBody.data.sources[1]).toMatchObject({
+    expect(reuploadBody.data.sources.find((i) => i.source.id === contactsV1.id)).toMatchObject({
       changed: false,
-      source: {
-        id: contactsV1.id,
-        contentHash: contactsV1.contentHash
-      }
+      source: { contentHash: contactsV1.contentHash }
     })
 
-    // Re-upload where Patrimoine headers are renamed on headerRow -> 400 spreadsheet_structure_changed
-    const v3Renamed = buildWorkbookBytes([
-      ['Patrimoine', [['Extraction mars'], ['Code', 'Libellé'], ['A1', 'Résidence A']]],
-      [
-        'Contacts',
-        [
-          ['Nom', 'Téléphone'],
-          ['Alice', '0600000001']
-        ]
-      ]
-    ])
-    const renamed = new FormData()
-    renamed.set('files[]', new File([v3Renamed], 'Carnet.xlsx'))
-    const renamedRes = await request('/knowledge/sources', { method: 'POST', body: renamed })
-    expect(renamedRes.status).toBe(400)
-    expect(await renamedRes.json()).toMatchObject({
-      error: { code: 'spreadsheet_structure_changed' }
-    })
-
-    // Re-upload where Patrimoine headers shifted down -> 400 invalid_spreadsheet_header
+    // Re-upload where Patrimoine headers shifted down -> non-blocking (201), sheet marked unconfigured while keeping assignments
     const v3 = buildWorkbookBytes([
       [
         'Patrimoine',
@@ -666,72 +623,33 @@ describe('administrator knowledge API', () => {
     const shifted = new FormData()
     shifted.set('files[]', new File([v3], 'Carnet.xlsx'))
     const shiftedRes = await request('/knowledge/sources', { method: 'POST', body: shifted })
-    expect(shiftedRes.status).toBe(400)
-    expect(await shiftedRes.json()).toMatchObject({
-      error: { code: 'invalid_spreadsheet_header' }
-    })
+    expect(shiftedRes.status).toBe(201)
+    const shiftedPat = ((await shiftedRes.json()) as SheetUploadBody).data.sources.find(
+      (i) => i.source.id === patrimoineV1.id
+    )!.source
+    expect(shiftedPat.headerRow).toBeNull()
+    expect(shiftedPat.headerHash).toBeNull()
+    expect(shiftedPat.profileIds).toEqual(['default'])
 
-    // Single-sheet recovery updates Patrimoine in place (keeping id and assignments) without dropping Contacts
-    const recovered = new FormData()
-    recovered.set('files[]', new File([v3], 'Carnet.xlsx'))
-    recovered.set(
-      'sheet',
-      JSON.stringify({
-        sheetName: 'Patrimoine',
-        headerRow: 3,
-        title: 'Patrimoine immobilier'
+    // Admin reconfigures headerRow=3 via PATCH directly from stored grid (zero re-upload)
+    const recovered = await request(`/knowledge/sources/${shiftedPat.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        updatedAt: shiftedPat.updatedAt,
+        title: 'Patrimoine immobilier',
+        headerRow: 3
       })
-    )
-    const recoveredRes = await request('/knowledge/sources', { method: 'POST', body: recovered })
-    expect(recoveredRes.status).toBe(201)
-    const remaining = getKnowledgeCatalogSnapshot().sources
-    expect(remaining).toHaveLength(2)
-    expect(remaining.find((source) => source.sheetName === 'Patrimoine')).toMatchObject({
-      id: patrimoineV1.id,
-      headerRow: 3,
-      profileIds: ['default']
     })
-    expect(remaining.find((source) => source.sheetName === 'Contacts')).toMatchObject({
-      id: contactsV1.id
-    })
-
-    // Re-upload missing a configured sheet -> 400 missing_configured_sheet
-    const v4 = buildWorkbookBytes([['Autre', [['a']]]])
-    const missing = new FormData()
-    missing.set('files[]', new File([v4], 'Carnet.xlsx'))
-    const missingRes = await request('/knowledge/sources', { method: 'POST', body: missing })
-    expect(missingRes.status).toBe(400)
-    expect(await missingRes.json()).toMatchObject({
-      error: { code: 'missing_configured_sheet' }
-    })
-
-    // Passing sheet config with a non-xlsx file or multiple files -> 400 invalid_config
-    const nonXlsxSheet = new FormData()
-    nonXlsxSheet.set('files[]', new File(['# Note'], 'Note.md'))
-    nonXlsxSheet.set(
-      'sheet',
-      JSON.stringify({ sheetName: 'Patrimoine', headerRow: 1, title: 'Note' })
-    )
-    const nonXlsxRes = await request('/knowledge/sources', { method: 'POST', body: nonXlsxSheet })
-    expect(nonXlsxRes.status).toBe(400)
-    expect(await nonXlsxRes.json()).toMatchObject({
-      error: { code: 'invalid_config' }
-    })
-
-    const multiFileSheet = new FormData()
-    multiFileSheet.append('files[]', new File([v3], 'Carnet.xlsx'))
-    multiFileSheet.append('files[]', new File([v3], 'Autre.xlsx'))
-    multiFileSheet.set(
-      'sheet',
-      JSON.stringify({ sheetName: 'Patrimoine', headerRow: 3, title: 'Patrimoine' })
-    )
-    const multiFileRes = await request('/knowledge/sources', {
-      method: 'POST',
-      body: multiFileSheet
-    })
-    expect(multiFileRes.status).toBe(400)
-    expect(await multiFileRes.json()).toMatchObject({
-      error: { code: 'invalid_config' }
+    expect(recovered.status).toBe(200)
+    expect(await recovered.json()).toMatchObject({
+      data: {
+        source: {
+          id: patrimoineV1.id,
+          headerRow: 3,
+          profileIds: ['default']
+        }
+      }
     })
   })
 
@@ -752,9 +670,7 @@ describe('administrator knowledge API', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         updatedAt: firstSource.updatedAt,
-        title: 'Guide interne',
-        profileIds: [],
-        moduleIds: []
+        title: 'Guide interne'
       })
     })
 
@@ -824,8 +740,6 @@ describe('administrator knowledge API', () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             title: 'Première modification',
-            profileIds: [],
-            moduleIds: [],
             updatedAt: source.updatedAt
           })
         })
@@ -837,34 +751,41 @@ describe('administrator knowledge API', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title: 'Écrasement tardif',
-        profileIds: [],
-        moduleIds: [],
         updatedAt: source.updatedAt
       })
     })
     expect(stale.status).toBe(409)
   })
 
-  it('rejects unknown profile assignments without changing the source', async () => {
+  it('rejects unknown profile and forbids assigning Core Data to public chatbot default', async () => {
     const form = new FormData()
-    form.set('files[]', new File(['# Guide'], 'Guide.md'))
+    form.set('files[]', await buildCoreZip({}))
     const uploaded = await request('/knowledge/sources', { method: 'POST', body: form })
+    expect(uploaded.status).toBe(201)
     const uploadBody = (await uploaded.json()) as {
-      data: { sources: Array<{ source: { id: string; updatedAt: string } }> }
+      data: { sources: Array<{ source: { id: string; title: string; profileIds: string[] } }> }
     }
-    const source = uploadBody.data.sources[0]!.source
+    const baux = uploadBody.data.sources.find((s) => s.source.title === 'baux')!.source
+    expect(baux.profileIds).toEqual(['replies', 'repayment', 'relocation', 'about', 'report'])
 
-    const response = await request(`/knowledge/sources/${source.id}`, {
-      method: 'PATCH',
+    // Unknown profile -> 404
+    const missingRes = await request('/knowledge/profiles/missing', {
+      method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        updatedAt: source.updatedAt,
-        title: 'Guide',
-        profileIds: ['missing'],
-        moduleIds: []
-      })
+      body: JSON.stringify({ sourceIds: [baux.id] })
     })
-    expect(response.status).toBe(409)
+    expect(missingRes.status).toBe(404)
+
+    // Core Data on public chatbot 'default' -> 400
+    const forbiddenPublic = await request('/knowledge/profiles/default', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceIds: [baux.id] })
+    })
+    expect(forbiddenPublic.status).toBe(400)
+    expect(await forbiddenPublic.json()).toMatchObject({
+      error: { code: 'core_data_public_forbidden' }
+    })
   })
 
   it('returns 400 on corrupt docx and 500 on markdown formatter failure', async () => {

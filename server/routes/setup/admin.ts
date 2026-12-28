@@ -1,5 +1,5 @@
 import type { AuthContext } from '../../utils/authenticate-user'
-import { openDatastore } from '../../utils/datastore-db'
+import { readDatastore } from '../../utils/datastore-db'
 import { syncKnowledgeProfiles } from '../../utils/knowledge/build-coordinator'
 import {
   aboutReady,
@@ -18,11 +18,18 @@ const TEXT = new Set([
   'global',
   'email/html',
   'about/AGENTS.md',
+  'report/AGENTS.md',
   'tickets',
   'tickets/AGENTS.md',
   'repayment',
   'repayment/AGENTS.md',
   'repayment/messages',
+  'relocation',
+  'relocation/AGENTS.md',
+  'relocation/messages',
+  'insurance',
+  'insurance/AGENTS.md',
+  'insurance/messages',
   'chatbots/default',
   'chatbots/default/AGENTS.md'
 ])
@@ -36,34 +43,26 @@ function isSetupText(id: string): boolean {
 }
 
 function texts(): Record<string, string | null> {
-  const db = openDatastore()
-  try {
-    const rows = db
-      .query<{ id: string; content: Uint8Array }, []>('SELECT id, content FROM setup')
-      .all()
-    const result: Record<string, string | null> = {}
-    for (const id of TEXT) result[id] = null
-    for (const row of rows) {
-      if (!isSetupText(row.id)) continue
-      result[row.id] = new TextDecoder().decode(row.content)
-    }
-    return result
-  } finally {
-    db.close()
+  const { db } = readDatastore()
+  const rows = db
+    .query<{ key: string; value: Uint8Array }, []>('SELECT key, value FROM settings')
+    .all()
+  const result: Record<string, string | null> = {}
+  for (const id of TEXT) result[id] = null
+  for (const row of rows) {
+    if (!isSetupText(row.key)) continue
+    result[row.key] = new TextDecoder().decode(row.value)
   }
+  return result
 }
 
 function binaries(): string[] {
-  const db = openDatastore()
-  try {
-    return db
-      .query<{ id: string }, []>('SELECT id FROM setup ORDER BY id')
-      .all()
-      .map((row) => row.id)
-      .filter((id) => setupFileContentType(id) !== null)
-  } finally {
-    db.close()
-  }
+  const { db } = readDatastore()
+  return db
+    .query<{ key: string }, []>('SELECT key FROM settings ORDER BY key')
+    .all()
+    .map((row) => row.key)
+    .filter((id) => setupFileContentType(id) !== null)
 }
 
 export const getAdminSetup = (c: AuthContext) =>
@@ -75,17 +74,25 @@ export const getAdminSetup = (c: AuthContext) =>
       'chatbots/default': anyChatbotReady(),
       tickets: ticketsReady() != null,
       repayment: repaymentReady() != null,
-      'about/AGENTS.md': aboutReady() != null
+      insurance: true,
+      relocation: true,
+      'about/AGENTS.md': aboutReady() != null,
+      'report/AGENTS.md': true
     }
   })
 
 function affectsKnowledgeProfiles(id: string): boolean {
   return (
     id === 'about/AGENTS.md' ||
+    id === 'report/AGENTS.md' ||
     id === 'tickets' ||
     id.startsWith('tickets/') ||
     id === 'repayment' ||
     (id.startsWith('repayment/') && id !== 'repayment/messages') ||
+    id === 'relocation' ||
+    id === 'relocation/AGENTS.md' ||
+    id === 'insurance' ||
+    id === 'insurance/AGENTS.md' ||
     id.startsWith('chatbots/')
   )
 }
@@ -108,10 +115,11 @@ export const putAdminSetup = async (c: AuthContext) => {
   return c.json({ data: { id } })
 }
 
-export const deleteAdminChatbot = (c: AuthContext) => {
+export const deleteAdminChatbot = async (c: AuthContext) => {
   const id = c.req.param('id') ?? ''
   try {
     deleteInternalChatbot(id)
+    await syncKnowledgeProfiles()
   } catch (error) {
     const message = error instanceof SetupError ? error.message : 'Suppression impossible.'
     return c.json({ error: { code: 'invalid', message } }, 400)
@@ -127,5 +135,12 @@ export const getSetupFile = (c: AuthContext) => {
   if (!content) return c.json({ error: { code: 'not_found', message: 'Pièce absente.' } }, 404)
   const copy = new ArrayBuffer(content.byteLength)
   new Uint8Array(copy).set(content)
-  return new Response(new Blob([copy]), { headers: { 'content-type': type } })
+  const headers: Record<string, string> = {
+    'content-type': type,
+    'x-content-type-options': 'nosniff'
+  }
+  if (type === 'image/svg+xml') {
+    headers['content-security-policy'] = "default-src 'none'; sandbox"
+  }
+  return new Response(new Blob([copy]), { headers })
 }

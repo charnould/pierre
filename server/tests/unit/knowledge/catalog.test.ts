@@ -2,10 +2,7 @@ import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
 import { isKnowledgeSourceAssigned } from '../../../../shared/knowledge'
-import {
-  knowledgeProjections,
-  knowledgePublishTargets
-} from '../../../utils/knowledge/catalog-rules'
+import { knowledgeProjections } from '../../../utils/knowledge/catalog-rules'
 import {
   completeKnowledgeBuild,
   createKnowledgeBuild,
@@ -18,6 +15,7 @@ import {
   getKnowledgeCatalogSnapshot,
   insertKnowledgeSource,
   listKnowledgeSources,
+  setKnowledgeProfileSources,
   updateKnowledgeSourceMetadata
 } from '../../../utils/knowledge/knowledge-sources'
 import { datastorePaths } from '../../../utils/paths'
@@ -31,16 +29,14 @@ describe('knowledge catalog', () => {
       originalName: 'Guide.md',
       fileType: 'md',
       sizeBytes: 42,
-      origin: 'ui',
       title: 'Guide',
-      profileIds: [],
-      moduleIds: []
+      profileIds: []
     })
 
     expect(listKnowledgeSources()).toEqual([source])
     const db = new Database(datastorePaths().database, { readonly: true })
     const document = JSON.parse(
-      db.query<{ document: string }, []>('SELECT document FROM knowledge_records').get()!.document
+      db.query<{ payload: string }, []>('SELECT payload FROM knowledge_records').get()!.payload
     )
     db.close()
     expect(document.original_name).toBe('Guide.md')
@@ -56,34 +52,27 @@ describe('knowledge catalog', () => {
       fileType: 'md',
       sizeBytes: 42,
       contentHash: 'a'.repeat(64),
-      origin: 'ui',
       title: 'Guide',
-      profileIds: [],
-      moduleIds: []
+      profileIds: []
     })
 
     expect(getKnowledgeCatalogSnapshot().fingerprint).toBe(initialFingerprint)
 
-    const assigned = updateKnowledgeSourceMetadata(
-      source.id,
-      { title: 'Guide', profileIds: ['default'], moduleIds: [] },
-      new Set(['default'])
-    )
-    expect(assigned?.contentHash).toBe('a'.repeat(64))
+    const assigned = setKnowledgeProfileSources('default', [source.id], new Set(['default']))
+    expect(assigned.changed).toBe(true)
+    expect(listKnowledgeSources()[0]?.contentHash).toBe('a'.repeat(64))
     expect(getKnowledgeCatalogSnapshot().fingerprint).not.toBe(initialFingerprint)
   })
 
   it('fingerprints unassigned Core Data sources', () => {
     const initialFingerprint = getKnowledgeCatalogSnapshot().fingerprint
     insertKnowledgeSource({
-      originalName: 'core.travaux.csv',
+      originalName: 'core.bons_travaux.csv',
       fileType: 'csv',
       sizeBytes: 12,
       contentHash: 'e'.repeat(64),
-      origin: 'ui',
-      title: 'travaux',
-      profileIds: [],
-      moduleIds: []
+      title: 'bons_travaux',
+      profileIds: []
     })
 
     expect(getKnowledgeCatalogSnapshot().fingerprint).not.toBe(initialFingerprint)
@@ -108,35 +97,24 @@ describe('knowledge catalog', () => {
       originalName: 'A.md',
       fileType: 'md',
       sizeBytes: 1,
-      origin: 'ui',
       title: 'A',
-      profileIds: [],
-      moduleIds: []
+      profileIds: []
     })
     const second = insertKnowledgeSource({
       originalName: 'B.md',
       fileType: 'md',
       sizeBytes: 1,
-      origin: 'ui',
       title: 'B',
-      profileIds: [],
-      moduleIds: []
+      profileIds: []
     })
     const profiles = new Set(['default'])
 
-    updateKnowledgeSourceMetadata(
-      first.id,
-      { title: 'Guide CAF', profileIds: ['default'], moduleIds: [] },
-      profiles
-    )
+    updateKnowledgeSourceMetadata(first.id, { title: 'Guide CAF' }, profiles)
+    updateKnowledgeSourceMetadata(second.id, { title: 'Guide CÀF' }, profiles)
 
-    expect(() =>
-      updateKnowledgeSourceMetadata(
-        second.id,
-        { title: 'Guide CÀF', profileIds: ['default'], moduleIds: [] },
-        profiles
-      )
-    ).toThrow('Knowledge title already used')
+    expect(() => setKnowledgeProfileSources('default', [first.id, second.id], profiles)).toThrow(
+      'Knowledge title already used'
+    )
   })
 
   it('rejects a reserved Core Data title on an ordinary source', () => {
@@ -144,21 +122,15 @@ describe('knowledge catalog', () => {
       originalName: 'A.xlsx',
       fileType: 'xlsx',
       sizeBytes: 1,
-      origin: 'ui',
       title: 'Feuille',
       sheetName: 'Feuille',
       headerRow: 1,
       headerHash: 'a'.repeat(64),
-      profileIds: [],
-      moduleIds: []
+      profileIds: []
     })
 
     expect(() =>
-      updateKnowledgeSourceMetadata(
-        source.id,
-        { title: 'Reclamations', profileIds: ['default'], moduleIds: [] },
-        new Set(['default'])
-      )
+      updateKnowledgeSourceMetadata(source.id, { title: 'Reclamations' }, new Set(['default']))
     ).toThrow('Reserved Core Data title')
   })
 
@@ -167,26 +139,22 @@ describe('knowledge catalog', () => {
       originalName: 'Workbook.xlsx',
       fileType: 'xlsx',
       sizeBytes: 1,
-      origin: 'ui',
       title: 'Premier',
       sheetName: 'États',
       headerRow: 1,
       headerHash: 'a'.repeat(64),
-      profileIds: [],
-      moduleIds: []
+      profileIds: []
     })
     expect(() =>
       insertKnowledgeSource({
         originalName: 'Workbook.xlsx',
         fileType: 'xlsx',
         sizeBytes: 1,
-        origin: 'ui',
         title: 'Second',
         sheetName: 'états',
         headerRow: 1,
         headerHash: 'b'.repeat(64),
-        profileIds: [],
-        moduleIds: []
+        profileIds: []
       })
     ).toThrow('Knowledge source already exists')
     expect(() =>
@@ -194,13 +162,11 @@ describe('knowledge catalog', () => {
         originalName: 'workbook.xlsx',
         fileType: 'xlsx',
         sizeBytes: 1,
-        origin: 'ui',
         title: 'Troisième',
         sheetName: 'États',
         headerRow: 1,
         headerHash: 'c'.repeat(64),
-        profileIds: [],
-        moduleIds: []
+        profileIds: []
       })
     ).toThrow(/UNIQUE/)
   })
@@ -225,7 +191,7 @@ describe('knowledge catalog', () => {
     const db = new Database(datastorePaths().database)
     db.run(
       `UPDATE knowledge_records
-       SET created_at = ?, document = json_set(document, '$.status', 'succeeded', '$.finished_at', ?)
+       SET created_at = ?, payload = json_set(payload, '$.status', 'succeeded', '$.finished_at', ?)
        WHERE id = ?`,
       ['2020-01-01T00:00:00.000Z', '2020-01-01T00:00:01.000Z', build.id]
     )
@@ -239,9 +205,11 @@ describe('knowledge catalog', () => {
     const now = new Date().toISOString()
     const db = new Database(datastorePaths().database)
     db.run(
-      "INSERT INTO knowledge_records (id, kind, document, created_at, updated_at) VALUES (?, 'source', ?, ?, ?)",
+      "INSERT INTO knowledge_records (id, kind, created_at, updated_at, payload) VALUES (?, 'source', ?, ?, ?)",
       [
         'legacy-doc',
+        now,
+        now,
         JSON.stringify({
           originalName: 'Guide.md',
           fileType: 'md',
@@ -249,11 +217,8 @@ describe('knowledge catalog', () => {
           contentHash: null,
           origin: 'ui',
           title: 'Guide',
-          profileIds: [],
-          moduleIds: []
-        }),
-        now,
-        now
+          profileIds: []
+        })
       ]
     )
     db.close()
@@ -261,88 +226,57 @@ describe('knowledge catalog', () => {
     expect(() => listKnowledgeSources()).toThrow()
   })
 
-  it('publishes a module into its prompt database and ignores modules without one', () => {
-    const assigned = {
-      profileIds: [] as string[],
-      moduleIds: ['about' as const]
-    }
+  it('projects assigned profiles into known databases and enforces collisions across skills', () => {
     const known = ['default', 'about', 'report', 'replies', 'repayment']
-    expect(isKnowledgeSourceAssigned(assigned)).toBe(true)
-    expect(knowledgePublishTargets(assigned, known)).toEqual(['about'])
-    expect(knowledgePublishTargets({ ...assigned, moduleIds: ['automations'] }, known)).toEqual([])
-    expect(knowledgePublishTargets({ ...assigned, moduleIds: ['repayment'] }, known)).toEqual([
-      'repayment'
-    ])
-    expect(knowledgePublishTargets({ ...assigned, moduleIds: ['tickets'] }, known)).toEqual([])
-    expect(
-      knowledgePublishTargets({ ...assigned, profileIds: ['report'], moduleIds: [] }, known)
-    ).toEqual(['report'])
-    expect(
-      knowledgePublishTargets(
-        { ...assigned, profileIds: ['ticket.answer-ticket'], moduleIds: [] },
-        known
-      )
-    ).toEqual([])
+    expect(isKnowledgeSourceAssigned({ profileIds: ['about'] })).toBe(true)
 
     const first = insertKnowledgeSource({
       originalName: 'A.md',
       fileType: 'md',
       sizeBytes: 1,
-      origin: 'ui',
       title: 'A',
-      profileIds: [],
-      moduleIds: []
+      profileIds: []
     })
     const second = insertKnowledgeSource({
       originalName: 'B.md',
       fileType: 'md',
       sizeBytes: 1,
-      origin: 'ui',
       title: 'B',
-      profileIds: [],
-      moduleIds: []
+      profileIds: []
     })
     const profiles = new Set(known)
-    updateKnowledgeSourceMetadata(
-      first.id,
-      { title: 'Guide CAF', profileIds: [], moduleIds: ['about'] },
-      profiles
+    updateKnowledgeSourceMetadata(first.id, { title: 'Guide CAF' }, profiles)
+    setKnowledgeProfileSources('about', [first.id], profiles)
+    setKnowledgeProfileSources('repayment', [first.id], profiles)
+    updateKnowledgeSourceMetadata(second.id, { title: 'Guide CÀF' }, profiles)
+    expect(() => setKnowledgeProfileSources('about', [first.id, second.id], profiles)).toThrow(
+      'Knowledge title already used'
     )
-    expect(() =>
-      updateKnowledgeSourceMetadata(
-        second.id,
-        { title: 'Guide CÀF', profileIds: [], moduleIds: ['about'] },
-        profiles
-      )
-    ).toThrow('Knowledge title already used')
     expect(() =>
       insertKnowledgeSource(
         {
           originalName: 'C.md',
           fileType: 'md',
           sizeBytes: 1,
-          origin: 'ui',
           title: 'Guide CAF',
-          profileIds: [],
-          moduleIds: ['about']
+          profileIds: ['about']
         },
         profiles
       )
     ).toThrow('Knowledge title already used')
 
     const snapshot = getKnowledgeCatalogSnapshot()
-    expect(
-      knowledgeProjections(snapshot, known)
-        .map((entry) => entry.access)
-        .sort()
-    ).toEqual(['about'])
+    expect(knowledgeProjections(snapshot, known).map((entry) => entry.access)).toEqual([
+      'about',
+      'repayment'
+    ])
     expect(
       knowledgeProjections(
         {
           ...snapshot,
           sources: snapshot.sources.map((source) => ({
             ...source,
-            moduleIds: ['tickets' as const]
+            profileIds: ['retired-profile']
           }))
         },
         known
