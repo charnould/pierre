@@ -81,16 +81,16 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## Architecture du monorepo
 
-| Répertoire   | Responsabilité                                                                                                    | Instructions locales                                                             |
-| ------------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `shared/`    | Contrats purs partagés (Core Data HLM, `activites`, crypto, PII `shared/pii.ts`, Zod, formats)                    | —                                                                                |
-| `server/`    | Serveur Hono + SQLite (`bun:sqlite`), auth native Argon2id/sessions, IA/microVM, canaux (RCS/SMS, Email, Maileva) | [server/AGENTS.md](server/AGENTS.md)                                             |
-| `desktop/`   | Application Electron + React 19 + React Compiler + Tailwind v4 + shadcn/ui                                        | [desktop/AGENTS.md](desktop/AGENTS.md) et [desktop/DESIGN.md](desktop/DESIGN.md) |
-| `cli/`       | CLI Linux `pierre` (installation, Caddy, systemd, sauvegarde/reset, rotation `pierre.key`)                        | —                                                                                |
-| `etl/`       | CLI autonome `otto` (audit, ETL, push Core Data HLM, benchmark)                                                   | —                                                                                |
-| `config/`    | Scripts de build/release/test, `tsconfig.base.json`, `.bun-version`                                               | —                                                                                |
-| `docs/`      | Site documentaire statique pur Bun (`docs/content/*.md` + `docs/site/`)                                           | [docs/AGENT.md](docs/AGENT.md)                                                   |
-| `marketing/` | Génération d’affiches LinkedIn via `Bun.WebView`                                                                  | [marketing/README.md](marketing/README.md)                                       |
+| Répertoire | Responsabilité                                                                                                    | Instructions locales                                                             |
+| ---------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `shared/`  | Contrats purs partagés (Core Data HLM, `activites`, crypto, PII `shared/pii.ts`, Zod, formats)                    | —                                                                                |
+| `server/`  | Serveur Hono + SQLite (`bun:sqlite`), auth native Argon2id/sessions, IA/microVM, canaux (RCS/SMS, Email, Maileva) | [server/AGENTS.md](server/AGENTS.md)                                             |
+| `desktop/` | Application Electron + React 19 + React Compiler + Tailwind v4 + shadcn/ui                                        | [desktop/AGENTS.md](desktop/AGENTS.md) et [desktop/DESIGN.md](desktop/DESIGN.md) |
+| `cli/`     | CLI Linux `pierre` (installation, Caddy, systemd, sauvegarde/reset, rotation `pierre.key`)                        | —                                                                                |
+| `etl/`     | CLI autonome `otto` (audit, ETL, push Core Data HLM, benchmark)                                                   | —                                                                                |
+| `config/`  | Scripts de build/release/test, `tsconfig.base.json`, `.bun-version`                                               | —                                                                                |
+| `docs/`    | Site documentaire statique pur Bun (`docs/content/*.md` + `docs/site/`)                                           | [docs/AGENT.md](docs/AGENT.md)                                                   |
+| `brand/`   | Identité visuelle : mascottes SVG maîtres, génération d’icônes multi-OS et affiches LinkedIn (`Bun.WebView`)      | [brand/README.md](brand/README.md)                                               |
 
 ### Contrat architectural
 
@@ -140,7 +140,7 @@ La table `activites` (colonnes, `module`, `type`, `statut`, `canal`, clés `deta
 
 La frontière PII/interne est centralisée dans `shared/pii.ts` (`CORE_PII_COLUMNS` et `ACTIVITES_INTERNAL_COLUMNS`).
 
-L’enveloppe technique HTTP (`data`, `meta`, `today`, `erpUpdatedAt`, `missingTables`…), l’API HTTP opérationnelle (`/activities`, `/communications/*`, `/setup`) et **toutes les fonctions, variables, types et paramètres TypeScript du monorepo** (`shared/`, `server/`, `desktop/`, `cli/`, `etl/`, `config/`, `docs/site/`, `marketing/`) suivent la norme canonique stricte vérifiée nativement par `bun lint` (`@typescript-eslint/naming-convention` + `func-style`) :
+L’enveloppe technique HTTP (`data`, `meta`, `today`, `erpUpdatedAt`, `missingTables`…), l’API HTTP opérationnelle (`/activities`, `/communications/*`, `/setup`) et **toutes les fonctions, variables, types et paramètres TypeScript du monorepo** (`shared/`, `server/`, `desktop/`, `cli/`, `etl/`, `config/`, `docs/site/`, `brand/`) suivent la norme canonique stricte vérifiée nativement par `bun lint` (`@typescript-eslint/naming-convention` + `func-style`) :
 
 - Fonctions : déclarations `function foo()` (`strictCamelCase`, ou `StrictPascalCase` pour les composants React `.tsx`).
 - Constantes primitives module-level (`boolean`/`string`/`number`) : `UPPER_CASE` (`SCREAMING_SNAKE_CASE`).

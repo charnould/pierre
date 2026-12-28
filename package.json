@@ -10,7 +10,7 @@
       "desktop",
       "cli",
       "etl",
-      "marketing"
+      "brand"
     ],
     "catalog": {
       "@tailwindcss/cli": "^4.3.5",

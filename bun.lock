@@ -13,6 +13,12 @@
         "knip": "^6.57.0",
       },
     },
+    "brand": {
+      "name": "@pierre/brand",
+      "devDependencies": {
+        "@types/bun": "catalog:",
+      },
+    },
     "cli": {
       "name": "@pierre/cli",
       "version": "0.9.26",
@@ -90,12 +96,6 @@
       "devDependencies": {
         "@types/bun": "catalog:",
         "xlsx": "catalog:",
-      },
-    },
-    "marketing": {
-      "name": "@pierre/marketing",
-      "devDependencies": {
-        "@types/bun": "catalog:",
       },
     },
     "server": {
@@ -523,6 +523,8 @@
 
     "@parcel/watcher-win32-x64": ["@parcel/watcher-win32-x64@2.6.0", "", { "os": "win32", "cpu": "x64" }, "sha512-cA+/pXV2YkfxlIcXOQ5fSWqAzzPyD78/x5qbK/I0vUkrlYHA8TIz+MXjAbGouguKVSI4bOmkTSJ1/poVSsgt+A=="],
 
+    "@pierre/brand": ["@pierre/brand@workspace:brand"],
+
     "@pierre/cli": ["@pierre/cli@workspace:cli"],
 
     "@pierre/desktop": ["@pierre/desktop@workspace:desktop"],
@@ -530,8 +532,6 @@
     "@pierre/docs": ["@pierre/docs@workspace:docs"],
 
     "@pierre/etl": ["@pierre/etl@workspace:etl"],
-
-    "@pierre/marketing": ["@pierre/marketing@workspace:marketing"],
 
     "@pierre/server": ["@pierre/server@workspace:server"],
 

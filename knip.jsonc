@@ -44,7 +44,7 @@
       "entry": ["site/client.ts!", "site/mermaid-client.ts!", "site/plates/index.ts!"],
       "project": ["site/**/*.ts!"]
     },
-    "marketing": {},
+    "brand": {},
     "cli": {
       "entry": ["tests/**/*.test.ts"],
       "project": ["src/**/*.ts!", "tests/**/*.ts"]
