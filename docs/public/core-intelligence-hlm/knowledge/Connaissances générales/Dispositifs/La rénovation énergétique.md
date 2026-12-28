@@ -95,7 +95,7 @@ Les projets finançables par le prêt travaux amélioration de la performance é
 
 - MaPrimeRénov Sérénité : une prime proposée par France Rénov' et adressée à tous les propriétaires, afin de faciliter la rénovation énergétique des habitations. Elle remplace un ancien dispositif de l’Agence national de l’habitat ANAH qui était destiné à l’origine à donner un coup de pouce aux ménages aux ressources les plus modestes.
 - Éco-prêt à taux zéro : un prêt qui permet le financement des travaux de rénovation énergétique de l’habitat avec une entreprise labélisée Reconnu Garant de l’Environnement (RGE). L’Eco-PTZ est cumulable avec les primes des Certificats d’Economie d’Energie (CEE).
-- Chèque énergie : une prime exceptionnelle de 100 euros accordée par l’État suite à la hausse exceptionnelle des prix de l'énergie.
+- Chèque énergie : une aide annuelle de l’État, sous conditions de ressources, pour payer les factures d’énergie du logement. Il est envoyé automatiquement aux ménages identifiés ; les autres ménages éligibles peuvent en faire la demande sur https://chequeenergie.gouv.fr.
   La baisse de la TVA : afin d’encourager les travaux de rénovation énergétique des logements anciens, l’État accorde aux ménages un taux de réduit de 5,5% sur la TVA en fonction des travaux engagés.
 
 ## Dispositif Denormandie : Une réduction d'impôts pour les bailleurs
