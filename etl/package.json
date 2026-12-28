@@ -1,0 +1,19 @@
+{
+  "name": "@pierre/etl",
+  "version": "0.1.0",
+  "private": true,
+  "license": "SEE LICENSE IN ../LICENSE.md",
+  "type": "module",
+  "scripts": {
+    "bench:campaign": "bun --env-file=../.env bench-campaign.ts",
+    "communes": "bun communes-sync.ts",
+    "otto": "bun cli.ts"
+  },
+  "dependencies": {
+    "libphonenumber-js": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "xlsx": "catalog:"
+  }
+}
