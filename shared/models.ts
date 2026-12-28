@@ -21,7 +21,7 @@ export const MODEL_SPECS = {
       'fffd_table.json'
     ]
   },
-  speech: {
+  morse: {
     asset: 'model.gguf',
     archive: false,
     files: ['model.gguf']
@@ -29,7 +29,7 @@ export const MODEL_SPECS = {
 } as const
 
 export type ModelName = keyof typeof MODEL_SPECS
-export const MODEL_NAMES = ['carl', 'mario', 'speech'] as const satisfies readonly ModelName[]
+export const MODEL_NAMES = ['carl', 'mario', 'morse'] as const satisfies readonly ModelName[]
 
 export function isModelName(value: string): value is ModelName {
   return value in MODEL_SPECS

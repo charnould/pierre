@@ -23,8 +23,8 @@ import {
   writeExe,
   writeMarioZip,
   writeMasterKey,
+  writeMorseModel,
   writeServerBundle,
-  writeSpeechModel,
   writeTranscribeArchive
 } from './support.ts'
 
@@ -285,10 +285,10 @@ describe('atomic installation', () => {
             url
           }
         }
-        if (url.endsWith('/channels/speech.json')) {
+        if (url.endsWith('/channels/morse.json')) {
           return {
             status: 200,
-            body: JSON.stringify({ tag: 'speech-1.0.0', assets: {} }),
+            body: JSON.stringify({ tag: 'morse-1.0.0', assets: {} }),
             url
           }
         }
@@ -305,7 +305,7 @@ describe('atomic installation', () => {
     await writeFile(join(root, 'libonnxruntime.so.1'), 'library')
     await writeFile(join(root, 'pierre-linux-amd64.smolmachine'), 'image')
     await writeMarioZip(root)
-    await writeSpeechModel(root)
+    await writeMorseModel(root)
     await writeServerChecksums(root)
     const code = await installCommand(ctx.ctx, ['--host', 'example.org'])
     expect(code).toBe(0)
@@ -337,10 +337,10 @@ async function readyInstallation(root: string) {
   await mkdir(mario, { recursive: true })
   for (const name of MODEL_SPECS.mario.files) await writeFile(join(mario, name), name)
   await writeFile(join(mario, 'version'), 'mario-1.0.0\n')
-  const speech = join(root, 'home', 'models', 'speech')
-  await mkdir(speech, { recursive: true })
-  await writeFile(join(speech, 'model.gguf'), 'model.gguf')
-  await writeFile(join(speech, 'version'), 'speech-1.0.0\n')
+  const morse = join(root, 'home', 'models', 'morse')
+  await mkdir(morse, { recursive: true })
+  await writeFile(join(morse, 'model.gguf'), 'model.gguf')
+  await writeFile(join(morse, 'version'), 'morse-1.0.0\n')
 }
 
 describe('configuration', () => {

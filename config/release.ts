@@ -10,7 +10,13 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
-import { type ChannelProduct, parseGitHubRelease, type Release } from '../shared/github-releases.ts'
+import {
+  CHANNEL_PRODUCTS,
+  type ChannelProduct,
+  isChannelProduct,
+  parseGitHubRelease,
+  type Release
+} from '../shared/github-releases.ts'
 import { isModelName, latestModelTag } from '../shared/models.ts'
 import { isRecord } from '../shared/primitives.ts'
 import { releaseParts, versionGreater } from '../shared/release-tag.ts'
@@ -54,15 +60,7 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const SHA256_HEX = /^[a-f0-9]{64}$/
 const CHANNELS_TAG = 'channels'
 const CHANNELS_NOTES =
-  'Canaux techniques de découverte des dernières versions stables (otto, cli, server, carl, mario, speech). Ne pas télécharger manuellement.'
-const ALL_CHANNEL_PRODUCTS: readonly ChannelProduct[] = [
-  'cli',
-  'otto',
-  'server',
-  'carl',
-  'mario',
-  'speech'
-]
+  'Canaux techniques de découverte des dernières versions stables (otto, cli, server, carl, mario, morse). Ne pas télécharger manuellement.'
 const CHANNEL_INSTALLERS: Partial<Record<ChannelProduct, readonly ChannelInstaller[]>> = {
   cli: [{ asset: 'install.sh', channelName: 'cli-install.sh' }],
   otto: [
@@ -530,16 +528,7 @@ async function stage(product: Product, ref: string, assetDirectory: string) {
 }
 
 function channelProductFor(value: string): ChannelProduct {
-  if (
-    value === 'carl' ||
-    value === 'cli' ||
-    value === 'mario' ||
-    value === 'otto' ||
-    value === 'server' ||
-    value === 'speech'
-  ) {
-    return value
-  }
+  if (isChannelProduct(value)) return value
   throw new Error(`Unknown channel product: ${value}`)
 }
 
@@ -703,8 +692,7 @@ async function main() {
   const [action, productName, ...args] = Bun.argv.slice(2)
   if (action === 'sync-channels') {
     const requested = [productName, ...args].filter((value): value is string => Boolean(value))
-    const products =
-      requested.length > 0 ? requested.map(channelProductFor) : [...ALL_CHANNEL_PRODUCTS]
+    const products = requested.length > 0 ? requested.map(channelProductFor) : [...CHANNEL_PRODUCTS]
     syncChannels(products)
     return
   }

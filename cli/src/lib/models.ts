@@ -11,39 +11,12 @@ import {
 import { join } from 'node:path'
 
 import type { Channel } from '../../../shared/github-releases.ts'
-import { MODEL_NAMES, MODEL_SPECS, modelInstalled, type ModelName } from '../../../shared/models.ts'
+import { MODEL_SPECS, modelInstalled, type ModelName } from '../../../shared/models.ts'
 import { assetSha256, expectSha256, fetchProductChannel, fetchTo } from './github.ts'
 import { CommandFailed, type Context } from './system.ts'
 
-export { MODEL_NAMES as CLI_MODELS }
-
-export const CLI_MODEL_META: Record<
-  ModelName,
-  {
-    step: string
-    unavailable: string
-    failed: string
-    installedSubject: string
-  }
-> = {
-  carl: {
-    step: 'Carl',
-    unavailable: "Aucune version de carl n'est disponible.",
-    failed: 'L’installation de carl a échoué.',
-    installedSubject: 'Carl'
-  },
-  mario: {
-    step: 'Mario',
-    unavailable: "Aucune version de mario n'est disponible.",
-    failed: 'L’installation de mario a échoué.',
-    installedSubject: 'Mario'
-  },
-  speech: {
-    step: 'Speech',
-    unavailable: "Aucune version de dictée vocale n'est disponible.",
-    failed: 'L’installation de la dictée vocale a échoué.',
-    installedSubject: 'la dictée vocale'
-  }
+export function modelLabel(name: ModelName): string {
+  return name.charAt(0).toUpperCase() + name.slice(1)
 }
 
 export type ModelInstall = {

@@ -11,6 +11,7 @@ import {
 import { dirname } from 'node:path'
 
 import { formatMasterKeyFile, generateMasterKeyEntry } from '../../../shared/crypto.ts'
+import { MODEL_NAMES, type ModelName } from '../../../shared/models.ts'
 import {
   caddyGoVersion,
   isCaddyPqReady,
@@ -32,7 +33,7 @@ import {
 } from '../lib/config.ts'
 import { withPierreLock } from '../lib/file-lock.ts'
 import { publishFile } from '../lib/fs.ts'
-import { CLI_MODEL_META, CLI_MODELS, ensureLatestModel } from '../lib/models.ts'
+import { ensureLatestModel, modelLabel } from '../lib/models.ts'
 import {
   activateServerRelease,
   findServerRelease,
@@ -186,9 +187,9 @@ async function ensureServer(ctx: Context) {
   activateServerRelease(ctx, await publishServerBundle(ctx, tag))
 }
 
-async function ensureModelStep(ctx: Context, name: (typeof CLI_MODELS)[number]) {
+async function ensureModelStep(ctx: Context, name: ModelName) {
   if ((await ensureLatestModel(ctx, name)).status === 'unavailable') {
-    throw new CommandFailed(1, CLI_MODEL_META[name].unavailable)
+    throw new CommandFailed(1, `Aucune version de ${name} n'est disponible.`)
   }
 }
 
@@ -215,8 +216,8 @@ async function runInstallation(ctx: Context): Promise<number> {
     ['Micro-VM', () => ensureSmolvm(ctx)],
     ['Caddy', () => ensureCaddy(ctx)],
     ['Server', () => ensureServer(ctx)],
-    ...CLI_MODELS.map((name): [string, () => Promise<void>] => [
-      CLI_MODEL_META[name].step,
+    ...MODEL_NAMES.map((name): [string, () => Promise<void>] => [
+      modelLabel(name),
       () => ensureModelStep(ctx, name)
     ])
   ]

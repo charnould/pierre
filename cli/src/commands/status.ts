@@ -1,11 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { isModelName, type ModelName } from '../../../shared/models.ts'
+import { isModelName, MODEL_NAMES, type ModelName } from '../../../shared/models.ts'
 import { caddyGoVersion, isCaddyPqReady } from '../lib/caddy.ts'
 import { isConfigured, readEnvValue } from '../lib/config.ts'
 import { commandVersion, fetchProductChannel, releaseParts, versionGreater } from '../lib/github.ts'
-import { CLI_MODELS } from '../lib/models.ts'
 import { renderStatus, type StatusLine } from '../lib/output.ts'
 import { serverInstalled } from '../lib/server-bundle.ts'
 import { isHealthyResponse } from '../lib/server-service.ts'
@@ -23,12 +22,12 @@ export async function collectStatus(ctx: Context): Promise<StatusLine[]> {
   const [cliChannel, serverChannel, ...modelChannels] = await Promise.all([
     fetchProductChannel(ctx, 'cli').catch(() => null),
     fetchProductChannel(ctx, 'server').catch(() => null),
-    ...CLI_MODELS.map((name) => fetchProductChannel(ctx, name).catch(() => null))
+    ...MODEL_NAMES.map((name) => fetchProductChannel(ctx, name).catch(() => null))
   ])
   const serverVersion = await installedServer(ctx)
   const serverLatest = serverChannel?.tag ?? ''
   const cliLatest = cliChannel?.tag ?? ''
-  const modelVersions = CLI_MODELS.map((name, index) => ({
+  const modelVersions = MODEL_NAMES.map((name, index) => ({
     name,
     installed: installedStamp(ctx, name),
     latest: modelChannels[index]?.tag ?? ''
@@ -53,8 +52,8 @@ export async function collectStatus(ctx: Context): Promise<StatusLine[]> {
       host ? endpointUp(ctx, `https://${host}/up`) : Promise.resolve(false)
     ])
     const modelsUp = local
-      ? await Promise.all(CLI_MODELS.map((name) => modelUpNow(ctx, name)))
-      : CLI_MODELS.map(() => false)
+      ? await Promise.all(MODEL_NAMES.map((name) => modelUpNow(ctx, name)))
+      : MODEL_NAMES.map(() => false)
     lines.unshift({
       level: publicUp ? 'ok' : 'bad',
       label: 'www',
@@ -142,7 +141,7 @@ const MODEL_PROBES: Record<ModelName, { url: string; body?: string; timeoutMs: n
     body: '{"texte":"Remplacement mitigeur douche"}',
     timeoutMs: 8000
   },
-  speech: {
+  morse: {
     url: 'http://127.0.0.1:3000/speech',
     timeoutMs: 5000
   }

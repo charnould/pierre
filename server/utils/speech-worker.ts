@@ -41,7 +41,7 @@ function openLibrary() {
   new DataView(params.buffer).setInt32(8, THREADS, true)
   const slot = new BigUint64Array(1)
   const opened = library.symbols.transcribe_open(
-    join(modelDir('speech'), MODEL_SPECS.speech.asset),
+    join(modelDir('morse'), MODEL_SPECS.morse.asset),
     null,
     ptr(params),
     ptr(slot)

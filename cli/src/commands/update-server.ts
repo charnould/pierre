@@ -1,10 +1,10 @@
 import { existsSync } from 'node:fs'
 
-import { type ModelName } from '../../../shared/models.ts'
+import { MODEL_NAMES, type ModelName } from '../../../shared/models.ts'
 import { syncCaddy } from '../lib/caddy.ts'
 import { isConfigured } from '../lib/config.ts'
 import { commandVersion, releaseParts, versionGreater } from '../lib/github.ts'
-import { CLI_MODEL_META, CLI_MODELS, ensureLatestModel, type ModelInstall } from '../lib/models.ts'
+import { ensureLatestModel, type ModelInstall, modelLabel } from '../lib/models.ts'
 import {
   activateServerRelease,
   currentServerRelease,
@@ -22,14 +22,14 @@ async function refreshModel(
   ctx: Context,
   name: ModelName
 ): Promise<'current' | 'installed' | 'unchanged' | 'unavailable' | 'failed'> {
-  const meta = CLI_MODEL_META[name]
+  const step = modelLabel(name)
   try {
     const result = await spin(
       ctx,
-      meta.step,
+      step,
       () => ensureLatestModel(ctx, name),
       (install: ModelInstall) => {
-        if (!install.tag) return meta.step
+        if (!install.tag) return step
         return install.status === 'current'
           ? `${install.tag} est déjà à jour.`
           : `${install.tag} est installé.`
@@ -37,7 +37,7 @@ async function refreshModel(
     )
     return result.status
   } catch (error) {
-    const message = error instanceof Error ? error.message : meta.failed
+    const message = error instanceof Error ? error.message : `L’installation de ${name} a échoué.`
     failed(ctx, message)
     return 'failed'
   }
@@ -45,7 +45,7 @@ async function refreshModel(
 
 async function refreshAllModels(ctx: Context): Promise<ModelName[] | null> {
   const installed: ModelName[] = []
-  for (const name of CLI_MODELS) {
+  for (const name of MODEL_NAMES) {
     const status = await refreshModel(ctx, name)
     if (status === 'failed') return null
     if (status === 'installed') installed.push(name)
@@ -54,16 +54,9 @@ async function refreshAllModels(ctx: Context): Promise<ModelName[] | null> {
 }
 
 function formatInstalledSummary(installed: readonly ModelName[]): string {
-  const labels = installed.map((name) => CLI_MODEL_META[name].installedSubject)
-  const first = labels[0]!
-  const capitalized = first.charAt(0).toUpperCase() + first.slice(1)
-  if (labels.length === 1) {
-    const verb = installed[0] === 'speech' ? 'est installée.' : 'est installé.'
-    return `${capitalized} ${verb}`
-  }
-  const rest = labels.slice(1)
-  const joined = [capitalized, ...rest.slice(0, -1)].join(', ') + ` et ${rest.at(-1)}`
-  return `${joined} sont installés.`
+  const labels = installed.map(modelLabel)
+  if (labels.length === 1) return `${labels[0]} est installé.`
+  return `${labels.slice(0, -1).join(', ')} et ${labels.at(-1)} sont installés.`
 }
 
 async function installedVersion(ctx: Context): Promise<string> {

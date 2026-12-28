@@ -34,7 +34,7 @@ export function speechLibraryDir(executable = process.execPath): string | null {
 
 export function speechReady(): boolean {
   try {
-    if (statSync(join(modelDir('speech'), MODEL_SPECS.speech.asset)).size === 0) return false
+    if (statSync(join(modelDir('morse'), MODEL_SPECS.morse.asset)).size === 0) return false
   } catch {
     return false
   }
@@ -44,7 +44,7 @@ export function speechReady(): boolean {
 
 export function speechVersion(): string {
   try {
-    return readFileSync(join(modelDir('speech'), 'version'), 'utf8').trim()
+    return readFileSync(join(modelDir('morse'), 'version'), 'utf8').trim()
   } catch {
     return ''
   }

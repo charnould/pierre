@@ -1,3 +1,5 @@
+import { MODEL_NAMES } from './models.ts'
+
 type ReleaseAsset = { name: string; sha256: string }
 
 export type Release = {
@@ -7,7 +9,12 @@ export type Release = {
   assets: ReleaseAsset[]
 }
 
-export type ChannelProduct = 'carl' | 'cli' | 'mario' | 'otto' | 'server' | 'speech'
+export const CHANNEL_PRODUCTS = ['cli', 'otto', 'server', ...MODEL_NAMES] as const
+export type ChannelProduct = (typeof CHANNEL_PRODUCTS)[number]
+
+export function isChannelProduct(value: string): value is ChannelProduct {
+  return (CHANNEL_PRODUCTS as readonly string[]).includes(value)
+}
 
 export type Channel = {
   tag: string

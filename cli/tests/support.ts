@@ -94,8 +94,8 @@ export async function writeTranscribeArchive(directory: string) {
   await Bun.write(join(directory, TRANSCRIBE_ARCHIVE), archive)
 }
 
-export async function writeSpeechModel(directory: string) {
-  const name = MODEL_SPECS.speech.asset
+export async function writeMorseModel(directory: string) {
+  const name = MODEL_SPECS.morse.asset
   await writeFile(join(directory, name), name)
   await recordChecksum(directory, name)
 }

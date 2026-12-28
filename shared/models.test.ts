@@ -14,16 +14,16 @@ describe('model releases', () => {
       latestModelTag('mario', ['carl-9.0.0', 'mario-1.0.0', 'MARIO-9.9.9', 'mario-1.2.0'])
     ).toBe('mario-1.2.0')
     expect(
-      latestModelTag('speech', ['carl-9.0.0', 'speech-1.0.0', 'SPEECH-9.9.9', 'speech-1.2.0'])
-    ).toBe('speech-1.2.0')
+      latestModelTag('morse', ['carl-9.0.0', 'morse-1.0.0', 'MORSE-9.9.9', 'morse-1.2.0'])
+    ).toBe('morse-1.2.0')
     expect(latestModelTag('mario', ['note'])).toBe('')
   })
 
-  it('requires both version stamp and non-empty model files for carl, mario and speech', () => {
+  it('requires both version stamp and non-empty model files for carl, mario and morse', () => {
     for (const [name, tag] of [
       ['carl', 'carl-1.0.0'],
       ['mario', 'mario-1.0.0'],
-      ['speech', 'speech-1.0.0']
+      ['morse', 'morse-1.0.0']
     ] as const) {
       const dir = mkdtempSync(join(tmpdir(), `pierre-${name}-`))
       try {
