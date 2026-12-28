@@ -23,12 +23,10 @@ N'attendez pas que la dette augmente : les solutions sont plus nombreuses au dé
 
 ## Vais-je perdre mon aide au logement si j'ai une dette de loyer ?
 
-Les règles changent pour les impayés signalés à partir du **1er janvier 2027**.
+Ces règles s'appliquent aux impayés signalés depuis le **1er janvier 2027**.
 
 - La Caf ou la MSA considère qu'il y a impayé lorsque la dette, loyer et charges compris, dépasse **450 €**, ou lorsque le locataire cumule **3 mois** de défaut de paiement, même pour une somme inférieure.
 - L'aide continue en principe d'être versée. Elle peut être suspendue dans certains cas, notamment en cas de mauvaise foi avérée.
-
-Avant cette date, l'impayé est constitué lorsque la dette atteint deux fois le loyer, charges comprises, après déduction de l'aide au logement.
 
 ## J'ai reçu un commandement de payer : que faire ?
 

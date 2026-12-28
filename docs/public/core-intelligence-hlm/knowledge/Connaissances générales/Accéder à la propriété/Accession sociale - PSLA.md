@@ -145,7 +145,7 @@ Cette demande prend la forme d'une lettre recommandée avec accusé de réceptio
 L'accédant doit apporter la preuve de l'existence de l'évènement garanti. Il doit fournir spontanément, et au plus tard dans le délai de un mois suivant sa demande, tous renseignements, attestations, certificats médicaux.
 
 Si, saut cas fortuit ou de force majeure, l'accédant ne se conforme pas aux dispositions qui précèdent, ou si, de mauvaise foi, il fait de fausses déclarations sur la date, les causes, les circonstances et les conséquences d'un des évènements garantis, emploie comme justificatifs des documents inexacts ou use de moyens frauduleux, l'accédant est entièrement déchu de tout droit à la garantie de rachat.
-Un état des lieux contradictoire, aux frais partagés de l'organisme et de l'accédant, est établi par un huissier de justice dans le délai de un mois à compter de la demande de rachat.
+Un état des lieux contradictoire, aux frais partagés de l'organisme et de l'accédant, est établi par un commissaire de justice dans le délai de un mois à compter de la demande de rachat.
 
 Lorsque l'organisme formule sa proposition de rachat, il indique à l'accédant le prix de rachat du logement et donne toutes justifications nécessaires sur les modalités de calcul de ce prix.
 L'accédant dispose d'un délai de un mois pour refuser ou accepter la proposition de rachat qui est formulée par l'organisme : l'absence de réponse de la part de l'accédant dans ce délai vaut refus de cette proposition.
