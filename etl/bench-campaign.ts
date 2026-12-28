@@ -32,7 +32,7 @@ const CAMPAIGN_MODELS: readonly CampaignModel[] = [
 ]
 
 const BENCH_JSON_PATH = join(import.meta.dir, '../docs/public/core-data-hlm/otto-bench.json')
-const BENCH_MD_PATH = join(import.meta.dir, '../docs/content/core-data-hlm/benchmark.md')
+const BENCH_MD_PATH = join(import.meta.dir, '../docs/content/core-data-hlm/otto-bench.md')
 
 function splitModel(spec: string): [string, string] {
   const slash = spec.indexOf('/')
