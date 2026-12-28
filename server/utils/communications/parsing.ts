@@ -1,5 +1,4 @@
 import { type Activity, activityTimestamp, isMessageType } from '../../../shared/activities'
-import { constantTimeStringEqual } from '../../../shared/crypto'
 import {
   type ActiviteDbRow,
   getActivity,
@@ -8,7 +7,6 @@ import {
   rowToActivity
 } from '../activities/rows'
 import { openDatastore } from '../datastore-db'
-import { readProviders } from '../providers'
 
 export function communicationFromReference(reference: string): Activity | null {
   const value = reference.trim()
@@ -90,10 +88,4 @@ export function findRecentThread(
   } finally {
     db.close()
   }
-}
-
-/** Header CM.com `Webhook-Secret` — obligatoire (secret vide ou mismatch → rejet). */
-export function cmWebhookAuthorized(header: string | undefined): boolean {
-  const expected = readProviders().rcsSecret
-  return Boolean(expected && header && constantTimeStringEqual(header, expected))
 }

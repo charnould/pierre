@@ -6,15 +6,13 @@ import {
   OUTBOUND_COMMUNICATION_MODULES
 } from '../../../shared/activities'
 import type { AuthContext } from '../../utils/authenticate-user'
+import { mailReadyFor, send } from '../../utils/channels/index'
+import { ChannelError, type LetterDelivery, type LetterProduct } from '../../utils/channels/types'
 import { communicationReference, nextStatusTimestamp } from '../../utils/communications/parsing'
 import { createOutbound } from '../../utils/communications/storage'
 import { normalizeEmail } from '../../utils/contacts'
 import { settleDelivery } from '../../utils/delivery-status'
 import { storeDocument } from '../../utils/documents'
-import { type MailevaProduct } from '../../utils/maileva/endpoints'
-import { MailevaError } from '../../utils/maileva/http'
-import { dispatchMaileva, type MailevaDelivery } from '../../utils/maileva/send'
-import { mailevaLines, mailevaTarget, readProviders } from '../../utils/providers'
 import {
   assertModuleAccess,
   claimOrRespondDispatch,
@@ -24,7 +22,7 @@ import {
   respondDispatchFailure
 } from './shared'
 
-const PRODUCT_CHANNEL: Record<MailevaProduct, CommunicationChannel> = {
+const PRODUCT_CHANNEL: Record<LetterProduct, CommunicationChannel> = {
   courrier: 'courrier_simple',
   lrar: 'lettre_recommandee_avec_accuse_de_reception',
   ere: 'envoi_recommande_electronique',
@@ -88,7 +86,7 @@ const ConsentSchema = z
   })
   .strict()
 
-const MailevaBodySchema = z
+const LetterBodySchema = z
   .object({
     module: z.enum(OUTBOUND_COMMUNICATION_MODULES),
     targetRef: z.string().trim().min(1),
@@ -101,11 +99,11 @@ const MailevaBodySchema = z
 
 const MAX_DOCUMENT_BYTES = 10_000_000
 
-export function postMaileva(product: MailevaProduct) {
+export function postLetter(product: LetterProduct) {
   return async (c: AuthContext) => {
     const idempotencyKey = requireIdempotencyKey(c)
     if (idempotencyKey instanceof Response) return idempotencyKey
-    const data = await parseValidatedBody(c, MailevaBodySchema)
+    const data = await parseValidatedBody(c, LetterBodySchema)
     if (data instanceof Response) return data
     const postal = product === 'courrier' || product === 'lrar'
     if (postal && !('line6' in data.recipient)) {
@@ -159,22 +157,12 @@ export function postMaileva(product: MailevaProduct) {
         400
       )
     }
-    const providers = readProviders()
-    const sender = mailevaLines(providers.mailevaAddress)
-    if (
-      !mailevaTarget(providers.mailevaUsername) ||
-      !providers.mailevaClientId ||
-      !providers.mailevaClientSecret ||
-      !providers.mailevaPassword ||
-      (postal && (!(sender[0] || sender[1]) || !sender[5])) ||
-      (!postal && !providers.mailevaSenderId) ||
-      (product === 'lre' && !providers.mailevaTotpSecret)
-    ) {
+    if (!mailReadyFor(product)) {
       return c.json(
         {
           error: {
             code: 'not_configured',
-            message: 'Maileva n’est pas configuré'
+            message: 'Le canal courrier n’est pas configuré'
           }
         },
         503
@@ -187,7 +175,7 @@ export function postMaileva(product: MailevaProduct) {
       return c.json({ error: { code: 'invalid_body', message: 'Email invalide' } }, 400)
     }
     const address = 'line6' in data.recipient ? data.recipient : null
-    const delivery: MailevaDelivery = address
+    const delivery: LetterDelivery = address
       ? {
           kind: 'postal',
           country: address.country,
@@ -230,12 +218,12 @@ export function postMaileva(product: MailevaProduct) {
       if (early) return early
 
       try {
-        const sendingId = await dispatchMaileva({
+        const sendingId = await send({
+          channel: product,
           activityId: activity.id,
           threadId: communicationReference(activity.threadId ?? activity.id),
-          product,
           name: (data.content.subject ?? data.document.name).slice(0, 256),
-          message: data.content.body,
+          text: data.content.body,
           document: {
             name: data.document.name,
             mediaType: data.document.mediaType,
@@ -246,9 +234,9 @@ export function postMaileva(product: MailevaProduct) {
         const settled = settleDelivery({
           activity_id: activity.id,
           type: product,
-          statut: 'sent',
+          statut: 'envoye',
           occurred_at: nextStatusTimestamp(activity),
-          idempotency_key: `maileva:${sendingId}:sent`,
+          idempotency_key: `${sendingId}:envoye`,
           id_externe: sendingId
         }).activity
         storeDocument({
@@ -276,9 +264,9 @@ export function postMaileva(product: MailevaProduct) {
           activity,
           type: product,
           error,
-          isProviderError: (e): e is MailevaError => e instanceof MailevaError,
+          isProviderError: (e): e is ChannelError => e instanceof ChannelError,
           fallbackMessage: 'Échec temporaire de l’envoi',
-          logUnexpected: () => console.error('[post.maileva]', product),
+          logUnexpected: () => console.error('[post.letter]', product),
           includeReason: true
         })
       }

@@ -3,15 +3,13 @@ import { Database } from 'bun:sqlite'
 import { type Activity, activityTimestamp } from '../../../../shared/activities'
 import type { PreviewRow, SimpleDeliveryStep } from '../../../../shared/bulk-operations'
 import { collectRichRcsReplies } from '../../../../shared/bulk-rich-rcs'
+import { send } from '../../channels/index'
+import type { LetterDelivery } from '../../channels/types'
 import { communicationReference, nextStatusTimestamp } from '../../communications/parsing'
 import { createOutboundWithDb } from '../../communications/storage'
 import { openDatastore } from '../../datastore-db'
 import { updateStatus, updateStatusWithDb } from '../../delivery-status'
 import { storeDocument } from '../../documents'
-import { sendTransactionalEmail } from '../../email/send'
-import { dispatchMaileva, type MailevaDelivery } from '../../maileva/send'
-import { sendRcsMessage, sendSmsMessage } from '../../rcs/send'
-import { toCmNumber } from '../../rcs/wrap'
 import { moduleEmailFrom } from '../../setup-store'
 import { bulkMediumToChannel, recordBulkNoRoute } from '../activities'
 import { renderBulkDocxPdf } from '../docx'
@@ -88,7 +86,7 @@ function guardedContext(db: Database, job: Job): BulkRunContext | null {
   return loadBulkRunContextWithDb(db, job.execution_id, job.bulk_operation_id)
 }
 
-function buildPostalDelivery(row: PreviewRow): MailevaDelivery {
+function buildPostalDelivery(row: PreviewRow): LetterDelivery {
   const street = (row.adresse ?? '').trim()
   const postalCode =
     typeof row.values['code_postal'] === 'string' ? row.values['code_postal'].trim() : ''
@@ -109,7 +107,7 @@ function buildPostalDelivery(row: PreviewRow): MailevaDelivery {
   return { kind: 'postal', lines, country: 'FR' }
 }
 
-function buildElectronicDelivery(row: PreviewRow, email: string): MailevaDelivery {
+function buildElectronicDelivery(row: PreviewRow, email: string): LetterDelivery {
   const parts = (row.nom ?? '').trim().split(/\s+/).filter(Boolean)
   const firstName = parts.length > 1 ? parts[0]! : ''
   const lastName = parts.length > 1 ? parts.slice(1).join(' ') : (parts[0] ?? '')
@@ -134,18 +132,19 @@ async function dispatchFallbackStep(input: {
   const destination = bulkStepDestination(row, step)
   const reference = communicationReference(activity.id)
   if (step.medium === 'rcs') {
-    await sendRcsMessage({
-      phone: toCmNumber(destination),
-      richContent: { conversation: [{ text: rendered.body }] },
-      body: { content: rendered.body },
+    await send({
+      channel: 'rcs',
+      to: destination,
+      text: rendered.body,
       reference
     })
     return undefined
   }
   if (step.medium === 'sms') {
-    await sendSmsMessage({
-      phone: toCmNumber(destination),
-      body: rendered.body,
+    await send({
+      channel: 'sms',
+      to: destination,
+      text: rendered.body,
       reference
     })
     return undefined
@@ -153,7 +152,8 @@ async function dispatchFallbackStep(input: {
   if (step.medium === 'email') {
     const from = moduleEmailFrom('repayment')
     if (!from) throw new Error('Adresse d’expédition manquante pour le module Impayés')
-    return sendTransactionalEmail({
+    return send({
+      channel: 'email',
       from,
       to: destination,
       subject: rendered.subject ?? '',
@@ -165,12 +165,12 @@ async function dispatchFallbackStep(input: {
     const values = resolveBindingValues(step.placeholderBindings, row.values, new Date(confirmedAt))
     const pdf = await renderBulkDocxPdf(step.fileBase64, values)
     const pdfName = step.filename.replace(/\.docx$/i, '.pdf')
-    const sendingId = await dispatchMaileva({
+    const sendingId = await send({
+      channel: step.medium,
       activityId: activity.id,
       threadId: communicationReference(activity.threadId ?? activity.id),
-      product: step.medium,
       name: step.filename.slice(0, 256),
-      message: step.summary,
+      text: step.summary,
       document: { name: pdfName, mediaType: 'application/pdf', bytes: pdf },
       delivery: buildPostalDelivery(row)
     })
@@ -199,12 +199,12 @@ async function dispatchFallbackStep(input: {
   const title = (rendered.subject ?? 'Courrier recommandé').slice(0, 256)
   const lreName = `${title.slice(0, 80)}.txt`
   const lreBytes = new TextEncoder().encode(rendered.body)
-  const sendingId = await dispatchMaileva({
+  const sendingId = await send({
+    channel: 'lre',
     activityId: activity.id,
     threadId: communicationReference(activity.threadId ?? activity.id),
-    product: 'lre',
     name: title,
-    message: rendered.body,
+    text: rendered.body,
     document: {
       name: lreName,
       mediaType: 'text/plain',
@@ -688,10 +688,11 @@ async function processRichSend(
   if (!activity || !rendered) return
 
   try {
-    await sendRcsMessage({
-      phone: toCmNumber(payload.row.telephone ?? ''),
+    await send({
+      channel: 'rcs',
+      to: payload.row.telephone ?? '',
+      text: rendered.body,
       richContent: rendered.richContent,
-      body: { content: rendered.body },
       reference: communicationReference(activity.id)
     })
     updateStatus({

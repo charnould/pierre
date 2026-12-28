@@ -16,9 +16,12 @@ const paths = withTestDatastore('rcs_post', {
   afterInit: async () => {
     await writeProviders({
       ...emptyProviders(),
-      rcsToken: 'product-token-test',
-      rcsFrom: 'PIERRE-TEST',
-      rcsSecret: 'rcs-secret'
+      mobile: {
+        provider: 'cm',
+        token: 'product-token-test',
+        from: 'PIERRE-TEST',
+        secret: 'rcs-secret'
+      }
     })
   }
 })
@@ -241,7 +244,7 @@ describe('POST /communications/rcs provider boundary', () => {
       const response = await postRcs()
       expect(response.status).toBe(502)
       expect((await response.json()) as unknown).toMatchObject({
-        error: { code: 'cm_rejected' },
+        error: { code: 'provider_rejected' },
         data: { type: 'message_sortant', status: 'echoue', channel: 'rcs' }
       })
       const rows = listActivities('alice@example.org', {
@@ -281,7 +284,7 @@ describe('POST /communications/rcs provider boundary', () => {
       expect(failed.status).toBe(503)
       expect(failed.headers.get('retry-after')).toBe('30')
       expect(await failed.json()).toMatchObject({
-        error: { code: 'cm_unavailable' },
+        error: { code: 'provider_unavailable' },
         data: { type: 'message_sortant', status: 'soumis', channel: 'rcs' }
       })
       expect(

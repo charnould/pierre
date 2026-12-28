@@ -11,7 +11,7 @@ import {
   parseDetails,
   parseTechnique
 } from '../activities/rows'
-import { armBulkScheduler } from '../bulk/scheduler/queue'
+import { wakeBulkScheduler } from '../bulk/jobs'
 import { markSmsCompatible } from '../contacts'
 import { openDatastore } from '../datastore-db'
 import { updateStatusWithDb } from '../delivery-status'
@@ -100,6 +100,6 @@ export function settleDefinitiveRcsFailure(
   } finally {
     db.close()
   }
-  if (result!.fallbackScheduled) queueMicrotask(armBulkScheduler)
+  if (result!.fallbackScheduled) queueMicrotask(wakeBulkScheduler)
   return { activity: result!.activity, smsFallback }
 }

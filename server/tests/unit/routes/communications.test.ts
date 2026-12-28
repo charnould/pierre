@@ -18,9 +18,12 @@ const paths = withTestDatastore('communication_controllers', {
   afterInit: async () => {
     await writeProviders({
       ...emptyProviders(),
-      rcsToken: 'token',
-      rcsFrom: 'PIERRE',
-      rcsSecret: SECRET
+      mobile: {
+        provider: 'cm',
+        token: 'token',
+        from: 'PIERRE',
+        secret: SECRET
+      }
     })
   }
 })

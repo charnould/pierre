@@ -3,14 +3,18 @@ import { join } from 'node:path'
 
 import { Hono } from 'hono'
 
-import { formatMasterKeyFile, generateMasterKeyEntry } from '../../../../../shared/crypto'
+import {
+  formatMasterKeyFile,
+  generateMasterKeyEntry,
+  sealAesGcm
+} from '../../../../../shared/crypto'
 import { createApp } from '../../../../app'
 import { allowedLlmUrl, getProviders, putProviders } from '../../../../routes/admin/providers'
 import { getAdminSetup, getSetupFile } from '../../../../routes/setup/admin'
 import type { User } from '../../../../utils/_schema'
 import { authorizeAdministrator } from '../../../../utils/authorize-role'
 import { openDatastore } from '../../../../utils/datastore-db'
-import { initMasterKey, resetMasterKey } from '../../../../utils/master-key'
+import { ensureMasterKey, initMasterKey, resetMasterKey } from '../../../../utils/master-key'
 import { datastorePaths } from '../../../../utils/paths'
 import {
   emptyProviders,
@@ -84,12 +88,14 @@ describe('prestataires', () => {
     expect(JSON.stringify(body)).not.toContain('apiKey')
     expect(body.data.ai.configured).toBe(false)
     expect(body.data.email).toEqual({
+      provider: '',
       configured: false,
-      domain: '',
-      account: ''
+      domain: ''
     })
-    expect(body.data.rcs).toEqual({ configured: false, from: '', secret: '' })
-    expect(body.data.webhooks.rcs).toContain('/webhooks/rcs')
+    expect(body.data.mobile).toEqual({ provider: '', configured: false })
+    expect(body.data.mail).toEqual({ provider: '', configured: false })
+    expect(body.data.webhooks.mobile).toContain('/webhooks/rcs')
+    expect(body.data.webhooks.email).toContain('/webhooks/email')
     const forbidden = await guest.request('/admin/providers', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -147,51 +153,59 @@ describe('prestataires', () => {
     expect(JSON.stringify(modules)).not.toContain(PROVIDERS_SETUP_ID)
   })
 
-  it('conserve le secret RCS et le renvoie à la lecture', async () => {
+  it('conserve le secret mobile et le renvoie à la lecture', async () => {
     const token = '00000000-0000-0000-0000-000000000001'
     const first = await put({
-      group: 'rcs',
-      rcsToken: token,
-      rcsFrom: 'BAILLEUR'
+      group: 'mobile',
+      provider: 'cm',
+      token,
+      from: 'BAILLEUR'
     })
     const created = await first.json()
-    expect(created.data.rcsSecret.length).toBeGreaterThanOrEqual(32)
+    expect(created.data.secret.length).toBeGreaterThanOrEqual(32)
     const again = await put({
-      group: 'rcs',
-      rcsToken: token,
-      rcsFrom: 'BAILLEUR'
+      group: 'mobile',
+      provider: 'cm',
+      token,
+      from: 'BAILLEUR'
     })
     expect(await again.json()).toEqual({ data: {} })
-    const kept = await put({ group: 'rcs', rcsToken: '', rcsFrom: 'AUTRE' })
+    const kept = await put({ group: 'mobile', provider: 'cm', token: '', from: 'AUTRE' })
     expect(await kept.json()).toEqual({ data: {} })
-    expect(readProviders().rcsToken).toBe(token)
-    expect(readProviders().rcsFrom).toBe('AUTRE')
-    expect(readProviders().rcsSecret).toBe(created.data.rcsSecret)
+    expect(readProviders().mobile).toEqual({
+      provider: 'cm',
+      token,
+      from: 'AUTRE',
+      secret: created.data.secret
+    })
     const listed = await (await app.request('/admin/providers')).json()
-    expect(listed.data.rcs.secret).toBe(created.data.rcsSecret)
-    const rotated = await put({ group: 'rcs', regenerateSecret: true })
+    expect(listed.data.mobile.secret).toBe(created.data.secret)
+    const rotated = await put({ group: 'mobile', provider: 'cm', regenerateSecret: true })
     const next = await rotated.json()
-    expect(next.data.rcsSecret).not.toBe(created.data.rcsSecret)
+    expect(next.data.secret).not.toBe(created.data.secret)
     const after = await (await app.request('/admin/providers')).json()
-    expect(after.data.rcs.secret).toBe(next.data.rcsSecret)
+    expect(after.data.mobile.secret).toBe(next.data.secret)
     const chosen = 'ab'.repeat(32)
     const sent = await put({
-      group: 'rcs',
-      rcsToken: token,
-      rcsFrom: 'BAILLEUR',
-      rcsSecret: chosen
+      group: 'mobile',
+      provider: 'cm',
+      token,
+      from: 'BAILLEUR',
+      secret: chosen
     })
     expect(await sent.json()).toEqual({ data: {} })
     const read = await (await app.request('/admin/providers')).json()
-    expect(read.data.rcs.secret).toBe(chosen)
+    expect(read.data.mobile.secret).toBe(chosen)
     const rejected = await put({
-      group: 'rcs',
-      rcsToken: token,
-      rcsFrom: 'BAILLEUR',
-      rcsSecret: 'court'
+      group: 'mobile',
+      provider: 'cm',
+      token,
+      from: 'BAILLEUR',
+      secret: 'court'
     })
     expect(rejected.status).toBe(400)
-    expect(readProviders().rcsSecret).toBe(chosen)
+    const mobile = readProviders().mobile
+    expect(mobile.provider === 'cm' ? mobile.secret : '').toBe(chosen)
   })
 
   it('garde la clé et change le modèle quand le champ est vide', async () => {
@@ -225,20 +239,32 @@ describe('prestataires', () => {
     })
   })
 
-  it('chiffre toute la ligne en v2+AAD et refuse une autre clé maître', async () => {
+  it('chiffre toute la ligne en v3+AAD, migre v2→v3 une fois et refuse une autre clé maître', async () => {
     await writeProviders({
       ...emptyProviders(),
       llmType: 'openai',
       llmBaseUrl: 'https://api.openai.com/v1',
       llmApiKey: 'sk-sealed',
-      emailDomain: '  Example.ORG  ',
-      mailevaClientId: 'client-1',
-      mailevaUsername: 'sandbox.pierre',
-      mailevaClientSecret: 'maileva-secret',
-      mailevaPassword: 'maileva-password',
-      mailevaTotpSecret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
+      email: {
+        provider: 'cm',
+        domain: '  Example.ORG  ',
+        token: 't',
+        account: 'a',
+        secret: 's'
+      },
+      mail: {
+        provider: 'maileva',
+        clientId: 'client-1',
+        username: 'sandbox.pierre',
+        senderId: '',
+        address: '',
+        clientSecret: 'maileva-secret',
+        password: 'maileva-password',
+        totpSecret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
+      }
     })
-    expect(readProviders().emailDomain).toBe('example.org')
+    const emailAfterWrite = readProviders().email
+    expect(emailAfterWrite.provider === 'cm' ? emailAfterWrite.domain : '').toBe('example.org')
     const stored = storedProviders()
     expect(stored.startsWith('v2.k1.')).toBe(true)
     expect(stored).not.toContain('sk-sealed')
@@ -248,11 +274,61 @@ describe('prestataires', () => {
     expect(reloaded).toMatchObject({
       llmType: 'openai',
       llmApiKey: 'sk-sealed',
-      emailDomain: 'example.org',
-      mailevaClientSecret: 'maileva-secret',
-      mailevaPassword: 'maileva-password',
-      mailevaTotpSecret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
+      email: { provider: 'cm', domain: 'example.org' },
+      mail: {
+        provider: 'maileva',
+        clientSecret: 'maileva-secret',
+        password: 'maileva-password',
+        totpSecret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
+      }
     })
+
+    // Cutover unique v2 (plat) -> v3 (discriminé)
+    const master = await ensureMasterKey()
+    const active = master.providersKeys.get(master.activeKid)!
+    const legacyV2 = await sealAesGcm(
+      active,
+      master.activeKid,
+      JSON.stringify({
+        llmType: 'openai',
+        llmBaseUrl: 'https://api.openai.com/v1',
+        llmApiKey: 'sk-v2',
+        emailDomain: 'Legacy.ORG',
+        emailToken: '00000000-0000-0000-0000-000000000001',
+        emailAccount: '00000000-0000-0000-0000-000000000002',
+        emailSecret: 'v2-email-secret',
+        rcsFrom: 'GDH',
+        rcsToken: '00000000-0000-0000-0000-000000000003',
+        rcsSecret: 'ab'.repeat(32)
+      }),
+      'settings:providers:v2'
+    )
+    const writeDb = openDatastore()
+    try {
+      writeDb.run(
+        'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+        [PROVIDERS_SETUP_ID, new TextEncoder().encode(legacyV2)]
+      )
+    } finally {
+      writeDb.close()
+    }
+    const migrated = await loadProviders()
+    expect(migrated).toMatchObject({
+      llmApiKey: 'sk-v2',
+      email: {
+        provider: 'cm',
+        domain: 'legacy.org',
+        secret: 'v2-email-secret'
+      },
+      mobile: {
+        provider: 'cm',
+        from: 'GDH',
+        secret: 'ab'.repeat(32)
+      },
+      mail: { provider: '' }
+    })
+    // Re-sealed in v3 immediately (ciphertext changed)
+    expect(storedProviders()).not.toBe(legacyV2)
     const keyPath = join(datastorePaths().root, 'pierre.key')
     const originalKey = await Bun.file(keyPath).text()
     try {
@@ -387,38 +463,88 @@ describe('prestataires', () => {
     })
   })
 
-  it('exige le groupe email complet et n’en renvoie pas le secret', async () => {
+  it('exige le groupe email complet (CM.com et MailPace) et n’en renvoie pas les secrets', async () => {
     const missing = await put({
       group: 'email',
-      emailDomain: 'dribble.football'
+      provider: 'cm',
+      domain: 'dribble.football'
     })
     expect(missing.status).toBe(400)
     const saved = await put({
       group: 'email',
-      emailDomain: 'dribble.football',
-      emailToken: '00000000-0000-0000-0000-000000000001',
-      emailAccount: '00000000-0000-0000-0000-000000000002',
-      emailSecret: 'signing-key'
+      provider: 'cm',
+      domain: 'dribble.football',
+      token: '00000000-0000-0000-0000-000000000001',
+      account: '00000000-0000-0000-0000-000000000002',
+      secret: 'signing-key'
     })
     expect(await saved.json()).toEqual({ data: {} })
-    expect(readProviders().emailSecret).toBe('signing-key')
+    expect(readProviders().email).toEqual({
+      provider: 'cm',
+      domain: 'dribble.football',
+      token: '00000000-0000-0000-0000-000000000001',
+      account: '00000000-0000-0000-0000-000000000002',
+      secret: 'signing-key'
+    })
     const kept = await put({
       group: 'email',
-      emailDomain: 'dribble.football',
-      emailToken: '',
-      emailAccount: '00000000-0000-0000-0000-000000000002',
-      emailSecret: ''
+      provider: 'cm',
+      domain: 'dribble.football',
+      token: '',
+      account: '00000000-0000-0000-0000-000000000002',
+      secret: ''
     })
     expect(kept.status).toBe(200)
-    expect(readProviders().emailToken).toBe('00000000-0000-0000-0000-000000000001')
-    expect(readProviders().emailSecret).toBe('signing-key')
+    expect(readProviders().email).toEqual({
+      provider: 'cm',
+      domain: 'dribble.football',
+      token: '00000000-0000-0000-0000-000000000001',
+      account: '00000000-0000-0000-0000-000000000002',
+      secret: 'signing-key'
+    })
     const listed = await (await app.request('/admin/providers')).json()
     expect(listed.data.email).toEqual({
+      provider: 'cm',
       configured: true,
       domain: 'dribble.football',
       account: '00000000-0000-0000-0000-000000000002'
     })
     expect(JSON.stringify(listed)).not.toContain('signing-key')
+
+    // Bascule vers MailPace : exige les nouveaux secrets + clé Ed25519 valide
+    const badMp = await put({
+      group: 'email',
+      provider: 'mailpace',
+      domain: 'courrier.bailleur.fr',
+      token: 'mp-token',
+      webhookKey: 'not-a-valid-key'
+    })
+    expect(badMp.status).toBe(400)
+
+    const pair = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])
+    const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)).toBase64()
+    const savedMp = await put({
+      group: 'email',
+      provider: 'mailpace',
+      domain: 'courrier.bailleur.fr',
+      token: 'mp-token',
+      webhookKey: rawPub
+    })
+    expect(savedMp.status).toBe(200)
+    expect(readProviders().email).toEqual({
+      provider: 'mailpace',
+      domain: 'courrier.bailleur.fr',
+      token: 'mp-token',
+      webhookKey: rawPub
+    })
+    const listedMp = await (await app.request('/admin/providers')).json()
+    expect(listedMp.data.email).toEqual({
+      provider: 'mailpace',
+      configured: true,
+      domain: 'courrier.bailleur.fr'
+    })
+    expect(JSON.stringify(listedMp)).not.toContain('mp-token')
+    expect(JSON.stringify(listedMp)).not.toContain(rawPub)
   })
 
   it('sert les icônes PIERRE par défaut puis laisse un organisme les remplacer', async () => {

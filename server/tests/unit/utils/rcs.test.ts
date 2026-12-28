@@ -1,8 +1,9 @@
 import { describe, expect, it, spyOn } from 'bun:test'
 
+import { toCmNumber, toCmSuggestions } from '../../../utils/channels/cm'
+import { send } from '../../../utils/channels/index'
+import { ChannelError } from '../../../utils/channels/types'
 import { emptyProviders, writeProviders } from '../../../utils/providers'
-import { RcsSendError, sendRcsMessage } from '../../../utils/rcs/send'
-import { toCmNumber, toCmSuggestions } from '../../../utils/rcs/wrap'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const PHONE_NATIONAL = '0621804969'
@@ -53,7 +54,7 @@ describe('wrap', () => {
   })
 })
 
-describe('send_rcs_message (fetch mocked, no live send)', () => {
+describe('send RCS via channels.send (fetch mocked, no live send)', () => {
   let fetchSpy: ReturnType<typeof spyOn>
 
   withTestDatastore('rcs_send', {
@@ -61,9 +62,7 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
     afterInit: async () => {
       await writeProviders({
         ...emptyProviders(),
-        rcsToken: 'test-token',
-        rcsFrom: 'PIERRE',
-        rcsSecret: 's'
+        mobile: { provider: 'cm', token: 'test-token', from: 'PIERRE', secret: 's' }
       })
       fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
         Object.assign(
@@ -79,12 +78,13 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
     }
   })
 
-  it('throws not_configured when the product token is empty', async () => {
+  it('throws not_configured when mobile provider is empty', async () => {
     await writeProviders(emptyProviders())
     await expect(
-      sendRcsMessage({
-        phone: PHONE_CM,
-        richContent: { conversation: [{ text: 'hello' }] },
+      send({
+        channel: 'rcs',
+        to: PHONE_E164,
+        text: 'hello',
         reference: 'jtest'
       })
     ).rejects.toMatchObject({
@@ -98,13 +98,14 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
   it('marks network failures as retryable', async () => {
     fetchSpy.mockRejectedValue(new TypeError('network unavailable'))
     await expect(
-      sendRcsMessage({
-        phone: PHONE_CM,
-        richContent: { conversation: [{ text: 'hello' }] },
+      send({
+        channel: 'rcs',
+        to: PHONE_E164,
+        text: 'hello',
         reference: 'jtest'
       })
     ).rejects.toMatchObject({
-      code: 'cm_unavailable',
+      code: 'provider_unavailable',
       status: 502,
       retryable: true
     })
@@ -122,10 +123,11 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
         { status: 200 }
       )
     )
-    const result = await sendRcsMessage({
-      phone: PHONE_CM,
-      richContent: { conversation: [{ text: 'hello' }] },
-      body: { content: 'fallback' },
+    const externalId = await send({
+      channel: 'rcs',
+      to: PHONE_E164,
+      text: 'hello',
+      smsFallback: 'fallback',
       reference: 'jtest'
     })
     expect(fetchSpy).toHaveBeenCalledTimes(1)
@@ -144,26 +146,27 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
         ]
       }
     })
-    expect(result.status).toBe(200)
+    expect(externalId).toBe('')
   })
 
-  it('throws cm_rejected when the gateway returns 400', async () => {
+  it('throws provider_rejected when the gateway returns 400', async () => {
     fetchSpy.mockResolvedValue(
       new Response(JSON.stringify({ details: 'Unknown recipient' }), {
         status: 400
       })
     )
     try {
-      await sendRcsMessage({
-        phone: PHONE_CM,
-        richContent: { conversation: [{ text: 'hello' }] },
+      await send({
+        channel: 'rcs',
+        to: PHONE_E164,
+        text: 'hello',
         reference: 'jtest'
       })
       expect.unreachable()
     } catch (error) {
-      expect(error).toBeInstanceOf(RcsSendError)
+      expect(error).toBeInstanceOf(ChannelError)
       expect(error).toMatchObject({
-        code: 'cm_rejected',
+        code: 'provider_rejected',
         status: 400,
         retryable: false,
         message: 'Unknown recipient'
@@ -171,7 +174,7 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
     }
   })
 
-  it('throws cm_rejected when a successful HTTP response rejects the message', async () => {
+  it('throws provider_rejected when a successful HTTP response rejects the message', async () => {
     fetchSpy.mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -184,13 +187,14 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
       )
     )
     await expect(
-      sendRcsMessage({
-        phone: PHONE_CM,
-        richContent: { conversation: [{ text: 'hello' }] },
+      send({
+        channel: 'rcs',
+        to: PHONE_E164,
+        text: 'hello',
         reference: 'jtest'
       })
     ).rejects.toMatchObject({
-      code: 'cm_rejected',
+      code: 'provider_rejected',
       status: 502,
       retryable: false
     })
@@ -215,13 +219,14 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
       )
     )
     await expect(
-      sendRcsMessage({
-        phone: PHONE_CM,
-        richContent: { conversation: [{ text: 'hello' }] },
+      send({
+        channel: 'rcs',
+        to: PHONE_E164,
+        text: 'hello',
         reference: 'jtest'
       })
     ).rejects.toMatchObject({
-      code: 'cm_invalid_response',
+      code: 'provider_invalid_response',
       status: 502,
       retryable: true
     })

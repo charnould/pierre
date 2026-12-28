@@ -274,9 +274,7 @@ describe('bulk execution', () => {
   it('sends rich RCS, follows an exact postback, and applies effects once', async () => {
     await writeProviders({
       ...emptyProviders(),
-      rcsToken: 'token',
-      rcsFrom: 'PIERRE',
-      rcsSecret: 's'
+      mobile: { provider: 'cm', token: 'token', from: 'PIERRE', secret: 's' }
     })
     globalThis.fetch = Object.assign(
       async (_url: URL | RequestInfo, init?: BunFetchRequestInit | RequestInit) => {
@@ -357,12 +355,9 @@ describe('bulk execution', () => {
       threadId: first.threadId ?? first.id,
       idempotencyKey: 'cm:reply-1'
     })
-    const replyPayload = {
-      event: { custom: { label: 'Suite', postbackdata: 'suite' } },
-      messageContext: `${first.id}`
-    }
-    expect(handleRichRcsReply(first, inbound, replyPayload)).toBe(true)
-    expect(handleRichRcsReply(first, inbound, replyPayload)).toBe(false)
+    const replyChoice = { id: 'suite', label: 'Suite' }
+    expect(handleRichRcsReply(first, inbound, replyChoice)).toBe(true)
+    expect(handleRichRcsReply(first, inbound, replyChoice)).toBe(false)
     now = new Date(now.getTime() + 1_000)
     await drainBulkJobs(now)
     const second = getActivityByIdempotencyKey(
@@ -437,9 +432,7 @@ describe('bulk execution', () => {
   it('expires an unanswered interactive node at the configured deadline', async () => {
     await writeProviders({
       ...emptyProviders(),
-      rcsToken: 'token',
-      rcsFrom: 'PIERRE',
-      rcsSecret: 's'
+      mobile: { provider: 'cm', token: 'token', from: 'PIERRE', secret: 's' }
     })
     globalThis.fetch = Object.assign(
       async (_url: URL | RequestInfo, init?: BunFetchRequestInit | RequestInit) => {
@@ -662,8 +655,7 @@ describe('bulk execution', () => {
   it('dispatches live fallback once without re-sending after 60s', async () => {
     await writeProviders({
       ...emptyProviders(),
-      rcsToken: 'test-token',
-      rcsFrom: 'PIERRE'
+      mobile: { provider: 'cm', token: 'test-token', from: 'PIERRE', secret: '' }
     })
     let sentCount = 0
     globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
@@ -735,8 +727,7 @@ describe('bulk execution', () => {
     db.close()
     await writeProviders({
       ...emptyProviders(),
-      rcsToken: 'test-token',
-      rcsFrom: 'PIERRE'
+      mobile: { provider: 'cm', token: 'test-token', from: 'PIERRE', secret: '' }
     })
     let calls = 0
     globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {

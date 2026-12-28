@@ -2,20 +2,12 @@ import { Database } from 'bun:sqlite'
 
 import type { Activity } from '../../../shared/activities'
 import type { BulkRichRcsNode, BulkRichRcsResponse } from '../../../shared/bulk-operations'
+import type { RichRcsChoice } from '../channels/types'
 import { openDatastore } from '../datastore-db'
 import type { DeliveryStatus } from './jobs'
 import { type BulkItemPayload, loadBulkRunContextWithDb, wakeBulkScheduler } from './jobs'
 import { finalizeBulkItemWithDb } from './reports'
 import { parseStoredPayload, stringifyStoredPayload } from './stored-job'
-
-function stringAt(value: unknown, ...path: string[]): string | null {
-  let current = value
-  for (const key of path) {
-    if (!current || typeof current !== 'object' || Array.isArray(current)) return null
-    current = (current as Record<string, unknown>)[key]
-  }
-  return typeof current === 'string' && current.trim() ? current.trim() : null
-}
 
 type JobRow = {
   id: string
@@ -89,7 +81,7 @@ function nodeFor(nodes: readonly BulkRichRcsNode[], nodeId: string): BulkRichRcs
 export function handleRichRcsReply(
   source: Activity,
   inbound: Activity,
-  rawPayload: Record<string, unknown>
+  choice: RichRcsChoice
 ): boolean {
   const db = openDatastore()
   let advanced = false
@@ -125,7 +117,7 @@ export function handleRichRcsReply(
       return true
     }
     const node = nodeFor(context.operation.definition.delivery.nodes, payload.nodeId)
-    const postback = stringAt(rawPayload, 'event', 'custom', 'postbackdata')
+    const postback = choice.id.trim()
     if (!node || !postback || !(postback in node.transitions)) {
       db.run('COMMIT')
       return true
@@ -133,11 +125,8 @@ export function handleRichRcsReply(
     const response: BulkRichRcsResponse = {
       nodeId: node.id,
       postback,
-      label: stringAt(rawPayload, 'event', 'custom', 'label'),
-      text:
-        stringAt(rawPayload, 'message', 'text') ??
-        stringAt(rawPayload, 'event', 'custom', 'label') ??
-        postback,
+      label: choice.label?.trim() || null,
+      text: inbound.content?.trim() || choice.label?.trim() || postback,
       activityId: inbound.id,
       occurredAt: inbound.occurredAt
     }

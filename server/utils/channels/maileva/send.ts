@@ -1,8 +1,9 @@
-import { activityTimestamp } from '../../../shared/activities'
-import { getActiviteRowWithDb, parseTechnique, serializeTechnique } from '../activities/rows'
-import { openDatastore } from '../datastore-db'
-import { mailevaLines, mailevaTarget, readProviders } from '../providers'
-import { MAILEVA_PRODUCTS, type MailevaProduct } from './endpoints'
+import { activityTimestamp } from '../../../../shared/activities'
+import { getActiviteRowWithDb, parseTechnique, serializeTechnique } from '../../activities/rows'
+import { openDatastore } from '../../datastore-db'
+import type { MailevaMailConfig } from '../../providers'
+import type { LetterDelivery } from '../types'
+import { MAILEVA_PRODUCTS, mailevaLines, type MailevaProduct, mailevaTarget } from './endpoints'
 import {
   asRecord,
   errorCode,
@@ -15,17 +16,6 @@ import {
 } from './http'
 import { totpCode } from './totp'
 
-export type MailevaDelivery =
-  | { kind: 'postal'; lines: string[]; country: string }
-  | {
-      kind: 'electronic'
-      email: string
-      legalStatus: 'PROFESSIONAL' | 'INDIVIDUAL'
-      firstName: string
-      lastName: string
-      company: string
-    }
-
 export type MailevaDispatch = {
   activityId: number
   threadId: string
@@ -33,7 +23,7 @@ export type MailevaDispatch = {
   name: string
   message: string
   document: { name: string; mediaType: string; bytes: Uint8Array }
-  delivery: MailevaDelivery
+  delivery: LetterDelivery
 }
 
 type Operation = {
@@ -80,21 +70,18 @@ export function unsubmittedMailevaOperations(): number {
   }
 }
 
-export async function dispatchMaileva(input: MailevaDispatch): Promise<string> {
-  return singleflight(`maileva:${input.activityId}`, () => deliver(input))
+export async function dispatchMaileva(
+  input: MailevaDispatch,
+  config: MailevaMailConfig
+): Promise<string> {
+  return singleflight(`maileva:${input.activityId}`, () => deliver(input, config))
 }
 
-async function deliver(input: MailevaDispatch): Promise<string> {
-  const providers = readProviders()
-  const target = mailevaTarget(providers.mailevaUsername)
-  const lines = mailevaLines(providers.mailevaAddress)
-  const account = mailevaAccount(providers.mailevaClientId, providers.mailevaUsername)
-  if (
-    !target ||
-    !providers.mailevaClientSecret ||
-    !providers.mailevaPassword ||
-    !providers.mailevaClientId
-  ) {
+async function deliver(input: MailevaDispatch, config: MailevaMailConfig): Promise<string> {
+  const target = mailevaTarget(config.username)
+  const lines = mailevaLines(config.address)
+  const account = mailevaAccount(config.clientId, config.username)
+  if (!target || !config.clientSecret || !config.password || !config.clientId) {
     throw new MailevaError('Maileva n’est pas configuré', 'not_configured', false)
   }
   if (input.delivery.kind === 'postal' && (!(lines[0] || lines[1]) || !lines[5])) {
@@ -102,7 +89,7 @@ async function deliver(input: MailevaDispatch): Promise<string> {
   }
   if (
     input.delivery.kind === 'electronic' &&
-    (!providers.mailevaSenderId || (input.product === 'lre' && !providers.mailevaTotpSecret))
+    (!config.senderId || (input.product === 'lre' && !config.totpSecret))
   ) {
     throw new MailevaError(
       'L’expéditeur électronique Maileva est incomplet',
@@ -112,10 +99,10 @@ async function deliver(input: MailevaDispatch): Promise<string> {
   }
   const auth: MailevaAuth = {
     target,
-    clientId: providers.mailevaClientId,
-    clientSecret: providers.mailevaClientSecret,
-    username: providers.mailevaUsername,
-    password: providers.mailevaPassword
+    clientId: config.clientId,
+    clientSecret: config.clientSecret,
+    username: config.username,
+    password: config.password
   }
   const existing = operation(input.activityId)
   if (
@@ -127,7 +114,7 @@ async function deliver(input: MailevaDispatch): Promise<string> {
     throw new MailevaError('La configuration Maileva a changé pendant cet envoi', 'rejected', false)
   }
   if (input.product === 'lre') {
-    await ensureLreSession(auth, providers.mailevaSenderId, providers.mailevaTotpSecret)
+    await ensureLreSession(auth, config.senderId, config.totpSecret)
   }
 
   let current = existing ?? {
@@ -143,7 +130,7 @@ async function deliver(input: MailevaDispatch): Promise<string> {
   if (!current.sending_id) {
     current = {
       ...current,
-      sending_id: await createSending(auth, input, lines, providers.mailevaSenderId),
+      sending_id: await createSending(auth, input, lines, config.senderId),
       step: 'created'
     }
     store(current)

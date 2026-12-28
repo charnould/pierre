@@ -3,12 +3,12 @@ import { z } from 'zod'
 import { EXTERNAL_ROLES, OUTBOUND_COMMUNICATION_MODULES } from '../../../shared/activities'
 import { parseRcsContent } from '../../../shared/rcs-message'
 import type { AuthContext } from '../../utils/authenticate-user'
+import { send } from '../../utils/channels/index'
+import { ChannelError } from '../../utils/channels/types'
 import { communicationReference, nextStatusTimestamp } from '../../utils/communications/parsing'
 import { createOutbound } from '../../utils/communications/storage'
 import { mobileChannel, normalizeTelephone } from '../../utils/contacts'
 import { settleDelivery } from '../../utils/delivery-status'
-import { RcsSendError, sendRcsMessage, sendSmsMessage } from '../../utils/rcs/send'
-import { toCmNumber, toCmSuggestions } from '../../utils/rcs/wrap'
 import {
   assertModuleAccess,
   claimOrRespondDispatch,
@@ -73,20 +73,19 @@ export async function postRcs(c: AuthContext) {
 
     try {
       if (channel === 'sms') {
-        await sendSmsMessage({
-          phone: toCmNumber(normalized.value),
-          body: smsBody,
+        await send({
+          channel: 'sms',
+          to: normalized.value,
+          text: smsBody,
           reference: communicationReference(activity.id)
         })
       } else {
-        const suggestions = toCmSuggestions(content.choices)
-        await sendRcsMessage({
-          phone: toCmNumber(normalized.value),
-          richContent: {
-            conversation: [{ text: content.body }],
-            ...(suggestions.length ? { suggestions } : {})
-          },
-          body: { content: smsBody },
+        await send({
+          channel: 'rcs',
+          to: normalized.value,
+          text: content.body,
+          choices: content.choices,
+          smsFallback: smsBody,
           reference: communicationReference(activity.id)
         })
       }
@@ -95,7 +94,7 @@ export async function postRcs(c: AuthContext) {
         activity,
         type: channel,
         error,
-        isProviderError: (e): e is RcsSendError => e instanceof RcsSendError,
+        isProviderError: (e): e is ChannelError => e instanceof ChannelError,
         fallbackMessage: 'Échec temporaire de l’envoi',
         logUnexpected: () => console.error('[post.rcs]', error)
       })
@@ -103,7 +102,7 @@ export async function postRcs(c: AuthContext) {
     const settled = settleDelivery({
       activity_id: activity.id,
       type: channel,
-      statut: 'sent',
+      statut: 'envoye',
       occurred_at: nextStatusTimestamp(activity)
     }).activity
     return c.json({ data: settled }, replayed ? 200 : 201)

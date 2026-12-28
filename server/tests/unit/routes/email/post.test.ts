@@ -9,8 +9,9 @@ import { receiveEmailWebhook as emailWebhook } from '../../../../routes/webhooks
 import type { User } from '../../../../utils/_schema'
 import { listActivities } from '../../../../utils/activities/query'
 import { authorizeAdministrator } from '../../../../utils/authorize-role'
+import { CM_EMAIL_URL } from '../../../../utils/channels/cm'
+import { MAILPACE_SEND_URL } from '../../../../utils/channels/mailpace'
 import { claimOutboundDispatch, createOutbound } from '../../../../utils/communications/storage'
-import { CM_EMAIL_URL } from '../../../../utils/email/cm'
 import { emptyProviders, writeProviders } from '../../../../utils/providers'
 import { writeSetup } from '../../../../utils/setup-store'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
@@ -22,10 +23,13 @@ const encoder = new TextEncoder()
 function emailProviders(domain = 'dribble.football') {
   return writeProviders({
     ...emptyProviders(),
-    emailDomain: domain,
-    emailToken: '00000000-0000-0000-0000-000000000001',
-    emailAccount: '00000000-0000-0000-0000-000000000002',
-    emailSecret: SECRET
+    email: {
+      provider: 'cm',
+      domain,
+      token: '00000000-0000-0000-0000-000000000001',
+      account: '00000000-0000-0000-0000-000000000002',
+      secret: SECRET
+    }
   })
 }
 
@@ -687,8 +691,8 @@ describe('email transactionnel', () => {
       expect(response.headers.get('retry-after')).toBe('30')
       expect(await response.json()).toMatchObject({
         error: {
-          code: 'cm_invalid_response',
-          message: 'Réponse CM.com invalide'
+          code: 'provider_invalid_response',
+          message: 'Réponse prestataire invalide'
         },
         data: { type: 'message_sortant', status: 'soumis' }
       })
@@ -741,7 +745,7 @@ describe('email transactionnel', () => {
       })
       expect(response.status).toBe(502)
       expect(await response.json()).toMatchObject({
-        error: { code: 'cm_rejected', message: 'Recipient rejected' },
+        error: { code: 'provider_rejected', message: 'Recipient rejected' },
         data: { type: 'message_sortant', status: 'echoue' }
       })
       const rows = listActivities('alice@example.org', {
@@ -752,6 +756,214 @@ describe('email transactionnel', () => {
       expect(rows).toHaveLength(1)
       expect(rows[0]?.status).toBe('echoue')
       expect(attempts).toBe(1)
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('envoie via MailPace, signe en Ed25519, rattache l’inbound sur inbound.<domaine> et traite delivered/bounced/spam', async () => {
+    const pair = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])
+    const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))
+    await writeProviders({
+      ...emptyProviders(),
+      email: {
+        provider: 'mailpace',
+        domain: 'dribble.football',
+        token: 'mp-live-token',
+        webhookKey: rawPub.toBase64()
+      }
+    })
+
+    async function postMailpaceWebhook(payload: unknown) {
+      const raw = encoder.encode(JSON.stringify(payload))
+      const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', pair.privateKey, raw))
+      return app.request('/webhooks/email', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'X-MailPace-Signature': sig.toBase64()
+        },
+        body: raw
+      })
+    }
+
+    let mpId = 100
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (url: unknown) => {
+      if (String(url) !== MAILPACE_SEND_URL) return new Response(null, { status: 204 })
+      mpId += 1
+      return Response.json({ id: mpId, status: 'queued' })
+    }) as typeof fetch)
+
+    try {
+      // 1. Test email (no reference -> no tags, no replyto)
+      const testRes = await administrator.request('/admin/providers/email/test', { method: 'POST' })
+      expect(testRes.status).toBe(200)
+      const testCall = fetchSpy.mock.calls.find((entry) => {
+        const target = entry[0]
+        const href =
+          typeof target === 'string' ? target : target instanceof URL ? target.href : target.url
+        return href === MAILPACE_SEND_URL
+      })
+      const rawTestBody = testCall?.[1]?.body
+      const testBody = JSON.parse(typeof rawTestBody === 'string' ? rawTestBody : '{}') as {
+        tags?: string[]
+        replyto?: string
+        attachments: Array<{ cid: string }>
+      }
+      expect(testBody.tags).toBeUndefined()
+      expect(testBody.replyto).toBeUndefined()
+      expect(testBody.attachments[0]?.cid).toBe('<logo.png>')
+
+      // 2. Outbound dossier email
+      const sendRes = await app.request('/communications/email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': Bun.randomUUIDv7()
+        },
+        body: JSON.stringify({
+          module: 'impayes',
+          targetRef: 'LOC-MP',
+          recipient: 'ada@example.org',
+          content: { subject: 'Relance', body: 'Bonjour MailPace' }
+        })
+      })
+      expect(sendRes.status).toBe(201)
+      const sent = (await sendRes.json()) as { data: { id: number } }
+      const sendCall = fetchSpy.mock.calls.at(-1)
+      const sendInit = sendCall?.[1] as RequestInit
+      expect((sendInit.headers as Record<string, string>)['MailPace-Server-Token']).toBe(
+        'mp-live-token'
+      )
+      const sentBody = JSON.parse(typeof sendInit.body === 'string' ? sendInit.body : '{}') as {
+        from: string
+        to: string
+        tags: string[]
+        replyto: string
+        htmlbody: string
+        textbody: string
+      }
+      expect(sentBody.from).toBe('PIERRE <loyer@dribble.football>')
+      expect(sentBody.to).toBe('ada@example.org')
+      expect(sentBody.tags).toEqual([String(sent.data.id)])
+      expect(sentBody.replyto).toBe(`${sent.data.id}@inbound.dribble.football`)
+      expect(sentBody.htmlbody).toContain('cid:logo.png')
+
+      // 3. Delivery webhook: delivered
+      expect(
+        (
+          await postMailpaceWebhook({
+            event: 'email.delivered',
+            payload: {
+              id: mpId,
+              tags: [String(sent.data.id)],
+              message_id: '<mp-msg-1@mailer.mailpace.com>',
+              updated_at: new Date().toISOString()
+            }
+          })
+        ).status
+      ).toBe(200)
+
+      let items = listActivities('alice@example.org', {
+        module: 'impayes',
+        targetRef: 'LOC-MP',
+        limit: 10
+      })
+      expect(items.find((row) => row.id === sent.data.id)?.status).toBe('distribue')
+
+      // 4. Inbound reply on inbound.<domain>
+      expect(
+        (
+          await postMailpaceWebhook({
+            from: 'Ada <ada@example.org>',
+            to: `${sent.data.id}@inbound.dribble.football`,
+            subject: 'Re: Relance',
+            text: 'Je paie demain.',
+            messageId: '<reply-1@example.org>',
+            headers: ['Date: Mon, 28 Dec 2026 12:00:00 +0000']
+          })
+        ).status
+      ).toBe(200)
+
+      items = listActivities('alice@example.org', {
+        module: 'impayes',
+        targetRef: 'LOC-MP',
+        limit: 10
+      })
+      const inbound = items.find((row) => row.type === 'message_entrant')
+      expect(inbound).toMatchObject({
+        channel: 'email',
+        content: 'Je paie demain.',
+        threadId: sent.data.id
+      })
+
+      // 5. Bounce on a second outbound email
+      const sendRes2 = await app.request('/communications/email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': Bun.randomUUIDv7()
+        },
+        body: JSON.stringify({
+          module: 'impayes',
+          targetRef: 'LOC-MP-BOUNCE',
+          recipient: 'bad@example.org',
+          content: { subject: 'Relance', body: 'Bonjour' }
+        })
+      })
+      const sent2 = (await sendRes2.json()) as { data: { id: number } }
+      expect(
+        (
+          await postMailpaceWebhook({
+            event: 'email.bounced',
+            payload: {
+              id: mpId,
+              tags: [String(sent2.data.id)],
+              updated_at: new Date().toISOString()
+            }
+          })
+        ).status
+      ).toBe(200)
+      const bounced = listActivities('alice@example.org', {
+        module: 'impayes',
+        targetRef: 'LOC-MP-BOUNCE',
+        limit: 10
+      })
+      expect(bounced.find((row) => row.id === sent2.data.id)?.status).toBe('echoue')
+
+      // 6. Spam event on a third outbound email
+      const sendRes3 = await app.request('/communications/email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': Bun.randomUUIDv7()
+        },
+        body: JSON.stringify({
+          module: 'impayes',
+          targetRef: 'LOC-MP-SPAM',
+          recipient: 'spam@example.org',
+          content: { subject: 'Relance', body: 'Bonjour' }
+        })
+      })
+      const sent3 = (await sendRes3.json()) as { data: { id: number } }
+      expect(
+        (
+          await postMailpaceWebhook({
+            event: 'email.spam',
+            payload: {
+              id: mpId,
+              tags: [String(sent3.data.id)],
+              updated_at: new Date().toISOString()
+            }
+          })
+        ).status
+      ).toBe(200)
+      const spammed = listActivities('alice@example.org', {
+        module: 'impayes',
+        targetRef: 'LOC-MP-SPAM',
+        limit: 10
+      })
+      expect(spammed.find((row) => row.id === sent3.data.id)?.status).toBe('echoue')
     } finally {
       fetchSpy.mockRestore()
     }

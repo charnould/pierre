@@ -1,26 +1,24 @@
 import { isRecord } from '../../../shared/primitives'
 import { serverBaseUrl } from '../../utils/auth'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { readJsonBody } from '../../utils/http-body'
-import { mailevaToken } from '../../utils/maileva/http'
-import { mailevaAccount, unsubmittedMailevaOperations } from '../../utils/maileva/send'
-import { decodeBase32 } from '../../utils/maileva/totp'
 import {
-  emailConfigured,
+  channelAdminView,
+  parseEmailAdmin,
+  parseMailAdmin,
+  parseMobileAdmin
+} from '../../utils/channels/index'
+import { readJsonBody } from '../../utils/http-body'
+import {
   llmConfigured,
   type LlmType,
-  mailevaLines,
-  mailevaTarget,
   parseLlmType,
   type Providers,
-  rcsConfigured,
   readProviders,
   writeProviders
 } from '../../utils/providers'
 import { invalidateAllVms } from '../../utils/vm-registry'
 
-const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
-const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
 
 function invalid(c: AuthContext, message: string) {
   return c.json({ error: { code: 'invalid', message } }, 400)
@@ -29,8 +27,6 @@ function invalid(c: AuthContext, message: string) {
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
-
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
 
 function isLocalOrPrivateHost(hostname: string): boolean {
   const host = hostname.toLowerCase()
@@ -55,16 +51,9 @@ export function allowedLlmUrl(value: string): boolean {
   }
 }
 
-function secret(): string {
-  const bytes = new Uint8Array(32)
-  crypto.getRandomValues(bytes)
-  return bytes.toHex()
-}
-
 function view(providers: Providers) {
   const origin = serverBaseUrl().replace(/\/$/, '')
-  const lines = mailevaLines(providers.mailevaAddress)
-  const target = mailevaTarget(providers.mailevaUsername)
+  const channels = channelAdminView(providers)
   return {
     ai: {
       configured: llmConfigured(providers),
@@ -74,39 +63,15 @@ function view(providers: Providers) {
       model: providers.llmModel,
       effort: providers.llmEffort
     },
-    rcs: {
-      configured: rcsConfigured(providers),
-      from: providers.rcsFrom,
-      secret: providers.rcsSecret
-    },
-    email: {
-      configured: emailConfigured(providers),
-      domain: providers.emailDomain,
-      account: providers.emailAccount
-    },
-    maileva: {
-      configured: Boolean(
-        providers.mailevaClientId &&
-        providers.mailevaUsername &&
-        providers.mailevaClientSecret &&
-        providers.mailevaPassword
-      ),
-      clientId: providers.mailevaClientId,
-      username: providers.mailevaUsername,
-      senderId: providers.mailevaSenderId,
-      address: providers.mailevaAddress,
-      target,
-      postalReady: Boolean((lines[0] || lines[1]) && lines[5]),
-      electronicReady: Boolean(providers.mailevaSenderId && providers.mailevaTotpSecret)
-    },
+    ...channels,
     webhooks: {
-      rcs: origin ? `${origin}/webhooks/rcs` : '',
-      email: origin ? `${origin}/webhooks/email` : ''
+      email: origin ? `${origin}/webhooks/email` : '',
+      mobile: origin ? `${origin}/webhooks/rcs` : ''
     }
   }
 }
 
-async function probe(type: LlmType, baseUrl: string, apiKey: string): Promise<string | null> {
+async function probeLlm(type: LlmType, baseUrl: string, apiKey: string): Promise<string | null> {
   const root = baseUrl.replace(/\/+$/, '')
   try {
     const response =
@@ -160,7 +125,7 @@ export async function putProviders(c: AuthContext) {
     if (!llmModel) return invalid(c, 'Le modèle est obligatoire.')
     if (!llmEffort) return invalid(c, 'L’effort est obligatoire.')
     if (pastedKey || !sameEndpoint) {
-      const refused = await probe(llmType, llmBaseUrl, llmApiKey)
+      const refused = await probeLlm(llmType, llmBaseUrl, llmApiKey)
       if (refused) return invalid(c, refused)
     }
     await writeProviders({
@@ -175,123 +140,28 @@ export async function putProviders(c: AuthContext) {
     return c.json({ data: {} })
   }
 
-  if (group === 'rcs' && body['regenerateSecret'] === true) {
-    if (!rcsConfigured(current)) return invalid(c, 'Le RCS n’est pas encore enregistré.')
-    const rcsSecret = secret()
-    await writeProviders({ ...current, rcsSecret })
-    return c.json({ data: { rcsSecret } })
-  }
-
-  if (group === 'rcs') {
-    const pastedToken = text(body['rcsToken'])
-    const rcsFrom = text(body['rcsFrom'])
-    const rcsToken = pastedToken || current.rcsToken
-    if (!rcsToken || !rcsFrom) {
-      return invalid(c, 'Le RCS exige le jeton et le nom d’expéditeur.')
-    }
-    if (pastedToken && !UUID.test(pastedToken)) {
-      return invalid(c, 'Le jeton RCS doit être un UUID avec ses tirets.')
-    }
-    const pastedSecret = text(body['rcsSecret'])
-    if (pastedSecret && !/^[0-9a-f]{64}$/i.test(pastedSecret)) {
-      return invalid(c, 'Le secret RCS doit faire 64 caractères hexadécimaux.')
-    }
-    const generated = !current.rcsSecret && !pastedSecret
-    const rcsSecret = pastedSecret || current.rcsSecret || secret()
-    await writeProviders({ ...current, rcsToken, rcsFrom, rcsSecret })
-    return c.json({ data: generated ? { rcsSecret } : {} })
+  if (group === 'mobile') {
+    const result = parseMobileAdmin(body, current.mobile)
+    if (!result.ok) return invalid(c, result.message)
+    await writeProviders({ ...current, mobile: result.config })
+    c.header('Cache-Control', 'no-store')
+    return c.json({ data: result.extra ?? {} })
   }
 
   if (group === 'email') {
-    const emailDomain = text(body['emailDomain']).toLowerCase()
-    const pastedToken = text(body['emailToken'])
-    const emailAccount = text(body['emailAccount'])
-    const pastedSecret = text(body['emailSecret'])
-    const emailToken = pastedToken || current.emailToken
-    const emailSecret = pastedSecret || current.emailSecret
-    if (!emailDomain || !emailToken || !emailAccount || !emailSecret) {
-      return invalid(c, 'L’email exige le domaine, le jeton, l’identifiant et le secret.')
-    }
-    if (!DOMAIN.test(emailDomain)) return invalid(c, 'Le domaine email est invalide.')
-    if (pastedToken && !UUID.test(pastedToken)) {
-      return invalid(c, 'Le jeton email doit être un UUID avec ses tirets.')
-    }
-    if (!UUID.test(emailAccount)) {
-      return invalid(c, 'L’identifiant de compte doit être un UUID avec ses tirets.')
-    }
-    await writeProviders({
-      ...current,
-      emailDomain,
-      emailToken,
-      emailAccount,
-      emailSecret
-    })
-    return c.json({ data: {} })
+    const result = await parseEmailAdmin(body, current.email)
+    if (!result.ok) return invalid(c, result.message)
+    await writeProviders({ ...current, email: result.config })
+    c.header('Cache-Control', 'no-store')
+    return c.json({ data: result.extra ?? {} })
   }
 
-  if (group === 'maileva') {
-    const clientId = text(body['clientId'])
-    const username = text(body['username'])
-    const senderId = text(body['senderId'])
-    const address = text(body['address'])
-    const sameAccount = current.mailevaClientId === clientId && current.mailevaUsername === username
-    const clientSecret =
-      text(body['clientSecret']) || (sameAccount ? current.mailevaClientSecret : '')
-    const password = text(body['password']) || (sameAccount ? current.mailevaPassword : '')
-    const totpSecret = text(body['totpSecret']) || (sameAccount ? current.mailevaTotpSecret : '')
-    const target = mailevaTarget(username)
-    if (!clientId || !username || !clientSecret || !password || !target) {
-      return invalid(c, 'Maileva exige l’identifiant, l’utilisateur, le secret et le mot de passe.')
-    }
-    if (
-      senderId &&
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(senderId)
-    ) {
-      return invalid(c, 'L’expéditeur électronique est l’UUID Maileva, pas un nom.')
-    }
-    if (totpSecret) {
-      try {
-        decodeBase32(totpSecret)
-      } catch {
-        return invalid(
-          c,
-          'La clé TOTP est la clé permanente de 32 caractères, pas un code à 6 chiffres.'
-        )
-      }
-    }
-    const lines = mailevaLines(address)
-    if (lines.some((line) => line.length > 38)) {
-      return invalid(c, 'Chaque ligne d’adresse expéditeur fait 38 caractères maximum.')
-    }
-    if (lines.some(Boolean) && (!lines[1] || !/^\d{5}\s+\S/.test(lines[5] ?? ''))) {
-      return invalid(c, 'L’adresse exige un nom, un code postal et une ville.')
-    }
-    const nextAccount = mailevaAccount(clientId, username)
-    const previousAccount = mailevaAccount(current.mailevaClientId, current.mailevaUsername)
-    if (
-      current.mailevaClientId &&
-      nextAccount !== previousAccount &&
-      unsubmittedMailevaOperations() > 0
-    ) {
-      return invalid(c, 'Un envoi Maileva n’est pas encore soumis.')
-    }
-    try {
-      await mailevaToken({ target, clientId, clientSecret, username, password }, true)
-    } catch {
-      return invalid(c, 'Maileva a refusé les identifiants.')
-    }
-    await writeProviders({
-      ...readProviders(),
-      mailevaClientId: clientId,
-      mailevaUsername: username,
-      mailevaSenderId: senderId,
-      mailevaAddress: lines.join('\n'),
-      mailevaClientSecret: clientSecret,
-      mailevaPassword: password,
-      mailevaTotpSecret: totpSecret
-    })
+  if (group === 'mail') {
+    const result = await parseMailAdmin(body, current.mail)
+    if (!result.ok) return invalid(c, result.message)
+    await writeProviders({ ...readProviders(), mail: result.config })
     c.header('Cache-Control', 'no-store')
-    return c.json({ data: {} })
+    return c.json({ data: result.extra ?? {} })
   }
 
   return invalid(c, 'Groupe inconnu.')

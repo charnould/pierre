@@ -19,17 +19,6 @@ export function setDeliveryStatusHookForTests(hook: (() => void) | null): void {
   transitionHook = hook
 }
 
-function isFallbackStatus(type: string | undefined, status: string): boolean {
-  return (
-    status === 'failed' ||
-    status === 'echoue' ||
-    (type === 'courrier' && status === 'returned') ||
-    (type === 'lrar' && (status === 'returned' || status === 'refused')) ||
-    ((type === 'lre' || type === 'ere') &&
-      (status === 'refused' || status === 'expired' || status === 'unclaimed'))
-  )
-}
-
 export function updateStatusWithDb(
   db: Database,
   input: UpdateStatusInput
@@ -52,7 +41,7 @@ export function updateStatusWithDb(
   if (!richConsumed) {
     settleBulkItemForStatusWithDb(db, activity, deliveryStatus, occurredAt)
   }
-  const failed = isFallbackStatus(input.type, status)
+  const failed = activity.status === 'echoue'
   const fallbackScheduled =
     !richConsumed && failed ? scheduleBulkFallbackWithDb(db, activity, occurredAt) : false
   return { activity, fallbackScheduled, projected: true }

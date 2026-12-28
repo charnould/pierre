@@ -5,11 +5,11 @@ import { version } from './package.json' with { type: 'json' }
 import { BOOTSTRAP_ADMIN_EMAIL, bootstrapAdmin, purgeExpiredSessions } from './utils/auth'
 import { runDueAutomations } from './utils/automations/run'
 import { startBulkScheduler, stopBulkScheduler } from './utils/bulk/scheduler/queue'
+import { startMailReconciliation } from './utils/channels/index'
 import { refreshStaleSmsContacts } from './utils/contacts'
 import { closeReadonlyDatastore, openDatastore } from './utils/datastore-db'
 import { runDueIntakeDigests } from './utils/intakes/notify'
 import { initializeKnowledgeBuildCoordinator } from './utils/knowledge/build-coordinator'
-import { startMailevaReconciliation } from './utils/maileva/track'
 import { initMasterKey } from './utils/master-key'
 import { datastorePaths } from './utils/paths'
 import { loadProviders } from './utils/providers'
@@ -91,7 +91,7 @@ if (COMMAND) {
     }
   }
   startBulkScheduler()
-  startMailevaReconciliation()
+  startMailReconciliation()
   await initializeKnowledgeBuildCoordinator()
   Bun.cron('0 4 * * *', () => {
     try {

@@ -3,11 +3,7 @@ import { describe, expect, it } from 'bun:test'
 
 import type { CommunicationChannel } from '../../../../shared/activities'
 import { createActivity, deleteActivity, patchActivity } from '../../../utils/activities/write'
-import {
-  cmWebhookAuthorized,
-  communicationReference,
-  findRecentThread
-} from '../../../utils/communications/parsing'
+import { communicationReference, findRecentThread } from '../../../utils/communications/parsing'
 import { settleDefinitiveRcsFailure } from '../../../utils/communications/rcs-sms-fallback'
 import {
   claimOutboundDispatch,
@@ -17,7 +13,6 @@ import {
   createUnmatchedInbound
 } from '../../../utils/communications/storage'
 import { updateStatus } from '../../../utils/delivery-status'
-import { emptyProviders, writeProviders } from '../../../utils/providers'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const paths = withTestDatastore('communications')
@@ -369,16 +364,5 @@ describe('communications', () => {
     const serialized = JSON.stringify(activity.details)
     expect(serialized).not.toContain('richContent')
     expect(serialized).not.toContain('messages')
-  })
-})
-
-describe('cm_webhook_authorized', () => {
-  it('exige un secret non vide et identique au header', async () => {
-    await writeProviders(emptyProviders())
-    expect(cmWebhookAuthorized('anything')).toBe(false)
-    await writeProviders({ ...emptyProviders(), rcsSecret: 'secret' })
-    expect(cmWebhookAuthorized(undefined)).toBe(false)
-    expect(cmWebhookAuthorized('wrong')).toBe(false)
-    expect(cmWebhookAuthorized('secret')).toBe(true)
   })
 })

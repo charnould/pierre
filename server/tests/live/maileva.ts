@@ -12,19 +12,24 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createOutbound } from '../../utils/communications/storage'
-import { MAILEVA_PRODUCTS, type MailevaProduct } from '../../utils/maileva/endpoints'
+import {
+  MAILEVA_PRODUCTS,
+  type MailevaProduct,
+  mailevaTarget
+} from '../../utils/channels/maileva/endpoints'
 import {
   asRecord,
   type MailevaAuth,
   MailevaError,
   mailevaRequest,
   resourceId
-} from '../../utils/maileva/http'
-import { dispatchMaileva, type MailevaDelivery, remoteStatus } from '../../utils/maileva/send'
-import { decodeBase32 } from '../../utils/maileva/totp'
+} from '../../utils/channels/maileva/http'
+import { dispatchMaileva, remoteStatus } from '../../utils/channels/maileva/send'
+import { decodeBase32 } from '../../utils/channels/maileva/totp'
+import type { LetterDelivery } from '../../utils/channels/types'
+import { createOutbound } from '../../utils/communications/storage'
 import { setDatastoreRoot } from '../../utils/paths'
-import { emptyProviders, mailevaTarget, writeProviders } from '../../utils/providers'
+import { emptyProviders, type MailevaMailConfig, writeProviders } from '../../utils/providers'
 import { setup } from '../../utils/setup'
 
 const MODE = Bun.env['PIERRE_LIVE_MAILEVA']
@@ -97,19 +102,23 @@ setDatastoreRoot(ROOT)
 let failed = false
 try {
   await setup()
+  const mailConfig: MailevaMailConfig = {
+    provider: 'maileva',
+    clientId: auth.clientId,
+    username: auth.username,
+    senderId: deposit['MAILEVA_SENDER_ID']!,
+    address: sender.join('\n'),
+    clientSecret: auth.clientSecret,
+    password: auth.password,
+    totpSecret: deposit['MAILEVA_TOTP_SECRET']!
+  }
   await writeProviders({
     ...emptyProviders(),
-    mailevaClientId: auth.clientId,
-    mailevaUsername: auth.username,
-    mailevaSenderId: deposit['MAILEVA_SENDER_ID']!,
-    mailevaAddress: sender.join('\n'),
-    mailevaClientSecret: auth.clientSecret,
-    mailevaPassword: auth.password,
-    mailevaTotpSecret: deposit['MAILEVA_TOTP_SECRET']!
+    mail: mailConfig
   })
   for (const product of products) {
     const postal = product === 'courrier' || product === 'lrar'
-    const delivery: MailevaDelivery = postal
+    const delivery: LetterDelivery = postal
       ? { kind: 'postal', lines: recipient, country: 'FR' }
       : {
           kind: 'electronic',
@@ -133,15 +142,18 @@ try {
         document: { nom: 'lettre.pdf', sha256: SHA256 },
         idempotencyKey: crypto.randomUUID()
       })
-      const sendingId = await dispatchMaileva({
-        activityId: activity.id,
-        threadId: String(activity.threadId ?? activity.id),
-        product,
-        name: `Essai ${product}`,
-        message: 'Essai sandbox Maileva',
-        document: { name: 'lettre.pdf', mediaType: 'application/pdf', bytes },
-        delivery
-      })
+      const sendingId = await dispatchMaileva(
+        {
+          activityId: activity.id,
+          threadId: String(activity.threadId ?? activity.id),
+          product,
+          name: `Essai ${product}`,
+          message: 'Essai sandbox Maileva',
+          document: { name: 'lettre.pdf', mediaType: 'application/pdf', bytes },
+          delivery
+        },
+        mailConfig
+      )
       const detail = await mailevaRequest(
         auth,
         `${MAILEVA_PRODUCTS[product]}/sendings/${sendingId}`

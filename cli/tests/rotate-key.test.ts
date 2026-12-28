@@ -17,9 +17,10 @@ import { tempRoot, testContext, writeConfigured, writeServerBundle } from './sup
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
-const AAD = 'settings:providers:v2'
+const AAD_V3 = 'settings:providers:v3'
+const AAD_V2 = 'settings:providers:v2'
 
-async function seedDatastoreWithProviders(live: string, keyFile: string) {
+async function seedDatastoreWithProviders(live: string, keyFile: string, aad: string = AAD_V3) {
   const entries = parseMasterKeyFile(readFileSync(keyFile))
   const active = entries[0]!
   const aes = await deriveAesGcmKey(active.raw, active.kid, 'providers')
@@ -27,7 +28,7 @@ async function seedDatastoreWithProviders(live: string, keyFile: string) {
     aes,
     active.kid,
     JSON.stringify({ llmApiKey: 'sk-live-secret' }),
-    AAD
+    aad
   )
 
   const db = new Database(live)
@@ -78,7 +79,7 @@ describe('pierre rotate-key', () => {
       const payload = decoder.decode(row.value)
       expect(payload.startsWith('v2.k2.')).toBe(true)
       const k2 = await deriveAesGcmKey(entries[0]!.raw, 'k2', 'providers')
-      expect(await openAesGcm(new Map([['k2', k2]]), payload, AAD)).toBe(
+      expect(await openAesGcm(new Map([['k2', k2]]), payload, AAD_V3)).toBe(
         JSON.stringify({ llmApiKey: 'sk-live-secret' })
       )
       expect(db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM sessions').get()?.n).toBe(0)
@@ -94,7 +95,7 @@ describe('pierre rotate-key', () => {
     await writeConfigured(root)
     const live = join(root, 'home', 'datastore.sqlite')
     const keyFile = join(root, 'pierre.key')
-    await seedDatastoreWithProviders(live, keyFile)
+    await seedDatastoreWithProviders(live, keyFile, AAD_V2)
 
     // Simulate a crash right after step 1 (keyring already contains [k2, k1], DB still sealed with k1)
     const k1 = parseMasterKeyFile(readFileSync(keyFile))[0]!
@@ -115,7 +116,7 @@ describe('pierre rotate-key', () => {
       const payload = decoder.decode(row.value)
       expect(payload.startsWith('v2.k3.')).toBe(true)
       const k3 = await deriveAesGcmKey(entries[0]!.raw, 'k3', 'providers')
-      expect(await openAesGcm(new Map([['k3', k3]]), payload, AAD)).toBe(
+      expect(await openAesGcm(new Map([['k3', k3]]), payload, AAD_V2)).toBe(
         JSON.stringify({ llmApiKey: 'sk-live-secret' })
       )
       expect(db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM sessions').get()?.n).toBe(0)

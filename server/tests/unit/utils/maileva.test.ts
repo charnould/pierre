@@ -2,20 +2,21 @@ import { beforeEach, describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
-import { postMaileva } from '../../../routes/communications/maileva'
+import { postLetter } from '../../../routes/communications/letter'
 import type { User } from '../../../utils/_schema'
-import { createOutbound } from '../../../utils/communications/storage'
-import { openDatastore } from '../../../utils/datastore-db'
+import { reconcileMail, send } from '../../../utils/channels/index'
+import { mailevaLines } from '../../../utils/channels/maileva/endpoints'
 import {
   clearMailevaSessionsForTests,
   setMailevaTransportForTests
-} from '../../../utils/maileva/http'
-import { clearMailevaSenderSessionsForTests, dispatchMaileva } from '../../../utils/maileva/send'
-import { totpCode } from '../../../utils/maileva/totp'
-import { mailevaResourceStatus, reconcileMaileva } from '../../../utils/maileva/track'
+} from '../../../utils/channels/maileva/http'
+import { clearMailevaSenderSessionsForTests } from '../../../utils/channels/maileva/send'
+import { totpCode } from '../../../utils/channels/maileva/totp'
+import { mailevaResourceReceipt } from '../../../utils/channels/maileva/track'
+import { createOutbound } from '../../../utils/communications/storage'
+import { openDatastore } from '../../../utils/datastore-db'
 import {
   emptyProviders,
-  mailevaLines,
   PROVIDERS_SETUP_ID,
   readProviders,
   writeProviders
@@ -33,8 +34,8 @@ app.use('*', async (c, next) => {
   c.set('user', user)
   await next()
 })
-app.post('/courrier', postMaileva('courrier'))
-app.post('/lre', postMaileva('lre'))
+app.post('/courrier', postLetter('courrier'))
+app.post('/lre', postLetter('lre'))
 
 withTestDatastore('maileva', {
   beforeCleanup: () => {
@@ -95,13 +96,13 @@ describe('Maileva', () => {
   it('choisit la sandbox ou la production selon l’utilisateur', async () => {
     const transport = installTransport()
     await configure('sandbox.pierre')
-    await send('courrier')
+    await sendLetter('courrier')
     expect(
       transport.calls.some((url) => url.startsWith('https://api.sandbox.maileva.net/mail/v3/'))
     ).toBe(true)
     transport.calls.length = 0
     await configure('bureau@bailleur.fr')
-    await send('courrier')
+    await sendLetter('courrier')
     expect(transport.calls.some((url) => url.startsWith('https://api.maileva.com/mail/v3/'))).toBe(
       true
     )
@@ -113,8 +114,8 @@ describe('Maileva', () => {
     await configure('sandbox.pierre')
     const activity = outbound('courrier')
     const input = dispatchInput(activity.id, String(activity.threadId ?? activity.id))
-    await expect(dispatchMaileva(input)).resolves.toBeTruthy()
-    await expect(dispatchMaileva(input)).resolves.toBeTruthy()
+    await expect(send(input)).resolves.toBeTruthy()
+    await expect(send(input)).resolves.toBeTruthy()
     expect(transport.submits).toBe(1)
   })
 
@@ -124,8 +125,8 @@ describe('Maileva', () => {
     const first = outbound('lre')
     const second = outbound('lre')
     await Promise.all([
-      dispatchMaileva(electronicInput(first.id, String(first.threadId ?? first.id))),
-      dispatchMaileva(electronicInput(second.id, String(second.threadId ?? second.id)))
+      send(electronicInput(first.id, String(first.threadId ?? first.id))),
+      send(electronicInput(second.id, String(second.threadId ?? second.id)))
     ])
     expect(transport.authentications).toBe(1)
   })
@@ -152,34 +153,34 @@ describe('Maileva', () => {
     expect(response.status).toBe(400)
   })
 
-  it('lit les statuts réels et exige le consentement d’un particulier', async () => {
+  it('lit les statuts canoniques et exige le consentement d’un particulier', async () => {
     expect(
-      mailevaResourceStatus('lettre_recommandee_electronique', {
+      mailevaResourceReceipt('lettre_recommandee_electronique', {
         status: 'ACCEPTED'
       })
-    ).toBe('delivered')
+    ).toEqual({ status: 'distribue' })
     expect(
-      mailevaResourceStatus('envoi_recommande_electronique', {
+      mailevaResourceReceipt('envoi_recommande_electronique', {
         status: 'ACCEPTED'
       })
     ).toBe(null)
     expect(
-      mailevaResourceStatus('envoi_recommande_electronique', {
+      mailevaResourceReceipt('envoi_recommande_electronique', {
         delivery_status: 'DELIVERED'
       })
-    ).toBe('opened')
+    ).toEqual({ status: 'lu' })
     expect(
-      mailevaResourceStatus('envoi_recommande_electronique', {
+      mailevaResourceReceipt('envoi_recommande_electronique', {
         delivery_status: 'UNDELIVERED',
         delivery_status_detail: 'REFUSED'
       })
-    ).toBe('refused')
+    ).toEqual({ status: 'echoue', reason: 'Refusé par le destinataire' })
     expect(
-      mailevaResourceStatus('courrier_simple', {
+      mailevaResourceReceipt('courrier_simple', {
         undelivered_mail_date: '2026-01-01'
       })
-    ).toBe('returned')
-    expect(mailevaResourceStatus('courrier_simple', { status: 'BLOCKED' })).toBe(null)
+    ).toEqual({ status: 'echoue', reason: 'Courrier retourné (NPAI)' })
+    expect(mailevaResourceReceipt('courrier_simple', { status: 'BLOCKED' })).toBe(null)
     const response = await app.request('/lre', {
       method: 'POST',
       headers: {
@@ -210,12 +211,12 @@ describe('Maileva', () => {
     installTransport()
     await configure('sandbox.pierre', true)
     const activity = outbound('courrier')
-    await dispatchMaileva({
+    await send({
+      channel: 'courrier',
       activityId: activity.id,
       threadId: String(activity.threadId ?? activity.id),
-      product: 'courrier',
       name: 'Relance',
-      message: 'Bonjour',
+      text: 'Bonjour',
       document: {
         name: 'lettre.pdf',
         mediaType: 'application/pdf',
@@ -239,7 +240,7 @@ describe('Maileva', () => {
       return Response.json({ status: 'PROCESSED' })
     })
 
-    await reconcileMaileva()
+    await reconcileMail()
 
     using db = openDatastore()
     const status = db
@@ -300,10 +301,10 @@ function installTransport(): {
   }
 }
 
-async function send(product: 'courrier' | 'lre'): Promise<string> {
+async function sendLetter(product: 'courrier' | 'lre'): Promise<string> {
   const activity = outbound(product)
   const threadId = String(activity.threadId ?? activity.id)
-  return dispatchMaileva(
+  return send(
     product === 'courrier'
       ? dispatchInput(activity.id, threadId)
       : electronicInput(activity.id, threadId)
@@ -313,13 +314,16 @@ async function send(product: 'courrier' | 'lre'): Promise<string> {
 async function configure(username: string, electronic = false): Promise<void> {
   await writeProviders({
     ...emptyProviders(),
-    mailevaClientId: 'client-id',
-    mailevaUsername: username,
-    mailevaSenderId: electronic ? 'sender-1' : '',
-    mailevaAddress: 'Bailleur\n\n\n1 rue de Pierre\n\n75001 Paris',
-    mailevaClientSecret: 'client-secret',
-    mailevaPassword: 'maileva-password',
-    mailevaTotpSecret: electronic ? 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ' : ''
+    mail: {
+      provider: 'maileva',
+      clientId: 'client-id',
+      username,
+      senderId: electronic ? 'sender-1' : '',
+      address: 'Bailleur\n\n\n1 rue de Pierre\n\n75001 Paris',
+      clientSecret: 'client-secret',
+      password: 'maileva-password',
+      totpSecret: electronic ? 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ' : ''
+    }
   })
   const db = openDatastore({ readonly: true })
   try {
@@ -332,7 +336,8 @@ async function configure(username: string, electronic = false): Promise<void> {
   } finally {
     db.close()
   }
-  expect(readProviders().mailevaUsername).toBe(username)
+  const mail = readProviders().mail
+  expect(mail.provider === 'maileva' ? mail.username : '').toBe(username)
 }
 
 function outbound(type: 'courrier' | 'lre') {
@@ -351,11 +356,11 @@ function outbound(type: 'courrier' | 'lre') {
 
 function dispatchInput(activityId: number, threadId: string) {
   return {
+    channel: 'courrier' as const,
     activityId,
     threadId,
-    product: 'courrier' as const,
     name: 'Courrier',
-    message: 'Bonjour',
+    text: 'Bonjour',
     document: {
       name: 'lettre.pdf',
       mediaType: 'application/pdf',
@@ -371,11 +376,11 @@ function dispatchInput(activityId: number, threadId: string) {
 
 function electronicInput(activityId: number, threadId: string) {
   return {
+    channel: 'lre' as const,
     activityId,
     threadId,
-    product: 'lre' as const,
     name: 'LRE',
-    message: 'Bonjour',
+    text: 'Bonjour',
     document: {
       name: 'lettre.pdf',
       mediaType: 'application/pdf',

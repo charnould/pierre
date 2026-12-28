@@ -1,6 +1,7 @@
 import type { AuthContext } from '../../utils/authenticate-user'
+import { send } from '../../utils/channels/index'
+import { ChannelError } from '../../utils/channels/types'
 import { normalizeEmail } from '../../utils/contacts'
-import { EmailSendError, sendTransactionalEmail } from '../../utils/email/send'
 import { moduleEmailFrom } from '../../utils/setup-store'
 
 export async function sendTestEmail(c: AuthContext) {
@@ -22,19 +23,20 @@ export async function sendTestEmail(c: AuthContext) {
     )
   }
   try {
-    await sendTransactionalEmail({
+    await send({
+      channel: 'email',
       from,
       to: destinataire.value,
       subject: 'Email de test',
       text: 'Ceci est un email de test.'
     })
   } catch (error) {
-    if (!(error instanceof EmailSendError)) console.error('[post.email.test]', error)
-    const status = error instanceof EmailSendError && error.status === 503 ? 503 : 502
+    if (!(error instanceof ChannelError)) console.error('[post.email.test]', error)
+    const status = error instanceof ChannelError && error.status === 503 ? 503 : 502
     return c.json(
       {
         error: {
-          code: error instanceof EmailSendError ? error.code : 'provider_unavailable',
+          code: error instanceof ChannelError ? error.code : 'provider_unavailable',
           message: error instanceof Error ? error.message : 'Échec de l’envoi email'
         }
       },

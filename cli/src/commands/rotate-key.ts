@@ -18,9 +18,26 @@ import { type Context, must } from '../lib/system.ts'
 import { done, failed, spin } from '../lib/text.ts'
 
 const PROVIDERS_KEY = 'providers'
-const PROVIDERS_AAD_PREFIX = 'settings:providers:v2'
+const PROVIDERS_AADS = ['settings:providers:v3', 'settings:providers:v2'] as const
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
+
+async function openStoredProviders(
+  providersKeys: ReadonlyMap<string, CryptoKey>,
+  payload: string
+): Promise<{ plaintext: string; aad: string }> {
+  let lastError: unknown
+  for (const aad of PROVIDERS_AADS) {
+    try {
+      const plaintext = await openAesGcm(providersKeys, payload, aad)
+      return { plaintext, aad }
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('absente de pierre.key')) throw error
+      lastError = error
+    }
+  }
+  throw lastError
+}
 
 export async function rotateKey(ctx: Context, argv: string[] = []): Promise<number> {
   let revokeOtto = false
@@ -81,17 +98,11 @@ export async function rotateKey(ctx: Context, argv: string[] = []): Promise<numb
               .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
               .get(PROVIDERS_KEY)
             if (row) {
-              const plaintext = await openAesGcm(
+              const { plaintext, aad } = await openStoredProviders(
                 providersKeys,
-                decoder.decode(row.value),
-                PROVIDERS_AAD_PREFIX
+                decoder.decode(row.value)
               )
-              const resealed = await sealAesGcm(
-                nextProviderKey,
-                nextEntry.kid,
-                plaintext,
-                PROVIDERS_AAD_PREFIX
-              )
+              const resealed = await sealAesGcm(nextProviderKey, nextEntry.kid, plaintext, aad)
               db.run(
                 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
                 [PROVIDERS_KEY, encoder.encode(resealed)]

@@ -1,5 +1,7 @@
 export type MailevaTarget = 'sandbox' | 'production'
 
+const POSTAL_CITY = /^\d{5}\s+\S/
+
 const HOSTS: Record<MailevaTarget, { auth: string; api: string }> = {
   sandbox: {
     auth: 'https://connexion.sandbox.maileva.net/auth/realms/services/protocol/openid-connect',
@@ -29,4 +31,24 @@ export function mailevaHosts(target: MailevaTarget): {
 
 export function mailevaApi(target: MailevaTarget, path: string): string {
   return `${HOSTS[target].api}${path}`
+}
+
+export function mailevaTarget(username: string): MailevaTarget | '' {
+  const value = username.trim()
+  if (!value) return ''
+  return value.toLowerCase().startsWith('sandbox.') ? 'sandbox' : 'production'
+}
+
+export function mailevaLines(address: string): string[] {
+  const raw = address
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((line) => line.trim())
+  while (raw.length < 6) raw.push('')
+  const lines = raw.slice(0, 6)
+  if (lines[5]) return lines
+  const filled = lines.filter(Boolean)
+  const last = filled.at(-1) ?? ''
+  if (!POSTAL_CITY.test(last)) return lines
+  return ['', filled[0] ?? '', '', filled.slice(1, -1).join(' '), '', last]
 }

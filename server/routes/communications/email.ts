@@ -3,11 +3,12 @@ import { z } from 'zod'
 import { EXTERNAL_ROLES, OUTBOUND_COMMUNICATION_MODULES } from '../../../shared/activities'
 import { businessModuleForActivityModule } from '../../../shared/modules'
 import type { AuthContext } from '../../utils/authenticate-user'
+import { send } from '../../utils/channels/index'
+import { ChannelError } from '../../utils/channels/types'
 import { communicationReference, nextStatusTimestamp } from '../../utils/communications/parsing'
 import { createOutbound } from '../../utils/communications/storage'
 import { normalizeEmail } from '../../utils/contacts'
 import { settleDelivery } from '../../utils/delivery-status'
-import { EmailSendError, sendTransactionalEmail } from '../../utils/email/send'
 import { moduleEmailFrom } from '../../utils/setup-store'
 import {
   assertModuleAccess,
@@ -85,7 +86,8 @@ export async function postEmail(c: AuthContext) {
 
     let messageId: string
     try {
-      messageId = await sendTransactionalEmail({
+      messageId = await send({
+        channel: 'email',
         from,
         to: recipient.value,
         subject: data.content.subject,
@@ -97,7 +99,7 @@ export async function postEmail(c: AuthContext) {
         activity,
         type: 'email',
         error,
-        isProviderError: (e): e is EmailSendError => e instanceof EmailSendError,
+        isProviderError: (e): e is ChannelError => e instanceof ChannelError,
         fallbackMessage: 'Échec temporaire de l’envoi email',
         logUnexpected: () => console.error('[post.email]', error)
       })
@@ -105,9 +107,9 @@ export async function postEmail(c: AuthContext) {
     const settled = settleDelivery({
       activity_id: activity.id,
       type: 'email',
-      statut: 'sent',
+      statut: 'envoye',
       occurred_at: nextStatusTimestamp(activity),
-      idempotency_key: `cm:email:${messageId}:sent`,
+      idempotency_key: `email:${messageId}:envoye`,
       id_externe: messageId.toLowerCase()
     }).activity
     return c.json({ data: settled }, replayed ? 200 : 201)
