@@ -45,9 +45,9 @@ describe('createRequestSequencer', () => {
 
     // Mirrors how `useTickets.reload` uses the sequencer: capture a token, await,
     // then refuse to write if a newer request has started meanwhile.
-    const run = async (label: string, delayMs: number) => {
+    async function run(label: string, delayMs: number) {
       const token = sequencer.begin()
-      await new Promise((resolve) => setTimeout(resolve, delayMs))
+      await Bun.sleep(delayMs)
       if (!sequencer.isCurrent(token)) return
       writes.push(label)
     }

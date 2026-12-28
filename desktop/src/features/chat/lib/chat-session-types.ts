@@ -1,17 +1,11 @@
 import type { AskUserQuestion } from '@pierre/shared/ai-stream-events'
 
-export type ChatTextPart = {
-  type: 'text'
-  contentIndex: number
-  text: string
-}
-
+export type ChatTextPart = { type: 'text'; contentIndex: number; text: string }
 export type ChatThinkingPart = {
   type: 'thinking'
   contentIndex: number
   thinking: string
 }
-
 export type ChatToolPart = {
   type: 'tool'
   contentIndex: number
@@ -21,13 +15,12 @@ export type ChatToolPart = {
   status: 'input-streaming' | 'running' | 'success' | 'error'
   output?: unknown
 }
-
 export type ChatMessagePart = ChatTextPart | ChatThinkingPart | ChatToolPart
-
-export type ChatAttachment = {
-  name: string
-  type: string
-  size: number
+export type ChatAttachment = { name: string; type: string; size: number }
+export type ChatStatus = 'ready' | 'submitted' | 'streaming' | 'error' | 'stopped'
+export type ChatConfig = {
+  convId: string
+  configId: string
 }
 
 export type Message = {
@@ -35,16 +28,12 @@ export type Message = {
   role: 'user' | 'assistant'
   parts: ChatMessagePart[]
   attachments?: ChatAttachment[]
-  /** Retained only while an upload may need retrying. */
   attachmentFiles?: File[]
   attachmentsPersisted?: boolean
   reasoningDuration?: number
-  /** Offset for Pi assistant messages whose content indexes restart at zero after tools. */
   contentBase?: number
   segmentFinalized?: boolean
 }
-
-export type ChatStatus = 'ready' | 'submitted' | 'streaming' | 'error' | 'stopped'
 
 export type PendingQuestionnaire = {
   requestId: string
@@ -53,12 +42,6 @@ export type PendingQuestionnaire = {
   questions: AskUserQuestion[]
 }
 
-export function isChatGenerating(status: ChatStatus): boolean {
+export function isChatGenerating(status: ChatStatus) {
   return status === 'submitted' || status === 'streaming'
-}
-
-export type ChatConfig = {
-  convId: string
-  configId: string
-  dataParam: string
 }

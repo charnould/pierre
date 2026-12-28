@@ -12,7 +12,12 @@ describe('agent work stream', () => {
     )
     applyAgentWorkStreamEvent(
       state,
-      { type: 'toolcall_start', contentIndex: 1, toolCallId: 'call-1', toolName: 'sqlite3' },
+      {
+        type: 'toolcall_start',
+        contentIndex: 1,
+        toolCallId: 'call-1',
+        toolName: 'sqlite3'
+      },
       true
     )
     applyAgentWorkStreamEvent(
@@ -49,7 +54,12 @@ describe('agent work stream', () => {
     )
     applyAgentWorkStreamEvent(
       state,
-      { type: 'toolcall_start', contentIndex: 1, toolCallId: 'call-1', toolName: 'read' },
+      {
+        type: 'toolcall_start',
+        contentIndex: 1,
+        toolCallId: 'call-1',
+        toolName: 'read'
+      },
       false
     )
 
@@ -92,7 +102,10 @@ describe('agent work stream', () => {
       state,
       {
         type: 'message_end',
-        message: { role: 'assistant', content: [{ type: 'text', text: 'Réponse.' }] }
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Réponse.' }]
+        }
       },
       true
     )

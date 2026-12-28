@@ -76,18 +76,22 @@ export async function buildMain({ outdir, minify = false }: BundleOptions) {
 
 export async function buildPreloads({ outdir, minify = false }: BundleOptions) {
   await rm(outdir, { recursive: true, force: true })
-  await buildNodeEntry(join(DESKTOP, 'preload/index.ts'), join(outdir, 'index.js'), minify)
-  await buildNodeEntry(join(DESKTOP, 'preload/mascot.ts'), join(outdir, 'mascot.js'), minify)
+  await Promise.all([
+    buildNodeEntry(join(DESKTOP, 'preload/index.ts'), join(outdir, 'index.js'), minify),
+    buildNodeEntry(join(DESKTOP, 'preload/mascot.ts'), join(outdir, 'mascot.js'), minify)
+  ])
 }
 
 export async function buildRenderer({ outdir, minify = false }: BundleOptions) {
   await rm(outdir, { recursive: true, force: true })
-  await Bun.build({
+  const result = await Bun.build({
     entrypoints: [join(DESKTOP, 'index.html'), join(DESKTOP, 'mascot.html')],
     outdir,
     target: 'browser',
     minify,
     splitting: true,
+    minChunkSize: 16 * 1024,
+    reactCompiler: true,
     plugins: [plugin],
     tsconfig: TSCONFIG,
     root: DESKTOP,
@@ -97,12 +101,26 @@ export async function buildRenderer({ outdir, minify = false }: BundleOptions) {
       asset: 'assets/[name]-[hash].[ext]'
     }
   })
+  if (!result.success) {
+    throw new Error(result.logs.map((l) => l.message).join('\n') || 'Renderer build failed')
+  }
   for (const name of ['index.html', 'mascot.html']) {
     const path = join(outdir, name)
-    const html = await Bun.file(path).text()
+    let html = await Bun.file(path).text()
     // file:// rejects crossorigin module scripts. Electron loads these pages that way.
-    await Bun.write(path, html.replaceAll(' crossorigin', ''))
+    html = html.replaceAll(' crossorigin', '')
+    if (minify) {
+      // Strip dev-only WebSocket/localhost connect-src allowances from packaged builds.
+      html = html.replace(
+        "connect-src 'self' ws: http://localhost:* http://127.0.0.1:*",
+        "connect-src 'self'"
+      )
+    }
+    await Bun.write(path, html)
   }
+  const pdfWorker = Bun.resolveSync('pdfjs-dist/build/pdf.worker.min.mjs', DESKTOP)
+  await mkdir(join(outdir, 'assets'), { recursive: true })
+  await Bun.write(join(outdir, 'assets/pdf.worker.mjs'), Bun.file(pdfWorker))
 }
 
 type WebManifestEntry = {
@@ -119,6 +137,8 @@ async function buildWebEntry(entry: string, outdir: string): Promise<WebManifest
     target: 'browser',
     minify: true,
     splitting: true,
+    minChunkSize: 16 * 1024,
+    reactCompiler: true,
     plugins: [webPlugin],
     tsconfig: TSCONFIG,
     root: DESKTOP,
@@ -171,10 +191,8 @@ export async function buildIntake(outdir: string) {
 }
 
 export async function buildServerWeb(outdir: string) {
-  const manifest = {
-    ...(await buildChat(outdir)),
-    ...(await buildIntake(outdir))
-  }
+  const [chat, intake] = await Promise.all([buildChat(outdir), buildIntake(outdir)])
+  const manifest = { ...chat, ...intake }
   await Bun.write(join(outdir, 'manifest.json'), JSON.stringify(manifest))
   return manifest
 }
@@ -188,8 +206,10 @@ export async function buildReportAssets({ outdir }: Pick<BundleOptions, 'outdir'
 }
 
 if (import.meta.main) {
-  await buildMain({ outdir: join(DESKTOP, 'dist/main'), minify: true })
-  await buildPreloads({ outdir: join(DESKTOP, 'dist/preload'), minify: true })
-  await buildRenderer({ outdir: join(DESKTOP, 'dist/renderer'), minify: true })
-  await buildReportAssets({ outdir: join(DESKTOP, 'dist/report') })
+  await Promise.all([
+    buildMain({ outdir: join(DESKTOP, 'dist/main'), minify: true }),
+    buildPreloads({ outdir: join(DESKTOP, 'dist/preload'), minify: true }),
+    buildRenderer({ outdir: join(DESKTOP, 'dist/renderer'), minify: true }),
+    buildReportAssets({ outdir: join(DESKTOP, 'dist/report') })
+  ])
 }

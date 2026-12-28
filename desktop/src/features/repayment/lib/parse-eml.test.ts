@@ -1,24 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
+import { setupDesktopTestDom } from '@test/dom-harness'
 
 import { MAX_EML_BYTES, parseEml, parseEmlFile } from '@/shared/lib/activities/parse-eml'
 
-const originalDom = new Map<string, unknown>()
-
-beforeAll(() => {
-  if (typeof globalThis.DOMParser === 'function') return
-  const dom = new JSDOM('<!DOCTYPE html><html></html>')
-  originalDom.set('DOMParser', (globalThis as { DOMParser?: unknown }).DOMParser)
-  globalThis.DOMParser = dom.window.DOMParser
-})
-
-afterAll(() => {
-  if (!originalDom.has('DOMParser')) return
-  const previous = originalDom.get('DOMParser')
-  if (previous === undefined) delete (globalThis as { DOMParser?: unknown }).DOMParser
-  else (globalThis as { DOMParser: unknown }).DOMParser = previous
-})
+setupDesktopTestDom()
 
 describe('parseEml', () => {
   test('lit From, To, objet, corps et date d’un message texte', async () => {

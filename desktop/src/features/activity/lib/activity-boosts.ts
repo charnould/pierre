@@ -1,58 +1,11 @@
-/** Raccourcis affichés dans la barre compacte du picker boost. */
-export const ACTIVITY_BOOST_QUICK_EMOJIS = ['👍', '👏', '👋', '❤️', '😂', '😊', '🎉'] as const
+const QUICK = '👍 👏 👋 ❤️ 😂 😊 🎉' as const
+const GRID =
+  '🤩 🥳 😊 🙂 😅 😂 😎 😉 😜 😬 😮 😳 🤔 😔 😢 😭 😱 👍 👏 👋 🙌 🙏 💪 🤘 ✊ 👎 ✌️ 👉 ☝️ ✋ 🎉 ✨ ❤️ 💯 👀 💩 ☀️ 🌙 💥 🔥 🎂 🍴 💰 🥇 🚨 💡 🛠️ 📈 ✅ 📢' as const
 
-/** Grille complète boost — style Basecamp. */
-export const ACTIVITY_BOOST_EMOJIS = [
-  '🤩',
-  '🥳',
-  '😊',
-  '🙂',
-  '😅',
-  '😂',
-  '😎',
-  '😉',
-  '😜',
-  '😬',
-  '😮',
-  '😳',
-  '🤔',
-  '😔',
-  '😢',
-  '😭',
-  '😱',
-  '👍',
-  '👏',
-  '👋',
-  '🙌',
-  '🙏',
-  '💪',
-  '🤘',
-  '✊',
-  '👎',
-  '✌️',
-  '👉',
-  '☝️',
-  '✋',
-  '🎉',
-  '✨',
-  '❤️',
-  '💯',
-  '👀',
-  '💩',
-  '☀️',
-  '🌙',
-  '💥',
-  '🔥',
-  '🎂',
-  '🍴',
-  '💰',
-  '🥇',
-  '🚨',
-  '💡',
-  '🛠️',
-  '📈',
-  '✅',
-  '📢'
-] as const
+type Split<S extends string, Acc = never> = S extends `${infer H} ${infer T}`
+  ? Split<T, Acc | H>
+  : Acc | S
 
-export type ActivityBoostEmoji = (typeof ACTIVITY_BOOST_EMOJIS)[number]
+export type ActivityBoostEmoji = Split<typeof GRID>
+export const ACTIVITY_BOOST_QUICK_EMOJIS = QUICK.split(' ') as readonly ActivityBoostEmoji[]
+export const ACTIVITY_BOOST_EMOJIS = GRID.split(' ') as readonly ActivityBoostEmoji[]

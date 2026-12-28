@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { JSDOM } from 'jsdom'
+import { Window } from 'happy-dom'
 
 import {
   buildExternalApplicationErrorHtml,
@@ -15,9 +15,10 @@ function runInjection(
   result: boolean
   document: Document
 } {
-  const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { runScripts: 'outside-only' })
-  const result = dom.window.eval(buildExternalApplicationInjectScript(message, selector)) as boolean
-  return { result, document: dom.window.document }
+  const win = new Window()
+  win.document.body.innerHTML = html
+  const result = win.eval(buildExternalApplicationInjectScript(message, selector)) as boolean
+  return { result, document: win.document as unknown as Document }
 }
 
 describe('buildExternalApplicationInjectScript', () => {

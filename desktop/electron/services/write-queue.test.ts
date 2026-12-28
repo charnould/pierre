@@ -8,7 +8,7 @@ describe('createWriteQueue', () => {
     const order: number[] = []
 
     const first = queue.enqueue(async () => {
-      await new Promise((r) => setTimeout(r, 30))
+      await Bun.sleep(30)
       order.push(1)
       return 'a'
     })

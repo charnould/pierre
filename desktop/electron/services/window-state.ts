@@ -7,7 +7,6 @@ import {
   LOGIN_WINDOW_BOUNDS,
   SESSION_WINDOW_MIN_SIZE
 } from '../../src/shared/lib/ui-settings/schema'
-import { easeOutCubic } from './ease-out-cubic'
 import type { SettingsStore } from './settings-store'
 import {
   computeCenteredPosition,
@@ -15,63 +14,51 @@ import {
   type WindowBounds
 } from './window-bounds'
 
-export function centerWindowBounds(size: { width: number; height: number }): WindowBounds {
-  const { width, height } = size
-  const area = screen.getPrimaryDisplay().workArea
-  const { x, y } = computeCenteredPosition(area, width, height)
-  return { width, height, x, y }
-}
-
-export function resolveInitialWindowBoundsOnScreen(raw: Record<string, unknown>): WindowBounds {
-  const saved = parseWindowBoundsFromSettings(raw)
-  if (saved) return ensureBoundsOnScreen(saved)
-  return ensureBoundsOnScreen(centerWindowBounds(DEFAULT_WINDOW_BOUNDS))
-}
-
 const PERSIST_DEBOUNCE_MS = 400
 const MIN_VISIBLE_PX = 100
-/** Cross-platform tween when Electron's native `animate` flag is unavailable. */
 const AUTH_LAYOUT_TWEEN_MS = 280
 const AUTH_LAYOUT_NATIVE_FALLBACK_MS = 420
 
 type Rect = { x: number; y: number; width: number; height: number }
-
 let authLayoutAnimToken = 0
 
-function windowIsWithinWorkArea(
-  area: Electron.Rectangle,
-  bounds: Required<Pick<WindowBounds, 'width' | 'height'>> & Pick<WindowBounds, 'x' | 'y'>
-): boolean {
-  const x = bounds.x ?? area.x
-  const y = bounds.y ?? area.y
-  const left = Math.max(x, area.x)
-  const top = Math.max(y, area.y)
-  const right = Math.min(x + bounds.width, area.x + area.width)
-  const bottom = Math.min(y + bounds.height, area.y + area.height)
-  return right - left >= MIN_VISIBLE_PX && bottom - top >= MIN_VISIBLE_PX
+export function centerWindowBounds(size: { width: number; height: number }): WindowBounds {
+  const { x, y } = computeCenteredPosition(
+    screen.getPrimaryDisplay().workArea,
+    size.width,
+    size.height
+  )
+  return { width: size.width, height: size.height, x, y }
 }
 
 function ensureBoundsOnScreen(bounds: WindowBounds): WindowBounds {
   const { width, height } = clampSessionWindowSize(bounds.width, bounds.height)
-  if (bounds.x === undefined || bounds.y === undefined) {
-    return { width, height }
-  }
-
-  const display = screen.getDisplayMatching({ x: bounds.x, y: bounds.y, width, height })
-  const area = display.workArea
-
-  let x = bounds.x
-  let y = bounds.y
-
-  if (!windowIsWithinWorkArea(area, { x, y, width, height })) {
+  if (bounds.x === undefined || bounds.y === undefined) return { width, height }
+  const area = screen.getDisplayMatching({
+    x: bounds.x,
+    y: bounds.y,
+    width,
+    height
+  }).workArea
+  let { x, y } = bounds
+  const overlapW = Math.min(x + width, area.x + area.width) - Math.max(x, area.x)
+  const overlapH = Math.min(y + height, area.y + area.height) - Math.max(y, area.y)
+  if (overlapW < MIN_VISIBLE_PX || overlapH < MIN_VISIBLE_PX) {
     x = area.x + Math.round((area.width - width) / 2)
     y = area.y + Math.round((area.height - height) / 2)
   }
+  return {
+    x: Math.max(area.x, Math.min(x, area.x + area.width - width)),
+    y: Math.max(area.y, Math.min(y, area.y + area.height - height)),
+    width,
+    height
+  }
+}
 
-  x = Math.max(area.x, Math.min(x, area.x + area.width - width))
-  y = Math.max(area.y, Math.min(y, area.y + area.height - height))
-
-  return { x, y, width, height }
+export function resolveInitialWindowBoundsOnScreen(raw: Record<string, unknown>): WindowBounds {
+  return ensureBoundsOnScreen(
+    parseWindowBoundsFromSettings(raw) ?? centerWindowBounds(DEFAULT_WINDOW_BOUNDS)
+  )
 }
 
 function toRect(win: BrowserWindow, bounds: WindowBounds, clampSession = true): Rect {
@@ -94,100 +81,57 @@ function rectsNearlyEqual(a: Rect, b: Rect): boolean {
   )
 }
 
-function applyBoundsToWindow(win: BrowserWindow, bounds: WindowBounds): void {
-  win.setBounds(toRect(win, bounds))
-}
-
-/**
- * Drop the React tree out of layout/paint so AppKit can animate a solid window
- * without Chromium reflowing blur layers every frame.
- */
-async function freezeWindowContents(win: BrowserWindow): Promise<void> {
+async function setWindowFrozen(win: BrowserWindow, frozen: boolean): Promise<void> {
   if (win.isDestroyed() || win.webContents.isDestroyed()) return
+  const display = frozen ? 'none' : ''
+  const bg = frozen ? SURFACE_BASE_HEX : ''
   try {
     await win.webContents.executeJavaScript(
-      `(() => {
-        const root = document.getElementById('root')
-        if (root) root.style.display = 'none'
-        document.documentElement.style.background = '${SURFACE_BASE_HEX}'
-        document.body.style.background = '${SURFACE_BASE_HEX}'
-      })()`,
+      `(() => { const r = document.getElementById('root'); if (r) r.style.display = '${display}'; document.documentElement.style.background = '${bg}'; document.body.style.background = '${bg}'; })()`,
       true
     )
   } catch {
-    // Best-effort: animation still proceeds without a freeze.
+    // Best-effort.
   }
 }
 
-async function unfreezeWindowContents(win: BrowserWindow): Promise<void> {
-  if (win.isDestroyed() || win.webContents.isDestroyed()) return
-  try {
-    await win.webContents.executeJavaScript(
-      `(() => {
-        const root = document.getElementById('root')
-        if (root) root.style.display = ''
-        document.documentElement.style.background = ''
-        document.body.style.background = ''
-      })()`,
-      true
-    )
-  } catch {
-    // ignore
-  }
-}
+function animateBoundsTo(win: BrowserWindow, target: Rect): Promise<void> {
+  const token = ++authLayoutAnimToken
+  if (rectsNearlyEqual(win.getBounds(), target)) return Promise.resolve()
 
-function tweenBoundsTo(win: BrowserWindow, target: Rect, token: number): Promise<void> {
+  if (process.platform === 'darwin') {
+    return new Promise((resolve) => {
+      let settled = false
+      function finish() {
+        if (settled || token !== authLayoutAnimToken) return
+        settled = true
+        win.removeListener('resized', finish)
+        resolve()
+      }
+      win.once('resized', finish)
+      win.setBounds(target, true)
+      setTimeout(finish, AUTH_LAYOUT_NATIVE_FALLBACK_MS)
+    })
+  }
+
   return new Promise((resolve) => {
     const start = win.getBounds()
     const t0 = performance.now()
-
-    const tick = () => {
-      if (token !== authLayoutAnimToken || win.isDestroyed()) {
-        resolve()
-        return
-      }
-      const p = easeOutCubic((performance.now() - t0) / AUTH_LAYOUT_TWEEN_MS)
+    function tick() {
+      if (token !== authLayoutAnimToken || win.isDestroyed()) return resolve()
+      const t = Math.min(1, Math.max(0, (performance.now() - t0) / AUTH_LAYOUT_TWEEN_MS))
+      const p = 1 - (1 - t) ** 3
       win.setBounds({
         x: Math.round(start.x + (target.x - start.x) * p),
         y: Math.round(start.y + (target.y - start.y) * p),
         width: Math.round(start.width + (target.width - start.width) * p),
         height: Math.round(start.height + (target.height - start.height) * p)
       })
-      if (p < 1) {
-        setImmediate(tick)
-        return
-      }
-      resolve()
+      if (p < 1) setImmediate(tick)
+      else resolve()
     }
     tick()
   })
-}
-
-function animateBoundsTo(win: BrowserWindow, target: Rect): Promise<void> {
-  const token = ++authLayoutAnimToken
-
-  if (rectsNearlyEqual(win.getBounds(), target)) {
-    return Promise.resolve()
-  }
-
-  // Native animation is macOS-only; elsewhere we tween setBounds ourselves.
-  if (process.platform === 'darwin') {
-    return new Promise((resolve) => {
-      let settled = false
-      const finish = () => {
-        if (settled || token !== authLayoutAnimToken) return
-        settled = true
-        win.removeListener('resized', onResized)
-        resolve()
-      }
-      const onResized = () => finish()
-      win.once('resized', onResized)
-      win.setBounds(target, true)
-      setTimeout(finish, AUTH_LAYOUT_NATIVE_FALLBACK_MS)
-    })
-  }
-
-  return tweenBoundsTo(win, target, token)
 }
 
 export type WindowStateHandle = {
@@ -196,14 +140,6 @@ export type WindowStateHandle = {
   dispose: () => void
 }
 
-/**
- * Login shell: compact centered window, bounds not written to ui-settings.
- * Session shell: restore saved (or default) bounds and resume persistence.
- *
- * Freezes the renderer during the resize so the OS animates a solid surface
- * (Chromium layout/paint is the usual source of stutter). Optional `beforeAnimate`
- * runs while frozen — used to swap login ↔ session UI before the shell moves.
- */
 export async function applyAuthWindowLayout(
   win: BrowserWindow | null,
   options: {
@@ -214,48 +150,39 @@ export async function applyAuthWindowLayout(
   }
 ): Promise<void> {
   if (!win || win.isDestroyed()) return
-
   const { loggedIn, uiSettingsRaw, handle, beforeAnimate } = options
-  const bounds = loggedIn
-    ? resolveInitialWindowBoundsOnScreen(uiSettingsRaw)
-    : centerWindowBounds(LOGIN_WINDOW_BOUNDS)
-  const target = toRect(win, bounds, loggedIn)
-
-  // Keep mid-animation sizes out of ui-settings; re-enable only for session.
+  const target = toRect(
+    win,
+    loggedIn
+      ? resolveInitialWindowBoundsOnScreen(uiSettingsRaw)
+      : centerWindowBounds(LOGIN_WINDOW_BOUNDS),
+    loggedIn
+  )
   handle?.setPersistEnabled(false)
-  if (!loggedIn) {
-    win.setMinimumSize(LOGIN_WINDOW_BOUNDS.width, LOGIN_WINDOW_BOUNDS.height)
+  if (!loggedIn) win.setMinimumSize(LOGIN_WINDOW_BOUNDS.width, LOGIN_WINDOW_BOUNDS.height)
+
+  const targetWin = win
+  function finalize() {
+    if (targetWin.isDestroyed()) return
+    if (loggedIn)
+      targetWin.setMinimumSize(SESSION_WINDOW_MIN_SIZE.width, SESSION_WINDOW_MIN_SIZE.height)
+    targetWin.setResizable(loggedIn)
+    if (loggedIn) handle?.setPersistEnabled(true)
   }
 
   if (rectsNearlyEqual(win.getBounds(), target)) {
-    if (!win.isDestroyed()) {
-      if (loggedIn) {
-        win.setMinimumSize(SESSION_WINDOW_MIN_SIZE.width, SESSION_WINDOW_MIN_SIZE.height)
-      }
-      win.setResizable(loggedIn)
-    }
-    if (loggedIn) handle?.setPersistEnabled(true)
+    finalize()
     return
   }
 
   win.setResizable(false)
-
-  await freezeWindowContents(win)
+  await setWindowFrozen(win, true)
   try {
     await beforeAnimate?.()
     await animateBoundsTo(win, target)
   } finally {
-    await unfreezeWindowContents(win)
-    if (!win.isDestroyed()) {
-      if (loggedIn) {
-        win.setMinimumSize(SESSION_WINDOW_MIN_SIZE.width, SESSION_WINDOW_MIN_SIZE.height)
-      }
-      win.setResizable(loggedIn)
-    }
-  }
-
-  if (loggedIn && !win.isDestroyed()) {
-    handle?.setPersistEnabled(true)
+    await setWindowFrozen(win, false)
+    finalize()
   }
 }
 
@@ -267,8 +194,11 @@ export function applyWindowBoundsFromSettings(
   if (!win || win.isDestroyed()) return
   const bounds = parseWindowBoundsFromSettings(raw)
   if (!bounds) return
-
-  const apply = () => applyBoundsToWindow(win, bounds)
+  const targetWin = win
+  const targetBounds = bounds
+  function apply() {
+    return targetWin.setBounds(toRect(targetWin, targetBounds))
+  }
   if (handle) handle.runWithoutPersist(apply)
   else apply()
 }
@@ -281,33 +211,26 @@ export function attachWindowStatePersistence(
   let persistEnabled = true
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
-  const clearDebounce = () => {
+  function clearDebounce() {
     if (!debounceTimer) return
     clearTimeout(debounceTimer)
     debounceTimer = null
   }
 
-  const persist = () => {
-    if (!persistEnabled || suppressPersist || win.isDestroyed()) return
-    const [width, height] = win.getSize()
-    const [x, y] = win.getPosition()
-    void store.patchWindowSerialized({ width, height, x, y })
-  }
-
-  const schedulePersist = () => {
+  function schedulePersist() {
     if (!persistEnabled || suppressPersist) return
     clearDebounce()
     debounceTimer = setTimeout(() => {
       debounceTimer = null
-      persist()
+      if (!persistEnabled || suppressPersist || win.isDestroyed()) return
+      const [width, height] = win.getSize()
+      const [x, y] = win.getPosition()
+      void store.patchWindowSerialized({ width, height, x, y })
     }, PERSIST_DEBOUNCE_MS)
   }
 
-  const onResize = () => schedulePersist()
-  const onMove = () => schedulePersist()
-
-  win.on('resize', onResize)
-  win.on('move', onMove)
+  win.on('resize', schedulePersist)
+  win.on('move', schedulePersist)
 
   return {
     runWithoutPersist(fn) {
@@ -325,8 +248,8 @@ export function attachWindowStatePersistence(
     dispose() {
       clearDebounce()
       if (!win.isDestroyed()) {
-        win.removeListener('resize', onResize)
-        win.removeListener('move', onMove)
+        win.removeListener('resize', schedulePersist)
+        win.removeListener('move', schedulePersist)
       }
     }
   }

@@ -11,7 +11,7 @@ describe('createStreamBatcher', () => {
     batcher.push('b')
     expect(emitted).toEqual([])
 
-    await new Promise((r) => setTimeout(r, 15))
+    await Bun.sleep(15)
     expect(emitted).toEqual(['ab'])
   })
 

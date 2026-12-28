@@ -1,148 +1,103 @@
 import {
   type Activity,
-  ACTIVITY_CONTENT_VERSION,
-  completedTaskContent,
+  type ActivityModule,
   type CreateActivityBody,
-  parseTaskContent,
-  type TaskContent,
-  type TaskState
-} from '@/shared/types/activities'
+  loginFromEmail,
+  type TaskActivity,
+  type TaskStatus
+} from '@pierre/shared/activities'
 
 export type ActionDraft =
   | {
       mode: 'planifier'
       action: string
-      assigneA: string
-      dateEcheance: string
+      assignee: string
+      dueOn: string
       note: string
     }
-  | {
-      mode: 'enregistrer'
-      action: string
-      resultat: string
-    }
-
-export function mapTodoForm(form: {
-  action: string
-  assigneA: string
-  dateEcheance: string
-  note: string
-}): ActionDraft | null {
-  const action = form.action.trim()
-  if (!action) return null
-  return {
-    mode: 'planifier',
-    action,
-    assigneA: form.assigneA.trim(),
-    dateEcheance: form.dateEcheance,
-    note: form.note.trim()
-  }
-}
-
-export function mapDoneActionForm(form: {
-  action: string
-  commentaire: string
-}): ActionDraft | null {
-  const action = form.action.trim()
-  if (!action) return null
-  return { mode: 'enregistrer', action, resultat: form.commentaire.trim() }
-}
+  | { mode: 'enregistrer'; action: string; resultat: string }
 
 export type ActionActivity = {
-  row: Activity
-  contenu: TaskContent
-  event: Activity['type']
-  state: TaskState
-  threadId: string
-  revision: number
+  row: TaskActivity
+  event: 'tache'
+  state: TaskStatus
   createdBy: string
 }
 
-export function listOpenActions(rows: Activity[]): ActionActivity[] {
-  const creators = new Map<string, string>()
-  for (const row of rows) {
-    if (row.type === 'task.created' && row.threadId) creators.set(row.threadId, row.auteur)
-  }
-  const latest = new Map<string, ActionActivity>()
-  for (const row of rows) {
-    const parsed = parseActionActivity(row, creators.get(row.threadId ?? ''))
-    if (!parsed) continue
-    const current = latest.get(parsed.threadId)
-    if (!current || parsed.revision >= current.revision) latest.set(parsed.threadId, parsed)
-  }
-  return [...latest.values()]
-    .filter((parsed) => parsed.state === 'open')
-    .sort((a, b) => {
-      const due = (a.contenu.task.due_date ?? '').localeCompare(b.contenu.task.due_date ?? '')
-      if (due !== 0) return due
-      return a.row.createdAt.localeCompare(b.row.createdAt)
-    })
-}
-
-export function parseActionActivity(row: Activity, createdBy?: string): ActionActivity | null {
-  if (!row.type.startsWith('task.') || !row.threadId || row.revision == null) return null
-  const contenu = parseTaskContent(row.contenu)
-  return contenu
+export function mapTodoForm(f: {
+  action: string
+  assignee: string
+  dueOn: string
+  note: string
+}): Extract<ActionDraft, { mode: 'planifier' }> | null {
+  return f.action.trim()
     ? {
-        row,
-        contenu,
-        event: row.type,
-        state: contenu.task.state,
-        threadId: row.threadId,
-        revision: row.revision,
-        createdBy: createdBy ?? row.auteur
+        mode: 'planifier',
+        action: f.action.trim(),
+        assignee: f.assignee.trim(),
+        dueOn: f.dueOn,
+        note: f.note.trim()
       }
     : null
 }
 
+export function mapDoneActionForm(f: {
+  action: string
+  commentaire: string
+}): Extract<ActionDraft, { mode: 'enregistrer' }> | null {
+  return f.action.trim()
+    ? {
+        mode: 'enregistrer',
+        action: f.action.trim(),
+        resultat: f.commentaire.trim()
+      }
+    : null
+}
+
+export function parseActionActivity(row: Activity): ActionActivity | null {
+  return row.type === 'tache'
+    ? { row, event: 'tache', state: row.status, createdBy: row.author }
+    : null
+}
+
+export function listOpenActions(rows: readonly Activity[]): ActionActivity[] {
+  return rows
+    .flatMap((r) => {
+      const parsed = parseActionActivity(r)
+      return parsed?.state === 'ouvert' ? [parsed] : []
+    })
+    .toSorted(
+      (a, b) =>
+        (a.row.dueOn ?? '').localeCompare(b.row.dueOn ?? '') ||
+        a.row.occurredAt.localeCompare(b.row.occurredAt)
+    )
+}
+
 export function actionTimelineDate(row: Activity): string {
-  return row.createdAt
-}
-
-export function indexTodoRevisions(rows: Activity[]): Map<string, ActionActivity> {
-  const index = new Map<string, ActionActivity>()
-  for (const row of rows) {
-    const parsed = parseActionActivity(row)
-    if (!parsed) continue
-    index.set(`${parsed.threadId}:${parsed.revision}`, parsed)
-  }
-  return index
-}
-
-export function previousTodoContent(
-  index: Map<string, ActionActivity>,
-  threadId: string,
-  revision: number
-): TaskContent | null {
-  return index.get(`${threadId}:${revision - 1}`)?.contenu ?? null
+  return row.occurredAt
 }
 
 export function buildActionActivity(
-  contexte: CreateActivityBody['contexte'],
-  ref: string,
+  module: ActivityModule,
+  targetRef: string,
   draft: ActionDraft
 ): CreateActivityBody {
-  const contenu =
-    draft.mode === 'planifier'
-      ? {
-          version: ACTIVITY_CONTENT_VERSION,
-          task: {
-            title: draft.action.trim(),
-            state: 'open' as const,
-            assignee: { id: draft.assigneA.trim(), label: draft.assigneA.trim() },
-            due_date: draft.dateEcheance
-          },
-          ...(draft.note.trim() ? { note: draft.note.trim() } : {})
-        }
-      : completedTaskContent({
-          title: draft.action.trim(),
-          ...(draft.resultat.trim() ? { result: draft.resultat.trim() } : {})
-        })
-
+  const base = {
+    module,
+    targetRef,
+    type: 'tache' as const,
+    subject: draft.action.trim()
+  }
+  if (draft.mode === 'enregistrer') {
+    const result = draft.resultat.trim()
+    return { ...base, status: 'termine', ...(result ? { result } : {}) }
+  }
+  const content = draft.note.trim()
   return {
-    contexte,
-    ref,
-    type: draft.mode === 'planifier' ? 'task.created' : 'task.completed',
-    contenu: JSON.stringify(contenu)
+    ...base,
+    status: 'ouvert',
+    dueOn: draft.dueOn,
+    assignees: [`@${loginFromEmail(draft.assignee)}`],
+    ...(content ? { content } : {})
   }
 }

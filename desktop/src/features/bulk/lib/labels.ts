@@ -1,4 +1,6 @@
-import type { BulkMedium, PreviewRow, PreviewStepReason } from '@/shared/types/bulk-operations'
+import type { BulkMedium, PreviewRow, PreviewStepReason } from '@pierre/shared/bulk-operations'
+
+import { formatDateTime } from '@/shared/lib/format-fr'
 
 export const MEDIUM_LABELS: Record<BulkMedium, string> = {
   rcs: 'RCS',
@@ -14,48 +16,36 @@ export const PREVIEW_STATUS_LABELS = {
   no_usable_route: 'Sans route exploitable'
 } as const
 
-export function previewStepReasonLabel(reason: PreviewStepReason): string {
-  switch (reason.code) {
-    case 'missing_destination':
-      return 'coordonnée absente'
-    case 'unverified_contact':
-      return 'coordonnée non vérifiée'
-    case 'invalid_contact':
-      return 'coordonnée invalide'
-    case 'incompatible_contact':
-      return `coordonnée incompatible (${reason.status})`
-    case 'missing_content':
-      return 'contenu absent'
-    case 'missing_file':
-      return 'fichier Word absent'
-    case 'missing_placeholders':
-      return `données manquantes : ${reason.placeholders.join(', ')}`
-  }
+const REASON_TEXT = {
+  missing_destination: 'coordonnée absente',
+  unverified_contact: 'coordonnée non vérifiée',
+  invalid_contact: 'coordonnée invalide',
+  missing_content: 'contenu absent',
+  missing_file: 'fichier Word absent'
+} as const
+
+export function previewStepReasonLabel(r: PreviewStepReason): string {
+  return r.code === 'incompatible_contact'
+    ? `coordonnée incompatible (${r.status})`
+    : r.code === 'missing_placeholders'
+      ? `données manquantes : ${r.placeholders.join(', ')}`
+      : REASON_TEXT[r.code]
 }
 
 export function previewChannelTotals(rows: PreviewRow[]): Partial<Record<BulkMedium, number>> {
   const totals: Partial<Record<BulkMedium, number>> = {}
   for (const row of rows) {
-    const medium = row.route?.medium
-    if (medium) totals[medium] = (totals[medium] ?? 0) + 1
+    if (row.route) totals[row.route.medium] = (totals[row.route.medium] ?? 0) + 1
   }
   return totals
 }
 
-export function formatPreviewChannelTotals(channels: Partial<Record<BulkMedium, number>>): string {
+export function formatPreviewChannelTotals(channels: Partial<Record<BulkMedium, number>>) {
   return Object.entries(channels)
-    .map(([medium, total]) => `${MEDIUM_LABELS[medium as BulkMedium]} : ${total}`)
+    .map(([m, total]) => `${MEDIUM_LABELS[m as BulkMedium]} : ${total}`)
     .join(' · ')
 }
 
-export function formatBulkOperationDate(iso: string | undefined): string {
-  if (!iso) return '—'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
+export function formatBulkOperationDate(iso?: string | null) {
+  return iso && !Number.isNaN(Date.parse(iso)) ? formatDateTime(iso) : '—'
 }

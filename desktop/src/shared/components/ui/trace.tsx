@@ -2,11 +2,7 @@ import { cn } from 'cn'
 import { ChevronRightIcon } from 'lucide-react'
 import * as React from 'react'
 
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger
-} from '@/shared/components/ui/collapsible'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './collapsible'
 
 function Trace({ className, ...props }: React.ComponentProps<'div'>) {
   return (
@@ -60,16 +56,6 @@ function TraceTitle({ className, ...props }: React.ComponentProps<'span'>) {
     <span
       data-slot="trace-title"
       className={cn('motion-reduce:shimmer-none min-w-0 truncate', className)}
-      {...props}
-    />
-  )
-}
-
-function TraceDescription({ className, ...props }: React.ComponentProps<'span'>) {
-  return (
-    <span
-      data-slot="trace-description"
-      className={cn('text-muted-foreground/70 shrink-0 tabular-nums', className)}
       {...props}
     />
   )
@@ -146,7 +132,6 @@ export {
   TraceCollapsible,
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
-  TraceDescription,
   TraceIcon,
   TraceLine,
   TraceTitle

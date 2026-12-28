@@ -1,4 +1,6 @@
 import type { ChatBoot } from '@pierre/shared/chat'
+import type { KnowledgeUploadResponse } from '@pierre/shared/knowledge'
+import type { ImportAdminUsersResponse, UploadMyAvatarResponse } from '@pierre/shared/users'
 
 import type { LoginResult } from '@/shared/lib/login-errors'
 import type {
@@ -7,68 +9,105 @@ import type {
   WorkflowSettings
 } from '@/shared/lib/ui-settings/schema'
 
-import type {
-  AppUpdateState,
-  BinaryDownloadResult,
-  DownloadBinaryParams,
-  HttpRequestParams,
-  HttpResponse
-} from './ipc'
-import type {
-  KnowledgeUploadResponse,
-  PickedKnowledgeFile,
-  WorkbookInspectResponse,
-  WorkbookSheetConfig
-} from './knowledge'
 import type { Settings } from './settings'
-import type {
-  ImportAdminUsersResponse,
-  PickedAvatarImage,
-  UploadMyAvatarPayload,
-  UploadMyAvatarResponse
-} from './users'
 
-export interface DesktopApi {
-  /** Authenticated HTTP bridge through main process using Electron session partition. */
+export type UploadMyAvatarPayload = {
+  url: string
+  name: string
+  type: string
+  buffer: ArrayBuffer
+}
+
+export type PickedAvatarImage = {
+  name: string
+  type: string
+  buffer: ArrayBuffer
+  width: number
+  height: number
+}
+
+export type IpcApiError = {
+  error: {
+    code?: string
+    message: string
+  }
+}
+
+export type IpcDataResult<T> = { data: T } | IpcApiError | null
+
+export type BinaryDownloadResult = { saved: true } | { canceled: true } | IpcApiError
+
+export type HttpRequestParams = {
+  baseUrl: string
+  path: string
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  query?: string
+  headers?: Record<string, string>
+  body?: unknown
+  rawBody?: string
+  binaryBody?: Uint8Array
+  responseType?: 'json' | 'arrayBuffer' | 'none'
+  timeoutMs?: number
+  label?: string
+}
+
+export type HttpResponse = {
+  ok: boolean
+  status: number
+  etag?: string
+  contentType?: string
+  data?: unknown
+  text?: string
+} | null
+
+export type DownloadBinaryParams = {
+  baseUrl: string
+  path: string
+  method?: 'GET' | 'POST'
+  body?: unknown
+  fallbackFilename: string
+  fallbackError: string
+  label: string
+  filters?: Array<{ name: string; extensions: string[] }>
+}
+
+export type AppUpdateState =
+  | { status: 'idle' }
+  | { status: 'downloading' }
+  | { status: 'downloaded'; version: string | null }
+  | { status: 'error' }
+
+export type PickedKnowledgeFile = {
+  path: string
+  name: string
+}
+
+export type DesktopApi = {
   httpRequest: (params: HttpRequestParams) => Promise<HttpResponse>
-  /** Authenticated binary download with native Save dialog. */
   downloadBinary: (params: DownloadBinaryParams) => Promise<BinaryDownloadResult | null>
-  /** Read `settings.json` from the main process userData dir. */
   getSettings: () => Promise<Settings>
   saveSettings: (data: Settings) => Promise<boolean>
-  /** Merged UI settings from `{userData}/ui-settings.json`. */
   getUiSettings: () => Promise<UiSettings>
-  /** Raw file contents for the JSON editor. */
   getUiSettingsFile: () => Promise<string>
-  /** Replaces `ui-settings.json` with the parsed document (not a merge). */
   saveUiSettings: (data: unknown) => Promise<UiSettings>
-  /** Replaces `ui-settings.json` with factory defaults (`{}`). */
   resetUiSettings: () => Promise<UiSettings>
   getUiSettingsPath: () => Promise<string>
-  /** Atomically patch only `tickets.table` settings in main process. */
   patchUiSettingsTicketsTable: (partial: Partial<TicketsTableSettings>) => Promise<UiSettings>
-  /** Atomically patch only `workflow` settings in main process. */
   patchUiSettingsWorkflow: (partial: Partial<WorkflowSettings>) => Promise<UiSettings>
-  /** Better Auth email/password login through the main process. */
   login: (params: { url: string; email: string; password: string }) => Promise<LoginResult>
-  /** Restore the Better Auth session held by the Electron partition. */
   restoreSession: () => Promise<LoginResult>
   logout: () => Promise<boolean>
-  /** `GET /chat/config` — chat session metadata. */
   getChatBoot: (params: { url: string; config?: string }) => Promise<ChatBoot | null>
-  /** `POST /chat` canonical structured NDJSON stream; chunks via `onAiChunk`. */
   startStream: (params: {
     requestId: string
     url: string
     config: string
     message: string
     conv_id: string
-    data?: string
     files?: File[]
   }) => Promise<boolean>
   cancelStream: (requestId: string) => Promise<void>
   onAiChunk: (requestId: string, cb: (chunk: string) => void) => () => void
-  /** `POST /workflows` — same NDJSON protocol as `/chat`. */
   generateAnswer: (params: {
     requestId: string
     url: string
@@ -77,7 +116,6 @@ export interface DesktopApi {
     id_skill: string
     files: File[]
   }) => Promise<boolean>
-  /** `POST /chat/responses` — resume a pending native Pi questionnaire. */
   postAiUiResponse: (params: {
     url: string
     conv_id: string
@@ -85,29 +123,15 @@ export interface DesktopApi {
     response_secret: string
     answers: Array<{ question: string; answer: string }>
   }) => Promise<boolean>
-  /** `DELETE /chat/sessions/:conversationId` — destroy the VM for a conversation immediately. */
   releaseConversationVm: (params: { url: string; conv_id: string }) => Promise<boolean>
-  /** Native CSV picker + multipart upload for admin user import. */
   importAdminUsersCsv: (params: { url: string }) => Promise<ImportAdminUsersResponse | null>
-  /** Native photo picker; main process reads and re-encodes the file. */
   pickAvatarImage: () => Promise<PickedAvatarImage | null>
-  /** `POST /me/avatar` — upload cropped WebP. */
   uploadMyAvatar: (params: UploadMyAvatarPayload) => Promise<UploadMyAvatarResponse | null>
   pickKnowledgeFiles: () => Promise<PickedKnowledgeFile[]>
-  inspectKnowledgeWorkbook: (params: {
-    url: string
-    filePath: string
-    maxRows?: number
-  }) => Promise<WorkbookInspectResponse | null>
   uploadKnowledgeFiles: (params: {
     url: string
     filePaths: string[]
-    sheet?: WorkbookSheetConfig
   }) => Promise<KnowledgeUploadResponse | null>
-  transcribeDictation: (params: { url: string; pcm: Uint8Array }) => Promise<{ text: string }>
-  getMicrophoneAccessStatus: () => Promise<
-    'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
-  >
   requestMicrophoneAccess: () => Promise<boolean>
   openMicrophoneSettings: () => Promise<boolean>
   writeClipboard: (text: string) => Promise<boolean>
@@ -170,6 +194,17 @@ export interface DesktopApi {
   ) => () => void
   onOpenNotificationsFromMascot: (cb: () => void) => () => void
 }
+
+export type MascotDesktopApi = Pick<
+  DesktopApi,
+  | 'activateFromMascot'
+  | 'setMascotBounds'
+  | 'showMascotMenu'
+  | 'onMascotUnreadCount'
+  | 'onMascotLook'
+>
+
+export type MainDesktopApi = Omit<DesktopApi, keyof MascotDesktopApi>
 
 declare global {
   interface Window {

@@ -1,9 +1,7 @@
-import PostalMime, { type Address, type Mailbox } from 'postal-mime'
-
-import { activityTimestamp } from '@/shared/types/activities'
+import { activityTimestamp } from '@pierre/shared/activities'
+import type { Address, Mailbox } from 'postal-mime'
 
 export const MAX_EML_BYTES = 2 * 1024 * 1024
-
 export type ParsedEml = {
   from: string
   to: string
@@ -14,109 +12,68 @@ export type ParsedEml = {
 
 const QUOTE_HEADER =
   /^(?:De|From)\s*:|-{3,}\s*(?:Original Message|Message d['’]origine)\s*-{3,}|\ba écrit\s*:|\bwrote\s*:/i
+const STRIP_HTML =
+  'img, style, script, head, blockquote, #Signature, #signature, .gmail_signature, [data-smartmail="gmail_signature"], #ms-outlook-mobile-signature'
 
-function formatMailbox(entry: Mailbox): string {
-  const address = entry.address.trim()
-  const name = entry.name.trim()
-  if (name && address) return `${name} <${address}>`
-  return name || address
+function fmtMailbox({ address, name }: Mailbox): string {
+  return name.trim() && address.trim()
+    ? `${name.trim()} <${address.trim()}>`
+    : name.trim() || address.trim()
 }
 
-function formatAddress(entry: Address | undefined): string {
-  if (!entry) return ''
-  if (entry.group) return entry.group.map(formatMailbox).filter(Boolean).join(', ')
-  return formatMailbox(entry)
-}
-
-function formatAddressList(list: Address[] | undefined): string {
-  return (list ?? []).map(formatAddress).filter(Boolean).join(', ')
-}
-
-function isQuoteMarker(line: string): boolean {
-  const trimmed = line.trim()
-  if (!trimmed) return false
-  if (trimmed.startsWith('>')) return true
-  if (/^-- $/.test(line) || line === '-- ') return true
-  return QUOTE_HEADER.test(trimmed)
-}
-
-function cutQuotedHistory(text: string): string {
-  const lines = text.split(/\r?\n/)
-  const kept: string[] = []
-  for (const line of lines) {
-    if (isQuoteMarker(line)) break
-    kept.push(line)
-  }
-  return kept.join('\n')
-}
-
-function compactText(text: string): string {
-  return text
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+function fmtAddr(entry?: Address): string {
+  return !entry
+    ? ''
+    : entry.group
+      ? entry.group.map(fmtMailbox).filter(Boolean).join(', ')
+      : fmtMailbox(entry)
 }
 
 function htmlToPlain(html: string): string {
   if (typeof DOMParser === 'undefined') return ''
   const doc = new DOMParser().parseFromString(html, 'text/html')
-  doc.querySelectorAll('img, style, script, head').forEach((node) => node.remove())
-  doc.querySelectorAll('blockquote').forEach((node) => node.remove())
-  doc
-    .querySelectorAll(
-      '#Signature, #signature, .gmail_signature, [data-smartmail="gmail_signature"], #ms-outlook-mobile-signature'
-    )
-    .forEach((node) => node.remove())
-  const fwd = doc.querySelector('#divRplyFwdMsg, #appendonsend')
-  if (fwd) {
-    let node: ChildNode | null = fwd
-    while (node) {
-      const next: ChildNode | null = node.nextSibling
-      node.parentNode?.removeChild(node)
-      node = next
-    }
+  doc.querySelectorAll(STRIP_HTML).forEach((n) => n.remove())
+  for (let n: ChildNode | null = doc.querySelector('#divRplyFwdMsg, #appendonsend'); n;) {
+    const next = n.nextSibling
+    n.remove()
+    n = next
   }
   return doc.body?.textContent ?? ''
-}
-
-function parseSentAt(raw: string | undefined): string | null {
-  if (!raw?.trim()) return null
-  const date = new Date(raw)
-  if (Number.isNaN(date.getTime())) return null
-  return activityTimestamp(date)
-}
-
-function looksLikeEmlFile(file: File): boolean {
-  if (file.type === 'message/rfc822') return true
-  return file.name.toLowerCase().endsWith('.eml')
 }
 
 export async function parseEml(source: string | ArrayBuffer): Promise<ParsedEml | null> {
   let email
   try {
-    email = await PostalMime.parse(source)
+    const { default: postalMimeCtor } = await import('postal-mime')
+    email = await postalMimeCtor.parse(source)
   } catch {
     return null
   }
-
-  const from = formatAddress(email.from)
-  const to = formatAddressList(email.to)
   const subject = email.subject?.trim() ?? ''
-  const rawBody = email.html ? htmlToPlain(email.html) : (email.text ?? '')
-  const body = compactText(cutQuotedHistory(rawBody))
-
+  const lines = (email.html ? htmlToPlain(email.html) : (email.text ?? '')).split(/\r?\n/)
+  const cut = lines.findIndex(
+    (l) =>
+      l === '-- ' || (l.trim() !== '' && (l.trim().startsWith('>') || QUOTE_HEADER.test(l.trim())))
+  )
+  const body = (cut === -1 ? lines : lines.slice(0, cut))
+    .join('\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
   if (!subject && !body) return null
-
+  const date = email.date?.trim() ? new Date(email.date) : null
   return {
-    from,
-    to,
+    from: fmtAddr(email.from),
+    to: (email.to ?? []).map(fmtAddr).filter(Boolean).join(', '),
     subject,
     body,
-    sentAt: parseSentAt(email.date)
+    sentAt: date && !Number.isNaN(date.getTime()) ? activityTimestamp(date) : null
   }
 }
 
 export async function parseEmlFile(file: File): Promise<ParsedEml | null> {
-  if (!looksLikeEmlFile(file) || file.size > MAX_EML_BYTES) return null
-  return parseEml(await file.arrayBuffer())
+  return (file.type === 'message/rfc822' || file.name.toLowerCase().endsWith('.eml')) &&
+    file.size <= MAX_EML_BYTES
+    ? parseEml(await file.arrayBuffer())
+    : null
 }

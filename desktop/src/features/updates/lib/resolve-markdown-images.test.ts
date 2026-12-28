@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { resolveMarkdownImages } from './resolve-markdown-images'
-import { updateAssetUrl } from './updates-urls'
+import { resolveMarkdownImages, updateAssetUrl } from './github-updates'
 
 describe('resolveMarkdownImages', () => {
   test('rewrites relative image paths to github raw urls', () => {

@@ -27,14 +27,28 @@ const badgeVariants = cva(
 function Badge({
   className,
   variant = 'default',
+  size = 'default',
+  tabular = false,
+  compact = false,
   render,
   ...props
-}: useRender.ComponentProps<'span'> & VariantProps<typeof badgeVariants>) {
+}: useRender.ComponentProps<'span'> &
+  VariantProps<typeof badgeVariants> & {
+    size?: 'default' | 'chip'
+    tabular?: boolean
+    compact?: boolean
+  }) {
   return useRender({
     defaultTagName: 'span',
     props: mergeProps<'span'>(
       {
-        className: cn(badgeVariants({ variant }), className)
+        className: cn(
+          badgeVariants({ variant }),
+          size === 'chip' && 'gap-1 px-0 py-0 ps-px pe-1.5 leading-none',
+          size === 'chip' && compact && 'pe-1',
+          tabular && 'tabular-nums',
+          className
+        )
       },
       props
     ),

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { stripFrontmatter, stripLeadingH1 } from './strip-frontmatter'
+import { stripFrontmatter, stripLeadingH1 } from './github-updates'
 
 describe('stripFrontmatter', () => {
   test('removes yaml frontmatter block', () => {

@@ -7,326 +7,179 @@ import {
 
 import type { ChatMessagePart, ChatToolPart, Message } from '@/features/chat/lib/chat-session-types'
 
-function updateLastAssistantMessage(
-  messages: Message[],
-  updater: (last: Message) => Message
-): Message[] {
-  const updated = [...messages]
-  const last = updated[updated.length - 1]
-  if (last?.role === 'assistant') {
-    updated[updated.length - 1] = updater(last)
-  }
-  return updated
-}
-
 export type StreamEventResult = {
   messages: Message[]
   reasoningEndedAt: number | null
 }
 
-function maxContentIndex(parts: ChatMessagePart[]): number {
-  return parts.reduce((max, part) => Math.max(max, part.contentIndex), -1)
+function sortParts(parts: ChatMessagePart[]) {
+  return parts.toSorted((a, b) => a.contentIndex - b.contentIndex)
+}
+function maxIndex(parts: ChatMessagePart[]) {
+  return parts.reduce((m, p) => Math.max(m, p.contentIndex), -1)
+}
+function updateLast(messages: Message[], fn: (last: Message) => Message) {
+  const last = messages.at(-1)
+  return last?.role === 'assistant' ? [...messages.slice(0, -1), fn(last)] : messages
+}
+function startSegment(m: Message): Message {
+  return m.segmentFinalized
+    ? { ...m, contentBase: maxIndex(m.parts) + 1, segmentFinalized: false }
+    : m
 }
 
-function startSegment(message: Message): Message {
-  if (!message.segmentFinalized) return message
-  return {
-    ...message,
-    contentBase: maxContentIndex(message.parts) + 1,
-    segmentFinalized: false
-  }
-}
-
-function upsertPart(
-  message: Message,
+function patchTool(
+  m: Message,
+  idx: number,
   contentIndex: number,
-  create: () => ChatMessagePart,
-  update: (part: ChatMessagePart) => ChatMessagePart
+  patch: Partial<ChatToolPart>,
+  defaultStatus: ChatToolPart['status'] = 'running'
 ): Message {
-  const absoluteIndex = (message.contentBase ?? 0) + contentIndex
-  const existing = message.parts.findIndex((part) => part.contentIndex === absoluteIndex)
-  const parts = [...message.parts]
-  if (existing >= 0) {
-    parts[existing] = update(parts[existing]!)
-  } else {
-    parts.push({ ...create(), contentIndex: absoluteIndex })
-    parts.sort((a, b) => a.contentIndex - b.contentIndex)
-  }
-  return { ...message, parts }
-}
-
-function updateToolPart(
-  message: Message,
-  toolCallId: string,
-  create: () => ChatToolPart,
-  update: (part: ChatToolPart) => ChatToolPart
-): Message {
-  const index = message.parts.findIndex(
-    (part) => part.type === 'tool' && part.toolCallId === toolCallId
-  )
-  if (index < 0) {
-    return {
-      ...message,
-      parts: [...message.parts, create()].sort((a, b) => a.contentIndex - b.contentIndex)
-    }
-  }
-  const parts = [...message.parts]
-  parts[index] = update(parts[index] as ChatToolPart)
-  return { ...message, parts }
-}
-
-function authoritativePart(
-  part: AiMessageContent,
-  contentIndex: number,
-  previous?: ChatMessagePart
-): ChatMessagePart {
-  if (part.type === 'text') return { type: 'text', contentIndex, text: part.text }
-  if (part.type === 'thinking') {
-    return { type: 'thinking', contentIndex, thinking: part.thinking }
-  }
-  const previousTool =
-    previous?.type === 'tool' && previous.toolCallId === part.id ? previous : undefined
-  return {
+  const prev = idx >= 0 && m.parts[idx]?.type === 'tool' ? m.parts[idx] : undefined
+  const next: ChatToolPart = {
     type: 'tool',
-    contentIndex,
-    toolCallId: part.id,
-    name: part.name,
-    arguments: part.arguments,
-    status: previousTool?.status ?? 'running',
-    ...(previousTool && 'output' in previousTool ? { output: previousTool.output } : {})
+    status: defaultStatus,
+    ...prev,
+    ...patch,
+    contentIndex
   }
+  const parts = [...m.parts]
+  if (idx >= 0) parts[idx] = next
+  else parts.push(next)
+  return { ...m, parts: sortParts(parts) }
 }
 
-function applyCanonicalContentEvent(message: Message, event: AiStreamEvent): Message {
-  const current = startSegment(message)
-  const base = current.contentBase ?? 0
-  const previousById = new Map(
-    current.parts
-      .filter((part): part is ChatToolPart => part.type === 'tool' && !!part.toolCallId)
-      .map((part) => [part.toolCallId!, part])
-  )
-  const initial = current.parts.flatMap((part): [number, AiMessageContent][] => {
-    if (part.contentIndex < base) return []
-    const index = part.contentIndex - base
-    if (part.type === 'text') return [[index, { type: 'text', text: part.text }]]
-    if (part.type === 'thinking') return [[index, { type: 'thinking', thinking: part.thinking }]]
-    if (!part.toolCallId || !part.name) return []
-    return [
-      [
-        index,
-        {
-          type: 'toolCall',
-          id: part.toolCallId,
-          name: part.name,
-          arguments: part.arguments
-        }
-      ]
-    ]
+function applyCanonical(message: Message, event: AiStreamEvent): Message {
+  const cur = startSegment(message)
+  const base = cur.contentBase ?? 0
+  const initial = cur.parts.flatMap((p): [number, AiMessageContent][] => {
+    if (p.contentIndex < base) return []
+    const i = p.contentIndex - base
+    if (p.type === 'text') return [[i, { type: 'text', text: p.text }]]
+    if (p.type === 'thinking') return [[i, { type: 'thinking', thinking: p.thinking }]]
+    return p.toolCallId && p.name
+      ? [
+          [
+            i,
+            {
+              type: 'toolCall',
+              id: p.toolCallId,
+              name: p.name,
+              arguments: p.arguments
+            }
+          ]
+        ]
+      : []
   })
-  const canonical = reduceAiStreamState(createAiStreamState(initial), event)
-  const parts = [...canonical.contentByIndex.entries()].map(([index, part]) =>
-    authoritativePart(
-      part,
-      base + index,
-      part.type === 'toolCall' ? previousById.get(part.id) : undefined
+  const parts = [
+    ...reduceAiStreamState(createAiStreamState(initial), event).contentByIndex.entries()
+  ].map(([i, p]): ChatMessagePart => {
+    const contentIndex = base + i
+    if (p.type === 'text') return { type: 'text', contentIndex, text: p.text }
+    if (p.type === 'thinking') return { type: 'thinking', contentIndex, thinking: p.thinking }
+    const prev = cur.parts.find(
+      (x): x is ChatToolPart => x.type === 'tool' && x.toolCallId === p.id
     )
-  )
+    return {
+      type: 'tool',
+      contentIndex,
+      toolCallId: p.id,
+      name: p.name,
+      arguments: p.arguments,
+      status: prev?.status ?? 'running',
+      ...(prev && 'output' in prev ? { output: prev.output } : {})
+    }
+  })
   return {
-    ...current,
-    parts: [...current.parts.filter((part) => part.contentIndex < base), ...parts].sort(
-      (a, b) => a.contentIndex - b.contentIndex
-    ),
-    ...(event.type === 'message_end' ? { segmentFinalized: true } : {})
+    ...cur,
+    parts: sortParts([...cur.parts.filter((p) => p.contentIndex < base), ...parts]),
+    ...(event.type === 'message_end' && { segmentFinalized: true })
   }
 }
 
-/**
- * Applies one NDJSON stream event to the in-flight assistant message.
- * Reasoning duration is sealed separately when the stream completes.
- */
 export function applyChatStreamEvent(
   messages: Message[],
   event: AiStreamEvent,
   reasoningEndedAt: number | null
 ): StreamEventResult {
-  switch (event.type) {
-    case 'text_start':
-    case 'text_delta': {
-      let nextReasoningEndedAt = reasoningEndedAt
-      return {
-        messages: updateLastAssistantMessage(messages, (last) => {
-          if (event.type === 'text_delta' && last.parts.some((part) => part.type === 'thinking')) {
-            nextReasoningEndedAt ??= Date.now()
-          }
-          return applyCanonicalContentEvent(last, event)
-        }),
-        reasoningEndedAt: nextReasoningEndedAt
-      }
+  if (
+    event.type === 'toolcall_delta' ||
+    event.type === 'extension_ui_request' ||
+    event.type === 'attachment_uploads_ready' ||
+    event.type === 'stream_end' ||
+    event.type === 'error'
+  ) {
+    return { messages, reasoningEndedAt }
+  }
+  function apply(fn: (last: Message) => Message) {
+    return {
+      messages: updateLast(messages, fn),
+      reasoningEndedAt
     }
-    case 'text_end':
-    case 'thinking_start':
-    case 'thinking_delta':
-    case 'thinking_end':
-      return {
-        messages: updateLastAssistantMessage(messages, (last) =>
-          applyCanonicalContentEvent(last, event)
-        ),
-        reasoningEndedAt:
-          event.type === 'thinking_start' || event.type === 'thinking_delta'
-            ? null
-            : reasoningEndedAt
-      }
-    case 'toolcall_start':
-      return {
-        messages: updateLastAssistantMessage(messages, (last) => {
-          const message = startSegment(last)
-          return upsertPart(
-            message,
-            event.contentIndex,
-            () => ({
-              type: 'tool',
-              contentIndex: 0,
-              toolCallId: event.toolCallId,
-              name: event.toolName,
-              status: 'input-streaming'
-            }),
-            (part) =>
-              part.type === 'tool'
-                ? {
-                    ...part,
-                    toolCallId: event.toolCallId,
-                    name: event.toolName
-                  }
-                : {
-                    type: 'tool',
-                    contentIndex: part.contentIndex,
-                    toolCallId: event.toolCallId,
-                    name: event.toolName,
-                    status: 'input-streaming'
-                  }
+  }
+  if (event.type === 'toolcall_start' || event.type === 'toolcall_end') {
+    return apply((last) => {
+      const m = event.type === 'toolcall_start' ? startSegment(last) : last
+      const ci = (m.contentBase ?? 0) + event.contentIndex
+      const idx = m.parts.findIndex((p) => p.contentIndex === ci)
+      return event.type === 'toolcall_start'
+        ? patchTool(
+            m,
+            idx,
+            ci,
+            { toolCallId: event.toolCallId, name: event.toolName },
+            'input-streaming'
           )
-        }),
-        reasoningEndedAt
-      }
-    case 'toolcall_delta':
-      return { messages, reasoningEndedAt }
-    case 'toolcall_end':
-      return {
-        messages: updateLastAssistantMessage(messages, (last) =>
-          upsertPart(
-            last,
-            event.contentIndex,
-            () => ({
-              type: 'tool',
-              contentIndex: 0,
-              toolCallId: event.toolCall.id,
-              name: event.toolCall.name,
-              arguments: event.toolCall.arguments,
-              status: 'running'
-            }),
-            (part) => ({
-              type: 'tool',
-              contentIndex: part.contentIndex,
-              toolCallId: event.toolCall.id,
-              name: event.toolCall.name,
-              arguments: event.toolCall.arguments,
-              status: part.type === 'tool' ? part.status : 'running'
-            })
-          )
-        ),
-        reasoningEndedAt
-      }
-    case 'message_end':
-      return {
-        messages: updateLastAssistantMessage(messages, (last) =>
-          applyCanonicalContentEvent(last, event)
-        ),
-        reasoningEndedAt
-      }
-    case 'tool_execution_start':
-      return {
-        messages: updateLastAssistantMessage(messages, (last) =>
-          updateToolPart(
-            last,
-            event.toolCallId,
-            () => ({
-              type: 'tool',
-              contentIndex: maxContentIndex(last.parts) + 1,
-              toolCallId: event.toolCallId,
-              name: event.toolName,
-              arguments: event.args,
-              status: 'running'
-            }),
-            (part) => ({
-              ...part,
-              name: event.toolName,
-              arguments: event.args,
-              status: 'running'
-            })
-          )
-        ),
-        reasoningEndedAt
-      }
-    case 'tool_execution_update':
-      return {
-        messages: updateLastAssistantMessage(messages, (last) =>
-          updateToolPart(
-            last,
-            event.toolCallId,
-            () => ({
-              type: 'tool',
-              contentIndex: maxContentIndex(last.parts) + 1,
-              toolCallId: event.toolCallId,
-              name: event.toolName,
-              arguments: event.args,
-              status: 'running',
-              output: event.partialResult
-            }),
-            (part) => ({
-              ...part,
-              name: event.toolName,
-              arguments: event.args,
-              status: 'running',
-              output: event.partialResult
-            })
-          )
-        ),
-        reasoningEndedAt
-      }
-    case 'tool_execution_end':
-      return {
-        messages: updateLastAssistantMessage(messages, (last) =>
-          updateToolPart(
-            last,
-            event.toolCallId,
-            () => ({
-              type: 'tool',
-              contentIndex: maxContentIndex(last.parts) + 1,
+        : patchTool(m, idx, ci, {
+            toolCallId: event.toolCall.id,
+            name: event.toolCall.name,
+            arguments: event.toolCall.arguments
+          })
+    })
+  }
+  if (
+    event.type === 'tool_execution_start' ||
+    event.type === 'tool_execution_update' ||
+    event.type === 'tool_execution_end'
+  ) {
+    return apply((last) => {
+      const idx = last.parts.findIndex(
+        (p) => p.type === 'tool' && p.toolCallId === event.toolCallId
+      )
+      const existing = idx >= 0 ? last.parts[idx] : undefined
+      const ci = existing ? existing.contentIndex : maxIndex(last.parts) + 1
+      const patch: Partial<ChatToolPart> =
+        event.type === 'tool_execution_end'
+          ? {
               toolCallId: event.toolCallId,
               name: event.toolName,
               status: event.isError ? 'error' : 'success',
               output: event.result
-            }),
-            (part) => ({
-              ...part,
+            }
+          : {
+              toolCallId: event.toolCallId,
               name: event.toolName,
-              status: event.isError ? 'error' : 'success',
-              output: event.result
-            })
-          )
-        ),
-        reasoningEndedAt
-      }
-    case 'extension_ui_request':
-    case 'attachment_uploads_ready':
-      return { messages, reasoningEndedAt }
-    case 'stream_end':
-    case 'error':
-      return { messages, reasoningEndedAt }
+              arguments: event.args,
+              status: 'running',
+              ...(event.type === 'tool_execution_update' && {
+                output: event.partialResult
+              })
+            }
+      return patchTool(last, idx, ci, patch)
+    })
+  }
+  let endedAt =
+    event.type === 'thinking_start' || event.type === 'thinking_delta' ? null : reasoningEndedAt
+  return {
+    messages: updateLast(messages, (last) => {
+      if (event.type === 'text_delta' && last.parts.some((p) => p.type === 'thinking'))
+        endedAt ??= Date.now()
+      return applyCanonical(last, event)
+    }),
+    reasoningEndedAt: endedAt
   }
 }
 
-/** Seals reasoning duration once, at stream end — not on every reasoning/content transition. */
 export function sealReasoningDuration(
   messages: Message[],
   reasoningStart: number,
@@ -334,11 +187,10 @@ export function sealReasoningDuration(
   alreadySealed: boolean
 ): Message[] {
   if (alreadySealed) return messages
-  const end = reasoningEndedAt ?? Date.now()
-  const seconds = Math.round((end - reasoningStart) / 1000)
-  return updateLastAssistantMessage(messages, (last) => ({
+  const reasoningDuration = Math.round(((reasoningEndedAt ?? Date.now()) - reasoningStart) / 1000)
+  return updateLast(messages, (last) => ({
     ...last,
-    reasoningDuration: seconds,
+    reasoningDuration,
     segmentFinalized: true
   }))
 }

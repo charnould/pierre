@@ -12,12 +12,6 @@ const STRUCTURAL_TAGS = new Set([
   'ol',
   'dl'
 ])
-const MAX_ANIMATED_WORDS = 24
-const WORD_STAGGER_MS = 40
-
-type Position = {
-  start?: { offset?: number }
-}
 
 type HastNode = {
   type: string
@@ -25,86 +19,59 @@ type HastNode = {
   tagName?: string
   properties?: Record<string, unknown>
   children?: HastNode[]
-  position?: Position
+  position?: { start?: { offset?: number } }
 }
 
-function units(value: string): string[] {
-  return value.match(WORDS_OR_WHITESPACE) ?? []
+function units(v: string) {
+  return v.match(WORDS_OR_WHITESPACE) ?? []
 }
 
-function countNewWords(node: HastNode, previousLength: number, skipped = false): number {
-  const skipChildren = skipped || (node.tagName ? SKIPPED_TAGS.has(node.tagName) : false)
-  if (node.type === 'text' && !skipChildren && typeof node.value === 'string') {
-    const base = node.position?.start?.offset ?? 0
-    let consumed = 0
-    let count = 0
-    for (const unit of units(node.value)) {
-      const end = base + consumed + unit.length
-      consumed += unit.length
-      if (!WHITESPACE_ONLY.test(unit) && end > previousLength) count += 1
-    }
-    return count
+function countNewWords(node: HastNode, prevLen: number, skipped = false): number {
+  const skip = skipped || Boolean(node.tagName && SKIPPED_TAGS.has(node.tagName))
+  if (node.type === 'text' && !skip && typeof node.value === 'string') {
+    let offset = node.position?.start?.offset ?? 0
+    return units(node.value).reduce((n, u) => {
+      offset += u.length
+      return n + (!WHITESPACE_ONLY.test(u) && offset > prevLen ? 1 : 0)
+    }, 0)
   }
-  return (node.children ?? []).reduce(
-    (count, child) => count + countNewWords(child, previousLength, skipChildren),
-    0
-  )
+  return (node.children ?? []).reduce((n, c) => n + countNewWords(c, prevLen, skip), 0)
 }
 
 function transform(
   node: HastNode,
-  previousLength: number,
+  prevLen: number,
   animateAfter: number,
-  counter: { value: number },
-  fallbackOffset: { value: number },
+  state: { count: number; offset: number },
   skipped = false
 ) {
-  const skipChildren = skipped || (node.tagName ? SKIPPED_TAGS.has(node.tagName) : false)
-  if (!node.children || skipChildren) return
-
+  const skip = skipped || Boolean(node.tagName && SKIPPED_TAGS.has(node.tagName))
+  if (!node.children || skip) return
   node.children = node.children.flatMap<HastNode>((child) => {
-    if (child.type === 'text' && node.tagName && STRUCTURAL_TAGS.has(node.tagName)) {
-      return child
-    }
+    if (child.type === 'text' && node.tagName && STRUCTURAL_TAGS.has(node.tagName)) return child
     if (child.type !== 'text' || typeof child.value !== 'string') {
-      transform(child, previousLength, animateAfter, counter, fallbackOffset, skipChildren)
+      transform(child, prevLen, animateAfter, state, skip)
       return child
     }
-
-    const base = child.position?.start?.offset ?? fallbackOffset.value
-    let consumed = 0
+    let start = child.position?.start?.offset ?? state.offset
     return units(child.value).map((unit) => {
-      const start = base + consumed
       const end = start + unit.length
-      consumed += unit.length
-      fallbackOffset.value += unit.length
-      const key = `t${start}`
-
-      if (WHITESPACE_ONLY.test(unit)) {
-        return {
-          type: 'element',
-          tagName: 'span',
-          properties: { 'data-pierre-stream-key': key },
-          children: [{ type: 'text', value: unit }]
-        }
+      const properties: Record<string, unknown> = {
+        'data-pierre-stream-key': `t${start}`
       }
-
-      const isNew = end > previousLength
-      const ordinal = isNew ? counter.value++ : -1
-      const animate = isNew && ordinal >= animateAfter
+      start = end
+      state.offset += unit.length
+      if (!WHITESPACE_ONLY.test(unit)) {
+        const ordinal = end > prevLen ? state.count++ : -1
+        if (ordinal >= animateAfter) {
+          properties['data-pierre-stream-animate'] = true
+          properties['style'] = `--pierre-stream-delay:${(ordinal - animateAfter) * 40}ms`
+        } else properties['data-pierre-stream-shown'] = true
+      }
       return {
         type: 'element',
         tagName: 'span',
-        properties: animate
-          ? {
-              'data-pierre-stream-key': key,
-              'data-pierre-stream-animate': true,
-              style: `--pierre-stream-delay:${(ordinal - animateAfter) * WORD_STAGGER_MS}ms`
-            }
-          : {
-              'data-pierre-stream-key': key,
-              'data-pierre-stream-shown': true
-            },
+        properties,
         children: [{ type: 'text', value: unit }]
       }
     })
@@ -112,11 +79,9 @@ function transform(
 }
 
 export function createStreamingWordsPlugin(previousLength: number) {
-  return function rehypeStreamingWords() {
-    return function applyStreamingWords(tree: HastNode) {
-      const newWords = countNewWords(tree, previousLength)
-      const animateAfter = Math.max(0, newWords - MAX_ANIMATED_WORDS)
-      transform(tree, previousLength, animateAfter, { value: 0 }, { value: 0 })
-    }
-  }
+  return () => (tree: HastNode) =>
+    transform(tree, previousLength, Math.max(0, countNewWords(tree, previousLength) - 24), {
+      count: 0,
+      offset: 0
+    })
 }

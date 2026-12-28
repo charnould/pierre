@@ -1,52 +1,38 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
-import { readMascotUnreadCount } from '../src/mascot/unread-count'
-import type { DesktopApi } from '../src/shared/types/window-api'
+import { IPC_CHANNEL, MASCOT_LOOK_EVENT, MASCOT_UNREAD_COUNT_EVENT } from '../electron/ipc/channels'
+import type { MascotDesktopApi } from '../src/shared/types/window-api'
 
-// Must match `electron/ipc/channels.ts`. Do not import that module: two preload
-// entries sharing it makes Rolldown emit `require('./chunks/…')`, which sandboxed
-// Electron cannot load.
-const activate = 'mascot-activate'
-const setBounds = 'mascot-set-bounds'
-const showMenu = 'mascot-show-menu'
-const lookEvent = 'mascot:look'
-const unreadCountEvent = 'mascot:unread-count'
-
-const mascotApi = {
-  activateFromMascot: () => ipcRenderer.invoke(activate) as Promise<boolean>,
-  setMascotBounds: (params: {
-    x?: number
-    y?: number
-    dx?: number
-    dy?: number
-    persist?: boolean
-  }) => ipcRenderer.invoke(setBounds, params) as Promise<boolean>,
-  showMascotMenu: () => ipcRenderer.invoke(showMenu) as Promise<boolean>,
-  onMascotUnreadCount: (cb: (payload: { count: number; orbit: boolean }) => void) => {
-    const listener = (_: unknown, payload: unknown) => {
-      const next = readMascotUnreadCount(payload)
-      if (next) cb(next)
+const mascotApi: MascotDesktopApi = {
+  activateFromMascot: () => ipcRenderer.invoke(IPC_CHANNEL.mascot.activate) as Promise<boolean>,
+  setMascotBounds: (params) =>
+    ipcRenderer.invoke(IPC_CHANNEL.mascot.setBounds, params) as Promise<boolean>,
+  showMascotMenu: () => ipcRenderer.invoke(IPC_CHANNEL.mascot.showMenu) as Promise<boolean>,
+  onMascotUnreadCount: (cb) => {
+    function listener(_: unknown, payload: unknown) {
+      if (
+        payload &&
+        typeof payload === 'object' &&
+        typeof (payload as { count?: unknown }).count === 'number'
+      ) {
+        const p = payload as { count: number; orbit?: unknown }
+        cb({ count: p.count, orbit: Boolean(p.orbit) })
+      }
     }
-    ipcRenderer.on(unreadCountEvent, listener)
+    ipcRenderer.on(MASCOT_UNREAD_COUNT_EVENT, listener)
     return () => {
-      ipcRenderer.removeListener(unreadCountEvent, listener)
+      ipcRenderer.removeListener(MASCOT_UNREAD_COUNT_EVENT, listener)
     }
   },
-  onMascotLook: (cb: (look: { shape: string; color: string; badgeColor: string }) => void) => {
-    const listener = (_: unknown, next: { shape: string; color: string; badgeColor: string }) =>
-      cb(next)
-    ipcRenderer.on(lookEvent, listener)
+  onMascotLook: (cb) => {
+    function listener(_: unknown, next: { shape: string; color: string; badgeColor: string }) {
+      return cb(next)
+    }
+    ipcRenderer.on(MASCOT_LOOK_EVENT, listener)
     return () => {
-      ipcRenderer.removeListener(lookEvent, listener)
+      ipcRenderer.removeListener(MASCOT_LOOK_EVENT, listener)
     }
   }
-} satisfies Pick<
-  DesktopApi,
-  | 'activateFromMascot'
-  | 'setMascotBounds'
-  | 'showMascotMenu'
-  | 'onMascotUnreadCount'
-  | 'onMascotLook'
->
+}
 
 contextBridge.exposeInMainWorld('api', mascotApi)

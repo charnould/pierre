@@ -2,13 +2,27 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 
 import { loadCustomizationFixture } from '@test/instance-customization-fixture'
 
+import type { TenantRepaymentRow } from './classify-tenants'
 import { getRepaymentBucketMeta } from './repayment-bucket'
 import {
   cellValueForColumn,
   collectDistinctColumnValues,
   isRepaymentColorizableColumn
-} from './repayment-column-values'
-import { sampleRepaymentRow } from './repayment-test-fixtures'
+} from './repayment-table-columns'
+
+function sampleRepaymentRow(overrides: Partial<TenantRepaymentRow> = {}): TenantRepaymentRow {
+  return {
+    id_bail: 'BAIL-1',
+    id_client: 'CLI-1',
+    id_lot_principal: 'LOT-1',
+    batiment: 'BAT-1',
+    residence: 'RES-1',
+    statut: 'client',
+    solde_locataire: 400,
+    ratio_dette_loyer: 0.5,
+    ...overrides
+  }
+}
 
 describe('repayment-column-values', () => {
   beforeEach(() => {
@@ -16,8 +30,16 @@ describe('repayment-column-values', () => {
   })
 
   const rows = [
-    sampleRepaymentRow({ id_locataire: 'LOC-1', id_site: 'SITE-A', statut: 'client' }),
-    sampleRepaymentRow({ id_locataire: 'LOC-2', id_site: 'SITE-B', statut: 'ex-client' })
+    sampleRepaymentRow({
+      id_bail: 'LOC-1',
+      id_site: 'SITE-A',
+      statut: 'client'
+    }),
+    sampleRepaymentRow({
+      id_bail: 'LOC-2',
+      id_site: 'SITE-B',
+      statut: 'ex-client'
+    })
   ]
 
   test('isRepaymentColorizableColumn identifie les colonnes discrètes', () => {
@@ -34,13 +56,13 @@ describe('repayment-column-values', () => {
   })
 
   test('cellValueForColumn résout le libellé gestionnaire', () => {
-    const row = sampleRepaymentRow({ gestionnaire: 'ghost@exemple.fr' } as never)
+    const row = sampleRepaymentRow({ gestionnaire: 'ghost@exemple.fr' })
     expect(cellValueForColumn('gestionnaire', row)).toBe('ghost@exemple.fr')
   })
 
   test('collectDistinctColumnValues agrège les ids uniques', () => {
     const values = collectDistinctColumnValues('id_site', rows)
-    expect(values.sort()).toEqual(['SITE-A', 'SITE-B'])
+    expect(values.toSorted()).toEqual(['SITE-A', 'SITE-B'])
   })
 
   test('statut affiche la valeur brute', () => {

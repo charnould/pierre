@@ -2,48 +2,49 @@ import { describe, expect, test } from 'bun:test'
 
 import { renderToStaticMarkup } from 'react-dom/server'
 
-import { BoardCanvas, BoardPhaseSection } from './board-surface'
+import { BoardCanvas, BoardSelectionDock } from './board-surface'
 
-describe('BoardPhaseSection', () => {
-  test('le canvas garde une seule barre globale respirante', () => {
+describe('BoardCanvas & BoardSelectionDock', () => {
+  test('le canvas expose une seule barre haute avec onglets, compteurs et actions, sans barre inférieure', () => {
     const markup = renderToStaticMarkup(
-      <BoardCanvas toolbar={<span>Actualiser</span>}>{() => <p>Phases</p>}</BoardCanvas>
-    )
-
-    expect(markup).toContain('h-9')
-    expect(markup).toContain('Actualiser')
-    expect(markup).toContain('Phases')
-  })
-
-  test('une phase vide reste une rubrique compacte sans actions ni corps', () => {
-    const markup = renderToStaticMarkup(
-      <BoardPhaseSection
-        title="Moratoire"
-        meta="0 dossier"
-        empty
-        actions={<span>Colonnes</span>}
-        note="Aucun dossier dans cette phase."
+      <BoardCanvas
+        tabs={[
+          { id: 'non_traitees', label: 'Non traitées', count: 40 },
+          { id: 'clos', label: 'Closes', count: 12 }
+        ]}
+        activeTab="non_traitees"
+        onTabChange={() => {}}
+        actions={<span>Actualiser</span>}
       >
-        <p>Table</p>
-      </BoardPhaseSection>
+        {() => <p>Table</p>}
+      </BoardCanvas>
     )
 
-    expect(markup).toContain('data-empty="true"')
-    expect(markup).toContain('Moratoire')
-    expect(markup).toContain('0 dossier')
-    expect(markup).not.toContain('Colonnes')
-    expect(markup).not.toContain('Aucun dossier')
-    expect(markup).not.toContain('Table')
+    expect(markup).toContain('h-10')
+    expect(markup).toContain('Non traitées')
+    expect(markup).toContain('40')
+    expect(markup).toContain('Closes')
+    expect(markup).toContain('Actualiser')
+    expect(markup).toContain('Table')
+    expect(markup).not.toContain('h-8 shrink-0 items-center justify-between')
   })
 
-  test('la sélection conserve les actions de la phase et le tableau', () => {
+  test('le dock flottant de sélection affiche le compte et les raccourcis métier', () => {
     const markup = renderToStaticMarkup(
-      <BoardPhaseSection title="Clients partis" meta="50 dossiers" actions={<span>Colonnes</span>}>
-        <p>Table</p>
-      </BoardPhaseSection>
+      <BoardSelectionDock
+        count={4}
+        noun="réclamation"
+        phaseLabel="Panier"
+        disabled={false}
+        onClear={() => {}}
+        onSelectAction={() => {}}
+      />
     )
 
-    expect(markup).toContain('Colonnes')
-    expect(markup).toContain('Table')
+    expect(markup).toContain('data-board-selection-dock')
+    expect(markup).toContain('4 réclamations sélectionnées')
+    expect(markup).toContain('Panier')
+    expect(markup).toContain('Tags')
+    expect(markup).toContain('Demander à Pierre')
   })
 })

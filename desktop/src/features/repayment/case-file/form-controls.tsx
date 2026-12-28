@@ -1,4 +1,3 @@
-import { cn } from 'cn'
 import { Plus, Trash2 } from 'lucide-react'
 import { type ChangeEvent, type ReactNode, useState } from 'react'
 import { fr } from 'react-day-picker/locale'
@@ -28,6 +27,7 @@ import {
   FieldLegend,
   FieldSet
 } from '@/shared/components/ui/field'
+import { Input } from '@/shared/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/shared/components/ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/components/ui/popover'
 import {
@@ -39,60 +39,59 @@ import {
   SelectValue
 } from '@/shared/components/ui/select'
 import { Switch } from '@/shared/components/ui/switch'
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
+} from '@/shared/components/ui/table'
+import { Textarea } from '@/shared/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/components/ui/tooltip'
+import { formatFrenchDate } from '@/shared/lib/format-fr'
+import { cn } from '@/shared/lib/utils'
 
-const euroNumberFormat = new Intl.NumberFormat('fr-FR', {
+export { formatFrenchDate as formatIsoDate }
+
+const euroFormat = new Intl.NumberFormat('fr-FR', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2
 })
+const DATE_PLACEHOLDER = '00/00/0000'
+function dedupe(xs: readonly string[]) {
+  return xs.filter(
+    (x, i) => xs.findIndex((y) => y.toLocaleLowerCase() === x.toLocaleLowerCase()) === i
+  )
+}
 
-const frenchDate = new Intl.DateTimeFormat('fr-FR', {
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric'
-})
+type RowMeta = { id: string; title: string; description?: string }
+export type SelectOption<T extends string> = T | readonly [T, string] | readonly [T, string, string]
+export type TableColumn =
+  | string
+  | {
+      header?: ReactNode
+      colClass?: string
+      center?: boolean
+      srOnly?: boolean
+    }
 
-export function bindNullableText(value: string | null, onChange: (value: string | null) => void) {
+export function bindNullableText(value: string | null, onChange: (v: string | null) => void) {
   return {
     value: value ?? '',
-    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      onChange(event.target.value === '' ? null : event.target.value)
-    }
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      onChange(e.target.value || null)
   }
 }
 
-function useNumberDraft(
-  value: number | null,
-  onChange: (value: number | null) => void,
-  parse: (text: string) => number | null,
-  display: (value: number) => string
-) {
-  const [draft, setDraft] = useState<string | null>(null)
-  return {
-    text: draft ?? (value == null ? '' : display(value)),
-    change: (text: string) => {
-      setDraft(text)
-      onChange(parse(text))
-    },
-    commit: () => setDraft(null)
-  }
+function parseEuros(text: string, signed = false) {
+  const s = text.replace(/\s/g, '').replace(',', '.')
+  const n = (signed ? /^-?\d+\.?\d*$/ : /^\d+\.?\d*$/).test(s) ? Number(s) : Number.NaN
+  return Number.isFinite(n) ? n : null
 }
 
-function parseEuros(text: string, signed = false): number | null {
-  const cleaned = text.replace(/\s/g, '').replace(',', '.')
-  if (cleaned === '' || cleaned === '.' || cleaned === '-' || cleaned === '-.') return null
-  if (!(signed ? /^-?\d+\.?\d*$/ : /^\d+\.?\d*$/).test(cleaned)) return null
-  const amount = Number(cleaned)
-  return Number.isFinite(amount) ? amount : null
-}
-
-export function FormSection({
-  id,
-  title,
-  invalid = false,
-  action,
-  children
-}: {
+export function FormSection(p: {
   id: string
   title: string
   invalid?: boolean
@@ -100,15 +99,15 @@ export function FormSection({
   children: ReactNode
 }) {
   return (
-    <section aria-labelledby={id}>
-      <Card data-invalid={invalid ? '' : undefined}>
+    <section aria-labelledby={p.id}>
+      <Card data-invalid={p.invalid ? '' : undefined}>
         <CardHeader>
-          <CardTitle id={id}>{title}</CardTitle>
-          {action ? <CardAction>{action}</CardAction> : null}
+          <CardTitle id={p.id}>{p.title}</CardTitle>
+          {p.action ? <CardAction>{p.action}</CardAction> : null}
         </CardHeader>
-        {children ? (
+        {p.children ? (
           <CardContent>
-            <div className="flex flex-col gap-6">{children}</div>
+            <div className="flex flex-col gap-6">{p.children}</div>
           </CardContent>
         ) : null}
       </Card>
@@ -116,18 +115,11 @@ export function FormSection({
   )
 }
 
-export function FieldRows({ children }: { children: ReactNode }) {
-  return <FieldGroup variant="rows">{children}</FieldGroup>
+export function FieldRows(p: { children: ReactNode }) {
+  return <FieldGroup variant="rows">{p.children}</FieldGroup>
 }
 
-export function FieldRow({
-  title,
-  description,
-  htmlFor,
-  titleId,
-  wide = false,
-  children
-}: {
+export function FieldRow(p: {
   title?: string
   description?: string
   htmlFor?: string
@@ -136,31 +128,21 @@ export function FieldRow({
   children: ReactNode
 }) {
   return (
-    <Field orientation={wide ? 'wide' : 'horizontal'}>
+    <Field orientation={p.wide ? 'wide' : 'horizontal'}>
       <FieldContent>
-        {title ? (
-          <FieldLabel htmlFor={htmlFor} id={titleId}>
-            {title}
+        {p.title ? (
+          <FieldLabel htmlFor={p.htmlFor} id={p.titleId}>
+            {p.title}
           </FieldLabel>
         ) : null}
-        {description ? <FieldDescription>{description}</FieldDescription> : null}
+        {p.description ? <FieldDescription>{p.description}</FieldDescription> : null}
       </FieldContent>
-      {children}
+      {p.children}
     </Field>
   )
 }
 
-const DATE_PLACEHOLDER = '00/00/0000'
-
-export function DateField({
-  id,
-  value,
-  onChange,
-  label,
-  className,
-  captionLayout = 'label',
-  disabled
-}: {
+export function DateField(p: {
   id?: string
   value: string | null
   onChange: (value: string | null) => void
@@ -170,18 +152,19 @@ export function DateField({
   disabled?: (date: Date) => boolean
 }) {
   const [year] = useState(() => new Date().getFullYear())
-  const dropdown = captionLayout === 'dropdown'
-  const selected = value ? parseLocalIsoDate(value) : undefined
+  const layout = p.captionLayout ?? 'label'
+  const dropdown = layout === 'dropdown'
+  const selected = p.value ? parseLocalIsoDate(p.value) : undefined
   return (
     <Popover>
       <PopoverTrigger
-        id={id}
+        id={p.id}
         render={
           <Button
             variant="outline"
-            aria-label={label}
+            aria-label={p.label}
             data-slot="date-field"
-            className={cn('w-fit justify-self-end', className)}
+            className={cn('w-fit justify-self-end', p.className)}
           />
         }
       >
@@ -190,37 +173,29 @@ export function DateField({
             {DATE_PLACEHOLDER}
           </span>
           <span className={cn('col-start-1 row-start-1', !selected && 'text-muted-foreground')}>
-            {selected ? frenchDate.format(selected) : DATE_PLACEHOLDER}
+            {selected ? formatFrenchDate(p.value) : DATE_PLACEHOLDER}
           </span>
         </span>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-auto p-0">
+      <PopoverContent align="end" flush className="w-auto">
         <Calendar
           locale={fr}
           mode="single"
-          captionLayout={captionLayout}
-          reverseYears={dropdown ? true : undefined}
+          captionLayout={layout}
+          reverseYears={dropdown || undefined}
           startMonth={dropdown ? new Date(year - 100, 0) : undefined}
           endMonth={dropdown ? new Date(year + 10, 11) : undefined}
           selected={selected}
           defaultMonth={selected}
-          disabled={disabled}
-          onSelect={(date) => onChange(date ? toLocalIsoDate(date) : null)}
+          disabled={p.disabled}
+          onSelect={(d) => p.onChange(d ? toLocalIsoDate(d) : null)}
         />
       </PopoverContent>
     </Popover>
   )
 }
 
-export function EuroInput({
-  id,
-  label,
-  value,
-  signed = false,
-  disabled = false,
-  className,
-  onChange = () => {}
-}: {
+export function EuroInput(p: {
   id?: string
   label?: string
   value: number | null
@@ -229,110 +204,57 @@ export function EuroInput({
   className?: string
   onChange?: (value: number | null) => void
 }) {
-  const draft = useNumberDraft(
-    value,
-    onChange,
-    (text) => parseEuros(text, signed),
-    (amount) => euroNumberFormat.format(amount)
-  )
-  const fill = className?.split(/\s+/).includes('w-full')
+  const [draft, setDraft] = useState<string | null>(null)
+  const fill = p.className?.split(/\s+/).includes('w-full')
   return (
-    <InputGroup className={cn('w-fit max-w-full justify-self-end', className)}>
+    <InputGroup className={cn('w-fit max-w-full justify-self-end', p.className)}>
       <InputGroupInput
-        id={id}
+        id={p.id}
         className={fill ? 'min-w-0 flex-1' : 'field-sizing-content w-auto flex-none'}
         placeholder="0,00"
         inputMode="decimal"
-        aria-label={label}
-        disabled={disabled}
-        value={draft.text}
-        onChange={(event) => draft.change(event.target.value)}
-        onBlur={draft.commit}
+        aria-label={p.label}
+        disabled={p.disabled}
+        value={draft ?? (p.value == null ? '' : euroFormat.format(p.value))}
+        onChange={(e) => {
+          setDraft(e.target.value)
+          p.onChange?.(parseEuros(e.target.value, p.signed))
+        }}
+        onBlur={() => setDraft(null)}
       />
       <InputGroupAddon align="inline-end">€</InputGroupAddon>
     </InputGroup>
   )
 }
 
-export function StringSelect({
-  id,
-  value,
-  onValueChange,
-  options,
-  placeholder = 'Choisir',
-  className,
-  ariaLabel
-}: {
-  id: string
-  value: string | null
-  onValueChange: (value: string | null) => void
-  options: readonly string[]
-  placeholder?: string
-  className?: string
-  ariaLabel?: string
-}) {
-  return (
-    <Select
-      value={value}
-      onValueChange={(next) => onValueChange(typeof next === 'string' ? next : null)}
-      items={Object.fromEntries(options.map((item) => [item, item]))}
-    >
-      <SelectTrigger
-        id={id}
-        aria-label={ariaLabel}
-        className={cn('w-fit max-w-full justify-self-end', className)}
-      >
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent alignItemWithTrigger={false} className="w-max">
-        <SelectGroup>
-          {options.map((item) => (
-            <SelectItem key={item} value={item}>
-              {item}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
-  )
-}
-
-export function formatIsoDate(iso: string): string {
-  const [year, month, day] = iso.split('-')
-  return year && month && day ? `${day}/${month}/${year}` : iso
-}
-
-export function CodeSelect<T extends string>({
-  id,
-  label,
-  value,
-  onValueChange,
-  options,
-  className
-}: {
+export function CodeSelect<T extends string>(p: {
   id?: string
   label: string
+  placeholder?: string
   value: T | null
   onValueChange: (value: T | null) => void
-  options: readonly (readonly [T, string] | readonly [T, string, string])[]
+  options: readonly SelectOption<T>[]
   className?: string
 }) {
+  const items = p.options.map((o): readonly [T, string, string?] =>
+    typeof o === 'string' ? [o, o] : o
+  )
   return (
     <Select
-      value={value}
-      onValueChange={(next) => onValueChange(typeof next === 'string' ? (next as T) : null)}
-      items={Object.fromEntries(options.map(([code, text]) => [code, text]))}
+      value={p.value}
+      onValueChange={(n) => p.onValueChange(typeof n === 'string' ? n : null)}
+      items={Object.fromEntries(items.map(([c, t]) => [c, t]))}
     >
       <SelectTrigger
-        id={id}
-        aria-label={label}
-        className={cn('w-fit max-w-full justify-self-end', className)}
+        id={p.id}
+        aria-label={p.label}
+        className={cn('w-fit max-w-full justify-self-end', p.className)}
       >
-        <SelectValue placeholder={label} />
+        <SelectValue placeholder={p.placeholder ?? p.label} />
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false} className="w-max">
         <SelectGroup>
-          {options.map(([code, text, detail]) => (
+          {items.map(([code, text, detail]) => (
             <SelectItem key={code} value={code} description={detail}>
               {text}
             </SelectItem>
@@ -343,94 +265,133 @@ export function CodeSelect<T extends string>({
   )
 }
 
-export function SwitchRow({
-  id,
-  title,
-  description,
-  checked,
-  controls,
-  onCheckedChange
-}: {
-  id: string
-  title: string
-  description: string
-  checked: boolean
-  controls?: string
-  onCheckedChange: (checked: boolean) => void
-}) {
+export function SwitchRow(
+  p: RowMeta & {
+    checked: boolean
+    controls?: string
+    onCheckedChange: (checked: boolean) => void
+  }
+) {
   return (
-    <FieldRow wide title={title} description={description} htmlFor={id}>
+    <FieldRow wide title={p.title} description={p.description} htmlFor={p.id}>
       <Switch
-        id={id}
-        checked={checked}
-        aria-controls={controls}
-        aria-expanded={controls ? checked : undefined}
-        onCheckedChange={(next) => onCheckedChange(next === true)}
+        id={p.id}
+        checked={p.checked}
+        aria-controls={p.controls}
+        aria-expanded={p.controls ? p.checked : undefined}
+        onCheckedChange={(n) => p.onCheckedChange(n)}
       />
     </FieldRow>
   )
 }
 
-export function ConditionalFields({
-  id,
-  label,
-  children
-}: {
-  id: string
-  label: string
-  children: ReactNode
-}) {
+export function ConditionalFields(p: { id: string; label: string; children: ReactNode }) {
   return (
-    <FieldGroup id={id} role="group" aria-label={label} variant="detail" data-conditional-detail>
-      {children}
+    <FieldGroup
+      id={p.id}
+      role="group"
+      aria-label={p.label}
+      variant="detail"
+      data-conditional-detail
+    >
+      {p.children}
     </FieldGroup>
   )
 }
 
-export function MultiSelectChips({
-  inputId,
-  labelledBy,
-  ariaLabel,
-  placeholder,
-  empty,
-  items,
-  value,
-  onValueChange,
-  query,
-  onQueryChange,
-  chipLabel = (item) => item,
-  optionLabel
-}: {
+export function TextFieldRow(
+  p: RowMeta & {
+    placeholder?: string
+    disabled?: boolean
+    multiline?: boolean
+    value: string | null
+    onChange: (value: string | null) => void
+  }
+) {
+  const Control = p.multiline ? Textarea : Input
+  return (
+    <FieldRow title={p.title} description={p.description} htmlFor={p.id}>
+      <Control
+        id={p.id}
+        placeholder={p.placeholder}
+        disabled={p.disabled}
+        {...bindNullableText(p.value, p.onChange)}
+      />
+    </FieldRow>
+  )
+}
+
+export function DateFieldRow(p: RowMeta & Parameters<typeof DateField>[0]) {
+  return (
+    <FieldRow title={p.title} description={p.description} htmlFor={p.id}>
+      <DateField {...p} />
+    </FieldRow>
+  )
+}
+
+export function EuroFieldRow(p: RowMeta & Parameters<typeof EuroInput>[0]) {
+  return (
+    <FieldRow title={p.title} description={p.description} htmlFor={p.disabled ? undefined : p.id}>
+      <EuroInput {...p} />
+    </FieldRow>
+  )
+}
+
+export function SelectFieldRow<T extends string>(p: RowMeta & Parameters<typeof CodeSelect<T>>[0]) {
+  return (
+    <FieldRow title={p.title} description={p.description} htmlFor={p.id}>
+      <CodeSelect {...p} />
+    </FieldRow>
+  )
+}
+
+type ChipsProps<T extends string = string> = {
   inputId?: string
   labelledBy?: string
   ariaLabel?: string
   placeholder: string
   empty: string
-  items: readonly string[]
-  value: readonly string[]
-  onValueChange: (value: string[]) => void
-  query: string
-  onQueryChange: (query: string) => void
-  chipLabel?: (item: string) => string
-  optionLabel?: (item: string) => string
-}) {
+  items: readonly T[]
+  value: readonly T[]
+  onValueChange: (value: T[]) => void
+  creatable?: boolean
+}
+
+function MultiSelectChips<T extends string = string>(p: ChipsProps<T>) {
   const anchor = useComboboxAnchor()
-  const menuLabel = optionLabel ?? chipLabel
-  const widest = [placeholder, ...items.map((item) => menuLabel(item))].reduce(
-    (best, text) => (text.length > best.length ? text : best),
+  const [query, setQuery] = useState('')
+  const [catalog, setCatalog] = useState<string[]>(() =>
+    p.creatable ? dedupe([...p.items, ...p.value]) : []
+  )
+  const base: readonly string[] = p.creatable ? catalog : p.items
+  const typed = query.trim()
+  const options =
+    p.creatable && typed && !base.some((x) => x.toLocaleLowerCase() === typed.toLocaleLowerCase())
+      ? [...base, typed]
+      : [...base]
+  function labelOf(item: string) {
+    return p.creatable && !catalog.includes(item) ? `Ajouter « ${item} »` : item
+  }
+  const widest = [p.placeholder, ...options.map(labelOf)].reduce(
+    (a, b) => (b.length > a.length ? b : a),
     ''
   )
 
   return (
     <Combobox
       multiple
-      items={[...items]}
-      value={[...value]}
+      items={options}
+      value={[...p.value]}
       inputValue={query}
-      onInputValueChange={onQueryChange}
+      onInputValueChange={setQuery}
       onValueChange={(next) => {
-        onValueChange([...next])
-        onQueryChange('')
+        if (p.creatable) {
+          setCatalog((cur) => dedupe([...cur, ...next]))
+          p.onValueChange([...next] as T[])
+        } else {
+          p.onValueChange(next.filter((x): x is T => (p.items as readonly string[]).includes(x)))
+        }
+        setQuery('')
       }}
     >
       <div className="inline-grid max-w-full justify-self-end">
@@ -445,14 +406,14 @@ export function MultiSelectChips({
             {(selected: string[]) => (
               <>
                 {selected.map((item) => (
-                  <ComboboxChip key={item}>{chipLabel(item)}</ComboboxChip>
+                  <ComboboxChip key={item}>{item}</ComboboxChip>
                 ))}
                 <ComboboxChipsInput
-                  id={inputId}
+                  id={p.inputId}
                   className="field-sizing-content w-auto flex-none"
-                  aria-labelledby={labelledBy}
-                  aria-label={ariaLabel}
-                  placeholder={selected.length ? '' : placeholder}
+                  aria-labelledby={p.labelledBy}
+                  aria-label={p.ariaLabel}
+                  placeholder={selected.length ? '' : p.placeholder}
                 />
               </>
             )}
@@ -460,11 +421,11 @@ export function MultiSelectChips({
         </ComboboxChips>
       </div>
       <ComboboxContent anchor={anchor}>
-        <ComboboxEmpty>{empty}</ComboboxEmpty>
+        <ComboboxEmpty>{p.empty}</ComboboxEmpty>
         <ComboboxList>
           {(item: string) => (
             <ComboboxItem key={item} className="whitespace-nowrap" value={item}>
-              {menuLabel(item)}
+              {labelOf(item)}
             </ComboboxItem>
           )}
         </ComboboxList>
@@ -474,75 +435,25 @@ export function MultiSelectChips({
 }
 
 export function CreatableChips({
-  inputId,
-  labelledBy,
-  ariaLabel,
-  placeholder,
-  empty,
   suggestions,
-  value,
-  onValueChange
-}: {
-  inputId?: string
-  labelledBy?: string
-  ariaLabel?: string
-  placeholder: string
-  empty: string
+  ...rest
+}: Omit<ChipsProps, 'items' | 'creatable'> & {
   suggestions: readonly string[]
-  value: readonly string[]
-  onValueChange: (value: string[]) => void
 }) {
-  const [catalog, setCatalog] = useState<string[]>(() => {
-    const items: string[] = []
-    const seen = new Set<string>()
-    for (const item of [...suggestions, ...value]) {
-      const key = item.toLocaleLowerCase()
-      if (seen.has(key)) continue
-      seen.add(key)
-      items.push(item)
-    }
-    return items
-  })
-  const [query, setQuery] = useState('')
-  const typed = query.trim()
-  const known = catalog.some((item) => item.toLocaleLowerCase() === typed.toLocaleLowerCase())
-  const items = typed && !known ? [...catalog, typed] : catalog
+  return <MultiSelectChips {...rest} items={suggestions} creatable />
+}
 
+export function ChipsFieldRow<T extends string = string>(
+  p: { title: string; description: string; titleId?: string } & ChipsProps<T>
+) {
   return (
-    <MultiSelectChips
-      inputId={inputId}
-      labelledBy={labelledBy}
-      ariaLabel={ariaLabel}
-      placeholder={placeholder}
-      empty={empty}
-      items={items}
-      value={value}
-      query={query}
-      onQueryChange={setQuery}
-      optionLabel={(item) => (catalog.includes(item) ? item : `Ajouter « ${item} »`)}
-      onValueChange={(next) => {
-        setCatalog((current) => {
-          const extra = next.filter(
-            (item) =>
-              !current.some((existing) => existing.toLocaleLowerCase() === item.toLocaleLowerCase())
-          )
-          return extra.length ? [...current, ...extra] : current
-        })
-        onValueChange(next)
-      }}
-    />
+    <FieldRow title={p.title} description={p.description} titleId={p.titleId}>
+      <MultiSelectChips labelledBy={p.titleId} {...p} />
+    </FieldRow>
   )
 }
 
-export function RemoveButton({
-  label,
-  onClick,
-  disabled = false
-}: {
-  label: string
-  onClick: () => void
-  disabled?: boolean
-}) {
+export function RemoveButton(p: { label: string; onClick: () => void; disabled?: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger
@@ -551,26 +462,20 @@ export function RemoveButton({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label={label}
-            disabled={disabled}
-            onClick={onClick}
+            aria-label={p.label}
+            disabled={p.disabled}
+            onClick={p.onClick}
           />
         }
       >
         <Trash2 />
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent>{p.label}</TooltipContent>
     </Tooltip>
   )
 }
 
-export function AddButton({
-  id,
-  children,
-  className,
-  disabled,
-  onClick
-}: {
+export function AddButton(p: {
   id?: string
   children: string
   className?: string
@@ -579,41 +484,106 @@ export function AddButton({
 }) {
   return (
     <Button
-      id={id}
+      id={p.id}
       type="button"
       variant="outline"
-      className={cn('w-fit', className)}
-      disabled={disabled}
-      onClick={onClick}
+      className={cn('w-fit', p.className)}
+      disabled={p.disabled}
+      onClick={p.onClick}
     >
       <Plus data-icon="inline-start" />
-      {children}
+      {p.children}
     </Button>
   )
 }
 
-export function TableFieldSet({
-  addId,
-  title,
-  description,
-  action = 'Ajouter',
-  onAdd,
-  children
-}: {
-  addId?: string
-  title: string
-  description: string
-  action?: string
-  onAdd: () => void
-  children: ReactNode
+export function TextCell(p: {
+  id: string
+  label: string
+  value: string | null
+  onChange: (value: string | null) => void
 }) {
   return (
+    <TableCell className="min-w-0">
+      <Input
+        id={p.id}
+        aria-label={p.label}
+        placeholder={p.label}
+        {...bindNullableText(p.value, p.onChange)}
+      />
+    </TableCell>
+  )
+}
+
+export function SelectCell<T extends string>(
+  p: Omit<Parameters<typeof CodeSelect<T>>[0], 'className'> & {
+    minWidth?: boolean
+  }
+) {
+  return (
+    <TableCell className={p.minWidth ? 'min-w-0' : undefined}>
+      <CodeSelect {...p} className="w-full" />
+    </TableCell>
+  )
+}
+
+export function EditableTable(p: {
+  caption: string
+  columns: readonly TableColumn[]
+  empty?: string
+  isEmpty?: boolean
+  children: ReactNode
+}) {
+  const cols = p.columns.map((c) => (typeof c === 'string' ? { header: c } : c))
+  return (
+    <Table className="table-fixed">
+      <colgroup>
+        {cols.map((col, i) => (
+          <col key={i} className={col.colClass} />
+        ))}
+      </colgroup>
+      <TableCaption className="sr-only">{p.caption}</TableCaption>
+      <TableHeader>
+        <TableRow>
+          {cols.map((col, i) => (
+            <TableHead key={i} className={col.center ? 'text-center' : undefined}>
+              {col.srOnly ? <span className="sr-only">{col.header}</span> : col.header}
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {p.isEmpty && p.empty ? (
+          <TableRow>
+            <TableCell colSpan={cols.length}>
+              <span className="text-muted-foreground">{p.empty}</span>
+            </TableCell>
+          </TableRow>
+        ) : (
+          p.children
+        )}
+      </TableBody>
+    </Table>
+  )
+}
+
+export function TableFieldSet(
+  p: {
+    addId?: string
+    title: string
+    description: string
+    action?: string
+    legendVariant?: 'label' | 'legend'
+    onAdd: () => void
+  } & Parameters<typeof EditableTable>[0]
+) {
+  return (
     <FieldSet>
-      <FieldLegend variant="label">{title}</FieldLegend>
-      <FieldDescription>{description}</FieldDescription>
-      {children}
-      <AddButton id={addId} className="ms-2" onClick={onAdd}>
-        {action}
+      <FieldLegend variant={p.legendVariant ?? 'label'}>{p.title}</FieldLegend>
+      <FieldDescription>{p.description}</FieldDescription>
+      <EditableTable {...p} />
+      <AddButton id={p.addId} className="ms-2" onClick={p.onAdd}>
+        {p.action ?? 'Ajouter'}
       </AddButton>
     </FieldSet>
   )

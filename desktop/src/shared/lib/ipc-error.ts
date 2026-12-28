@@ -1,4 +1,4 @@
-import type { IpcDataResult } from '@/shared/types/ipc'
+import type { IpcDataResult } from '@/shared/types/window-api'
 
 export function isIpcData<T>(res: IpcDataResult<T> | undefined): res is { data: T } {
   return Boolean(res && 'data' in res && res.data !== undefined && res.data !== null)

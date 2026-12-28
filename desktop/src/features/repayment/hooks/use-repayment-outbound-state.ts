@@ -1,122 +1,105 @@
-import { empty_rcs_compose, type RcsComposeValue } from '@pierre/shared/rcs-message'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { emptyRcsCompose, type RcsComposeValue } from '@pierre/shared/rcs-message'
+import { useEffect, useRef, useState } from 'react'
 
-import type { ResolvedRepaymentEmail, ResolvedRepaymentRcs } from '../lib/repayment-messages'
+import type { ResolvedRepaymentEmail, ResolvedRepaymentRcs } from '@/shared/lib/module-messages'
 
-const EMAIL_CONFIRM_FALLBACK_MS = 2000
+const EMPTY_RCS = emptyRcsCompose()
+type OutboundState = {
+  rcsCompose: RcsComposeValue
+  pendingRcsAction: string | null
+  pendingMailto: ResolvedRepaymentEmail | null
+  emailConfirmOpen: boolean
+  emailSubject: string
+  emailBody: string
+}
+const INIT: OutboundState = {
+  rcsCompose: EMPTY_RCS,
+  pendingRcsAction: null,
+  pendingMailto: null,
+  emailConfirmOpen: false,
+  emailSubject: '',
+  emailBody: ''
+}
 
-const EMPTY_RCS = empty_rcs_compose()
+export function useRepaymentOutboundState(onEmailOpenError: () => void, resetKey?: string) {
+  const [st, setSt] = useState<OutboundState>(INIT)
+  const [seenKey, setSeenKey] = useState(resetKey)
+  const blurRef = useRef(false)
+  const reqIdRef = useRef(0)
 
-export function useRepaymentOutboundState(onEmailOpenError: () => void) {
-  const [rcsCompose, setRcsCompose] = useState<RcsComposeValue>(EMPTY_RCS)
-  const [pendingRcsAction, setPendingRcsAction] = useState<string | null>(null)
-  const [pendingMailto, setPendingMailto] = useState<ResolvedRepaymentEmail | null>(null)
-  const [emailConfirmOpen, setEmailConfirmOpen] = useState(false)
-  const [emailSubject, setEmailSubject] = useState('')
-  const [emailBody, setEmailBody] = useState('')
-  const emailBlurSeenRef = useRef(false)
-  const emailRequestIdRef = useRef(0)
-
-  const clearPendingMailto = useCallback(() => {
-    emailRequestIdRef.current += 1
-    setPendingMailto(null)
-    setEmailConfirmOpen(false)
-    emailBlurSeenRef.current = false
-  }, [])
-
-  const clearRcsReview = useCallback(() => {
-    setRcsCompose(EMPTY_RCS)
-    setPendingRcsAction(null)
-  }, [])
-
-  const clearEmailReview = useCallback(() => {
-    setEmailSubject('')
-    setEmailBody('')
-  }, [])
-
-  const reset = useCallback(() => {
-    clearPendingMailto()
-    clearRcsReview()
-    clearEmailReview()
-  }, [clearEmailReview, clearPendingMailto, clearRcsReview])
-
-  const selectRcsTemplate = useCallback((resolved: ResolvedRepaymentRcs, phone: string) => {
-    setRcsCompose((current) => ({
-      destinataire: current.destinataire.trim() ? current.destinataire : phone,
-      body: resolved.body,
-      sms_fallback: resolved.sms_fallback,
-      choices: resolved.choices
-    }))
-    setPendingRcsAction(resolved.action)
-  }, [])
-
-  const selectEmailTemplate = useCallback((resolved: ResolvedRepaymentEmail) => {
-    setEmailSubject(resolved.subject)
-    setEmailBody(resolved.body)
-  }, [])
-
-  const selectMailtoTemplate = useCallback(
-    (resolved: ResolvedRepaymentEmail) => {
-      const requestId = ++emailRequestIdRef.current
-      emailBlurSeenRef.current = false
-      setEmailConfirmOpen(false)
-      setPendingMailto(resolved)
-      void window.api.openExternal(resolved.mailtoUrl).then(
-        (ok) => {
-          if (requestId !== emailRequestIdRef.current || ok) return
-          onEmailOpenError()
-          clearPendingMailto()
-        },
-        () => {
-          if (requestId !== emailRequestIdRef.current) return
-          onEmailOpenError()
-          clearPendingMailto()
-        }
-      )
-    },
-    [clearPendingMailto, onEmailOpenError]
-  )
+  if (seenKey !== resetKey) {
+    setSeenKey(resetKey)
+    setSt(INIT)
+  }
 
   useEffect(() => {
-    if (!pendingMailto || emailConfirmOpen) return
+    reqIdRef.current += 1
+    blurRef.current = false
+  }, [resetKey])
 
-    const onBlur = () => {
-      emailBlurSeenRef.current = true
+  useEffect(() => {
+    if (!st.pendingMailto || st.emailConfirmOpen) return
+    function openConfirm() {
+      return setSt((s) => ({ ...s, emailConfirmOpen: true }))
     }
-    const onFocus = () => {
-      if (emailBlurSeenRef.current) setEmailConfirmOpen(true)
+    function onBlur() {
+      return (blurRef.current = true)
     }
-    const fallbackId = window.setTimeout(() => {
-      if (!emailBlurSeenRef.current && document.hasFocus()) {
-        setEmailConfirmOpen(true)
-      }
-    }, EMAIL_CONFIRM_FALLBACK_MS)
-
+    function onFocus() {
+      return blurRef.current && openConfirm()
+    }
+    const timer = window.setTimeout(
+      () => !blurRef.current && document.hasFocus() && openConfirm(),
+      2000
+    )
     window.addEventListener('blur', onBlur)
     window.addEventListener('focus', onFocus)
     return () => {
-      window.clearTimeout(fallbackId)
+      window.clearTimeout(timer)
       window.removeEventListener('blur', onBlur)
       window.removeEventListener('focus', onFocus)
     }
-  }, [emailConfirmOpen, pendingMailto])
+  }, [st.emailConfirmOpen, st.pendingMailto])
+
+  function clearPendingMailto() {
+    reqIdRef.current += 1
+    blurRef.current = false
+    setSt((s) => ({ ...s, pendingMailto: null, emailConfirmOpen: false }))
+  }
 
   return {
-    clearEmailReview,
+    ...st,
     clearPendingMailto,
-    clearRcsReview,
-    emailBody,
-    emailConfirmOpen,
-    emailSubject,
-    pendingMailto,
-    pendingRcsAction,
-    reset,
-    selectEmailTemplate,
-    selectMailtoTemplate,
-    selectRcsTemplate,
-    setEmailBody,
-    setEmailSubject,
-    setRcsCompose,
-    rcsCompose
+    clearRcsReview: () => setSt((s) => ({ ...s, rcsCompose: EMPTY_RCS, pendingRcsAction: null })),
+    clearEmailReview: () => setSt((s) => ({ ...s, emailSubject: '', emailBody: '' })),
+    setRcsCompose: (rcsCompose: RcsComposeValue) => setSt((s) => ({ ...s, rcsCompose })),
+    selectEmailTemplate: (r: ResolvedRepaymentEmail) =>
+      setSt((s) => ({ ...s, emailSubject: r.subject, emailBody: r.body })),
+    selectMailtoTemplate: (resolved: ResolvedRepaymentEmail) => {
+      const id = ++reqIdRef.current
+      blurRef.current = false
+      setSt((s) => ({
+        ...s,
+        emailConfirmOpen: false,
+        pendingMailto: resolved
+      }))
+      function fail() {
+        if (id !== reqIdRef.current) return
+        onEmailOpenError()
+        clearPendingMailto()
+      }
+      void window.api.openExternal(resolved.mailtoUrl).then((ok) => !ok && fail(), fail)
+    },
+    selectRcsTemplate: (r: ResolvedRepaymentRcs, phone: string) =>
+      setSt((s) => ({
+        ...s,
+        pendingRcsAction: r.action,
+        rcsCompose: {
+          destinataire: s.rcsCompose.destinataire.trim() || phone,
+          body: r.body,
+          sms_fallback: r.sms_fallback,
+          choices: r.choices
+        }
+      }))
   }
 }

@@ -36,7 +36,7 @@ describe('createStreamingWordsPlugin', () => {
     const animated = result.filter((node) => node.properties?.['data-pierre-stream-animate'])
 
     expect(animated).toHaveLength(4)
-    expect(animated.map((node) => node.properties?.style)).toEqual([
+    expect(animated.map((node) => node.properties?.['style'])).toEqual([
       '--pierre-stream-delay:0ms',
       '--pierre-stream-delay:40ms',
       '--pierre-stream-delay:80ms',

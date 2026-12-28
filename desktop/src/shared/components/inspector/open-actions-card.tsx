@@ -1,224 +1,54 @@
-import { Calendar, EyeOff, Pencil, Square, Trash2 } from 'lucide-react'
-import { type ReactNode, useId, useMemo, useState } from 'react'
+import { loginFromEmail } from '@pierre/shared/activities'
+import { EyeOff, type LucideIcon, Pencil, Trash2 } from 'lucide-react'
+import { useId, useState } from 'react'
 
-import { CollaboratorPopoverPicker } from '@/shared/components/CollaboratorPopoverPicker'
-import { CollaboratorChip } from '@/shared/components/inspector/collaborator-chip'
-import { MentionText } from '@/shared/components/inspector/mention-text'
+import { CollaboratorPopoverPicker } from '@/shared/components/collaborator-popover-picker'
 import { MentionTextarea } from '@/shared/components/inspector/mention-textarea'
-import { Badge } from '@/shared/components/ui/badge'
+import { TimelineTaskSurface } from '@/shared/components/timeline/timeline-envelope'
 import { Button } from '@/shared/components/ui/button'
 import { DatePicker } from '@/shared/components/ui/date-picker'
 import { Field, FieldLabel } from '@/shared/components/ui/field'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/components/ui/tooltip'
-import { useOrgUsers } from '@/shared/hooks/useOrgUsers'
+import { useOrgUsers } from '@/shared/hooks/use-org-users'
 import type { ActionActivity } from '@/shared/lib/activities/action-activity'
 import { resolveOrgUserFromFacetValue } from '@/shared/lib/org-user-list-item'
+import { overdueDays } from '@/shared/lib/timeline/activity-notification-date'
 import { parseActivityAuthor } from '@/shared/lib/timeline/parse-activity-author'
 import { cn } from '@/shared/lib/utils'
-import type { OrgUser } from '@/shared/types/users'
 
-interface Props {
-  actions: ActionActivity[]
-  saving?: boolean
-  userLogin?: string
-  url?: string
-  formatDate?: (value: string) => string
-  onComplete?: (id: number) => void
-  onIgnore?: (id: number, motif: string) => void
-  onEdit?: (
-    id: number,
-    values: { action: string; assigneA: string; dateEcheance: string; note: string }
-  ) => void
-  onDelete?: (id: number) => void
-  className?: string
+function matchesUser(id?: string, login?: string) {
+  return Boolean(id && login && loginFromEmail(id) === loginFromEmail(login))
 }
 
-function creatorIdentity(auteur: string): string {
-  return parseActivityAuthor(auteur).id.trim()
-}
-
-function matchesCurrentUser(identity: string | undefined, userLogin: string | undefined): boolean {
-  const normalizedUser = userLogin
-    ?.replace(/^user:/, '')
-    .split('@')[0]
-    ?.toLowerCase()
-  if (!normalizedUser) return false
-  return (
-    identity
-      ?.replace(/^user:/, '')
-      .split('@')[0]
-      ?.toLowerCase() === normalizedUser
-  )
-}
-
-function FlipRow({
-  flipped,
-  front,
-  back
-}: {
-  flipped: boolean
-  front: ReactNode
-  back: ReactNode
-}) {
-  return <div className="min-w-0 p-px">{flipped ? back : front}</div>
-}
-
-function OpenActionIconButton({
-  label,
-  tooltip,
-  disabled,
-  onClick,
-  children
-}: {
-  label: string
-  tooltip: string
-  disabled?: boolean
-  onClick: () => void
-  children: ReactNode
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="mt-1 size-4"
-            disabled={disabled}
-            aria-label={label}
-            onClick={onClick}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent side="top">{tooltip}</TooltipContent>
-    </Tooltip>
-  )
-}
-
-function OpenActionMeta({
-  auteur,
-  assigneA,
-  dateEcheance,
-  note,
-  formatDate
-}: {
-  auteur: string
-  assigneA: string
-  dateEcheance: string
-  note?: string
-  formatDate: (value: string) => string
-}) {
-  const creator = creatorIdentity(auteur)
-  const dueLabel = formatDate(dateEcheance)
-  const comment = note?.trim() ?? ''
-
-  return (
-    <div className="text-muted-foreground mt-2 grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-2 gap-y-2 text-sm leading-5">
-      {dueLabel ? (
-        <>
-          <span>Échéance</span>
-          <Badge variant="secondary" className="w-fit">
-            <Calendar data-icon="inline-start" aria-hidden className="size-3" />
-            {dueLabel}
-          </Badge>
-        </>
-      ) : null}
-      {assigneA ? (
-        <>
-          <span>Assigné à</span>
-          <CollaboratorChip identity={assigneA} compact />
-        </>
-      ) : null}
-      {creator ? (
-        <>
-          <span>Créé par</span>
-          <CollaboratorChip identity={creator} compact />
-        </>
-      ) : null}
-      {comment ? (
-        <>
-          <span className="self-start">Note</span>
-          <MentionText
-            text={comment}
-            mentionVariant="activity"
-            compact
-            className="text-foreground m-0 self-start text-sm leading-5 whitespace-pre-wrap"
-          />
-        </>
-      ) : null}
-    </div>
-  )
-}
-
-function AssigneePicker({
-  value,
-  onChange,
-  users,
-  loading,
-  saving
-}: {
-  value: string
-  onChange: (identity: string) => void
-  users: OrgUser[]
-  loading: boolean
-  saving: boolean
-}) {
-  const identity = parseActivityAuthor(value).id || value
-  const selectedUser = useMemo(
-    () => resolveOrgUserFromFacetValue(identity, users),
-    [identity, users]
-  )
-
-  return (
-    <CollaboratorPopoverPicker
-      value={selectedUser}
-      fallbackLogin={identity}
-      users={users}
-      loading={loading}
-      disabled={saving}
-      aria-label="Changer l’assigné"
-      onChange={(user) => onChange(user.email)}
-    />
-  )
-}
-
-function OpenActionEditFace({
-  initialAssignee,
-  initialDue,
-  initialComment,
-  saving,
-  url,
-  onCancel,
-  onSave
-}: {
+function OpenActionEditFace(p: {
   initialAssignee: string
   initialDue: string
   initialComment: string
   saving: boolean
   url?: string
   onCancel: () => void
-  onSave: (values: { assigneA: string; dateEcheance: string; note: string }) => void
+  onSave: (values: { assignee: string; dueOn: string; note: string }) => void
 }) {
   const dueId = useId()
   const commentId = useId()
-  const { users, loading } = useOrgUsers(url)
-  const [assignee, setAssignee] = useState(initialAssignee)
-  const [due, setDue] = useState(initialDue)
-  const [comment, setComment] = useState(initialComment)
+  const { users, loading } = useOrgUsers(p.url)
+  const [assignee, setAssignee] = useState(p.initialAssignee)
+  const [due, setDue] = useState(p.initialDue)
+  const [comment, setComment] = useState(p.initialComment)
+  const identity = parseActivityAuthor(assignee).id || assignee
 
   return (
     <div className="flex flex-col gap-3">
       <Field>
         <FieldLabel>Assigné à</FieldLabel>
-        <AssigneePicker
-          value={assignee}
-          onChange={setAssignee}
+        <CollaboratorPopoverPicker
+          value={resolveOrgUserFromFacetValue(identity, users)}
+          fallbackLogin={identity}
           users={users}
           loading={loading}
-          saving={saving}
+          disabled={p.saving}
+          aria-label="Changer l’assigné"
+          onChange={(u) => setAssignee(`@${u.login}`)}
         />
       </Field>
       <Field>
@@ -227,7 +57,7 @@ function OpenActionEditFace({
           id={dueId}
           value={due}
           onChange={setDue}
-          disabled={saving}
+          disabled={p.saving}
           size="sm"
           aria-label="Échéance"
         />
@@ -239,19 +69,19 @@ function OpenActionEditFace({
           value={comment}
           onChange={setComment}
           placeholder="Optionnel. Tapez @ pour mentionner un collègue"
-          disabled={saving}
-          url={url}
+          disabled={p.saving}
+          url={p.url}
         />
       </Field>
       <div className="flex justify-end gap-1.5">
-        <Button type="button" variant="outline" size="xs" disabled={saving} onClick={onCancel}>
+        <Button type="button" variant="outline" size="xs" disabled={p.saving} onClick={p.onCancel}>
           Annuler
         </Button>
         <Button
           type="button"
           size="xs"
-          disabled={saving || !assignee.trim() || !due.trim()}
-          onClick={() => onSave({ assigneA: assignee.trim(), dateEcheance: due, note: comment })}
+          disabled={p.saving || !assignee.trim() || !due.trim()}
+          onClick={() => p.onSave({ assignee: assignee.trim(), dueOn: due, note: comment })}
         >
           Enregistrer
         </Button>
@@ -260,166 +90,118 @@ function OpenActionEditFace({
   )
 }
 
-export function OpenActionRow({
-  title,
-  auteur,
-  assigneA,
-  dateEcheance,
-  note,
-  formatDate,
-  completeEnabled = false,
-  saving = false,
-  onComplete,
-  trailing,
-  footer
-}: {
-  title: string
-  auteur: string
-  assigneA: string
-  dateEcheance: string
-  note?: string
-  formatDate: (value: string) => string
-  completeEnabled?: boolean
+export function OpenActionsCard(p: {
+  actions: ActionActivity[]
   saving?: boolean
-  onComplete?: () => void
-  trailing?: ReactNode
-  footer?: ReactNode
+  userLogin?: string
+  url?: string
+  formatDate?: (value: string) => string
+  onComplete?: (id: number) => void
+  onIgnore?: (id: number, motif: string) => void
+  onEdit?: (
+    id: number,
+    values: { action: string; assignee: string; dueOn: string; note: string }
+  ) => void
+  onDelete?: (id: number) => void
+  className?: string
 }) {
-  const square = <Square aria-hidden className="size-4" />
-  return (
-    <div className="flex min-w-0 items-start gap-2">
-      {completeEnabled ? (
-        <button
-          type="button"
-          disabled={saving || !onComplete}
-          aria-label="Action à faire"
-          className="text-muted-foreground mt-1 inline-flex size-4 shrink-0 items-center justify-center disabled:opacity-50"
-          onClick={() => onComplete?.()}
-        >
-          {square}
-        </button>
-      ) : (
-        <span
-          aria-hidden
-          className="text-muted-foreground mt-1 inline-flex size-4 shrink-0 items-center justify-center"
-        >
-          {square}
-        </span>
-      )}
-      <div className="min-w-0 flex-1">
-        <div className="flex items-start gap-1">
-          <p className="text-foreground m-0 min-w-0 flex-1 text-base leading-6 font-medium break-words whitespace-pre-wrap">
-            {title}
-          </p>
-          {trailing}
-        </div>
-        <OpenActionMeta
-          auteur={auteur}
-          assigneA={assigneA}
-          dateEcheance={dateEcheance}
-          note={note}
-          formatDate={formatDate}
-        />
-        {footer}
-      </div>
-    </div>
-  )
-}
-
-export function OpenActionsCard({
-  actions,
-  saving = false,
-  userLogin,
-  url,
-  formatDate = (value) => value,
-  onComplete,
-  onIgnore,
-  onEdit,
-  onDelete,
-  className
-}: Props) {
   const [ignoringId, setIgnoringId] = useState<number | null>(null)
   const [ignoreReason, setIgnoreReason] = useState('')
   const [editingId, setEditingId] = useState<number | null>(null)
+  const saving = p.saving ?? false
+  const formatDate = p.formatDate ?? ((v: string) => v)
+  if (p.actions.length === 0) return null
 
-  if (actions.length === 0) return null
+  function iconBtn(label: string, tooltip: string, Icon: LucideIcon, onClick: () => void) {
+    return (
+      <Tooltip key={tooltip}>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="mt-0.5 size-4"
+              disabled={saving}
+              aria-label={label}
+              onClick={onClick}
+            />
+          }
+        >
+          <Icon aria-hidden className="size-4" />
+        </TooltipTrigger>
+        <TooltipContent side="top">{tooltip}</TooltipContent>
+      </Tooltip>
+    )
+  }
 
   return (
-    <section className={cn('border-border w-full rounded-md border px-3 py-2', className)}>
+    <section
+      className={cn(
+        'bg-background border-border w-full rounded-md border px-3 py-2.5',
+        p.className
+      )}
+    >
       <div className="flex flex-col gap-2">
         <span className="sr-only">Actions à faire</span>
-        {actions.map(({ row, contenu, createdBy }) => {
-          const ignoring = ignoringId === row.id
-          const editing = editingId === row.id
+        {p.actions.map(({ row, createdBy }) => {
           const canEdit =
-            matchesCurrentUser(createdBy, userLogin) ||
-            matchesCurrentUser(contenu.task.assignee?.id, userLogin)
-          const canDelete = onDelete != null && matchesCurrentUser(createdBy, userLogin)
+            matchesUser(createdBy, p.userLogin) ||
+            row.details.assignes.some((a) => matchesUser(a, p.userLogin))
           return (
-            <FlipRow
-              key={row.id}
-              flipped={editing}
-              front={
-                <OpenActionRow
-                  title={contenu.task.title}
-                  auteur={createdBy}
-                  assigneA={contenu.task.assignee?.id ?? ''}
-                  dateEcheance={contenu.task.due_date ?? ''}
-                  note={contenu.note}
-                  formatDate={formatDate}
+            <div key={row.id} className="min-w-0 p-px">
+              {editingId === row.id ? (
+                <OpenActionEditFace
+                  initialAssignee={row.details.assignes[0] ?? ''}
+                  initialDue={row.dueOn ?? ''}
+                  initialComment={row.content ?? ''}
+                  saving={saving}
+                  url={p.url}
+                  onCancel={() => setEditingId(null)}
+                  onSave={(values) => p.onEdit?.(row.id, { action: row.subject, ...values })}
+                />
+              ) : (
+                <TimelineTaskSurface
+                  title={row.subject}
+                  author={createdBy}
+                  assignees={row.details.assignes}
+                  dueLabel={row.dueOn ? formatDate(row.dueOn) : null}
+                  note={row.content}
+                  overdueDays={overdueDays(row.dueOn)}
+                  surface="plain"
                   completeEnabled
                   saving={saving}
-                  onComplete={onComplete ? () => onComplete(row.id) : undefined}
+                  onComplete={p.onComplete ? () => p.onComplete?.(row.id) : undefined}
                   trailing={
                     <>
-                      {onIgnore ? (
-                        <OpenActionIconButton
-                          label={`Ignorer ${contenu.task.title}`}
-                          tooltip="Ignorer"
-                          disabled={saving}
-                          onClick={() => {
-                            setIgnoringId(row.id)
-                            setEditingId(null)
-                            setIgnoreReason('')
-                          }}
-                        >
-                          <EyeOff aria-hidden className="size-4" />
-                        </OpenActionIconButton>
-                      ) : null}
-                      {onEdit && canEdit ? (
-                        <OpenActionIconButton
-                          label={`Modifier ${contenu.task.title}`}
-                          tooltip="Modifier"
-                          disabled={saving}
-                          onClick={() => {
-                            setEditingId(row.id)
-                            setIgnoringId(null)
-                          }}
-                        >
-                          <Pencil aria-hidden className="size-4" />
-                        </OpenActionIconButton>
-                      ) : null}
-                      {canDelete ? (
-                        <OpenActionIconButton
-                          label="Supprimer la tâche"
-                          tooltip="Supprimer"
-                          disabled={saving}
-                          onClick={() => onDelete?.(row.id)}
-                        >
-                          <Trash2 aria-hidden className="size-4" />
-                        </OpenActionIconButton>
-                      ) : null}
+                      {p.onIgnore &&
+                        iconBtn(`Ignorer ${row.subject}`, 'Ignorer', EyeOff, () => {
+                          setIgnoringId(row.id)
+                          setEditingId(null)
+                          setIgnoreReason('')
+                        })}
+                      {p.onEdit &&
+                        canEdit &&
+                        iconBtn(`Modifier ${row.subject}`, 'Modifier', Pencil, () => {
+                          setEditingId(row.id)
+                          setIgnoringId(null)
+                        })}
+                      {p.onDelete &&
+                        matchesUser(createdBy, p.userLogin) &&
+                        iconBtn('Supprimer la tâche', 'Supprimer', Trash2, () =>
+                          p.onDelete?.(row.id)
+                        )}
                     </>
                   }
                   footer={
-                    ignoring ? (
-                      <div className="mt-2 flex flex-col gap-2">
+                    ignoringId === row.id ? (
+                      <div className="mt-1 flex flex-col gap-2">
                         <MentionTextarea
                           value={ignoreReason}
                           onChange={setIgnoreReason}
                           placeholder="Motif (optionnel)…"
                           disabled={saving}
-                          url={url}
+                          url={p.url}
                         />
                         <div className="flex justify-end gap-2">
                           <Button
@@ -435,7 +217,7 @@ export function OpenActionsCard({
                             type="button"
                             size="xs"
                             disabled={saving}
-                            onClick={() => onIgnore?.(row.id, ignoreReason)}
+                            onClick={() => p.onIgnore?.(row.id, ignoreReason)}
                           >
                             Ignorer
                           </Button>
@@ -444,24 +226,8 @@ export function OpenActionsCard({
                     ) : null
                   }
                 />
-              }
-              back={
-                <OpenActionEditFace
-                  initialAssignee={contenu.task.assignee?.id ?? ''}
-                  initialDue={contenu.task.due_date ?? ''}
-                  initialComment={contenu.note ?? ''}
-                  saving={saving}
-                  url={url}
-                  onCancel={() => setEditingId(null)}
-                  onSave={(values) =>
-                    onEdit?.(row.id, {
-                      action: contenu.task.title,
-                      ...values
-                    })
-                  }
-                />
-              }
-            />
+              )}
+            </div>
           )
         })}
       </div>

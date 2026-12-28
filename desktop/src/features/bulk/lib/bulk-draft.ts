@@ -1,150 +1,95 @@
+import type * as Bulk from '@pierre/shared/bulk-operations'
+import { emptyBulkOperationDefinition } from '@pierre/shared/bulk-operations'
+import type { LedgerColumnMeta } from '@pierre/shared/ledger'
+
 import { defaultRepaymentPhase } from '@/features/repayment/lib/repayment-bucket'
 import { serverApi } from '@/shared/api'
-import {
-  type BulkOperationDefinition,
-  type BulkOperationRecord,
-  emptyBulkOperationDefinition,
-  type SimpleDeliveryStep
-} from '@/shared/types/bulk-operations'
-import type { LedgerColumnMeta } from '@/shared/types/ledger'
 
 export type BulkDraft = {
   name: string
   description: string
-  definition: BulkOperationDefinition
+  definition: Bulk.BulkOperationDefinition
   reportsToKeep: string
 }
 
-export function bulkOperationWriteBody(draft: BulkDraft) {
+export function bulkOperationWriteBody(d: BulkDraft) {
   return {
-    name: draft.name.trim(),
-    description: draft.description,
-    definition: draft.definition,
-    reportsToKeep: Number(draft.reportsToKeep)
+    name: d.name.trim(),
+    description: d.description,
+    definition: d.definition,
+    reportsToKeep: Number(d.reportsToKeep)
   }
 }
 
-export function bulkOperationCreatePayload(url: string, draft: BulkDraft) {
-  return { url, ...bulkOperationWriteBody(draft) }
-}
-
-export function bulkOperationPatchPayload(url: string, id: string, draft: BulkDraft) {
-  return { url, id, patch: bulkOperationWriteBody(draft) }
-}
-
-export function reportsToKeepError(value: string): string | null {
-  const number = Number(value)
-  return Number.isInteger(number) && number >= 1
+export function reportsToKeepError(v: string) {
+  return Number.isInteger(Number(v)) && Number(v) >= 1
     ? null
     : 'Saisissez un nombre entier supérieur ou égal à 1.'
 }
 
-export function bulkOperationExecutePayload(
-  url: string,
-  id: string,
-  mode: 'send' | 'apply_without_send',
-  clientCommandId: string
-) {
-  return { url, id, mode, clientCommandId }
-}
-
-function newBulkOperationCommandId(): string {
-  try {
-    return crypto.randomUUID()
-  } catch {
-    return `cmd-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  }
-}
-
 export function nextBulkOperationCommandId(
-  current: string | null,
-  create: () => string = newBulkOperationCommandId
-): string {
-  return current ?? create()
+  cur: string | null,
+  create: () => string = () => crypto.randomUUID()
+) {
+  return cur ?? create()
 }
 
-export function draftFromRecord(record: BulkOperationRecord | null): BulkDraft {
-  if (!record) {
-    return {
-      name: '',
-      description: '',
-      definition: { ...emptyBulkOperationDefinition(), bucketId: defaultRepaymentPhase() },
-      reportsToKeep: '10'
-    }
-  }
-  return {
-    name: record.name,
-    description: record.description,
-    definition: record.definition,
-    reportsToKeep: String(record.reportsToKeep)
-  }
+export function draftFromRecord(r: Bulk.BulkOperationRecord | null): BulkDraft {
+  return r
+    ? {
+        name: r.name,
+        description: r.description,
+        definition: r.definition,
+        reportsToKeep: String(r.reportsToKeep)
+      }
+    : {
+        name: '',
+        description: '',
+        definition: {
+          ...emptyBulkOperationDefinition(),
+          bucketId: defaultRepaymentPhase()
+        },
+        reportsToKeep: '10'
+      }
 }
 
 export function reconcilePlaceholderBindings(
   placeholders: string[],
   bindings: Record<string, string>
 ): Record<string, string> {
-  return Object.fromEntries(
-    placeholders.map((placeholder) => [placeholder, bindings[placeholder] ?? ''])
-  )
+  return Object.fromEntries(placeholders.map((p) => [p, bindings[p] ?? '']))
 }
-
-function placeholderColumnItems(
-  columns: LedgerColumnMeta[]
-): Array<{ value: string; label: string }> {
-  const names = new Set<string>()
-  return [
-    { value: 'date_du_jour', label: 'Date du jour (date_du_jour)' },
-    ...columns.flatMap((column) => {
-      if (!column.name || names.has(column.name) || column.name === 'date_du_jour') return []
-      names.add(column.name)
-      return [{ value: column.name, label: column.name }]
-    })
-  ]
-}
-
-type PlaceholderColumnLoader = (params: { url: string; limit: number }) => Promise<{
-  meta: { columns: LedgerColumnMeta[] }
-} | null>
 
 export async function loadPlaceholderColumnItems(
   url: string,
-  getLedger: PlaceholderColumnLoader | undefined = serverApi.getLedgerMeta
+  getLedger:
+    | ((p: {
+        url: string
+        limit: number
+      }) => Promise<{ meta: { columns: LedgerColumnMeta[] } } | null>)
+    | undefined = serverApi.getLedgerMeta
 ): Promise<Array<{ value: string; label: string }>> {
-  if (!getLedger) throw new Error('Impossible de charger les colonnes disponibles.')
-  const response = await getLedger({ url, limit: 1 })
-  if (!response?.meta?.columns) throw new Error('Impossible de charger les colonnes disponibles.')
-  return placeholderColumnItems(response.meta.columns)
+  const res = getLedger ? await getLedger({ url, limit: 1 }) : null
+  if (!res?.meta?.columns) throw new Error('Impossible de charger les colonnes disponibles.')
+  const seen = new Set(['date_du_jour'])
+  return [
+    { value: 'date_du_jour', label: 'Date du jour (date_du_jour)' },
+    ...res.meta.columns.flatMap(({ name }) =>
+      name && !seen.has(name) && seen.add(name) ? [{ value: name, label: name }] : []
+    )
+  ]
 }
 
 export function restrictBindingsToColumns(
-  definition: BulkOperationDefinition,
+  definition: Bulk.BulkOperationDefinition,
   columns: ReadonlySet<string>
-): BulkOperationDefinition {
-  const restrict = (bindings: Record<string, string>) =>
-    Object.fromEntries(
-      Object.entries(bindings).map(([placeholder, column]) => [
-        placeholder,
-        columns.has(column) ? column : ''
-      ])
+): Bulk.BulkOperationDefinition {
+  if (definition.delivery.kind !== 'fallback') return definition
+  const steps = definition.delivery.steps.map((step) => ({
+    ...step,
+    placeholderBindings: Object.fromEntries(
+      Object.entries(step.placeholderBindings).map(([p, c]) => [p, columns.has(c) ? c : ''])
     )
-  if (definition.delivery.kind === 'rich_rcs') {
-    return {
-      ...definition,
-      delivery: {
-        ...definition.delivery,
-        placeholderBindings: restrict(definition.delivery.placeholderBindings)
-      }
-    }
-  }
-  return {
-    ...definition,
-    delivery: {
-      ...definition.delivery,
-      steps: definition.delivery.steps.map((step) => ({
-        ...step,
-        placeholderBindings: restrict(step.placeholderBindings)
-      })) as [SimpleDeliveryStep, ...SimpleDeliveryStep[]]
-    }
-  }
+  })) as [Bulk.SimpleDeliveryStep, ...Bulk.SimpleDeliveryStep[]]
+  return { ...definition, delivery: { ...definition.delivery, steps } }
 }

@@ -1,7 +1,6 @@
-import {
-  type Automation,
-  AUTOMATION_TYPE_LABELS
-} from '@/features/automations/lib/automation-types'
+import type { AutomationRecord } from '@pierre/shared/automations'
+
+import { formatShortDateTime } from '@/shared/lib/format-fr'
 import { COLUMN_VALUE_COLOR_GROUPS } from '@/shared/lib/ui-settings/column-value-palette'
 import {
   columnValueStyleToBadge,
@@ -11,49 +10,18 @@ import {
 
 const BADGE_DEFAULTS = resolveColumnValueBadgeDefaults()
 
-function paletteStyle(familyId: string) {
-  const family = COLUMN_VALUE_COLOR_GROUPS.find((group) => group.id === familyId)
-  return family?.variants[0]
+export function formatGenerationDate(iso: string | null | undefined): string {
+  return !iso || Number.isNaN(Date.parse(iso)) ? '—' : formatShortDateTime(iso)
 }
 
-export function formatGenerationDate(dateStr: string | undefined): string {
-  if (!dateStr) return '—'
-  const date = new Date(dateStr)
-  if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
+export function lastGenerationStatusLabel(a: AutomationRecord): string {
+  return a.lastRunStatus === 'success' ? 'Succès' : a.lastRunStatus === 'error' ? 'En échec' : '—'
 }
 
-export function lastGenerationStatusLabel(automation: Automation): string {
-  if (automation.lastRunStatus === 'success') return 'Succès'
-  if (automation.lastRunStatus === 'error') return 'En échec'
-  return '—'
-}
-
-export function runOutcomeDisplay(automation: Automation): TicketValueDisplay | null {
-  const label = lastGenerationStatusLabel(automation)
-  if (label === '—') return null
-  const style = paletteStyle(automation.lastRunStatus === 'error' ? 'red' : 'green')
-  if (!style) return { text: label }
-  return {
-    text: label,
-    badgeStyle: columnValueStyleToBadge(style, BADGE_DEFAULTS)
-  }
-}
-
-export function matchesAutomationSearch(automation: Automation, query: string): boolean {
-  const haystack = [
-    automation.name,
-    automation.owner,
-    automation.description ?? '',
-    AUTOMATION_TYPE_LABELS[automation.type],
-    ...automation.mentions
-  ]
-    .join(' ')
-    .toLowerCase()
-  return haystack.includes(query)
+export function runOutcomeDisplay(automation: AutomationRecord): TicketValueDisplay | null {
+  const text = lastGenerationStatusLabel(automation)
+  if (text === '—') return null
+  const id = automation.lastRunStatus === 'error' ? 'crimson' : 'emerald'
+  const style = COLUMN_VALUE_COLOR_GROUPS.find((g) => g.id === id)?.variants[0]
+  return style ? { text, badgeStyle: columnValueStyleToBadge(style, BADGE_DEFAULTS) } : { text }
 }

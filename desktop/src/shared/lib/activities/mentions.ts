@@ -1,57 +1,34 @@
+import { loginFromEmail, MENTION_HANDLE_RE } from '@pierre/shared/activities'
+import type { OrgUser } from '@pierre/shared/users'
+
 import { filterOrgUsersForPicker } from '@/shared/lib/org-user-list-item'
 import { resolveOrgUserDisplayName } from '@/shared/lib/org-users-cache'
 import { parseActivityAuthor } from '@/shared/lib/timeline/parse-activity-author'
-import type { OrgUser } from '@/shared/types/users'
-
-const MENTION_TOKEN_RE = /@([a-z0-9._-]+)/gi
-
-export function extractMentionsFromText(text: string): string[] {
-  const logins = new Set<string>()
-  for (const match of text.matchAll(MENTION_TOKEN_RE)) {
-    const login = match[1]?.toLowerCase()
-    if (login) logins.add(login)
-  }
-  return [...logins]
-}
 
 export type MentionSuggestion =
   { kind: 'agent'; handle: string; name: string } | { kind: 'user'; user: OrgUser }
+
+export type MentionTrigger = { start: number; query: string }
 
 export function filterMentionSuggestions(
   users: OrgUser[],
   query: string,
   agent: { handle: string; name: string }
 ): MentionSuggestion[] {
-  const normalizedQuery = query.trim().toLowerCase()
-  const suggestions: MentionSuggestion[] = []
-  if (
-    !normalizedQuery ||
-    agent.handle.includes(normalizedQuery) ||
-    agent.name.toLowerCase().includes(normalizedQuery)
-  ) {
-    suggestions.push({ kind: 'agent', ...agent })
-  }
-  suggestions.push(
+  const q = query.trim().toLowerCase()
+  const hitAgent = !q || agent.handle.includes(q) || agent.name.toLowerCase().includes(q)
+  return [
+    ...(hitAgent ? [{ kind: 'agent' as const, ...agent }] : []),
     ...filterOrgUsersForPicker(
-      users.filter((user) => user.login.toLowerCase() !== agent.handle),
+      users.filter((u) => u.login.toLowerCase() !== agent.handle),
       query
     ).map((user): MentionSuggestion => ({ kind: 'user', user }))
-  )
-  return suggestions.slice(0, 8)
-}
-
-export interface MentionTrigger {
-  start: number
-  query: string
+  ].slice(0, 8)
 }
 
 export function getMentionTriggerAtCaret(text: string, caret: number): MentionTrigger | null {
-  const before = text.slice(0, caret)
-  const match = /(^|[\s(,])@([a-z0-9._-]*)$/i.exec(before)
-  if (!match) return null
-  const query = match[2] ?? ''
-  const start = caret - query.length - 1
-  return { start, query }
+  const match = /(^|[\s(,])@([a-z0-9._-]*)$/i.exec(text.slice(0, caret))
+  return match ? { start: caret - (match[2]?.length ?? 0) - 1, query: match[2] ?? '' } : null
 }
 
 export function insertMentionAt(
@@ -60,62 +37,39 @@ export function insertMentionAt(
   login: string,
   caret: number
 ): { nextText: string; nextCaret: number } {
-  const before = text.slice(0, trigger.start)
-  const after = text.slice(caret)
-  const mention = `@${login} `
-  const nextText = `${before}${mention}${after}`
-  const nextCaret = before.length + mention.length
-  return { nextText, nextCaret }
+  const head = `${text.slice(0, trigger.start)}@${login} `
+  return { nextText: `${head}${text.slice(caret)}`, nextCaret: head.length }
 }
 
-export function replyAuthorMentionSeed(auteur: string, currentUser: string): string {
-  const parsed = parseActivityAuthor(auteur)
+export function replyAuthorMentionSeed(author: string, currentUser: string): string {
+  const parsed = parseActivityAuthor(author)
   if (parsed.kind !== 'user' && parsed.kind !== 'unknown') return ''
-  const id = (parsed.id || parsed.label).trim()
-  if (!id) return ''
-  const login = id.includes('@') ? id.slice(0, id.indexOf('@')) : id
-  const current = currentUser.trim().toLowerCase()
-  const currentLogin = current.includes('@') ? current.slice(0, current.indexOf('@')) : current
-  if (!login) return ''
-  if (id.toLowerCase() === current || login.toLowerCase() === currentLogin) return ''
-  return `@${login} `
+  const login = loginFromEmail(parsed.id || parsed.label)
+  return login && login !== loginFromEmail(currentUser) ? `@${login} ` : ''
 }
 
 export function formatMentionDisplay(raw: string): string {
-  if (!raw) return raw
-  const id = parseActivityAuthor(raw).id
+  const id = raw ? parseActivityAuthor(raw).id : ''
   if (!id) return raw
-  const login = id.includes('@') ? id.slice(0, id.indexOf('@')) : id
+  const login = loginFromEmail(id)
   const fromOrg = resolveOrgUserDisplayName(id)
-  if (
-    fromOrg &&
-    fromOrg.toLowerCase() !== login.toLowerCase() &&
-    fromOrg.toLowerCase() !== id.toLowerCase()
-  ) {
+  if (fromOrg && fromOrg.toLowerCase() !== login && fromOrg.toLowerCase() !== id.toLowerCase()) {
     return fromOrg
   }
-  if (!login) return raw
-  return login.charAt(0).toUpperCase() + login.slice(1)
+  return login ? login.charAt(0).toUpperCase() + login.slice(1) : raw
 }
 
 export function splitTextWithMentions(
   text: string
 ): Array<{ type: 'text' | 'mention'; value: string }> {
   const parts: Array<{ type: 'text' | 'mention'; value: string }> = []
-  let lastIndex = 0
-
-  for (const match of text.matchAll(MENTION_TOKEN_RE)) {
-    const index = match.index ?? 0
-    if (index > lastIndex) {
-      parts.push({ type: 'text', value: text.slice(lastIndex, index) })
-    }
-    parts.push({ type: 'mention', value: match[1] ?? '' })
-    lastIndex = index + match[0].length
+  let last = 0
+  for (const m of text.matchAll(MENTION_HANDLE_RE)) {
+    const i = m.index ?? 0
+    if (i > last) parts.push({ type: 'text', value: text.slice(last, i) })
+    parts.push({ type: 'mention', value: m[1] ?? '' })
+    last = i + m[0].length
   }
-
-  if (lastIndex < text.length) {
-    parts.push({ type: 'text', value: text.slice(lastIndex) })
-  }
-
-  return parts.length > 0 ? parts : [{ type: 'text', value: text }]
+  if (last < text.length) parts.push({ type: 'text', value: text.slice(last) })
+  return parts.length ? parts : [{ type: 'text', value: text }]
 }

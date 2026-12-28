@@ -1,21 +1,21 @@
-import { type FormEvent, useId, useMemo, useState } from 'react'
+import type { OrgUser } from '@pierre/shared/users'
+import { type FormEvent, useId, useState } from 'react'
 
-import { CollaboratorPopoverPicker } from '@/shared/components/CollaboratorPopoverPicker'
+import { CollaboratorPopoverPicker } from '@/shared/components/collaborator-popover-picker'
 import { ActionCombobox } from '@/shared/components/inspector/action-combobox'
 import { InspectorComposeField } from '@/shared/components/inspector/inspector-compose-field'
 import { InspectorComposeFooter } from '@/shared/components/inspector/inspector-compose-shell'
 import { MentionTextarea } from '@/shared/components/inspector/mention-textarea'
 import { Button } from '@/shared/components/ui/button'
 import { DatePicker } from '@/shared/components/ui/date-picker'
-import { useOrgUsers } from '@/shared/hooks/useOrgUsers'
+import { useOrgUsers } from '@/shared/hooks/use-org-users'
 import {
   type ActionDraft,
   mapDoneActionForm,
   mapTodoForm
 } from '@/shared/lib/activities/action-activity'
-import type { OrgUser } from '@/shared/types/users'
 
-interface Props {
+export function ActionPicker(p: {
   intent: 'todo' | 'done'
   actionLabels: string[]
   url?: string
@@ -24,57 +24,43 @@ interface Props {
   saving?: boolean
   onCancel?: () => void
   onSave: (draft: ActionDraft) => void | Promise<boolean | void>
-}
-
-export function ActionPicker({
-  intent,
-  actionLabels,
-  url,
-  defaultAssignee,
-  todayIso,
-  saving = false,
-  onCancel,
-  onSave
-}: Props) {
+}) {
   const dueId = useId()
   const commentId = useId()
-  const todayDate = todayIso.slice(0, 10)
-  const { users, loading } = useOrgUsers(url)
-  const defaultUser = useMemo(
-    () =>
-      users.find(
-        (user) =>
-          user.email.toLowerCase() === defaultAssignee?.toLowerCase() ||
-          user.login.toLowerCase() === defaultAssignee?.toLowerCase()
-      ) ?? null,
-    [defaultAssignee, users]
-  )
+  const todayDate = p.todayIso.slice(0, 10)
+  const saving = p.saving ?? false
+  const { users, loading } = useOrgUsers(p.url)
+  const defaultLower = p.defaultAssignee?.toLowerCase()
+  const defaultUser =
+    users.find(
+      (u) => u.email.toLowerCase() === defaultLower || u.login.toLowerCase() === defaultLower
+    ) ?? null
   const [actionLabel, setActionLabel] = useState('')
   const [comment, setComment] = useState('')
-  const [selectedUser, setSelectedUser] = useState<OrgUser | null>(null)
-  const [useDefaultAssignee, setUseDefaultAssignee] = useState(true)
-  const [dateEcheance, setDateEcheance] = useState(todayDate)
-  const assignee = useDefaultAssignee ? defaultUser : selectedUser
-  const assigneeId = (assignee?.email ?? defaultAssignee ?? '').trim()
+  const [pickedUser, setPickedUser] = useState<OrgUser | null | undefined>(undefined)
+  const [dueOn, setDueOn] = useState(todayDate)
+  const assignee = pickedUser === undefined ? defaultUser : pickedUser
+  const assigneeId = (assignee?.email ?? p.defaultAssignee ?? '').trim()
   const canSave =
-    intent === 'todo'
-      ? actionLabel.trim().length > 0 && assigneeId.length > 0 && dateEcheance.trim().length > 0
-      : actionLabel.trim().length > 0
-  const primaryLabel = intent === 'todo' ? 'Planifier' : 'Consigner'
+    actionLabel.trim().length > 0 &&
+    (p.intent !== 'todo' || (assigneeId.length > 0 && dueOn.trim().length > 0))
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (saving) return
     const mapped =
-      intent === 'todo'
+      p.intent === 'todo'
         ? mapTodoForm({
             action: actionLabel.trim(),
-            assigneA: assignee?.email ?? defaultAssignee ?? '',
-            dateEcheance: dateEcheance || todayDate,
+            assignee: assignee?.email ?? p.defaultAssignee ?? '',
+            dueOn: dueOn || todayDate,
             note: comment
           })
-        : mapDoneActionForm({ action: actionLabel.trim(), commentaire: comment })
-    if (mapped) void onSave(mapped)
+        : mapDoneActionForm({
+            action: actionLabel.trim(),
+            commentaire: comment
+          })
+    if (mapped) void p.onSave(mapped)
   }
 
   return (
@@ -82,41 +68,36 @@ export function ActionPicker({
       <InspectorComposeField label="Action">
         <ActionCombobox
           value={actionLabel}
-          items={actionLabels}
+          items={p.actionLabels}
           disabled={saving}
           onValueChange={setActionLabel}
         />
       </InspectorComposeField>
-
-      {intent === 'todo' ? (
+      {p.intent === 'todo' && (
         <>
           <InspectorComposeField label="Qui">
             <CollaboratorPopoverPicker
               value={assignee}
-              fallbackLogin={defaultAssignee ?? ''}
+              fallbackLogin={p.defaultAssignee ?? ''}
               users={users}
               loading={loading}
               disabled={saving}
               aria-label="Qui"
-              onChange={(user) => {
-                setUseDefaultAssignee(false)
-                setSelectedUser(user)
-              }}
+              onChange={setPickedUser}
             />
           </InspectorComposeField>
           <InspectorComposeField htmlFor={dueId} label="Quand">
             <DatePicker
               id={dueId}
-              value={dateEcheance}
-              onChange={setDateEcheance}
+              value={dueOn}
+              onChange={setDueOn}
               disabled={saving}
               size="sm"
               aria-label="Quand"
             />
           </InspectorComposeField>
         </>
-      ) : null}
-
+      )}
       <InspectorComposeField htmlFor={commentId} label="Note">
         <MentionTextarea
           id={commentId}
@@ -124,13 +105,12 @@ export function ActionPicker({
           onChange={setComment}
           placeholder="Optionnel. Tapez @ pour mentionner un collègue"
           disabled={saving}
-          url={url}
+          url={p.url}
         />
       </InspectorComposeField>
-
-      <InspectorComposeFooter onCancel={() => onCancel?.()} pending={saving}>
+      <InspectorComposeFooter onCancel={() => p.onCancel?.()} pending={saving}>
         <Button type="submit" size="sm" disabled={!canSave || saving}>
-          {primaryLabel}
+          {p.intent === 'todo' ? 'Planifier' : 'Consigner'}
         </Button>
       </InspectorComposeFooter>
     </form>

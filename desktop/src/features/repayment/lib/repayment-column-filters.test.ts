@@ -1,37 +1,59 @@
 import { describe, expect, test } from 'bun:test'
 
+import type { TenantRepaymentRow } from './classify-tenants'
 import {
   collectFilterFacets,
   filterRepaymentRows,
   formatRepaymentFacetLabel,
   sanitizeRepaymentColumnFilters
-} from './repayment-column-filters'
-import { sampleRepaymentRow } from './repayment-test-fixtures'
+} from './repayment-table-columns'
+
+function sampleRepaymentRow(overrides: Partial<TenantRepaymentRow> = {}): TenantRepaymentRow {
+  return {
+    id_bail: 'BAIL-1',
+    id_client: 'CLI-1',
+    id_lot_principal: 'LOT-1',
+    batiment: 'BAT-1',
+    residence: 'RES-1',
+    statut: 'client',
+    solde_locataire: 400,
+    ratio_dette_loyer: 0.5,
+    ...overrides
+  }
+}
 
 describe('repayment-column-filters', () => {
   const rows = [
-    sampleRepaymentRow({ id_locataire: 'LOC-1', id_site: 'SITE-A', id_batiment: 'BAT-A' }),
-    sampleRepaymentRow({ id_locataire: 'LOC-2', id_site: 'SITE-B', id_batiment: 'BAT-B' })
+    sampleRepaymentRow({
+      id_bail: 'LOC-1',
+      id_site: 'SITE-A',
+      batiment: 'BAT-A'
+    }),
+    sampleRepaymentRow({
+      id_bail: 'LOC-2',
+      id_site: 'SITE-B',
+      batiment: 'BAT-B'
+    })
   ]
 
   test('filterRepaymentRows filtre par id_site', () => {
     const filtered = filterRepaymentRows(rows, { id_site: ['SITE-A'] })
     expect(filtered).toHaveLength(1)
-    expect(filtered[0]?.id_site).toBe('SITE-A')
+    expect(filtered[0]?.['id_site']).toBe('SITE-A')
   })
 
   test('combine plusieurs colonnes en ET', () => {
     const filtered = filterRepaymentRows(rows, {
       id_site: ['SITE-A'],
-      id_batiment: ['BAT-A']
+      batiment: ['BAT-A']
     })
     expect(filtered).toHaveLength(1)
-    expect(filtered[0]?.id_locataire).toBe('LOC-1')
+    expect(filtered[0]?.id_bail).toBe('LOC-1')
   })
 
   test('collectFilterFacets agrège les valeurs uniques', () => {
     const facets = collectFilterFacets('id_site', rows)
-    expect(facets.sort()).toEqual(['SITE-A', 'SITE-B'])
+    expect(facets.toSorted()).toEqual(['SITE-A', 'SITE-B'])
   })
 
   test('formatRepaymentFacetLabel laisse les valeurs brutes pour statut', () => {
@@ -39,25 +61,28 @@ describe('repayment-column-filters', () => {
   })
 
   test('sanitizeRepaymentColumnFilters ignore evolution_solde', () => {
-    expect(sanitizeRepaymentColumnFilters({ evolution_solde: ['x'], id_site: ['SITE-A'] })).toEqual(
-      {
+    expect(
+      sanitizeRepaymentColumnFilters({
+        evolution_solde: ['x'],
         id_site: ['SITE-A']
-      }
-    )
+      })
+    ).toEqual({
+      id_site: ['SITE-A']
+    })
   })
 
   test('date_derniere_action_realisee filtre sur jours depuis aujourd’hui', () => {
     const dated = [
       sampleRepaymentRow({
-        id_locataire: 'LOC-OLD',
+        id_bail: 'LOC-OLD',
         derniere_action_realisee: 'Envoyer un SMS de relance',
         date_derniere_action_realisee: '2026-07-08'
-      } as never),
+      }),
       sampleRepaymentRow({
-        id_locataire: 'LOC-NEW',
+        id_bail: 'LOC-NEW',
         derniere_action_realisee: 'Envoyer un SMS de relance',
         date_derniere_action_realisee: '2026-08-10'
-      } as never)
+      })
     ]
     const getters = {
       getLastAction: (row: (typeof dated)[number]) => {

@@ -1,5 +1,5 @@
 /** Single registry for Electron IPC channel names (wire protocol). */
-export const IpcChannel = {
+export const IPC_CHANNEL = {
   http: {
     request: 'http-request',
     downloadBinary: 'http-download-binary'
@@ -37,18 +37,13 @@ export const IpcChannel = {
   },
   knowledge: {
     pick: 'pick-knowledge-files',
-    inspect: 'inspect-knowledge-workbook',
     upload: 'upload-knowledge-files'
-  },
-  dictation: {
-    transcribe: 'transcribe-dictation',
-    microphoneStatus: 'dictation-microphone-status',
-    requestMicrophone: 'dictation-request-microphone',
-    openMicrophoneSettings: 'dictation-open-microphone-settings'
   },
   system: {
     writeClipboard: 'write-clipboard',
     openExternal: 'open-external',
+    requestMicrophone: 'system-request-microphone',
+    openMicrophoneSettings: 'system-open-microphone-settings',
     openAutomationReport: 'open-automation-report',
     openExternalApplication: 'open-external-application',
     setAuthWindowLayout: 'set-auth-window-layout',
@@ -81,19 +76,19 @@ export function aiChunkEventChannel(requestId: string): string {
 }
 
 /** Main → mascot window: unread notification count. */
-export const MascotUnreadCountEvent = 'mascot:unread-count'
+export const MASCOT_UNREAD_COUNT_EVENT = 'mascot:unread-count'
 
 /** Main → mascot window: shape + color. */
-export const MascotLookEvent = 'mascot:look'
+export const MASCOT_LOOK_EVENT = 'mascot:look'
 
 /** Main → main renderer: open the activity notifications rail. */
-export const MascotOpenNotificationsEvent = 'mascot:open-notifications'
+export const MASCOT_OPEN_NOTIFICATIONS_EVENT = 'mascot:open-notifications'
 
 /** Main → main renderer: result of `webContents.findInPage`. */
-export const FoundInPageEvent = 'found-in-page'
+export const FOUND_IN_PAGE_EVENT = 'found-in-page'
 
 /** Main → renderer: swap login/session UI while the window shell is frozen. */
-export const AuthWindowLayoutSwapEvent = 'auth-window-layout-swap'
+export const AUTH_WINDOW_LAYOUT_SWAP_EVENT = 'auth-window-layout-swap'
 
 /** Main → main renderer: forced app update lifecycle state. */
-export const AppUpdateStateEvent = 'app-update:state'
+export const APP_UPDATE_STATE_EVENT = 'app-update:state'

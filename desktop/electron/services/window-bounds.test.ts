@@ -44,7 +44,9 @@ describe('parseWindowBoundsFromSettings', () => {
 
 describe('resolveInitialWindowBounds', () => {
   it('falls back to defaults when no window section exists', () => {
-    expect(resolveInitialWindowBounds({})).toEqual({ ...DEFAULT_WINDOW_BOUNDS })
+    expect(resolveInitialWindowBounds({})).toEqual({
+      ...DEFAULT_WINDOW_BOUNDS
+    })
   })
 })
 
