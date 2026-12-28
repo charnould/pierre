@@ -8,11 +8,11 @@ export type LeaseStatusDates = {
 }
 
 /** Calcule le statut canonique d’un bail (5 états exclusifs) à une date civile donnée. */
-export const computeLeaseStatus = (
+export function computeLeaseStatus(
   row: LeaseStatusDates,
   asOfDate: string,
   isOccupantInPatrimoine = false
-): LeaseStatus => {
+): LeaseStatus {
   const debut = row.debut_bail_le?.slice(0, 10)
   const conge = row.conge_recu_le?.slice(0, 10)
   const finJuridique = row.fin_juridique_bail_le?.slice(0, 10)

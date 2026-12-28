@@ -139,7 +139,11 @@ export async function sealAesGcm(
   if (!KID_RE.test(kid)) throw new Error(`Identifiant de clé invalide : ${kid}`)
   const iv = crypto.getRandomValues(new Uint8Array(AES_GCM_IV_BYTES))
   const encrypted = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: encoder.encode(`${aadPrefix}:${kid}`) },
+    {
+      name: 'AES-GCM',
+      iv,
+      additionalData: encoder.encode(`${aadPrefix}:${kid}`)
+    },
     key,
     encoder.encode(plaintext)
   )
@@ -164,7 +168,11 @@ export async function openAesGcm(
   if (iv.byteLength !== AES_GCM_IV_BYTES) throw new Error('Bloc chiffré invalide.')
   const ciphertext = Uint8Array.fromBase64(ctB64)
   const clear = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv, additionalData: encoder.encode(`${aadPrefix}:${kid}`) },
+    {
+      name: 'AES-GCM',
+      iv,
+      additionalData: encoder.encode(`${aadPrefix}:${kid}`)
+    },
     key,
     ciphertext
   )

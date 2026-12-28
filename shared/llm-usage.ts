@@ -82,8 +82,9 @@ export type LlmRunDetails = {
 
 export const USD_TO_EUR = 0.92
 
-export const usdToEur = (usd: number | null | undefined): number | null =>
-  usd == null ? null : usd * USD_TO_EUR
+export function usdToEur(usd: number | null | undefined): number | null {
+  return usd == null ? null : usd * USD_TO_EUR
+}
 
 export type LlmRunSummary = {
   id: string
@@ -100,7 +101,11 @@ export type LlmRunSummary = {
 
 export type LlmRun = LlmRunSummary & { details: LlmRunDetails }
 
-type UsagePoint = { date: string; tokens: number | null; costEur: number | null }
+type UsagePoint = {
+  date: string
+  tokens: number | null
+  costEur: number | null
+}
 type UsageByOperation = {
   operation: LlmOperation
   tokens: number | null
@@ -172,7 +177,11 @@ export function dayKey(iso: string, timeZone: string): string {
 
 function addDays(date: { year: number; month: number; day: number }, days: number) {
   const next = new Date(Date.UTC(date.year, date.month - 1, date.day + days))
-  return { year: next.getUTCFullYear(), month: next.getUTCMonth() + 1, day: next.getUTCDate() }
+  return {
+    year: next.getUTCFullYear(),
+    month: next.getUTCMonth() + 1,
+    day: next.getUTCDate()
+  }
 }
 
 function nextMonth(date: { year: number; month: number }) {
@@ -197,7 +206,10 @@ export function periodRange(
   if (period === 'year') return { start: zonedTime(today.year, 1, 1, timeZone), end }
   const length = period === '7d' ? 6 : 29
   const startDay = addDays(today, -length)
-  return { start: zonedTime(startDay.year, startDay.month, startDay.day, timeZone), end }
+  return {
+    start: zonedTime(startDay.year, startDay.month, startDay.day, timeZone),
+    end
+  }
 }
 
 export function periodDays(now: Date, period: UsagePeriod, timeZone: string): string[] {

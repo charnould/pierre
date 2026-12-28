@@ -22,8 +22,15 @@ describe('insurance config & contracts', () => {
         window_days: 30,
         autonomy: 'full_auto',
         decisions: {
-          on_validate: { message_action: 'validation', create_task: 'Mettre à jour l’ERP' },
-          on_reject: { message_action: null, resume_workflow: false, create_task: 'Appeler' }
+          on_validate: {
+            message_action: 'validation',
+            create_task: 'Mettre à jour l’ERP'
+          },
+          on_reject: {
+            message_action: null,
+            resume_workflow: false,
+            create_task: 'Appeler'
+          }
         }
       })
     ).toEqual({
@@ -32,8 +39,15 @@ describe('insurance config & contracts', () => {
       window_days: 30,
       autonomy: 'full_auto',
       decisions: {
-        on_validate: { message_action: 'validation', create_task: 'Mettre à jour l’ERP' },
-        on_reject: { message_action: null, resume_workflow: false, create_task: 'Appeler' }
+        on_validate: {
+          message_action: 'validation',
+          create_task: 'Mettre à jour l’ERP'
+        },
+        on_reject: {
+          message_action: null,
+          resume_workflow: false,
+          create_task: 'Appeler'
+        }
       }
     })
     expect(postalWorkflowSteps(DEFAULT_INSURANCE_CONFIG.workflow).map((step) => step.id)).toEqual([
@@ -53,7 +67,9 @@ describe('insurance config & contracts', () => {
     expect(() => parseInsuranceConfig({ autonomy: 'yolo' })).toThrow('autonomy')
     expect(() => parseInsuranceConfig({ workflow: [] })).toThrow('1 et 20')
     expect(() =>
-      parseInsuranceConfig({ decisions: { on_reject: { resume_workflow: 'oui' } } })
+      parseInsuranceConfig({
+        decisions: { on_reject: { resume_workflow: 'oui' } }
+      })
     ).toThrow('booléen')
     expect(() => parseInsuranceConfig({ decisions: { on_validate: { unknown: true } } })).toThrow(
       'clé inconnue'
@@ -61,15 +77,33 @@ describe('insurance config & contracts', () => {
     expect(() =>
       parseInsuranceConfig({
         workflow: [
-          { id: 'Bad-Id', label: 'A', channel: 'email', day_offset: -10, message_action: 'a' }
+          {
+            id: 'Bad-Id',
+            label: 'A',
+            channel: 'email',
+            day_offset: -10,
+            message_action: 'a'
+          }
         ]
       })
     ).toThrow('id invalide')
     expect(() =>
       parseInsuranceConfig({
         workflow: [
-          { id: 'email_1', label: 'A', channel: 'email', day_offset: -10, message_action: 'a' },
-          { id: 'email_1', label: 'B', channel: 'email', day_offset: 0, message_action: 'b' }
+          {
+            id: 'email_1',
+            label: 'A',
+            channel: 'email',
+            day_offset: -10,
+            message_action: 'a'
+          },
+          {
+            id: 'email_1',
+            label: 'B',
+            channel: 'email',
+            day_offset: 0,
+            message_action: 'b'
+          }
         ]
       })
     ).toThrow('en double')
@@ -199,15 +233,43 @@ describe('insurance config & contracts', () => {
 
   test('sorts cases by action priority then jours_expiration descending (most overdue first)', () => {
     const rows = [
-      { id_bail: 'BAIL-0005', statut: 'renouvele_auto' as const, jours_expiration: -300 },
-      { id_bail: 'BAIL-0007', statut: 'renouvele_humain' as const, jours_expiration: -280 },
-      { id_bail: 'BAIL-0004', statut: 'en_cours' as const, jours_expiration: -12 },
-      { id_bail: 'BAIL-0003', statut: 'en_cours' as const, jours_expiration: null },
-      { id_bail: 'BAIL-0002', statut: 'en_cours' as const, jours_expiration: 25 },
-      { id_bail: 'BAIL-0001', statut: 'a_valider' as const, jours_expiration: -5 },
-      { id_bail: 'BAIL-0006', statut: 'coordonnees_a_corriger' as const, jours_expiration: -8 }
+      {
+        id_bail: 'BAIL-0005',
+        statut: 'renouvele_auto' as const,
+        jours_expiration: -300
+      },
+      {
+        id_bail: 'BAIL-0007',
+        statut: 'renouvele_humain' as const,
+        jours_expiration: -280
+      },
+      {
+        id_bail: 'BAIL-0004',
+        statut: 'en_cours' as const,
+        jours_expiration: -12
+      },
+      {
+        id_bail: 'BAIL-0003',
+        statut: 'en_cours' as const,
+        jours_expiration: null
+      },
+      {
+        id_bail: 'BAIL-0002',
+        statut: 'en_cours' as const,
+        jours_expiration: 25
+      },
+      {
+        id_bail: 'BAIL-0001',
+        statut: 'a_valider' as const,
+        jours_expiration: -5
+      },
+      {
+        id_bail: 'BAIL-0006',
+        statut: 'coordonnees_a_corriger' as const,
+        jours_expiration: -8
+      }
     ]
-    expect([...rows].sort(compareInsuranceCases).map((row) => row.id_bail)).toEqual([
+    expect([...rows].toSorted(compareInsuranceCases).map((row) => row.id_bail)).toEqual([
       'BAIL-0001',
       'BAIL-0006',
       'BAIL-0003',
@@ -228,8 +290,16 @@ describe('insurance config & contracts', () => {
         couverture_fin_le: '2027-12-01',
         confiance: 0.89,
         controles: [
-          { cle: 'nature_document', libelle: 'Attestation MRH', statut: 'pass' },
-          { cle: 'titulaire', libelle: 'Nom d’usage différent', statut: 'warn' }
+          {
+            cle: 'nature_document',
+            libelle: 'Attestation MRH',
+            statut: 'pass'
+          },
+          {
+            cle: 'titulaire',
+            libelle: 'Nom d’usage différent',
+            statut: 'warn'
+          }
         ]
       }).success
     ).toBe(true)

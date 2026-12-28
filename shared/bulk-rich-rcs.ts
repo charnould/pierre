@@ -12,10 +12,10 @@ export type BulkRichRcsReply = {
 
 const PLACEHOLDER_RE = /\{\{\s*[A-Za-z_][A-Za-z0-9_]*\s*\}\}/
 
-export const collectRichRcsReplies = (
+export function collectRichRcsReplies(
   input: unknown,
   replies: BulkRichRcsReply[] = []
-): BulkRichRcsReply[] => {
+): BulkRichRcsReply[] {
   if (Array.isArray(input)) {
     for (const item of input) collectRichRcsReplies(item, replies)
     return replies
@@ -27,17 +27,20 @@ export const collectRichRcsReplies = (
     typeof value['postbackdata'] === 'string' &&
     typeof value['label'] === 'string'
   ) {
-    replies.push({ postbackdata: value['postbackdata'], label: value['label'] })
+    replies.push({
+      postbackdata: value['postbackdata'],
+      label: value['label']
+    })
   }
   for (const child of Object.values(value)) collectRichRcsReplies(child, replies)
   return replies
 }
 
-const richRcsNodeIssues = (
+function richRcsNodeIssues(
   node: BulkRichRcsNode,
   nodeIndex: number,
   nodes: readonly BulkRichRcsNode[]
-): string[] => {
+): string[] {
   const issues: string[] = []
   const replies = collectRichRcsReplies(node.richContent)
   const postbacks = replies.map((reply) => reply.postbackdata)
@@ -69,7 +72,7 @@ const richRcsNodeIssues = (
   return issues
 }
 
-export const richRcsGraphIssues = (nodes: readonly BulkRichRcsNode[]): string[] => {
+export function richRcsGraphIssues(nodes: readonly BulkRichRcsNode[]): string[] {
   const firstNode = nodes[0]
   if (!firstNode) return ['At least one node is required']
   const issues: string[] = []

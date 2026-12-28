@@ -3,12 +3,13 @@
 export type Row = Record<string, string>
 
 export class CsvSyntaxError extends Error {
-  constructor(
-    readonly code: 'ERR_INVALID_UTF8' | 'ERR_CSV_SYNTAX',
-    readonly line: number,
-    message: string
-  ) {
+  readonly code: 'ERR_INVALID_UTF8' | 'ERR_CSV_SYNTAX'
+  readonly line: number
+
+  constructor(code: 'ERR_INVALID_UTF8' | 'ERR_CSV_SYNTAX', line: number, message: string) {
     super(message)
+    this.code = code
+    this.line = line
     this.name = 'CsvSyntaxError'
   }
 }
@@ -29,15 +30,16 @@ const STATE_UNQUOTED = 1
 const STATE_QUOTED = 2
 const STATE_AFTER_QUOTE = 3
 
-const isAsyncIterable = (value: unknown): value is AsyncIterable<Uint8Array> =>
-  typeof value === 'object' && value !== null && Symbol.asyncIterator in value
+function isAsyncIterable(value: unknown): value is AsyncIterable<Uint8Array> {
+  return typeof value === 'object' && value !== null && Symbol.asyncIterator in value
+}
 
 /** Parse un flux d’octets UTF-8 RFC 4180 ligne par ligne par tranches contiguës (sans concaténation char par char). */
-export const parseCsvStream = async (
+export async function parseCsvStream(
   source: AsyncIterable<Uint8Array> | Uint8Array | string,
   onRecord: (record: ParsedCsvRecord) => void,
   delimiter = ','
-): Promise<CsvStreamMeta> => {
+): Promise<CsvStreamMeta> {
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
   const delimCode = delimiter.charCodeAt(0)
   let firstChunk = true
@@ -55,7 +57,7 @@ export const parseCsvStream = async (
 
   const record: ParsedCsvRecord = { fields: [], line: 1, blank: false }
 
-  const emitRecord = () => {
+  function emitRecord() {
     fields.push(field)
     record.fields = fields
     record.line = recordLine
@@ -68,7 +70,7 @@ export const parseCsvStream = async (
     state = STATE_START
   }
 
-  const pushText = (chunk: string) => {
+  function pushText(chunk: string) {
     const len = chunk.length
     if (len === 0) return
     let i = 0
@@ -250,7 +252,7 @@ export const parseCsvStream = async (
     }
   }
 
-  const decodeBytes = (bytes: Uint8Array, stream: boolean): string => {
+  function decodeBytes(bytes: Uint8Array, stream: boolean): string {
     try {
       return decoder.decode(bytes, { stream })
     } catch {
@@ -279,16 +281,17 @@ export const parseCsvStream = async (
   return { hasBom, recordCount }
 }
 
-export const csvField = (value: string): string =>
-  value.includes(',') || value.includes('"') || value.includes('\n') || value.includes('\r')
+export function csvField(value: string): string {
+  return value.includes(',') || value.includes('"') || value.includes('\n') || value.includes('\r')
     ? `"${value.replaceAll('"', '""')}"`
     : value
+}
 
 /** Sérialise des lignes positionnelles en CSV RFC 4180 (virgule `,`, UTF-8 sans BOM, LF). */
-export const toCsvTuples = (
+export function toCsvTuples(
   columns: readonly string[],
   rows: readonly (readonly string[])[]
-): string => {
+): string {
   const colCount = columns.length
   const lines: string[] = [columns.join(',')]
   for (const row of rows) {
@@ -306,7 +309,7 @@ export const toCsvTuples = (
 }
 
 /** Sérialise des objets ligne en CSV RFC 4180 (virgule `,`, UTF-8 sans BOM, LF). */
-export const toCsv = (columns: readonly string[], rows: readonly Row[]): string => {
+export function toCsv(columns: readonly string[], rows: readonly Row[]): string {
   const [firstColumn, ...restColumns] = columns
   const lines: string[] = [columns.join(',')]
   for (const row of rows) {
@@ -323,9 +326,9 @@ export const toCsv = (columns: readonly string[], rows: readonly Row[]): string 
   return `${lines.join('\n')}\n`
 }
 
-export const parseCsvText = async (
+export async function parseCsvText(
   text: string
-): Promise<{ header: string[]; rows: Row[]; hasBom: boolean }> => {
+): Promise<{ header: string[]; rows: Row[]; hasBom: boolean }> {
   let header: string[] | null = null
   const rows: Row[] = []
   const meta = await parseCsvStream(text, (record) => {

@@ -6,12 +6,22 @@ export type RecurrenceSchedule =
   | { frequency: 'daily'; hour: number; minute: number }
   | { frequency: 'weekly'; days: Weekday[]; hour: number; minute: number }
   | { frequency: 'monthly'; dayOfMonth: number; hour: number; minute: number }
-  | { frequency: 'months'; months: Month[]; dayOfMonth: number; hour: number; minute: number }
+  | {
+      frequency: 'months'
+      months: Month[]
+      dayOfMonth: number
+      hour: number
+      minute: number
+    }
 
 export type IntakeNotificationSchedule =
   { frequency: 'none' } | { frequency: 'immediate' } | RecurrenceSchedule
 
-export const WEEKDAYS: readonly { value: Weekday; shortLabel: string; label: string }[] = [
+export const WEEKDAYS: readonly {
+  value: Weekday
+  shortLabel: string
+  label: string
+}[] = [
   { value: 1, shortLabel: 'Lu', label: 'lundi' },
   { value: 2, shortLabel: 'Ma', label: 'mardi' },
   { value: 3, shortLabel: 'Me', label: 'mercredi' },
@@ -21,7 +31,11 @@ export const WEEKDAYS: readonly { value: Weekday; shortLabel: string; label: str
   { value: 7, shortLabel: 'Di', label: 'dimanche' }
 ]
 
-export const MONTHS: readonly { value: Month; shortLabel: string; label: string }[] = [
+export const MONTHS: readonly {
+  value: Month
+  shortLabel: string
+  label: string
+}[] = [
   { value: 1, shortLabel: 'Janv.', label: 'janvier' },
   { value: 2, shortLabel: 'Févr.', label: 'février' },
   { value: 3, shortLabel: 'Mars', label: 'mars' },
@@ -117,7 +131,7 @@ export function formatScheduleSummary(schedule: RecurrenceSchedule): string {
     case 'daily':
       return `Tous les jours à ${formatTime(schedule.hour, schedule.minute)}`
     case 'weekly': {
-      const sorted = [...new Set(schedule.days)].sort((a, b) => a - b)
+      const sorted = [...new Set(schedule.days)].toSorted((a, b) => a - b)
       const time = formatTime(schedule.hour, schedule.minute)
       if (sorted.length === WEEKDAYS.length) {
         return `Tous les jours à ${time}`
@@ -128,7 +142,7 @@ export function formatScheduleSummary(schedule: RecurrenceSchedule): string {
     case 'monthly':
       return `Le ${formatDayOfMonth(schedule.dayOfMonth)} de chaque mois à ${formatTime(schedule.hour, schedule.minute)}`
     case 'months': {
-      const sorted = [...new Set(schedule.months)].sort((a, b) => a - b)
+      const sorted = [...new Set(schedule.months)].toSorted((a, b) => a - b)
       const day = formatDayOfMonth(schedule.dayOfMonth)
       const time = formatTime(schedule.hour, schedule.minute)
       if (sorted.length === MONTHS.length) {

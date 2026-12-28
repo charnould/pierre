@@ -7,8 +7,20 @@ const nonEmptyTrimmed = z.string().trim().min(1)
 
 export const RcsChoiceSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('reply'), label: nonEmptyTrimmed }).strict(),
-  z.object({ type: z.literal('dial'), label: nonEmptyTrimmed, phone: nonEmptyTrimmed }).strict(),
-  z.object({ type: z.literal('url'), label: nonEmptyTrimmed, url: nonEmptyTrimmed }).strict()
+  z
+    .object({
+      type: z.literal('dial'),
+      label: nonEmptyTrimmed,
+      phone: nonEmptyTrimmed
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('url'),
+      label: nonEmptyTrimmed,
+      url: nonEmptyTrimmed
+    })
+    .strict()
 ])
 
 export type RcsChoice = z.infer<typeof RcsChoiceSchema>

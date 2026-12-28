@@ -10,10 +10,12 @@ export const HIERARCHY_CONVENTION = {
   exact_segment_filter_sql: "instr(' > ' || {column} || ' > ', ' > ' || :segment || ' > ') > 0"
 } as const
 
-export const isHierarchyColumn = (name: string): boolean => name.endsWith(HIERARCHY_SUFFIX)
+export function isHierarchyColumn(name: string): boolean {
+  return name.endsWith(HIERARCHY_SUFFIX)
+}
 
 /** Last segment of a canonical hierarchy path, or `null` when empty or malformed. */
-export const hierarchyLeaf = (value: unknown): string | null => {
+export function hierarchyLeaf(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
   if (trimmed === '') return null
@@ -28,7 +30,7 @@ export const hierarchyLeaf = (value: unknown): string | null => {
 }
 
 /** Safe SQLite predicate for one exact segment. `{column}` must be a bare identifier. */
-export const hierarchySegmentSql = (column: string): string => {
+export function hierarchySegmentSql(column: string): string {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(column)) {
     throw new Error(`Colonne hiérarchique invalide : ${column}`)
   }

@@ -85,34 +85,38 @@ export type BulkOperationQueryDefinition = Pick<
   | 'unpaidMonthsRange'
 >
 
-export const emptyBulkOperationQueryDefinition = (): BulkOperationQueryDefinition => ({
-  source: 'ecritures_locataires',
-  requiredBuckets: [],
-  requiredActions: [],
-  requiredTags: [],
-  excludedTags: []
-})
+export function emptyBulkOperationQueryDefinition(): BulkOperationQueryDefinition {
+  return {
+    source: 'ecritures_locataires',
+    requiredBuckets: [],
+    requiredActions: [],
+    requiredTags: [],
+    excludedTags: []
+  }
+}
 
-export const emptyBulkOperationDefinition = (): BulkOperationDefinition => ({
-  source: 'ecritures_locataires',
-  bucketId: 'Non traités',
-  delivery: {
-    kind: 'fallback',
-    steps: [
-      {
-        medium: 'rcs',
-        action: 'Envoyer un RCS de relance',
-        body: '',
-        placeholderBindings: {}
-      }
-    ]
-  },
-  notifyManager: false,
-  requiredBuckets: [],
-  requiredActions: [],
-  requiredTags: [],
-  excludedTags: []
-})
+export function emptyBulkOperationDefinition(): BulkOperationDefinition {
+  return {
+    source: 'ecritures_locataires',
+    bucketId: 'Non traités',
+    delivery: {
+      kind: 'fallback',
+      steps: [
+        {
+          medium: 'rcs',
+          action: 'Envoyer un RCS de relance',
+          body: '',
+          placeholderBindings: {}
+        }
+      ]
+    },
+    notifyManager: false,
+    requiredBuckets: [],
+    requiredActions: [],
+    requiredTags: [],
+    excludedTags: []
+  }
+}
 
 export type BulkOperationEdit = {
   by: string
@@ -375,7 +379,7 @@ export function collectBulkPlaceholders(values: unknown[]): string[] {
       if (key) placeholders.add(key)
     }
   }
-  return [...placeholders].sort((left, right) => left.localeCompare(right))
+  return [...placeholders].toSorted((left, right) => left.localeCompare(right))
 }
 
 function stepPlaceholders(step: SimpleDeliveryStep): string[] {

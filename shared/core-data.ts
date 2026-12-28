@@ -109,16 +109,19 @@ const CONTRACT_BY_TABLE = new Map<string, CoreDataContract>(
   CORE_DATA_CONTRACT.map((contract) => [contract.table, contract])
 )
 
-export const coreDataContractForFilename = (filename: string): CoreDataContract | null =>
-  CONTRACT_BY_FILENAME.get(filename) ?? null
+export function coreDataContractForFilename(filename: string): CoreDataContract | null {
+  return CONTRACT_BY_FILENAME.get(filename) ?? null
+}
 
-export const coreDataContractForTable = (table: string): CoreDataContract | null =>
-  CONTRACT_BY_TABLE.get(table) ?? null
+export function coreDataContractForTable(table: string): CoreDataContract | null {
+  return CONTRACT_BY_TABLE.get(table) ?? null
+}
 
-export const resemblesCoreDataFilename = (filename: string): boolean =>
-  filename.toLocaleLowerCase('en').startsWith('core.')
+export function resemblesCoreDataFilename(filename: string): boolean {
+  return filename.toLocaleLowerCase('en').startsWith('core.')
+}
 
-export const sqlTypeForCoreColumn = (col: Pick<CoreColumnContract, 'type'> | undefined): string => {
+export function sqlTypeForCoreColumn(col: Pick<CoreColumnContract, 'type'> | undefined): string {
   if (!col) return 'TEXT'
   if (col.type === 'INTEGER' || col.type === 'BOOL') return 'INTEGER'
   if (col.type === 'REAL') return 'REAL'
@@ -128,7 +131,7 @@ export const sqlTypeForCoreColumn = (col: Pick<CoreColumnContract, 'type'> | und
 const SPEC_VERSION_RE = /^(\d+)\.(\d+)$/u
 const LOCAL_DATETIME_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2})?$/u
 
-const isValidIanaTimeZone = (value: string): boolean => {
+function isValidIanaTimeZone(value: string): boolean {
   if (!value || (!value.includes('/') && value !== 'UTC')) return false
   try {
     Intl.DateTimeFormat('en-US', { timeZone: value })
@@ -138,7 +141,7 @@ const isValidIanaTimeZone = (value: string): boolean => {
   }
 }
 
-export const isCompatibleCoreSpecVersion = (version: string): boolean => {
+export function isCompatibleCoreSpecVersion(version: string): boolean {
   const match = SPEC_VERSION_RE.exec(version.trim())
   const expectedMajor = SPEC_VERSION_RE.exec(CORE_DATA_SPEC_VERSION)?.[1]
   return Boolean(match && expectedMajor && match[1] === expectedMajor)
@@ -147,20 +150,26 @@ export const isCompatibleCoreSpecVersion = (version: string): boolean => {
 export type CoreMetaParseResult = { ok: true; meta: CoreMeta } | { ok: false; message: string }
 
 /** Valide strictement `core.meta.json` (schéma v1.0, fuseau IANA, correspondance 1:1 et socle). */
-export const parseCoreMeta = (
+export function parseCoreMeta(
   input: Uint8Array | string,
   expectedCoreFilenames?: ReadonlySet<string>
-): CoreMetaParseResult => {
+): CoreMetaParseResult {
   let raw: unknown
   try {
     const text =
       typeof input === 'string' ? input : new TextDecoder('utf-8', { fatal: true }).decode(input)
     raw = JSON.parse(text) as unknown
   } catch {
-    return { ok: false, message: 'core.meta.json illisible (JSON UTF-8 attendu).' }
+    return {
+      ok: false,
+      message: 'core.meta.json illisible (JSON UTF-8 attendu).'
+    }
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ok: false, message: 'core.meta.json doit contenir un objet JSON.' }
+    return {
+      ok: false,
+      message: 'core.meta.json doit contenir un objet JSON.'
+    }
   }
   const obj = raw as Record<string, unknown>
   const version = typeof obj['version_standard'] === 'string' ? obj['version_standard'].trim() : ''
@@ -172,19 +181,31 @@ export const parseCoreMeta = (
   }
   const tz = typeof obj['fuseau_horaire_iana'] === 'string' ? obj['fuseau_horaire_iana'].trim() : ''
   if (!isValidIanaTimeZone(tz)) {
-    return { ok: false, message: `fuseau_horaire_iana invalide dans core.meta.json : « ${tz} ».` }
+    return {
+      ok: false,
+      message: `fuseau_horaire_iana invalide dans core.meta.json : « ${tz} ».`
+    }
   }
   const rawExtractions = obj['extractions']
   if (!rawExtractions || typeof rawExtractions !== 'object' || Array.isArray(rawExtractions)) {
-    return { ok: false, message: 'Champ extractions manquant dans core.meta.json.' }
+    return {
+      ok: false,
+      message: 'Champ extractions manquant dans core.meta.json.'
+    }
   }
   const extractions: Record<string, string> = {}
   for (const [filename, stamp] of Object.entries(rawExtractions as Record<string, unknown>)) {
     if (!coreDataContractForFilename(filename)) {
-      return { ok: false, message: `Fichier inconnu dans core.meta.json : ${filename}.` }
+      return {
+        ok: false,
+        message: `Fichier inconnu dans core.meta.json : ${filename}.`
+      }
     }
     if (typeof stamp !== 'string' || !LOCAL_DATETIME_RE.test(stamp.trim())) {
-      return { ok: false, message: `Horodatage d’extraction invalide pour ${filename}.` }
+      return {
+        ok: false,
+        message: `Horodatage d’extraction invalide pour ${filename}.`
+      }
     }
     extractions[filename] = stamp.trim()
   }
@@ -232,7 +253,7 @@ export const parseCoreMeta = (
 }
 
 /** Retourne la ligne 1 (titulaire principal) d’une liste multi-lignes Core Data (`\n`). */
-export const firstListLine = (value: unknown): string | null => {
+export function firstListLine(value: unknown): string | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null
   const text = String(value)
   if (!text) return null
@@ -242,5 +263,6 @@ export const firstListLine = (value: unknown): string | null => {
 }
 
 /** Expression SQLite extrayant la ligne 1 (titulaire principal) d’une colonne liste `\n`. */
-export const sqlFirstLine = (expr: string): string =>
-  `CASE WHEN instr(${expr}, char(10)) > 0 THEN substr(${expr}, 1, instr(${expr}, char(10)) - 1) ELSE ${expr} END`
+export function sqlFirstLine(expr: string): string {
+  return `CASE WHEN instr(${expr}, char(10)) > 0 THEN substr(${expr}, 1, instr(${expr}, char(10)) - 1) ELSE ${expr} END`
+}

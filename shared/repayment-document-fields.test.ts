@@ -9,11 +9,11 @@ import {
   repaymentDocumentStage
 } from './repayment-document-fields'
 
-const stage = 'Recouvrement amiable'
+const STAGE = 'Recouvrement amiable'
 
 describe('balises du dossier', () => {
   test('ignore une balise absente du modèle', () => {
-    expect(missingRepaymentDocumentFields(['DATE'], emptyRepaymentCaseFile(), [], stage)).toEqual(
+    expect(missingRepaymentDocumentFields(['DATE'], emptyRepaymentCaseFile(), [], STAGE)).toEqual(
       []
     )
     expect(isRepaymentDocumentTag('AVENANT')).toBe(false)
@@ -25,15 +25,18 @@ describe('balises du dossier', () => {
       ['ID_CLIENT', 'GARANT_NOM', 'DATE_FIN_MORATOIRE'],
       emptyRepaymentCaseFile(),
       [],
-      stage
+      STAGE
     )
     expect(fields.map((field) => field.targetId)).toEqual(['id_client'])
   })
 
   test('demande le nom du garant seulement lorsqu’il est identifié', () => {
     const caseFile = emptyRepaymentCaseFile()
-    caseFile.donnees_communes.bail.garant = { prenom_et_nom: null, coordonnees: null }
-    const fields = missingRepaymentDocumentFields(['GARANT_NOM'], caseFile, [], stage)
+    caseFile.donnees_communes.bail.garant = {
+      prenom_et_nom: null,
+      coordonnees: null
+    }
+    const fields = missingRepaymentDocumentFields(['GARANT_NOM'], caseFile, [], STAGE)
     expect(fields).toEqual([
       {
         targetId: 'garant_prenom_et_nom',
@@ -49,7 +52,7 @@ describe('balises du dossier', () => {
       REPAYMENT_DOCUMENT_TAGS,
       emptyRepaymentCaseFile(),
       [],
-      stage
+      STAGE
     )
     const ids = fields.map((field) => field.targetId)
     expect(ids).toContain('adult_0_employeur')
@@ -70,7 +73,7 @@ describe('balises du dossier', () => {
     const adult = caseFile.donnees_communes.foyer.adultes[0]
     if (!adult) throw new Error('missing adult')
     adult.type_emploi = 'Retraité'
-    const fields = missingRepaymentDocumentFields(['ADULTES.EMPLOYEUR'], caseFile, [], stage)
+    const fields = missingRepaymentDocumentFields(['ADULTES.EMPLOYEUR'], caseFile, [], STAGE)
     expect(fields).toEqual([])
   })
 
@@ -79,7 +82,7 @@ describe('balises du dossier', () => {
     const adult = caseFile.donnees_communes.foyer.adultes[0]
     if (!adult) throw new Error('missing adult')
     adult.date_reception_preavis = '2026-04-01'
-    const fields = missingRepaymentDocumentFields(['ADULTES.DATE_EFFET_CONGE'], caseFile, [], stage)
+    const fields = missingRepaymentDocumentFields(['ADULTES.DATE_EFFET_CONGE'], caseFile, [], STAGE)
     expect(fields).toEqual([
       {
         targetId: 'adult_0_date_effet_conge',
@@ -95,7 +98,7 @@ describe('balises du dossier', () => {
       ['ECHEANCES.MONTANT', 'SOUTENABILITE_ECHEANCIER'],
       emptyRepaymentCaseFile(),
       [],
-      stage
+      STAGE
     )
     expect(fields.map((field) => field.targetId)).toEqual(['echeancier_proposer'])
   })
@@ -104,21 +107,41 @@ describe('balises du dossier', () => {
     expect(
       repaymentDocumentStage(
         [
-          { key: 'a', kind: 'phase', label: 'Amiable', date: '2026-01-01', commentaire: null },
-          { key: 'b', kind: 'phase', label: 'Contentieux', date: '2026-03-01', commentaire: null }
+          {
+            key: 'a',
+            kind: 'phase',
+            label: 'Amiable',
+            date: '2026-01-01',
+            commentaire: null
+          },
+          {
+            key: 'b',
+            kind: 'phase',
+            label: 'Contentieux',
+            date: '2026-03-01',
+            commentaire: null
+          }
         ],
-        stage
+        STAGE
       )
     ).toBe('Contentieux')
-    expect(repaymentDocumentStage([], stage)).toBe(stage)
+    expect(repaymentDocumentStage([], STAGE)).toBe(STAGE)
   })
 
   test('signale une action de chronologie incomplète', () => {
     const fields = missingRepaymentDocumentFields(
       ['CHRONOLOGIE.EVENEMENT'],
       emptyRepaymentCaseFile(),
-      [{ key: 'action-1', kind: 'action', label: '', date: '2026-05-01', commentaire: null }],
-      stage
+      [
+        {
+          key: 'action-1',
+          kind: 'action',
+          label: '',
+          date: '2026-05-01',
+          commentaire: null
+        }
+      ],
+      STAGE
     )
     expect(fields[0]?.targetId).toBe('chronologie_action-1_action')
   })

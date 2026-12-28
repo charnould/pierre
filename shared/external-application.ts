@@ -72,7 +72,12 @@ function normalize(value: Record<string, unknown>): ExternalApplication | null {
   const selector = typeof value['selector'] === 'string' ? value['selector'].trim() : undefined
   if (transport !== 'browser' && transport !== 'external') return null
   if (typeof value['clipboard'] !== 'boolean' || !name || !url) return null
-  const application: ExternalApplication = { name, transport, clipboard: value['clipboard'], url }
+  const application: ExternalApplication = {
+    name,
+    transport,
+    clipboard: value['clipboard'],
+    url
+  }
   if (selector) application.selector = selector
   return application
 }

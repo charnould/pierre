@@ -691,7 +691,13 @@ export function resolveWorkflowProgress(input: {
   en_pause: boolean
   echeance_assurance_habitation_le: string | null
 }): InsuranceWorkflowProgress {
-  const { workflow, sentDatesByAction, statut, en_pause, echeance_assurance_habitation_le } = input
+  const {
+    workflow,
+    sentDatesByAction,
+    statut,
+    en_pause: isPaused,
+    echeance_assurance_habitation_le: dueDate
+  } = input
   let lastIndex = -1
   let lastSentDate: string | null = null
 
@@ -721,9 +727,9 @@ export function resolveWorkflowProgress(input: {
     statut === 'a_valider' ||
     isInsuranceRenewedStatus(statut) ||
     statut === 'coordonnees_a_corriger' ||
-    en_pause
+    isPaused
   ) {
-    return { derniere, prochaine: null, en_pause }
+    return { derniere, prochaine: null, en_pause: isPaused }
   }
 
   const nextStep = workflow[lastIndex + 1] ?? null
@@ -732,9 +738,7 @@ export function resolveWorkflowProgress(input: {
         id: nextStep.id,
         code: workflowStepShortCode(nextStep, workflow),
         label: nextStep.label,
-        date: echeance_assurance_habitation_le
-          ? addCivilDays(echeance_assurance_habitation_le, nextStep.day_offset)
-          : null
+        date: dueDate ? addCivilDays(dueDate, nextStep.day_offset) : null
       }
     : null
 

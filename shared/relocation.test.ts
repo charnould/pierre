@@ -73,7 +73,10 @@ describe('shared/relocation — config & targetRef', () => {
     expect(rotationIdFor('LOT-1', null)).toBe('LOT-1::initial')
     expect(isRelocationTargetRef('LOT-1::BAIL-9')).toBe(true)
     expect(isRelocationTargetRef('LOT-1::initial')).toBe(true)
-    expect(parseRelocationTargetRef('LOT-1::BAIL-9')).toEqual({ id_lot: 'LOT-1', suffix: 'BAIL-9' })
+    expect(parseRelocationTargetRef('LOT-1::BAIL-9')).toEqual({
+      id_lot: 'LOT-1',
+      suffix: 'BAIL-9'
+    })
     expect(isRelocationTargetRef('LOT-1')).toBe(false)
     expect(isRelocationTargetRef('::BAIL-9')).toBe(false)
     expect(isRelocationTargetRef('LOT-1::')).toBe(false)
@@ -83,16 +86,22 @@ describe('shared/relocation — config & targetRef', () => {
 
 describe('shared/relocation — isInCurrentRotation', () => {
   it('scopes events via isInCurrentRotation without magic constants', () => {
-    const b_out = { debut_bail_le: '2023-01-01', conge_recu_le: '2026-04-01' }
-    const b_in = { debut_bail_le: '2026-07-01' }
-    expect(isInCurrentRotation('2026-03-31', b_out, b_in)).toBe(false)
-    expect(isInCurrentRotation('2026-04-01', b_out, b_in)).toBe(true)
-    expect(isInCurrentRotation('2026-07-01', b_out, b_in)).toBe(true)
-    expect(isInCurrentRotation('2026-07-02', b_out, b_in)).toBe(false)
+    const outgoingLease = {
+      debut_bail_le: '2023-01-01',
+      conge_recu_le: '2026-04-01'
+    }
+    const incomingLease = { debut_bail_le: '2026-07-01' }
+    expect(isInCurrentRotation('2026-03-31', outgoingLease, incomingLease)).toBe(false)
+    expect(isInCurrentRotation('2026-04-01', outgoingLease, incomingLease)).toBe(true)
+    expect(isInCurrentRotation('2026-07-01', outgoingLease, incomingLease)).toBe(true)
+    expect(isInCurrentRotation('2026-07-02', outgoingLease, incomingLease)).toBe(false)
 
-    const b_outNoConge = { debut_bail_le: '2023-01-01', conge_recu_le: null }
-    expect(isInCurrentRotation('2023-01-01', b_outNoConge, null)).toBe(false)
-    expect(isInCurrentRotation('2023-01-02', b_outNoConge, null)).toBe(true)
+    const outgoingNoNotice = {
+      debut_bail_le: '2023-01-01',
+      conge_recu_le: null
+    }
+    expect(isInCurrentRotation('2023-01-01', outgoingNoNotice, null)).toBe(false)
+    expect(isInCurrentRotation('2023-01-02', outgoingNoNotice, null)).toBe(true)
   })
 })
 
@@ -139,7 +148,10 @@ describe('shared/relocation — indicators, native truth table, milestones & fac
 
     const ind = computeRelocationIndicators({
       today,
-      b_out: { fin_juridique_bail_le: '2026-05-16', liberation_physique_le: '2026-05-16' },
+      b_out: {
+        fin_juridique_bail_le: '2026-05-16',
+        liberation_physique_le: '2026-05-16'
+      },
       b_in: { debut_bail_le: '2026-06-20' },
       loyer_mensuel_hors_charges_en_euros: 500,
       charges_mensuelles_en_euros: 100,
@@ -160,7 +172,10 @@ describe('shared/relocation — indicators, native truth table, milestones & fac
     // Missing rent => null vacancy loss
     const indNoRent = computeRelocationIndicators({
       today,
-      b_out: { fin_juridique_bail_le: '2026-05-16', liberation_physique_le: null },
+      b_out: {
+        fin_juridique_bail_le: '2026-05-16',
+        liberation_physique_le: null
+      },
       b_in: null,
       loyer_mensuel_hors_charges_en_euros: null,
       charges_mensuelles_en_euros: 100,

@@ -26,7 +26,10 @@ describe('fetchChannel', () => {
   })
 
   test('retourne null quand le canal est absent (404)', async () => {
-    const channel = await fetchChannel('otto', async () => ({ status: 404, body: '' }))
+    const channel = await fetchChannel('otto', async () => ({
+      status: 404,
+      body: ''
+    }))
     expect(channel).toBeNull()
   })
 

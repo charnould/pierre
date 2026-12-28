@@ -58,8 +58,9 @@ const COMMUNICATION_CHANNEL_LABELS: Record<CommunicationChannel, string> = {
   erp: 'ERP'
 }
 
-export const communicationChannelLabel = (channel: CommunicationChannel): string =>
-  COMMUNICATION_CHANNEL_LABELS[channel]
+export function communicationChannelLabel(channel: CommunicationChannel): string {
+  return COMMUNICATION_CHANNEL_LABELS[channel]
+}
 
 export const ACTIVITY_TYPES = [
   'note',
@@ -129,7 +130,7 @@ export const MENTION_HANDLE_RE = /@([a-z0-9._-]+)/gi
 
 const UTC_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
 
-export const isCivilDate = (value: unknown): value is string => {
+export function isCivilDate(value: unknown): value is string {
   if (typeof value !== 'string') return false
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
   if (!match) return false
@@ -142,19 +143,21 @@ export const isCivilDate = (value: unknown): value is string => {
   )
 }
 
-export const activityTimestamp = (date: Date = new Date()): string =>
-  date.toISOString().replace(/\.\d{3}Z$/, 'Z')
+export function activityTimestamp(date: Date = new Date()): string {
+  return date.toISOString().replace(/\.\d{3}Z$/, 'Z')
+}
 
-export const loginFromEmail = (email: string): string => {
+export function loginFromEmail(email: string): string {
   const trimmed = email.trim().toLowerCase().replace(/^@/, '')
   const at = trimmed.indexOf('@')
   return at === -1 ? trimmed : trimmed.slice(0, at)
 }
 
-export const isValidUserLogin = (login: string): boolean =>
-  ACTOR_LOGIN_RE.test(login) && login !== 'agent'
+export function isValidUserLogin(login: string): boolean {
+  return ACTOR_LOGIN_RE.test(login) && login !== 'agent'
+}
 
-export const actorToken = (email: string): string => {
+export function actorToken(email: string): string {
   const login = loginFromEmail(email)
   if (!ACTOR_LOGIN_RE.test(login)) {
     throw new Error(`Invalid login derived from email: ${email}`)
@@ -162,25 +165,33 @@ export const actorToken = (email: string): string => {
   return `@${login}`
 }
 
-export const isHumanActor = (token: string): boolean =>
-  ACTOR_HANDLE_RE.test(token) && token !== DESKTOP_AGENT_ACTOR
+export function isHumanActor(token: string): boolean {
+  return ACTOR_HANDLE_RE.test(token) && token !== DESKTOP_AGENT_ACTOR
+}
 
-export const isValidActor = (token: string): boolean =>
-  ACTOR_HANDLE_RE.test(token) ||
-  (EXTERNAL_ROLES as readonly string[]).includes(token) ||
-  (SYSTEM_ACTORS as readonly string[]).includes(token)
+export function isValidActor(token: string): boolean {
+  return (
+    ACTOR_HANDLE_RE.test(token) ||
+    (EXTERNAL_ROLES as readonly string[]).includes(token) ||
+    (SYSTEM_ACTORS as readonly string[]).includes(token)
+  )
+}
 
-export const isActivityType = (value: string): value is ActivityType =>
-  (ACTIVITY_TYPES as readonly string[]).includes(value)
+export function isActivityType(value: string): value is ActivityType {
+  return (ACTIVITY_TYPES as readonly string[]).includes(value)
+}
 
-export const isActivityModule = (value: string): value is ActivityModule =>
-  (ACTIVITY_MODULES as readonly string[]).includes(value)
+export function isActivityModule(value: string): value is ActivityModule {
+  return (ACTIVITY_MODULES as readonly string[]).includes(value)
+}
 
-export const isCommunicationChannel = (value: string): value is CommunicationChannel =>
-  (COMMUNICATION_CHANNELS as readonly string[]).includes(value)
+export function isCommunicationChannel(value: string): value is CommunicationChannel {
+  return (COMMUNICATION_CHANNELS as readonly string[]).includes(value)
+}
 
-export const isMessageType = (type: string): boolean =>
-  type === 'message_sortant' || type === 'message_entrant'
+export function isMessageType(type: string): boolean {
+  return type === 'message_sortant' || type === 'message_entrant'
+}
 
 // ---------------------------------------------------------------------------
 // 3. Schémas Zod `.strict()` des 10 types & enveloppe interne `technique`
@@ -593,8 +604,9 @@ type ActivityViewerMeta = {
 
 export type ActivityListItem = Activity & ActivityViewerMeta
 
-export const mentionOf = (mentions: readonly Mention[], actor: string): Mention | null =>
-  mentions.find((mention) => mention.actor === actor) ?? null
+export function mentionOf(mentions: readonly Mention[], actor: string): Mention | null {
+  return mentions.find((mention) => mention.actor === actor) ?? null
+}
 
 // ---------------------------------------------------------------------------
 // 6. Contrats HTTP opérationnels (`/activities`, `/communications/*`)
@@ -680,7 +692,12 @@ export type ActivityPatch =
       content?: string | null
     }
   | { operation: 'completeTask'; result?: string }
-  | { operation: 'reopenTask'; assignees: string[]; dueOn: string; content?: string | null }
+  | {
+      operation: 'reopenTask'
+      assignees: string[]
+      dueOn: string
+      content?: string | null
+    }
   | { operation: 'ignoreTask'; reason?: string }
   | {
       operation: 'saveRepaymentCaseFile'
@@ -689,7 +706,11 @@ export type ActivityPatch =
     }
   | { operation: 'transitionRepaymentCaseFile'; status: 'finalise' | 'cloture' }
   | { operation: 'updateAiDraft'; content?: string; status?: 'finalise' }
-  | { operation: 'evaluateAiDraft'; score: number | null; comment?: string | null }
+  | {
+      operation: 'evaluateAiDraft'
+      score: number | null
+      comment?: string | null
+    }
   | { operation: 'setMentionRead'; read: boolean }
   | { operation: 'setBoost'; emoji: string | null }
   | { operation: 'setBoostRead'; reactor: string; read: boolean }
@@ -738,7 +759,11 @@ export type ActivityFeedSyncResult =
   | { notModified: false; etag: string; data: ActivityFeedSyncData }
 
 export type CreateActivityPayload = { url: string } & CreateActivityBody
-export type PatchActivityPayload = { url: string; id: number; patch: ActivityPatch }
+export type PatchActivityPayload = {
+  url: string
+  id: number
+  patch: ActivityPatch
+}
 export type DeleteActivityPayload = { url: string; id: number }
 
 type SendCommunicationBase = {
@@ -789,7 +814,11 @@ type MailContent = {
 
 export type SendCommunicationPayload = SendCommunicationBase &
   (
-    | { channel: 'rcs'; recipient: string; content: RcsContenu & { destinataire?: ExternalRole } }
+    | {
+        channel: 'rcs'
+        recipient: string
+        content: RcsContenu & { destinataire?: ExternalRole }
+      }
     | { channel: 'email'; recipient: string; content: MailContent }
     | {
         channel: 'courrier_simple' | 'lettre_recommandee_avec_accuse_de_reception'
@@ -844,7 +873,10 @@ export type RecordExternalCommunicationPayload = {
     }
 )
 
-export type ActivitiesListResponse = { data: ActivityListItem[]; agentBusy?: boolean }
+export type ActivitiesListResponse = {
+  data: ActivityListItem[]
+  agentBusy?: boolean
+}
 export type ActivityResponse = { data: Activity }
 export type SendCommunicationResponse =
   ActivityResponse | { error: { code: string; message: string }; data?: Activity }

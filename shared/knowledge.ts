@@ -92,7 +92,11 @@ export type KnowledgeProfile = {
 export type KnowledgeData = {
   sources: KnowledgeSource[]
   profiles: KnowledgeProfile[]
-  coreDataTables: Array<{ table: DatastoreTable; filename: string; label: string }>
+  coreDataTables: Array<{
+    table: DatastoreTable
+    filename: string
+    label: string
+  }>
   coreMeta: CoreMeta | null
   lastBuild: KnowledgeBuild | null
   needsRebuild: boolean
@@ -137,19 +141,22 @@ export type KnowledgeSourcePreviewResponse =
     }
   | KnowledgeApiError
 
-export const isKnowledgeSourceConfigured = (
+export function isKnowledgeSourceConfigured(
   source: Pick<KnowledgeSource, 'fileType' | 'headerRow'>
-): boolean => source.fileType !== 'xlsx' || source.headerRow !== null
+): boolean {
+  return source.fileType !== 'xlsx' || source.headerRow !== null
+}
 
-export const isKnowledgeSourceAssigned = (source: Pick<KnowledgeSource, 'profileIds'>): boolean =>
-  source.profileIds.length > 0
+export function isKnowledgeSourceAssigned(source: Pick<KnowledgeSource, 'profileIds'>): boolean {
+  return source.profileIds.length > 0
+}
 
 /**
  * Normalizes text values stored in SQLite tables to lowercase ASCII without
  * accents or extra whitespace (`Saint-Denis-lès-Bourg` → `saint-denis-les-bourg`).
  */
-const normalizeTextValue = (value: string): string =>
-  value
+function normalizeTextValue(value: string): string {
+  return value
     .normalize('NFC')
     .trim()
     .toLowerCase()
@@ -158,29 +165,34 @@ const normalizeTextValue = (value: string): string =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/gu, ' ')
+}
 
 /**
  * Normalizes knowledge labels, table names, and column names to
  * lowercase ASCII `snake_case` (`Nom complet` → `nom_complet`).
  */
-export const normalizeKnowledgeName = (value: string): string =>
-  normalizeTextValue(value)
+export function normalizeKnowledgeName(value: string): string {
+  return normalizeTextValue(value)
     .replace(/[^a-z0-9_]+/g, '_')
     .replace(/^_+|_+$/g, '')
+}
 
-const formatListFr = (items: readonly string[]): string =>
-  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} et ${items.at(-1)}`
+function formatListFr(items: readonly string[]): string {
+  return items.length <= 1
+    ? (items[0] ?? '')
+    : `${items.slice(0, -1).join(', ')} et ${items.at(-1)}`
+}
 
 /**
  * Validates spreadsheet header cells against full-sheet column stats.
  * Data always starts on `headerRow + 1` (blank rows are ignored by the parser).
  * Shared between the live workbook import dialog and the server parser.
  */
-export const validateSpreadsheetHeaders = (
+export function validateSpreadsheetHeaders(
   headerCells: readonly WorkbookInspectCell[],
   columnStats: readonly WorkbookColumnStats[],
   headerRow: number
-): SpreadsheetValidationResult => {
+): SpreadsheetValidationResult {
   const dataStartRow = headerRow + 1
   const columns: ValidatedSpreadsheetColumn[] = []
   const untitledColumns: string[] = []

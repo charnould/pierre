@@ -19,8 +19,16 @@ import {
 } from './repayment-case-file'
 
 const common = {
-  identification: { id_client: 'CL-1042', id_bail: 'BAIL-8831', id_lot: 'LOT-218' },
-  logement: { adresse: '12 rue des Tilleuls', code_postal: '21000', commune: 'Dijon' },
+  identification: {
+    id_client: 'CL-1042',
+    id_bail: 'BAIL-8831',
+    id_lot: 'LOT-218'
+  },
+  logement: {
+    adresse: '12 rue des Tilleuls',
+    code_postal: '21000',
+    commune: 'Dijon'
+  },
   bail: {
     debut_bail_le: '2021-03-01',
     contentieux_anterieur: false,
@@ -256,7 +264,7 @@ describe('formulaires', () => {
 })
 
 describe('calculs', () => {
-  const data = (): CommonData => {
+  function data(): CommonData {
     const read = readCommonData(structuredClone(common))
     if (!read.ok) throw new Error(read.error)
     return read.value
@@ -291,7 +299,12 @@ describe('calculs', () => {
     due.compte_locataire.montant_conteste_en_euros = 50
     due.compte_locataire.motifs_contestation = ['Charges']
     expect(amountToSettle(due, { ...header, traitement_montant_conteste: 'exclu' })).toBe(103.54)
-    expect(amountToSettle(due, { ...header, traitement_montant_conteste: 'a_decider' })).toBeNull()
+    expect(
+      amountToSettle(due, {
+        ...header,
+        traitement_montant_conteste: 'a_decider'
+      })
+    ).toBeNull()
     expect(amountToSettle(due, { ...header, inclure_ancienne_dette_locative: true })).toBe(153.54)
   })
 

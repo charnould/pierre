@@ -30,8 +30,9 @@ function formatter(timeZone: string): Intl.DateTimeFormat {
 
 export function zonedDateParts(date: Date, timeZone: string): ZonedDateParts {
   const parts = formatter(timeZone).formatToParts(date)
-  const value = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((part) => part.type === type)?.value)
+  function value(type: Intl.DateTimeFormatPartTypes) {
+    return Number(parts.find((part) => part.type === type)?.value)
+  }
   const year = value('year')
   const month = value('month')
   const day = value('day')

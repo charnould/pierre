@@ -148,7 +148,9 @@ describe('validateExternalApplication', () => {
 describe('readExternalApplication', () => {
   test('normalise une config complète et ignore une config inutilisable', () => {
     expect(
-      readExternalApplication({ external_application: { ...browser, name: '  Injecter  ' } })
+      readExternalApplication({
+        external_application: { ...browser, name: '  Injecter  ' }
+      })
     ).toEqual({
       ...browser,
       name: 'Injecter'

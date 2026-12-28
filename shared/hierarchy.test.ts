@@ -43,12 +43,13 @@ describe('hierarchy SQL', () => {
       insert.run(value)
     }
 
-    const matches = (segment: string) =>
-      db
+    function matches(segment: string) {
+      return db
         .query<{ n: number }, [string]>(
           `SELECT COUNT(*) AS n FROM sample WHERE ${hierarchySegmentSql('qualification_hierarchie')}`
         )
         .get(segment)!.n
+    }
 
     expect(matches('b')).toBe(4)
     expect(matches('a')).toBe(3)

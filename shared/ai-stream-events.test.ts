@@ -24,7 +24,9 @@ describe('canonical AI stream parser', () => {
         bytes: 1024
       }
     )
-    expect(parseAiStreamLine('{"type":"stream_end"}')).toEqual({ type: 'stream_end' })
+    expect(parseAiStreamLine('{"type":"stream_end"}')).toEqual({
+      type: 'stream_end'
+    })
   })
 
   test('rejects removed wire events', () => {
@@ -40,7 +42,10 @@ describe('canonical AI stream parser', () => {
       toolCallId: 'call-1',
       method: 'input' as const,
       questions: [
-        { question: 'Continue?', choices: ['Yes', 'No', 'Other'] as [string, string, string] }
+        {
+          question: 'Continue?',
+          choices: ['Yes', 'No', 'Other'] as [string, string, string]
+        }
       ]
     }
     expect(parseAiStreamLine(JSON.stringify(request))).toBeNull()
@@ -68,8 +73,16 @@ describe('canonical AI stream parser', () => {
 describe('canonical AI stream reducer', () => {
   test('reduces indexed text and thinking and seals the stream', () => {
     const state = createAiStreamState()
-    reduceAiStreamState(state, { type: 'thinking_delta', contentIndex: 0, delta: 'think' })
-    reduceAiStreamState(state, { type: 'text_delta', contentIndex: 1, delta: 'answer' })
+    reduceAiStreamState(state, {
+      type: 'thinking_delta',
+      contentIndex: 0,
+      delta: 'think'
+    })
+    reduceAiStreamState(state, {
+      type: 'text_delta',
+      contentIndex: 1,
+      delta: 'answer'
+    })
     reduceAiStreamState(state, { type: 'stream_end' })
     expect(state.thinking).toBe('think')
     expect(state.text).toBe('answer')
@@ -82,7 +95,11 @@ describe('canonical AI stream reducer', () => {
 
   test('uses message_end as authoritative content after tools', () => {
     const state = createAiStreamState()
-    reduceAiStreamState(state, { type: 'text_end', contentIndex: 0, content: 'preamble' })
+    reduceAiStreamState(state, {
+      type: 'text_end',
+      contentIndex: 0,
+      content: 'preamble'
+    })
     reduceAiStreamState(state, {
       type: 'toolcall_start',
       contentIndex: 1,
@@ -91,7 +108,10 @@ describe('canonical AI stream reducer', () => {
     })
     reduceAiStreamState(state, {
       type: 'message_end',
-      message: { role: 'assistant', content: [{ type: 'text', text: 'final' }] }
+      message: {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'final' }]
+      }
     })
     expect(state.text).toBe('final')
     expect(state.toolCallsSeen).toBe(1)
@@ -110,13 +130,22 @@ describe('dropTextBeforeLastTool', () => {
   test('drops retrieval chatter before the last tool and keeps the answer after it', () => {
     expect(
       dropTextBeforeLastTool([
-        { type: 'text', text: "Doc rowid 64 is the main one. Let's read its full content." },
+        {
+          type: 'text',
+          text: "Doc rowid 64 is the main one. Let's read its full content."
+        },
         { type: 'toolCall', id: '1', name: 'sqlite3', arguments: {} },
-        { type: 'text', text: 'Pour demander un logement social, déposez un dossier.' }
+        {
+          type: 'text',
+          text: 'Pour demander un logement social, déposez un dossier.'
+        }
       ])
     ).toEqual([
       { type: 'toolCall', id: '1', name: 'sqlite3', arguments: {} },
-      { type: 'text', text: 'Pour demander un logement social, déposez un dossier.' }
+      {
+        type: 'text',
+        text: 'Pour demander un logement social, déposez un dossier.'
+      }
     ])
   })
 })

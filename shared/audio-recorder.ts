@@ -41,7 +41,9 @@ async function toPcm16(blob: Blob): Promise<Uint8Array | null> {
 }
 
 export async function startDictationRecording(deviceId?: string): Promise<DictationRecording> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: deviceConstraint(deviceId) })
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: deviceConstraint(deviceId)
+  })
   const context = new AudioContext()
   const analyser = context.createAnalyser()
   analyser.fftSize = 1024
@@ -55,7 +57,7 @@ export async function startDictationRecording(deviceId?: string): Promise<Dictat
   })
   recorder.start()
   let settled = false
-  const release = () => {
+  function release() {
     for (const track of stream.getTracks()) track.stop()
     void context.close()
   }
@@ -82,7 +84,9 @@ export async function startDictationRecording(deviceId?: string): Promise<Dictat
         settled = true
         recorder.addEventListener('stop', () => {
           release()
-          const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
+          const blob = new Blob(chunks, {
+            type: recorder.mimeType || 'audio/webm'
+          })
           void toPcm16(blob).then(resolve, reject)
         })
         recorder.stop()

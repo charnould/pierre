@@ -10,23 +10,29 @@ import {
   toCsvTuples
 } from './csv'
 
-const chunkedStream = (bytes: Uint8Array, chunkSize: number): AsyncIterable<Uint8Array> => ({
-  async *[Symbol.asyncIterator]() {
-    for (let i = 0; i < bytes.byteLength; i += chunkSize) {
-      yield bytes.subarray(i, Math.min(bytes.byteLength, i + chunkSize))
+function chunkedStream(bytes: Uint8Array, chunkSize: number): AsyncIterable<Uint8Array> {
+  return {
+    async *[Symbol.asyncIterator]() {
+      for (let i = 0; i < bytes.byteLength; i += chunkSize) {
+        yield bytes.subarray(i, Math.min(bytes.byteLength, i + chunkSize))
+      }
     }
   }
-})
+}
 
-const collectRecords = async (
+async function collectRecords(
   source: AsyncIterable<Uint8Array> | Uint8Array | string,
   delimiter = ','
-) => {
+) {
   const records: Array<{ fields: string[]; line: number; blank: boolean }> = []
   const meta = await parseCsvStream(
     source,
     (record: ParsedCsvRecord) => {
-      records.push({ fields: [...record.fields], line: record.line, blank: record.blank })
+      records.push({
+        fields: [...record.fields],
+        line: record.line,
+        blank: record.blank
+      })
     },
     delimiter
   )
@@ -45,7 +51,11 @@ describe('csv : parseur RFC 4180 streaming strict', () => {
     expect(meta).toEqual({ hasBom: false, recordCount: 4 })
     expect(records).toEqual([
       { fields: ['id', 'nom', 'note'], line: 1, blank: false },
-      { fields: ['1', 'DUPONT, Jean', 'Ligne 1\nLigne "2"'], line: 2, blank: false },
+      {
+        fields: ['1', 'DUPONT, Jean', 'Ligne 1\nLigne "2"'],
+        line: 2,
+        blank: false
+      },
       { fields: ['2', '', ''], line: 4, blank: false },
       { fields: ['3', 'simple', 'sans-eol'], line: 5, blank: false }
     ])

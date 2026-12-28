@@ -66,8 +66,8 @@ export const ACTIVITES_INTERNAL_COLUMNS = [
 
 const ACTIVITES_INTERNAL_COLUMN_SET: ReadonlySet<string> = new Set(ACTIVITES_INTERNAL_COLUMNS)
 
-const normalizeColumnName = (column: string): string =>
-  column
+function normalizeColumnName(column: string): string {
+  return column
     .normalize('NFC')
     .trim()
     .toLowerCase()
@@ -77,9 +77,12 @@ const normalizeColumnName = (column: string): string =>
     .replaceAll(/[\u0300-\u036f]/gu, '')
     .replaceAll(/[^a-z0-9_]+/gu, '_')
     .replaceAll(/^_+|_+$/gu, '')
+}
 
-export const isPiiColumn = (column: string): boolean =>
-  CORE_PII_COLUMN_NAMES.has(normalizeColumnName(column))
+export function isPiiColumn(column: string): boolean {
+  return CORE_PII_COLUMN_NAMES.has(normalizeColumnName(column))
+}
 
-export const isActivitesInternalColumn = (column: string): boolean =>
-  ACTIVITES_INTERNAL_COLUMN_SET.has(normalizeColumnName(column))
+export function isActivitesInternalColumn(column: string): boolean {
+  return ACTIVITES_INTERNAL_COLUMN_SET.has(normalizeColumnName(column))
+}

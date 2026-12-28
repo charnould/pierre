@@ -36,15 +36,30 @@ export type AiStreamEvent =
   | { type: 'thinking_start'; contentIndex: number }
   | { type: 'thinking_delta'; contentIndex: number; delta: string }
   | { type: 'thinking_end'; contentIndex: number; content: string }
-  | { type: 'toolcall_start'; contentIndex: number; toolCallId: string; toolName: string }
+  | {
+      type: 'toolcall_start'
+      contentIndex: number
+      toolCallId: string
+      toolName: string
+    }
   | { type: 'toolcall_delta'; contentIndex: number; delta: string }
   | {
       type: 'toolcall_end'
       contentIndex: number
-      toolCall: { type: 'toolCall'; id: string; name: string; arguments: unknown }
+      toolCall: {
+        type: 'toolCall'
+        id: string
+        name: string
+        arguments: unknown
+      }
     }
   | { type: 'message_end'; message: AiStreamMessage }
-  | { type: 'tool_execution_start'; toolCallId: string; toolName: string; args: unknown }
+  | {
+      type: 'tool_execution_start'
+      toolCallId: string
+      toolName: string
+      args: unknown
+    }
   | {
       type: 'tool_execution_update'
       toolCallId: string
@@ -119,12 +134,20 @@ function parseAiStreamEvent(value: unknown): AiStreamEvent | null {
     case 'thinking_delta':
     case 'toolcall_delta':
       return isContentIndex(value['contentIndex']) && typeof value['delta'] === 'string'
-        ? { type: value['type'], contentIndex: value['contentIndex'], delta: value['delta'] }
+        ? {
+            type: value['type'],
+            contentIndex: value['contentIndex'],
+            delta: value['delta']
+          }
         : null
     case 'text_end':
     case 'thinking_end':
       return isContentIndex(value['contentIndex']) && typeof value['content'] === 'string'
-        ? { type: value['type'], contentIndex: value['contentIndex'], content: value['content'] }
+        ? {
+            type: value['type'],
+            contentIndex: value['contentIndex'],
+            content: value['content']
+          }
         : null
     case 'toolcall_start':
       return isContentIndex(value['contentIndex']) &&
@@ -141,7 +164,11 @@ function parseAiStreamEvent(value: unknown): AiStreamEvent | null {
       return isContentIndex(value['contentIndex']) &&
         isMessageContent(value['toolCall']) &&
         value['toolCall'].type === 'toolCall'
-        ? { type: 'toolcall_end', contentIndex: value['contentIndex'], toolCall: value['toolCall'] }
+        ? {
+            type: 'toolcall_end',
+            contentIndex: value['contentIndex'],
+            toolCall: value['toolCall']
+          }
         : null
     case 'message_end':
       return isMessage(value['message']) ? { type: 'message_end', message: value['message'] } : null
@@ -257,7 +284,7 @@ export function createAiStreamState(
 
 function joinIndexed(parts: Map<number, string>): string {
   return [...parts.entries()]
-    .sort(([a], [b]) => a - b)
+    .toSorted(([a], [b]) => a - b)
     .map(([, content]) => content)
     .join('')
 }
@@ -283,11 +310,17 @@ export function reduceAiStreamState(state: AiStreamState, event: AiStreamEvent):
     case 'text_end':
       state.textByIndex.set(event.contentIndex, event.content)
       state.text = joinIndexed(state.textByIndex)
-      state.contentByIndex.set(event.contentIndex, { type: 'text', text: event.content })
+      state.contentByIndex.set(event.contentIndex, {
+        type: 'text',
+        text: event.content
+      })
       break
     case 'thinking_start':
       state.thinkingByIndex.set(event.contentIndex, '')
-      state.contentByIndex.set(event.contentIndex, { type: 'thinking', thinking: '' })
+      state.contentByIndex.set(event.contentIndex, {
+        type: 'thinking',
+        thinking: ''
+      })
       break
     case 'thinking_delta':
       state.thinkingByIndex.set(

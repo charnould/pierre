@@ -240,12 +240,14 @@ function isCivilCalendarDate(iso: string): boolean {
   )
 }
 
-const strictTrimmed = z
-  .string()
-  .refine((v) => v.trim().length > 0 && v === v.trim(), { message: 'Texte invalide.' })
+const strictTrimmed = z.string().refine((v) => v.trim().length > 0 && v === v.trim(), {
+  message: 'Texte invalide.'
+})
 
 const nullableText = strictTrimmed.nullable()
-const civilDate = strictTrimmed.refine(isCivilCalendarDate, { message: 'Date civile invalide.' })
+const civilDate = strictTrimmed.refine(isCivilCalendarDate, {
+  message: 'Date civile invalide.'
+})
 const nullableCivilDate = civilDate.nullable()
 const nullableMonth = strictTrimmed
   .refine((v) => /^\d{4}-\d{2}$/.test(v) && isCivilCalendarDate(`${v}-01`), {
@@ -267,8 +269,9 @@ const eurosNumber = z
 const nullableEuros = eurosNumber.nullable()
 const nullableFigure = z.number().finite().nullable()
 
-const codesOf = <const T extends readonly (readonly [string, ...string[]])[]>(items: T) =>
-  items.map((item) => item[0]) as [T[number][0], ...T[number][0][]]
+function codesOf<const T extends readonly (readonly [string, ...string[]])[]>(items: T) {
+  return items.map((item) => item[0]) as [T[number][0], ...T[number][0][]]
+}
 
 const YesNoSchema = z.enum(codesOf(YES_NO))
 const LeaseStatusSchema = z.enum(codesOf(LEASE_STATUSES))
@@ -455,7 +458,10 @@ const CommonDataSchema = z
     const ids = new Set<string>()
     for (const person of [...data.foyer.adultes, ...data.foyer.enfants]) {
       if (ids.has(person.id_personne)) {
-        ctx.addIssue({ code: 'custom', message: 'Identifiant de personne en double.' })
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Identifiant de personne en double.'
+        })
       }
       ids.add(person.id_personne)
     }
@@ -467,28 +473,27 @@ const CommonDataSchema = z
     ]
     for (const line of allLines) {
       if (line.id_personne != null && !ids.has(line.id_personne)) {
-        ctx.addIssue({ code: 'custom', message: 'Personne inconnue dans le budget.' })
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Personne inconnue dans le budget.'
+        })
       }
     }
-    const { statut_contestation, montant_conteste_en_euros, motifs_contestation } =
-      data.compte_locataire
-    if (
-      statut_contestation === 'non_conteste' &&
-      (montant_conteste_en_euros !== 0 || motifs_contestation.length > 0)
-    ) {
+    const {
+      statut_contestation: disputeStatus,
+      montant_conteste_en_euros: disputedAmount,
+      motifs_contestation: disputeReasons
+    } = data.compte_locataire
+    if (disputeStatus === 'non_conteste' && (disputedAmount !== 0 || disputeReasons.length > 0)) {
       ctx.addIssue({ code: 'custom', message: 'Contestation incohérente.' })
     }
     if (
-      statut_contestation === 'conteste' &&
-      (!(montant_conteste_en_euros != null && montant_conteste_en_euros > 0) ||
-        motifs_contestation.length === 0)
+      disputeStatus === 'conteste' &&
+      (!(disputedAmount != null && disputedAmount > 0) || disputeReasons.length === 0)
     ) {
       ctx.addIssue({ code: 'custom', message: 'Contestation incohérente.' })
     }
-    if (
-      statut_contestation === 'inconnu' &&
-      (montant_conteste_en_euros != null || motifs_contestation.length > 0)
-    ) {
+    if (disputeStatus === 'inconnu' && (disputedAmount != null || disputeReasons.length > 0)) {
       ctx.addIssue({ code: 'custom', message: 'Contestation incohérente.' })
     }
     if (
@@ -520,10 +525,16 @@ const SocialFinancialDiagnosisSchema = z
   .strict()
   .superRefine((data, ctx) => {
     if (data.appreciation_echeancier === 'non_soutenable' && data.motif_non_soutenabilite == null) {
-      ctx.addIssue({ code: 'custom', message: 'Motif de non-soutenabilité manquant.' })
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Motif de non-soutenabilité manquant.'
+      })
     }
     if (data.appreciation_echeancier !== 'non_soutenable' && data.motif_non_soutenabilite != null) {
-      ctx.addIssue({ code: 'custom', message: 'Motif de non-soutenabilité inattendu.' })
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Motif de non-soutenabilité inattendu.'
+      })
     }
   })
 
@@ -647,7 +658,10 @@ export type ReadResult<T> = { ok: true; value: T } | { ok: false; error: string 
 
 function parseResult<T>(parsed: z.ZodSafeParseResult<T>): ReadResult<T> {
   if (parsed.success) return { ok: true, value: parsed.data }
-  return { ok: false, error: parsed.error.issues[0]?.message ?? 'Dossier illisible.' }
+  return {
+    ok: false,
+    error: parsed.error.issues[0]?.message ?? 'Dossier illisible.'
+  }
 }
 
 export function readCommonData(value: unknown): ReadResult<CommonData> {
@@ -1139,7 +1153,10 @@ export function recalculateSchedule(common: CommonData, value: Schedule): Schedu
   return {
     ...value,
     montant_a_apurer_en_euros: amountToSettle(common, value),
-    echeances: value.echeances.map((row) => ({ ...row, ...installmentMetrics(common, row) }))
+    echeances: value.echeances.map((row) => ({
+      ...row,
+      ...installmentMetrics(common, row)
+    }))
   }
 }
 

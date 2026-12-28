@@ -90,5 +90,8 @@ export function validateTransparentPng(
     return { ok: true }
   }
 
-  return { ok: false, message: 'Le fichier PNG doit contenir de la transparence.' }
+  return {
+    ok: false,
+    message: 'Le fichier PNG doit contenir de la transparence.'
+  }
 }

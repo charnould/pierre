@@ -30,8 +30,9 @@ type RelocationDateSource = 'erp' | 'pierre'
 
 const RELOCATION_DATE_COLUMN_SET: ReadonlySet<string> = new Set(RELOCATION_DATE_COLUMNS)
 
-export const isRelocationDateColumn = (value: string): value is RelocationDateColumn =>
-  RELOCATION_DATE_COLUMN_SET.has(value)
+export function isRelocationDateColumn(value: string): value is RelocationDateColumn {
+  return RELOCATION_DATE_COLUMN_SET.has(value)
+}
 
 export type RelocationStatus = 'vacant' | 'en_preavis' | 'bail_signe'
 
@@ -365,28 +366,32 @@ export function isRelocationTargetRef(targetRef: string): boolean {
 
 const MS_PER_DAY = 86_400_000
 
-const civilDateToUtcMs = (isoDate: string): number => {
+function civilDateToUtcMs(isoDate: string): number {
   const y = Number(isoDate.slice(0, 4))
   const m = Number(isoDate.slice(5, 7))
   const d = Number(isoDate.slice(8, 10))
   return Date.UTC(y, m - 1, d)
 }
 
-export const differenceInCalendarDays = (later: string, earlier: string): number =>
-  Math.round((civilDateToUtcMs(later) - civilDateToUtcMs(earlier)) / MS_PER_DAY)
+export function differenceInCalendarDays(later: string, earlier: string): number {
+  return Math.round((civilDateToUtcMs(later) - civilDateToUtcMs(earlier)) / MS_PER_DAY)
+}
 
 export function isInCurrentRotation(
   date: string,
-  b_out: { debut_bail_le: string; conge_recu_le?: string | null } | null,
-  b_in: { debut_bail_le: string } | null
+  outgoingLease: {
+    debut_bail_le: string
+    conge_recu_le?: string | null
+  } | null,
+  incomingLease: { debut_bail_le: string } | null
 ): boolean {
   const d = date.slice(0, 10)
   const afterOut =
-    b_out == null ||
-    (b_out.conge_recu_le
-      ? d >= b_out.conge_recu_le.slice(0, 10)
-      : d > b_out.debut_bail_le.slice(0, 10))
-  const beforeIn = b_in == null || d <= b_in.debut_bail_le.slice(0, 10)
+    outgoingLease == null ||
+    (outgoingLease.conge_recu_le
+      ? d >= outgoingLease.conge_recu_le.slice(0, 10)
+      : d > outgoingLease.debut_bail_le.slice(0, 10))
+  const beforeIn = incomingLease == null || d <= incomingLease.debut_bail_le.slice(0, 10)
   return afterOut && beforeIn
 }
 
@@ -462,9 +467,11 @@ export function classifyApplication(
   return 'active'
 }
 
-export const isApplicationVisited = (
+export function isApplicationVisited(
   c: Pick<RelocationApplication, 'visite_logement_realisee_le'>
-): boolean => c.visite_logement_realisee_le != null
+): boolean {
+  return c.visite_logement_realisee_le != null
+}
 
 const APPLICATION_GROUP_RANK: Record<ApplicationKind, number> = {
   attribuee: 0,
@@ -477,7 +484,7 @@ export function sortApplications<T extends RelocationApplication>(
   today: string,
   incomingLeaseCandidatureId: string | null
 ): T[] {
-  return [...apps].sort((a, b) => {
+  return [...apps].toSorted((a, b) => {
     const groupDiff =
       APPLICATION_GROUP_RANK[classifyApplication(a, today, incomingLeaseCandidatureId)] -
       APPLICATION_GROUP_RANK[classifyApplication(b, today, incomingLeaseCandidatureId)]
@@ -512,7 +519,7 @@ export function classifyWorkOrder(
 }
 
 export function sortWorkOrders<T extends RelocationWorkOrder>(orders: readonly T[]): T[] {
-  return [...orders].sort(
+  return [...orders].toSorted(
     (a, b) =>
       asciiCompare(
         a.debut_travaux_prevu_le ?? a.bon_emis_le,
@@ -529,7 +536,7 @@ export function workOrderTitle(
   return t.nom_prestataire ?? t.id_bon_travaux
 }
 
-const minDate = (values: readonly (string | null | undefined)[]): string | null => {
+function minDate(values: readonly (string | null | undefined)[]): string | null {
   let min: string | null = null
   for (const val of values) {
     if (!val) continue
@@ -544,8 +551,8 @@ export function computeRelocationMilestones(input: {
   b_in: Pick<RelocationIncomingLease, 'id_candidature' | 'debut_bail_le'> | null
   today: string
 }): Record<RelocationMilestoneCode, RelocationMilestoneState> {
-  const { resolvedDates, candidatures, b_in, today } = input
-  const inCandId = b_in?.id_candidature ?? null
+  const { resolvedDates, candidatures, b_in: incomingLease, today } = input
+  const inCandId = incomingLease?.id_candidature ?? null
 
   const classified = candidatures.map((c) => ({
     c,
@@ -553,15 +560,27 @@ export function computeRelocationMilestones(input: {
   }))
 
   const vc: RelocationMilestoneState = resolvedDates.pre_etat_des_lieux_sortie_realise_le
-    ? { etat: 'realise', date: resolvedDates.pre_etat_des_lieux_sortie_realise_le }
+    ? {
+        etat: 'realise',
+        date: resolvedDates.pre_etat_des_lieux_sortie_realise_le
+      }
     : resolvedDates.pre_etat_des_lieux_sortie_prevu_le
-      ? { etat: 'planifie', date: resolvedDates.pre_etat_des_lieux_sortie_prevu_le }
+      ? {
+          etat: 'planifie',
+          date: resolvedDates.pre_etat_des_lieux_sortie_prevu_le
+        }
       : { etat: 'absent', date: null }
 
   const edls: RelocationMilestoneState = resolvedDates.etat_des_lieux_sortie_realise_le
-    ? { etat: 'realise', date: resolvedDates.etat_des_lieux_sortie_realise_le }
+    ? {
+        etat: 'realise',
+        date: resolvedDates.etat_des_lieux_sortie_realise_le
+      }
     : resolvedDates.etat_des_lieux_sortie_prevu_le
-      ? { etat: 'planifie', date: resolvedDates.etat_des_lieux_sortie_prevu_le }
+      ? {
+          etat: 'planifie',
+          date: resolvedDates.etat_des_lieux_sortie_prevu_le
+        }
       : { etat: 'absent', date: null }
 
   const insDate = minDate(
@@ -575,7 +594,7 @@ export function computeRelocationMilestones(input: {
 
   const attributed = classified.filter((entry) => entry.kind === 'attribuee')
   let cal: RelocationMilestoneState
-  if (attributed.length > 0 || b_in != null) {
+  if (attributed.length > 0 || incomingLease != null) {
     const calDate = minDate(
       attributed.map((entry) => entry.c.seance_caleol_tenue_le ?? entry.c.seance_caleol_prevue_le)
     )
@@ -597,8 +616,8 @@ export function computeRelocationMilestones(input: {
 
   const sig: RelocationMilestoneState = resolvedDates.signature_bail_le
     ? { etat: 'realise', date: resolvedDates.signature_bail_le }
-    : b_in != null
-      ? { etat: 'realise', date: b_in.debut_bail_le }
+    : incomingLease != null
+      ? { etat: 'realise', date: incomingLease.debut_bail_le }
       : { etat: 'absent', date: null }
 
   return { VCO: vc, ELS: edls, INS: ins, CAL: cal, SIG: sig }
@@ -626,9 +645,9 @@ export function computeRelocationFacets(input: {
     candidatures,
     travaux,
     jalons,
-    disponibilite_du_logement_le,
-    disponibilite_manuelle_le,
-    jours_conflit_entree,
+    disponibilite_du_logement_le: unitAvailabilityOn,
+    disponibilite_manuelle_le: manualAvailabilityOn,
+    jours_conflit_entree: entryConflictDays,
     today,
     incomingLeaseCandidatureId
   } = input
@@ -681,15 +700,15 @@ export function computeRelocationFacets(input: {
   }
 
   const availFacets: string[] = []
-  if (jours_conflit_entree != null) {
+  if (entryConflictDays != null) {
     availFacets.push('Conflit entrée')
     workFacets.push('Conflit entrée')
   }
-  if (disponibilite_manuelle_le != null) {
+  if (manualAvailabilityOn != null) {
     availFacets.push('Saisie manuelle')
     workFacets.push('Saisie manuelle')
   }
-  if (disponibilite_du_logement_le == null) availFacets.push('Sans date')
+  if (unitAvailabilityOn == null) availFacets.push('Sans date')
 
   return {
     commercialisation: appFacets,
@@ -719,22 +738,22 @@ export function computeRelocationIndicators(input: {
 } {
   const {
     today,
-    b_out,
-    b_in,
-    loyer_mensuel_hors_charges_en_euros,
-    charges_mensuelles_en_euros,
-    surface_en_m2,
+    b_out: outgoingLease,
+    b_in: incomingLease,
+    loyer_mensuel_hors_charges_en_euros: monthlyRentExclCharges,
+    charges_mensuelles_en_euros: monthlyCharges,
+    surface_en_m2: areaSqm,
     travaux,
-    disponibilite_manuelle_le
+    disponibilite_manuelle_le: manualAvailabilityOn
   } = input
 
-  const liberationRef = b_out ? (b_out.liberation_physique_le ?? b_out.fin_juridique_bail_le) : null
+  const liberationRef = outgoingLease
+    ? (outgoingLease.liberation_physique_le ?? outgoingLease.fin_juridique_bail_le)
+    : null
   const vacancyDays = liberationRef ? differenceInCalendarDays(today, liberationRef) : null
 
   const monthlyRentCc =
-    loyer_mensuel_hors_charges_en_euros != null
-      ? loyer_mensuel_hors_charges_en_euros + (charges_mensuelles_en_euros ?? 0)
-      : null
+    monthlyRentExclCharges != null ? monthlyRentExclCharges + (monthlyCharges ?? 0) : null
   const vacancyLossEuros =
     vacancyDays != null && vacancyDays > 0 && monthlyRentCc != null && monthlyRentCc > 0
       ? Math.floor((vacancyDays / 30) * monthlyRentCc)
@@ -758,18 +777,20 @@ export function computeRelocationIndicators(input: {
   }
   const workAmountExclTaxEuros = travaux.length > 0 && hasWorkAmount ? Math.floor(workTotal) : null
   const workAmountPerSqm =
-    workAmountExclTaxEuros != null && surface_en_m2 != null && surface_en_m2 > 0
-      ? Math.round(workAmountExclTaxEuros / surface_en_m2)
+    workAmountExclTaxEuros != null && areaSqm != null && areaSqm > 0
+      ? Math.round(workAmountExclTaxEuros / areaSqm)
       : null
 
-  const unitAvailabilityOn = disponibilite_manuelle_le ?? computedAvailabilityOn
+  const unitAvailabilityOn = manualAvailabilityOn ?? computedAvailabilityOn
   const workDurationDays =
     unitAvailabilityOn && liberationRef
       ? Math.max(0, differenceInCalendarDays(unitAvailabilityOn, liberationRef))
       : null
   const entryConflictDays =
-    b_in && unitAvailabilityOn && unitAvailabilityOn.slice(0, 10) > b_in.debut_bail_le.slice(0, 10)
-      ? differenceInCalendarDays(unitAvailabilityOn, b_in.debut_bail_le)
+    incomingLease &&
+    unitAvailabilityOn &&
+    unitAvailabilityOn.slice(0, 10) > incomingLease.debut_bail_le.slice(0, 10)
+      ? differenceInCalendarDays(unitAvailabilityOn, incomingLease.debut_bail_le)
       : null
 
   return {

@@ -190,7 +190,7 @@ export function repaymentDocumentStage(
   const phases = chronology.filter(
     (row) => row.kind === 'phase' && row.label.trim() && row.date.trim()
   )
-  const last = [...phases].sort((left, right) => left.date.localeCompare(right.date)).at(-1)
+  const last = [...phases].toSorted((left, right) => left.date.localeCompare(right.date)).at(-1)
   return last?.label.trim() || fallback.trim()
 }
 
@@ -213,27 +213,45 @@ export function missingRepaymentDocumentFields(
   const common = current.donnees_communes
   const fields: MissingDocumentField[] = []
   const seen = new Set<string>()
-  const has = (...names: string[]) => names.some((name) => used.has(name))
-  const add = (field: MissingDocumentField) => {
+  function has(...names: string[]) {
+    return names.some((name) => used.has(name))
+  }
+  function add(field: MissingDocumentField) {
     if (seen.has(field.targetId)) return
     seen.add(field.targetId)
     fields.push(field)
   }
 
   if (has('ID_CLIENT') && !common.identification.id_client) {
-    add({ targetId: 'id_client', section: IDENTIFICATION, label: 'Identifiant client' })
+    add({
+      targetId: 'id_client',
+      section: IDENTIFICATION,
+      label: 'Identifiant client'
+    })
   }
   if (has('ID_BAIL') && !common.identification.id_bail) {
-    add({ targetId: 'id_bail', section: IDENTIFICATION, label: 'Identifiant bail' })
+    add({
+      targetId: 'id_bail',
+      section: IDENTIFICATION,
+      label: 'Identifiant bail'
+    })
   }
   if (has('ID_LOT') && !common.identification.id_lot) {
-    add({ targetId: 'id_lot', section: IDENTIFICATION, label: 'Identifiant logement' })
+    add({
+      targetId: 'id_lot',
+      section: IDENTIFICATION,
+      label: 'Identifiant logement'
+    })
   }
   if (has('ADRESSE') && !common.logement.adresse) {
     add({ targetId: 'adresse', section: IDENTIFICATION, label: 'Adresse' })
   }
   if (has('CODE_POSTAL') && !common.logement.code_postal) {
-    add({ targetId: 'code_postal', section: IDENTIFICATION, label: 'Code postal' })
+    add({
+      targetId: 'code_postal',
+      section: IDENTIFICATION,
+      label: 'Code postal'
+    })
   }
   if (has('VILLE') && !common.logement.commune) {
     add({ targetId: 'commune', section: IDENTIFICATION, label: 'Commune' })
@@ -256,16 +274,32 @@ export function missingRepaymentDocumentFields(
   adults.forEach((adult, index) => {
     const name = adultLabel(adult, index)
     if (has('ADULTES.PRENOM') && needsAdult(adult, holders, index) && !adult.prenom) {
-      add({ targetId: `adult_${index}_prenom`, section: HOUSEHOLD, label: `Prénom de ${name}` })
+      add({
+        targetId: `adult_${index}_prenom`,
+        section: HOUSEHOLD,
+        label: `Prénom de ${name}`
+      })
     }
     if (has('TITULAIRES.PRENOM') && isLeaseHolder(adult.statut_bail) && !adult.prenom) {
-      add({ targetId: `adult_${index}_prenom`, section: HOUSEHOLD, label: `Prénom de ${name}` })
+      add({
+        targetId: `adult_${index}_prenom`,
+        section: HOUSEHOLD,
+        label: `Prénom de ${name}`
+      })
     }
     if (has('ADULTES.NOM') && needsAdult(adult, holders, index) && !adult.nom) {
-      add({ targetId: `adult_${index}_nom`, section: HOUSEHOLD, label: `Nom de ${name}` })
+      add({
+        targetId: `adult_${index}_nom`,
+        section: HOUSEHOLD,
+        label: `Nom de ${name}`
+      })
     }
     if (has('TITULAIRES.NOM') && isLeaseHolder(adult.statut_bail) && !adult.nom) {
-      add({ targetId: `adult_${index}_nom`, section: HOUSEHOLD, label: `Nom de ${name}` })
+      add({
+        targetId: `adult_${index}_nom`,
+        section: HOUSEHOLD,
+        label: `Nom de ${name}`
+      })
     }
     if (
       has('ADULTES.DATE_NAISSANCE') &&
@@ -394,10 +428,18 @@ export function missingRepaymentDocumentFields(
     common.foyer.enfants.forEach((child, index) => {
       const name = [child.prenom, child.nom].filter(Boolean).join(' ') || `l’enfant ${index + 1}`
       if (has('ENFANTS.PRENOM') && !child.prenom) {
-        add({ targetId: `child_${index}_prenom`, section: HOUSEHOLD, label: `Prénom de ${name}` })
+        add({
+          targetId: `child_${index}_prenom`,
+          section: HOUSEHOLD,
+          label: `Prénom de ${name}`
+        })
       }
       if (has('ENFANTS.NOM') && !child.nom) {
-        add({ targetId: `child_${index}_nom`, section: HOUSEHOLD, label: `Nom de ${name}` })
+        add({
+          targetId: `child_${index}_nom`,
+          section: HOUSEHOLD,
+          label: `Nom de ${name}`
+        })
       }
       if (has('ENFANTS.DATE_NAISSANCE') && !child.date_naissance) {
         add({
@@ -429,10 +471,18 @@ export function missingRepaymentDocumentFields(
     add({ targetId: 'debut_bail_le', section: LEASE, label: 'Début du bail' })
   }
   if (lease.garant && has('GARANT_NOM') && !lease.garant.prenom_et_nom) {
-    add({ targetId: 'garant_prenom_et_nom', section: LEASE, label: 'Prénom et nom du garant' })
+    add({
+      targetId: 'garant_prenom_et_nom',
+      section: LEASE,
+      label: 'Prénom et nom du garant'
+    })
   }
   if (lease.garant && has('GARANT_COORDONNEES') && !lease.garant.coordonnees) {
-    add({ targetId: 'garant_coordonnees', section: LEASE, label: 'Coordonnées du garant' })
+    add({
+      targetId: 'garant_coordonnees',
+      section: LEASE,
+      label: 'Coordonnées du garant'
+    })
   }
   if (
     lease.retrait_dettes &&
@@ -453,10 +503,18 @@ export function missingRepaymentDocumentFields(
     })
   }
   if (has('SOLDE_COMPTE', 'DETTE') && account.solde_compte_en_euros == null) {
-    add({ targetId: 'solde_compte_en_euros', section: LEASE, label: 'Solde du compte' })
+    add({
+      targetId: 'solde_compte_en_euros',
+      section: LEASE,
+      label: 'Solde du compte'
+    })
   }
   if (has('DATE_ARRETE_COMPTE') && !account.date_arrete_compte) {
-    add({ targetId: 'date_arrete_compte', section: LEASE, label: 'Date d’arrêté' })
+    add({
+      targetId: 'date_arrete_compte',
+      section: LEASE,
+      label: 'Date d’arrêté'
+    })
   }
   if (
     has(
@@ -467,14 +525,22 @@ export function missingRepaymentDocumentFields(
     ) &&
     account.statut_contestation === 'inconnu'
   ) {
-    add({ targetId: 'statut_contestation', section: LEASE, label: 'Contestation' })
+    add({
+      targetId: 'statut_contestation',
+      section: LEASE,
+      label: 'Contestation'
+    })
   }
   if (
     account.statut_contestation === 'conteste' &&
     has('MONTANT_CONTESTE') &&
     account.montant_conteste_en_euros == null
   ) {
-    add({ targetId: 'montant_conteste_en_euros', section: LEASE, label: 'Montant contesté' })
+    add({
+      targetId: 'montant_conteste_en_euros',
+      section: LEASE,
+      label: 'Montant contesté'
+    })
   }
   if (
     account.statut_contestation === 'conteste' &&
@@ -488,17 +554,29 @@ export function missingRepaymentDocumentFields(
     })
   }
   if (has('PREMIER_IMPAYE') && !account.date_premier_loyer_impaye) {
-    add({ targetId: 'date_premier_loyer_impaye', section: LEASE, label: 'Premier impayé' })
+    add({
+      targetId: 'date_premier_loyer_impaye',
+      section: LEASE,
+      label: 'Premier impayé'
+    })
   }
   if (has('MOTIFS_IMPAYE', 'MOTIFS_IMPAYE.LABEL') && account.motifs_impaye.length === 0) {
-    add({ targetId: 'motifs_impaye_choix', section: LEASE, label: 'Motif de l’impayé' })
+    add({
+      targetId: 'motifs_impaye_choix',
+      section: LEASE,
+      label: 'Motif de l’impayé'
+    })
   }
   if (
     lease.situation_banque_de_france === 'moratoire' &&
     has('DATE_FIN_MORATOIRE') &&
     !lease.date_fin_moratoire
   ) {
-    add({ targetId: 'date_fin_moratoire', section: LEASE, label: 'Date de fin du moratoire' })
+    add({
+      targetId: 'date_fin_moratoire',
+      section: LEASE,
+      label: 'Date de fin du moratoire'
+    })
   }
 
   budgetLines(common.budget.ressources_mensuelles, 'ressource_mensuelle', 'ressource', has, add)
@@ -514,7 +592,11 @@ export function missingRepaymentDocumentFields(
 
   const diagnosis = current.diagnostic
   if (has('CONSENTEMENT_DSF') && diagnosis.consentement_dsf === 'non_renseigne') {
-    add({ targetId: 'consentement_dsf', section: DIAGNOSIS, label: 'Consentement' })
+    add({
+      targetId: 'consentement_dsf',
+      section: DIAGNOSIS,
+      label: 'Consentement'
+    })
   }
   const social = common.travailleur_social
   if (social && has('TRAVAILLEUR_SOCIAL') && !social.prenom_et_nom) {
@@ -525,7 +607,11 @@ export function missingRepaymentDocumentFields(
     })
   }
   if (social && has('TRAVAILLEUR_SOCIAL_ORGANISME') && !social.organisme) {
-    add({ targetId: 'travailleur_social_organisme', section: DIAGNOSIS, label: 'Structure' })
+    add({
+      targetId: 'travailleur_social_organisme',
+      section: DIAGNOSIS,
+      label: 'Structure'
+    })
   }
   if (social && has('TRAVAILLEUR_SOCIAL_COORDONNEES') && !social.coordonnees) {
     add({
@@ -542,7 +628,11 @@ export function missingRepaymentDocumentFields(
     })
   }
   if (has('POSITION_MENAGE') && !diagnosis.position_menage) {
-    add({ targetId: 'position_menage', section: DIAGNOSIS, label: 'Position du ménage' })
+    add({
+      targetId: 'position_menage',
+      section: DIAGNOSIS,
+      label: 'Position du ménage'
+    })
   }
   if (has('OBSERVATIONS_BAILLEUR') && !diagnosis.observations_bailleur) {
     add({
@@ -615,7 +705,11 @@ export function missingRepaymentDocumentFields(
   )
   const schedule = current.echeancier
   if (scheduleTags && !schedule) {
-    add({ targetId: 'echeancier_proposer', section: SCHEDULE, label: 'Proposer un échéancier' })
+    add({
+      targetId: 'echeancier_proposer',
+      section: SCHEDULE,
+      label: 'Proposer un échéancier'
+    })
   }
   if (
     schedule &&
@@ -629,7 +723,11 @@ export function missingRepaymentDocumentFields(
     has('ECHEANCES', 'ECHEANCES.NUMERO', 'ECHEANCES.ECHEANCE', 'ECHEANCES.MONTANT', 'TOTAL_PLAN') &&
     schedule.echeances.length === 0
   ) {
-    add({ targetId: 'echeancier_ajouter', section: SCHEDULE, label: 'Ajouter une échéance' })
+    add({
+      targetId: 'echeancier_ajouter',
+      section: SCHEDULE,
+      label: 'Ajouter une échéance'
+    })
   }
   schedule?.echeances.forEach((row, index) => {
     const number = index + 1
@@ -743,7 +841,11 @@ function budgetLines(
     if (blankMonthly(line) && !(empty && index === 0)) return
     const label = `${noun} ${index + 1}`
     if (has(tag, `${tag}.TYPE`) && !line.type) {
-      add({ targetId: `${prefix}_${index}_type`, section: BUDGET, label: `Type de la ${label}` })
+      add({
+        targetId: `${prefix}_${index}_type`,
+        section: BUDGET,
+        label: `Type de la ${label}`
+      })
     }
     if (has(tag, `TOTAL_${tag}`, `${tag}.MONTANT`) && line.montant_en_euros == null) {
       add({
@@ -774,7 +876,11 @@ function oneOffLines(
     if (blankOneOff(line)) return
     const label = `${noun} ${index + 1}`
     if (has(`${tag}.TYPE`) && !line.type) {
-      add({ targetId: `${prefix}_${index}_type`, section: BUDGET, label: `Type de la ${label}` })
+      add({
+        targetId: `${prefix}_${index}_type`,
+        section: BUDGET,
+        label: `Type de la ${label}`
+      })
     }
     if (has(`${tag}.MONTANT`) && line.montant_en_euros == null) {
       add({
@@ -784,7 +890,11 @@ function oneOffLines(
       })
     }
     if (has(`${tag}.MOIS`) && !line.mois_imputation) {
-      add({ targetId: `${prefix}_${index}_mois`, section: BUDGET, label: `Mois de la ${label}` })
+      add({
+        targetId: `${prefix}_${index}_mois`,
+        section: BUDGET,
+        label: `Mois de la ${label}`
+      })
     }
     if (has(`${tag}.PREUVE`, `${tag}.DATE_PREUVE`) && !line.niveau_preuve) {
       add({
@@ -819,7 +929,11 @@ function settleField(caseFile: RepaymentCaseFile): MissingDocumentField {
   const account = caseFile.donnees_communes.compte_locataire
   const schedule = caseFile.echeancier
   if (account.solde_compte_en_euros == null) {
-    return { targetId: 'solde_compte_en_euros', section: LEASE, label: 'Solde du compte' }
+    return {
+      targetId: 'solde_compte_en_euros',
+      section: LEASE,
+      label: 'Solde du compte'
+    }
   }
   if (schedule?.traitement_montant_conteste === 'a_decider') {
     return {
@@ -832,13 +946,21 @@ function settleField(caseFile: RepaymentCaseFile): MissingDocumentField {
     schedule?.traitement_montant_conteste === 'exclu' &&
     account.statut_contestation === 'inconnu'
   ) {
-    return { targetId: 'statut_contestation', section: LEASE, label: 'Contestation' }
+    return {
+      targetId: 'statut_contestation',
+      section: LEASE,
+      label: 'Contestation'
+    }
   }
   if (
     schedule?.traitement_montant_conteste === 'exclu' &&
     account.montant_conteste_en_euros == null
   ) {
-    return { targetId: 'montant_conteste_en_euros', section: LEASE, label: 'Montant contesté' }
+    return {
+      targetId: 'montant_conteste_en_euros',
+      section: LEASE,
+      label: 'Montant contesté'
+    }
   }
   if (
     schedule?.inclure_ancienne_dette_locative &&
@@ -850,7 +972,11 @@ function settleField(caseFile: RepaymentCaseFile): MissingDocumentField {
       label: 'Ancienne dette locative'
     }
   }
-  return { targetId: 'montant_a_apurer', section: SCHEDULE, label: 'Montant total à apurer' }
+  return {
+    targetId: 'montant_a_apurer',
+    section: SCHEDULE,
+    label: 'Montant total à apurer'
+  }
 }
 
 function metricField(
