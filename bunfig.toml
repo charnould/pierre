@@ -15,6 +15,7 @@ ignorePatterns = [
 
 [lint]
 typeAware = true
+reportUnusedDisableDirectives = "error"
 plugins = ["@shadcn/lint"]
 ignorePatterns = [
   "server/assets/dist/**",

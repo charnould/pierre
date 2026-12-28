@@ -28,6 +28,17 @@ jobs:
           install: 'false'
       - run: bun fmt --check
 
+  audit:
+    name: Security audit (bun audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-bun
+        with:
+          install: 'false'
+      - run: bun audit --prod --audit-level=high
+
   lint:
     name: Lint (bun lint)
     runs-on: ubuntu-latest
@@ -35,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun lint --max-warnings 0
+      - run: bun lint --report-unused-disable-directives --max-warnings 0
 
   knip:
     name: Dead code (knip)
@@ -63,7 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun run test:core
+      - run: bun config/test.ts core --coverage
 
   test-server:
     name: Tests · Server
@@ -74,7 +85,7 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - name: Ensure ImageMagick
         run: command -v magick >/dev/null || command -v convert >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
-      - run: bun run test:server
+      - run: bun config/test.ts server --coverage
 
   test-desktop:
     name: Tests · Desktop
@@ -83,7 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun run test:desktop
+      - run: bun config/test.ts desktop --coverage
       - run: bun run desktop:build
 
   test-e2e:
