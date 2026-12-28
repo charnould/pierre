@@ -26,13 +26,23 @@ ignorePatterns = [
 
 [lint.categories]
 correctness = "error"
+suspicious = "error"
 
 [lint.rules]
 "jsx-a11y/*" = "off"
+# Rules from `suspicious` incompatible with PIERRE's stack (React 19 react-jsx, Hono async,
+# CSS side-effect imports, tsconfig noImplicitReturns, SQLite/JSON boundary casts).
+"react/react-in-jsx-scope" = "off"
+"oxc/no-async-endpoint-handlers" = "off"
+"import/no-unassigned-import" = "off"
+"@typescript-eslint/consistent-return" = "off"
+"promise/always-return" = "off"
+"@typescript-eslint/no-unsafe-type-assertion" = "off"
+"@typescript-eslint/no-unnecessary-type-parameters" = "off"
+"react-hooks/exhaustive-effect-dependencies" = "off"
+"unicorn/consistent-function-scoping" = "off"
+"no-underscore-dangle" = "off"
 "func-style" = ["error", "declaration", { allowTypeAnnotation = true }]
-"no-new" = "error"
-"no-unneeded-ternary" = "error"
-"no-useless-concat" = "error"
 "no-restricted-globals" = [
   "error",
   { name = "Buffer", message = "Avoid Node Buffer; use Uint8Array and Bun encodings." }
@@ -46,8 +56,6 @@ correctness = "error"
   ] }
 ]
 "import/no-cycle" = "error"
-"import/no-named-as-default" = "error"
-"import/no-named-as-default-member" = "error"
 "react-hooks/rules-of-hooks" = "error"
 "react-hooks/exhaustive-deps" = "error"
 "react/no-unstable-nested-components" = ["error", { allowAsProps = true }]
@@ -63,19 +71,10 @@ correctness = "error"
 "bun/react-no-namespace-hooks" = "error"
 "bun/react-prefer-updater-function" = "error"
 "unicorn/filename-case" = ["error", { case = "kebabCase" }]
-"unicorn/no-array-reverse" = "error"
-"unicorn/no-array-sort" = "error"
 "unicorn/prefer-array-find" = "error"
-"unicorn/require-module-specifiers" = "error"
 "@typescript-eslint/ban-ts-comment" = "error"
 "@typescript-eslint/consistent-type-definitions" = ["error", "type"]
-"@typescript-eslint/no-confusing-non-null-assertion" = "error"
 "@typescript-eslint/no-explicit-any" = "error"
-"@typescript-eslint/no-shadow" = "error"
-"@typescript-eslint/no-unnecessary-boolean-literal-compare" = "error"
-"@typescript-eslint/no-unnecessary-template-expression" = "error"
-"@typescript-eslint/no-unnecessary-type-arguments" = "error"
-"@typescript-eslint/no-unnecessary-type-conversion" = "error"
 "@typescript-eslint/naming-convention" = [
   "error",
   { selector = "typeAlias", format = ["StrictPascalCase"], custom = { regex = "^Props$", match = false } },
