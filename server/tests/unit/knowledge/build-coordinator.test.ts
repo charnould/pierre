@@ -24,6 +24,7 @@ import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 
 withTestDatastore('knowledge_coordinator', {
+  scope: 'each',
   init: 'migrate',
   afterInit: async (p) => {
     await mkdir(p.knowledge, { recursive: true })

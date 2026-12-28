@@ -57,6 +57,7 @@ function request(path: string, init: RequestInit = {}, actor: 'admin' | 'user' =
 }
 
 withTestDatastore('admin_insights', {
+  scope: 'each',
   afterInit: async () => {
     const context = await AiContextSchema.parseAsync({
       conv_id: 'conv-1',

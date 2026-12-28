@@ -6,6 +6,7 @@ import { saveReply } from '../../../utils/handle-conversation'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const paths = withTestDatastore('handle_conversation', {
+  scope: 'each',
   beforeCleanup: () => {
     setSystemTime()
   }
@@ -82,6 +83,6 @@ describe('save_reply', () => {
     using db = new Database(paths.database)
     expect(
       db.query<{ count: number }, []>('SELECT COUNT(*) AS count FROM conversations').get()?.count
-    ).toBe(1)
+    ).toBe(0)
   })
 })
