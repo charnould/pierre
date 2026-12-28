@@ -11,6 +11,7 @@ describe('createApp', () => {
   afterEach(() => {
     resetPublicRateLimits()
     delete Bun.env['CARL_PER_MINUTE']
+    delete Bun.env['MARIO_PER_MINUTE']
     delete Bun.env['TELEMETRY_PER_MINUTE']
   })
 
@@ -20,6 +21,17 @@ describe('createApp', () => {
     expect(await response.text()).toBe('ok')
   })
 
+  it('serves static assets with CORS and returns plain 404 for missing assets', async () => {
+    const existing = await app.request('/assets/404.svg')
+    expect(existing.status).toBe(200)
+    expect(existing.headers.get('content-type')).toContain('image/svg+xml')
+    expect(existing.headers.get('access-control-allow-origin')).toBe('*')
+
+    const missing = await app.request('/assets/nonexistent.svg')
+    expect(missing.status).toBe(404)
+    expect(await missing.text()).toBe('Not Found')
+  })
+
   it('mounts every protected canonical route behind authentication', async () => {
     for (const [method, path] of [
       ['GET', '/activities'],
@@ -27,7 +39,7 @@ describe('createApp', () => {
       ['GET', '/bulk'],
       ['GET', '/tickets'],
       ['GET', '/ledger'],
-      ['GET', '/repayment?id_locataire=LOC-1'],
+      ['GET', '/repayment?id_bail=BAIL-1'],
       ['GET', '/datastore'],
       ['GET', '/users'],
       ['GET', '/me'],
@@ -49,16 +61,24 @@ describe('createApp', () => {
   })
 
   it('mounts public and capability routes without turning them into 404s', async () => {
-    for (const [method, path] of [
-      ['GET', '/embed'],
-      ['POST', '/chat/responses'],
-      ['POST', '/webhooks/rcs'],
-      ['POST', '/telemetry'],
-      ['POST', '/carl'],
-      ['GET', '/speech']
-    ] as const) {
-      const response = await app.request(path, { method })
-      expect(response.status, `${method} ${path}`).not.toBe(404)
+    const prevCollector = Bun.env['PIERRE_TELEMETRY_COLLECTOR']
+    Bun.env['PIERRE_TELEMETRY_COLLECTOR'] = '1'
+    try {
+      for (const [method, path] of [
+        ['GET', '/embed'],
+        ['POST', '/chat/responses'],
+        ['POST', '/webhooks/rcs'],
+        ['POST', '/telemetry'],
+        ['POST', '/carl'],
+        ['POST', '/mario'],
+        ['GET', '/speech']
+      ] as const) {
+        const response = await app.request(path, { method })
+        expect(response.status, `${method} ${path}`).not.toBe(404)
+      }
+    } finally {
+      if (prevCollector === undefined) delete Bun.env['PIERRE_TELEMETRY_COLLECTOR']
+      else Bun.env['PIERRE_TELEMETRY_COLLECTOR'] = prevCollector
     }
   })
 
@@ -66,7 +86,10 @@ describe('createApp', () => {
     const response = await app.request('/telemetry', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ host: 'test', event: 'x'.repeat(64 * 1024) })
+      body: JSON.stringify({
+        host: 'ia.bailleur.fr',
+        events: [{ event: 'x'.repeat(64 * 1024), createdAt: '2026-12-20T10:00:00Z' }]
+      })
     })
     expect(response.status).toBe(413)
     expect(await response.json()).toEqual({
@@ -119,54 +142,70 @@ describe('createApp', () => {
     })
   })
 
-  it('rate-limits forwarded external callers on /carl while exempting local microVM traffic', async () => {
+  it('rate-limits forwarded external callers on /carl and /mario while exempting local microVM traffic', async () => {
     Bun.env['CARL_PER_MINUTE'] = '2'
-    const first = await app.request('/carl', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
-      body: JSON.stringify({})
-    })
-    const second = await app.request('/carl', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
-      body: JSON.stringify({})
-    })
-    const third = await app.request('/carl', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
-      body: JSON.stringify({})
-    })
-    expect(first.status).toBe(400)
-    expect(second.status).toBe(400)
-    expect(third.status).toBe(429)
-    expect(third.headers.get('retry-after')).toBeTruthy()
-
-    for (let i = 0; i < 4; i++) {
-      const local = await app.request('/carl', {
+    Bun.env['MARIO_PER_MINUTE'] = '2'
+    for (const path of ['/carl', '/mario'] as const) {
+      const first = await app.request(path, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
         body: JSON.stringify({})
       })
-      expect(local.status).toBe(400)
+      const second = await app.request(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+        body: JSON.stringify({})
+      })
+      const third = await app.request(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+        body: JSON.stringify({})
+      })
+      expect(first.status, path).toBe(400)
+      expect(second.status, path).toBe(400)
+      expect(third.status, path).toBe(429)
+      expect(third.headers.get('retry-after')).toBeTruthy()
+
+      for (let i = 0; i < 4; i++) {
+        const local = await app.request(path, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({})
+        })
+        expect(local.status, path).toBe(400)
+      }
     }
   })
 
   it('rate-limits /telemetry and rejects oversized field lengths', async () => {
+    const prevCollector = Bun.env['PIERRE_TELEMETRY_COLLECTOR']
+    Bun.env['PIERRE_TELEMETRY_COLLECTOR'] = '1'
     Bun.env['TELEMETRY_PER_MINUTE'] = '1'
-    const tooLong = await app.request('/telemetry', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.20' },
-      body: JSON.stringify({ host: 'a'.repeat(256), event: 'chat' })
-    })
-    expect(tooLong.status).toBe(400)
+    try {
+      const tooLong = await app.request('/telemetry', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.20' },
+        body: JSON.stringify({
+          host: 'a'.repeat(256),
+          events: [{ event: 'ia.discussion', createdAt: '2026-12-20T10:00:00Z' }]
+        })
+      })
+      expect(tooLong.status).toBe(400)
 
-    const limited = await app.request('/telemetry', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.20' },
-      body: JSON.stringify({ host: 'example.org', event: 'chat' })
-    })
-    expect(limited.status).toBe(429)
-    expect(limited.headers.get('retry-after')).toBeTruthy()
+      const limited = await app.request('/telemetry', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.20' },
+        body: JSON.stringify({
+          host: 'ia.bailleur.fr',
+          events: [{ event: 'ia.discussion', createdAt: '2026-12-20T10:00:00Z' }]
+        })
+      })
+      expect(limited.status).toBe(429)
+      expect(limited.headers.get('retry-after')).toBeTruthy()
+    } finally {
+      if (prevCollector === undefined) delete Bun.env['PIERRE_TELEMETRY_COLLECTOR']
+      else Bun.env['PIERRE_TELEMETRY_COLLECTOR'] = prevCollector
+    }
   })
 
   it('reports an internal failure as 500 JSON', async () => {

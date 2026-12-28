@@ -2,24 +2,26 @@ import { chmodSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { version } from './package.json' with { type: 'json' }
-import { run_due_automations } from './utils/automations/run'
-import { start_bulk_scheduler } from './utils/bulk/scheduler/queue'
-import { refresh_stale_sms_contacts } from './utils/contacts'
-import { openDatastore } from './utils/datastore-db'
-import { ensureEnvAdmin } from './utils/ensure-env-admin'
-import { run_due_intake_digests } from './utils/intakes/notify'
+import { BOOTSTRAP_ADMIN_EMAIL, bootstrapAdmin, purgeExpiredSessions } from './utils/auth'
+import { runDueAutomations } from './utils/automations/run'
+import { startBulkScheduler, stopBulkScheduler } from './utils/bulk/scheduler/queue'
+import { refreshStaleSmsContacts } from './utils/contacts'
+import { closeReadonlyDatastore, openDatastore } from './utils/datastore-db'
+import { runDueIntakeDigests } from './utils/intakes/notify'
 import { initializeKnowledgeBuildCoordinator } from './utils/knowledge/build-coordinator'
 import { startMailevaReconciliation } from './utils/maileva/track'
+import { initMasterKey } from './utils/master-key'
 import { datastorePaths } from './utils/paths'
 import { loadProviders } from './utils/providers'
 import { setup } from './utils/setup'
+import { flushTelemetry } from './utils/telemetry'
 import { initVmPool } from './utils/vm-pool'
-import { cleanupOrphanedVms } from './utils/vm-registry'
+import { cleanupOrphanedVms, invalidateAllVms } from './utils/vm-registry'
 
 const MINUTES_30 = 30 * 60
 
 function usage(): never {
-  console.error('Usage: pierre [--version] | pierre backup')
+  console.error('Usage: pierre [--version] | pierre backup | pierre bootstrap-admin')
   process.exit(1)
 }
 
@@ -51,7 +53,7 @@ function backup(): void {
   console.log(destination)
 }
 
-const command = process.argv[2]
+const command = Bun.argv[2]
 
 if (command === '--version' || command === '-v') {
   console.log(`server-${version}`)
@@ -69,28 +71,64 @@ if (command === 'backup') {
   process.exit(0)
 }
 
+if (command === 'bootstrap-admin') {
+  await setup()
+  const password = await bootstrapAdmin()
+  if (password !== null) console.log(password)
+  process.exit(0)
+}
+
 if (command) {
   usage()
 } else {
   await setup()
+  await initMasterKey()
   await loadProviders()
-  await ensureEnvAdmin()
-  start_bulk_scheduler()
+  if (Bun.env['NODE_ENV'] !== 'production') {
+    const devPassword = await bootstrapAdmin(Bun.env['PIERRE_DEV_ADMIN_PASSWORD'] || undefined)
+    if (devPassword !== null) {
+      console.log(`[PIERRE] Compte initial créé : ${BOOTSTRAP_ADMIN_EMAIL} / ${devPassword}`)
+    }
+  }
+  startBulkScheduler()
   startMailevaReconciliation()
   await initializeKnowledgeBuildCoordinator()
   Bun.cron('0 4 * * *', () => {
-    refresh_stale_sms_contacts()
+    try {
+      refreshStaleSmsContacts()
+    } catch (error) {
+      console.error('[cron.refreshStaleSmsContacts]', error)
+    }
+  })
+  Bun.cron('15 4 * * *', () => {
+    try {
+      purgeExpiredSessions()
+    } catch (error) {
+      console.error('[cron.purgeExpiredSessions]', error)
+    }
   })
   Bun.cron('* * * * *', async () => {
-    await run_due_automations()
+    try {
+      await runDueAutomations()
+    } catch (error) {
+      console.error('[cron.runDueAutomations]', error)
+    }
   })
   Bun.cron('* * * * *', () => {
-    run_due_intake_digests()
+    try {
+      runDueIntakeDigests()
+    } catch (error) {
+      console.error('[cron.runDueIntakeDigests]', error)
+    }
   })
+  try {
+    await cleanupOrphanedVms()
+  } catch (error) {
+    console.error(error)
+  }
   const { createApp } = await import('./app')
   const application = createApp()
-  // Bun refuses a global idleTimeout above 255s. Each request raises its own.
-  Bun.serve({
+  const httpServer = Bun.serve({
     hostname: '127.0.0.1',
     port: Number(Bun.env['BUN_PORT'] ?? 3000) || 3000,
     idleTimeout: 255,
@@ -99,12 +137,31 @@ if (command) {
       return application.fetch(request)
     }
   })
+
+  let shuttingDown = false
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return
+    shuttingDown = true
+    console.log(`[PIERRE] Arrêt demandé (${signal})…`)
+    const hardExit = setTimeout(() => process.exit(1), 10_000)
+    hardExit.unref()
+    stopBulkScheduler()
+    void Promise.allSettled([httpServer.stop(), flushTelemetry(), invalidateAllVms()]).finally(
+      () => {
+        closeReadonlyDatastore()
+        clearTimeout(hardExit)
+        process.exit(0)
+      }
+    )
+  }
+  process.on('SIGTERM', () => shutdown('SIGTERM'))
+  process.on('SIGINT', () => shutdown('SIGINT'))
+
   void prepareVirtualMachines()
 }
 
 async function prepareVirtualMachines(): Promise<void> {
   try {
-    await cleanupOrphanedVms()
     await initVmPool()
   } catch (error) {
     console.error(error)

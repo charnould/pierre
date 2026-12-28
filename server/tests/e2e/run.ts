@@ -23,7 +23,7 @@ const reservePort = (): number => {
     fetch: () => new Response()
   })
   const port = reservation.port
-  reservation.stop(true)
+  void reservation.stop(true)
   if (port === undefined) throw new Error('Bun did not allocate an E2E server port')
   return port
 }
@@ -53,9 +53,7 @@ const env = {
   BUN_PORT: String(port),
   E2E_BASE_URL: serverUrl,
   SMOLVM_POOL_SIZE: '0',
-  AUTH_SECRET: 'e2e-auth-secret-must-be-32-characters',
-  AUTH_BEARER: 'e2e-bearer',
-  AUTH_PASSWORD: 'e2e-password'
+  PIERRE_DEV_ADMIN_PASSWORD: 'e2e-password'
 }
 
 let server: ReturnType<typeof Bun.spawn> | null = null

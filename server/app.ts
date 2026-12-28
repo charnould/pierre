@@ -1,7 +1,9 @@
+import { join } from 'node:path'
+
+import { serveStatic } from '@hono/bun'
 import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import { serveStatic } from 'hono/bun'
 import { cors } from 'hono/cors'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
@@ -11,24 +13,30 @@ import { activities } from './routes/activities'
 import { admin } from './routes/admin'
 import { automations } from './routes/automations'
 import { bulk } from './routes/bulk'
-import { classifyCarl } from './routes/carl'
 import { chat } from './routes/chat'
 import { communications } from './routes/communications'
 import { datastore } from './routes/datastore'
+import { documents } from './routes/documents'
+import { insurance } from './routes/insurance'
 import { intakes } from './routes/intakes'
 import { knowledge } from './routes/knowledge'
 import { ledger } from './routes/ledger'
+import { classifyCarl, classifyMario } from './routes/models'
+import { otto } from './routes/otto'
 import { publicRoutes } from './routes/public'
 import { publicIntake } from './routes/public-intake'
+import { relocation } from './routes/relocation'
 import { repayment } from './routes/repayment'
 import { setup } from './routes/setup'
 import { getSpeech, postSpeech, speechBodyLimit } from './routes/speech'
 import { postTelemetry } from './routes/telemetry'
 import { tickets } from './routes/tickets'
+import { timeline } from './routes/timeline'
 import { webhooks } from './routes/webhooks'
 import { workflows } from './routes/workflows'
-import { getAuth } from './utils/auth'
+import { postSignInEmail, postSignOut } from './utils/auth'
 import { authenticate } from './utils/authenticate-user'
+import { proxyLlmRequest } from './utils/llm-proxy'
 import { SERVER_ROOT } from './utils/paths'
 import { name, readSetupBytes } from './utils/setup-store'
 import { emptyPage } from './views/empty'
@@ -75,6 +83,10 @@ const compressLargeJson = async (c: Context, next: () => Promise<void>) => {
   if (res.headers.has('content-encoding')) return
   const contentType = res.headers.get('content-type') ?? ''
   if (!contentType.includes('application/json')) return
+  const declaredLength = Number(res.headers.get('content-length'))
+  if (Number.isFinite(declaredLength) && declaredLength > 0 && declaredLength < GZIP_MIN_BYTES) {
+    return
+  }
   const raw = new Uint8Array(await res.arrayBuffer())
   if (raw.byteLength < GZIP_MIN_BYTES) {
     c.res = new Response(raw, { status: res.status, headers: res.headers })
@@ -84,7 +96,17 @@ const compressLargeJson = async (c: Context, next: () => Promise<void>) => {
   const headers = new Headers(res.headers)
   headers.set('content-encoding', 'gzip')
   headers.set('content-length', String(compressed.byteLength))
-  headers.append('vary', 'Accept-Encoding')
+  const existingVary = headers.get('vary')
+  if (!existingVary) {
+    headers.set('vary', 'Accept-Encoding')
+  } else if (
+    !existingVary
+      .split(',')
+      .map((part) => part.trim().toLowerCase())
+      .includes('accept-encoding')
+  ) {
+    headers.set('vary', `${existingVary}, Accept-Encoding`)
+  }
   c.res = new Response(compressed, { status: res.status, headers })
 }
 
@@ -95,12 +117,21 @@ export const createApp = () => {
 
   const defaultSecureHeaders = secureHeaders({
     crossOriginResourcePolicy: false,
+    strictTransportSecurity: 'max-age=31536000; includeSubDomains',
+    contentSecurityPolicy: {
+      frameAncestors: ["'self'"]
+    }
+  })
+  const embedSecureHeaders = secureHeaders({
+    crossOriginResourcePolicy: false,
+    strictTransportSecurity: 'max-age=31536000; includeSubDomains',
     contentSecurityPolicy: {
       frameAncestors: ["'self'", 'http://localhost:*', '*']
     }
   })
   const intakeSecureHeaders = secureHeaders({
     crossOriginResourcePolicy: false,
+    strictTransportSecurity: 'max-age=31536000; includeSubDomains',
     contentSecurityPolicy: {
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'"],
@@ -115,10 +146,17 @@ export const createApp = () => {
     }
   })
   app.use((c, next) => {
-    if (c.req.path === '/branding/icons/icon.svg') return next()
-    return c.req.path.startsWith('/repondre/')
-      ? intakeSecureHeaders(c, next)
-      : defaultSecureHeaders(c, next)
+    if (
+      c.req.path === '/branding/icons/icon.svg' ||
+      c.req.path === '/setup/chatbots/icons/icon.svg'
+    ) {
+      return next()
+    }
+    if (c.req.path.startsWith('/repondre/')) return intakeSecureHeaders(c, next)
+    if (c.req.path === '/embed' || c.req.path.startsWith('/embed/')) {
+      return embedSecureHeaders(c, next)
+    }
+    return defaultSecureHeaders(c, next)
   })
 
   app.use('/assets/*', cors())
@@ -129,7 +167,7 @@ export const createApp = () => {
     }
   })
   app.use('/assets/*', serveStatic({ root: SERVER_ROOT }))
-  app.get('/branding/icons/:file', (c) => {
+  app.get('/branding/icons/:file', async (c) => {
     const file = c.req.param('file')
     const id =
       file === 'icon.svg'
@@ -142,7 +180,9 @@ export const createApp = () => {
               ? 'chatbots/icons/icon-512.png'
               : null
     if (!id) return c.notFound()
-    const bytes = readSetupBytes(id)
+    const custom = readSetupBytes(id)
+    const fallback = Bun.file(join(SERVER_ROOT, 'assets/icons', file))
+    const bytes = custom ?? ((await fallback.exists()) ? await fallback.bytes() : null)
     if (!bytes) return c.notFound()
     const isSvg = file.endsWith('.svg')
     const headers: Record<string, string> = {
@@ -154,6 +194,17 @@ export const createApp = () => {
       headers['content-security-policy'] = "default-src 'none'; sandbox"
     }
     return new Response(new Uint8Array(bytes), { headers })
+  })
+  app.get('/favicon.ico', async (c) => {
+    const icon = Bun.file(join(SERVER_ROOT, 'assets/icons/favicon.ico'))
+    if (!(await icon.exists())) return c.notFound()
+    return new Response(await icon.bytes(), {
+      headers: {
+        'content-type': 'image/x-icon',
+        'cache-control': 'public, max-age=300',
+        'x-content-type-options': 'nosniff'
+      }
+    })
   })
   app.get('/branding/manifest.webmanifest', (c) =>
     c.json({
@@ -171,8 +222,8 @@ export const createApp = () => {
     })
   )
 
-  app.all('/auth/admin/*', (c) => c.notFound())
-  app.all('/auth/*', (c) => getAuth().handler(c.req.raw))
+  app.post('/auth/sign-in/email', smallJsonLimit, postSignInEmail)
+  app.post('/auth/sign-out', postSignOut)
 
   app.route('/', publicRoutes)
   app.route('/repondre', publicIntake)
@@ -182,24 +233,40 @@ export const createApp = () => {
   app.route('/intakes', intakes)
   app.route('/bulk', bulk)
   app.route('/tickets', tickets)
+  app.route('/timeline', timeline)
   app.route('/ledger', ledger)
+  app.route('/insurance', insurance)
+  app.route('/relocation', relocation)
   app.route('/repayment', repayment)
   app.route('/datastore', datastore)
+  app.route('/documents', documents)
   app.route('/setup', setup)
   app.route('/admin', admin)
   app.route('/knowledge', knowledge)
+  app.route('/otto', otto)
   app.route('/communications', communications)
   app.route('/webhooks', webhooks)
   app.route('/chat', chat)
   app.route('/workflows', workflows)
   app.post('/telemetry', smallJsonLimit, postTelemetry)
-  app.use(
-    '/carl',
-    cors({ origin: '*', allowMethods: ['POST', 'OPTIONS'], allowHeaders: ['Content-Type'] })
-  )
-  app.post('/carl', smallJsonLimit, classifyCarl)
+  const modelCors = cors({
+    origin: '*',
+    allowMethods: ['POST', 'OPTIONS'],
+    allowHeaders: ['Content-Type']
+  })
+  for (const [path, handler] of [
+    ['/carl', classifyCarl],
+    ['/mario', classifyMario]
+  ] as const) {
+    app.use(path, modelCors)
+    app.post(path, smallJsonLimit, handler)
+  }
   app.get('/speech', getSpeech)
   app.post('/speech/transcribe', authenticate, speechBodyLimit, postSpeech)
+  app.all('/internal/llm/*', (c) => {
+    const subpath = c.req.path.replace(/^\/internal\/llm\/?/, '')
+    return proxyLlmRequest(c.req.raw, subpath)
+  })
   app.get('/up', (c) => c.text('ok'))
 
   app.notFound((c) => {
