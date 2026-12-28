@@ -35,7 +35,7 @@ export const DDL_TABLE_ORDER: readonly DatastoreTable[] = [
   'patrimoine',
   'candidatures',
   'reclamations',
-  'bons_travaux',
+  'prestations_travaux',
   'ecritures_locataires'
 ]
 
@@ -50,9 +50,10 @@ const DDL_INDEXES: ReadonlyArray<readonly [name: string, table: DatastoreTable, 
     ['idx_reclamations_id_lot', 'reclamations', 'id_lot'],
     ['idx_reclamations_id_bail', 'reclamations', 'id_bail'],
     ['idx_candidatures_id_lot', 'candidatures', 'id_lot'],
-    ['idx_bons_travaux_id_lot', 'bons_travaux', 'id_lot'],
-    ['idx_bons_travaux_id_bail', 'bons_travaux', 'id_bail'],
-    ['idx_bons_travaux_id_reclamation', 'bons_travaux', 'id_reclamation']
+    ['idx_prestations_travaux_id_commande', 'prestations_travaux', 'id_commande'],
+    ['idx_prestations_travaux_id_lot', 'prestations_travaux', 'id_lot'],
+    ['idx_prestations_travaux_id_bail', 'prestations_travaux', 'id_bail'],
+    ['idx_prestations_travaux_id_reclamation', 'prestations_travaux', 'id_reclamation']
   ]
 
 type DialectProfile = {

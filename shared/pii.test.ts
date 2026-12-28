@@ -26,7 +26,7 @@ describe('shared/pii', () => {
     expect(CORE_FREE_TEXT_COLUMNS.map((c) => `${c.table}.${c.column}`)).toEqual([
       'reclamations.message_initial',
       'candidatures.motifs_refus_candidat',
-      'bons_travaux.prestations'
+      'prestations_travaux.libelle_prestation'
     ])
   })
 

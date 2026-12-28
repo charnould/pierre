@@ -392,7 +392,7 @@ async function runDemo(
   const p = createPalette(color)
   io.stdout(`  ${statusMark(p, 'ok')}  ${resolved}\n`)
   io.stdout(
-    `     ${p.dim}${date} · ${data.patrimoine.length} lots (${housings} logements, ${vacants} vacants) · ${data.baux.length} baux · ${data.communes.length} communes · ${data.ecritures_locataires.length} écritures · ${data.reclamations.length} réclamations · ${data.candidatures.length} candidatures · ${data.bons_travaux.length} bons${p.reset}\n`
+    `     ${p.dim}${date} · ${data.patrimoine.length} lots (${housings} logements, ${vacants} vacants) · ${data.baux.length} baux · ${data.communes.length} communes · ${data.ecritures_locataires.length} écritures · ${data.reclamations.length} réclamations · ${data.candidatures.length} candidatures · ${data.prestations_travaux.length} prestations${p.reset}\n`
   )
   await notifyIfUpdateAvailable(io, env, tty, color)
   return 0

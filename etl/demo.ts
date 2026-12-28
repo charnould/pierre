@@ -63,7 +63,9 @@ const BAUX_COLUMNS = CONTRACT_BY_TABLE.get('baux')!.columns.map((c) => c.name)
 const ECRITURES_COLUMNS = CONTRACT_BY_TABLE.get('ecritures_locataires')!.columns.map((c) => c.name)
 const RECLAMATIONS_COLUMNS = CONTRACT_BY_TABLE.get('reclamations')!.columns.map((c) => c.name)
 const CANDIDATURES_COLUMNS = CONTRACT_BY_TABLE.get('candidatures')!.columns.map((c) => c.name)
-const BONS_TRAVAUX_COLUMNS = CONTRACT_BY_TABLE.get('bons_travaux')!.columns.map((c) => c.name)
+const PRESTATIONS_TRAVAUX_COLUMNS = CONTRACT_BY_TABLE.get('prestations_travaux')!.columns.map(
+  (c) => c.name
+)
 
 type Nature = (typeof NATURE_DU_LOT)[number]
 type StatutPatrimonial = (typeof STATUT_PATRIMONIAL)[number]
@@ -262,7 +264,7 @@ export type CoreData = {
   ecritures_locataires: Row[]
   reclamations: Row[]
   candidatures: Row[]
-  bons_travaux: Row[]
+  prestations_travaux: Row[]
 }
 
 function pad2(value: number): string {
@@ -366,6 +368,399 @@ function paymentDay(
 
 function clampDate(iso: string, max: string): string {
   return iso > max ? max : iso
+}
+
+type LineProfile = {
+  unite: 'u' | 'm2' | 'ml' | 'h' | 'forfait'
+  minQty: number
+  maxQty: number
+  compte: string
+  recuperable: boolean
+}
+
+const TRADE_LINE_PROFILES: Record<string, readonly LineProfile[]> = {
+  AMI: [{ unite: 'forfait', minQty: 1, maxQty: 1, compte: '611', recuperable: false }],
+  PLB: [{ unite: 'forfait', minQty: 1, maxQty: 1, compte: '611', recuperable: false }],
+  DPE: [{ unite: 'forfait', minQty: 1, maxQty: 1, compte: '611', recuperable: false }],
+  DEL: [{ unite: 'forfait', minQty: 1, maxQty: 1, compte: '611', recuperable: false }],
+  DGZ: [{ unite: 'forfait', minQty: 1, maxQty: 1, compte: '611', recuperable: false }],
+  DDT: [{ unite: 'u', minQty: 1, maxQty: 1, compte: '611', recuperable: false }],
+  NUI: [{ unite: 'forfait', minQty: 1, maxQty: 1, compte: '61522', recuperable: true }],
+  PLO: [
+    { unite: 'u', minQty: 1, maxQty: 2, compte: '615228', recuperable: true },
+    { unite: 'h', minQty: 1, maxQty: 3, compte: '61522', recuperable: false }
+  ],
+  ELE: [
+    { unite: 'u', minQty: 1, maxQty: 4, compte: '61522', recuperable: false },
+    { unite: 'h', minQty: 1, maxQty: 3, compte: '61522', recuperable: false }
+  ],
+  PEI: [
+    { unite: 'm2', minQty: 18, maxQty: 52, compte: '61522', recuperable: false },
+    { unite: 'm2', minQty: 10, maxQty: 28, compte: '61522', recuperable: false }
+  ],
+  SOL: [
+    { unite: 'm2', minQty: 14, maxQty: 38, compte: '61522', recuperable: false },
+    { unite: 'ml', minQty: 8, maxQty: 22, compte: '61522', recuperable: false }
+  ],
+  MEN: [
+    { unite: 'u', minQty: 1, maxQty: 2, compte: '61522', recuperable: false },
+    { unite: 'h', minQty: 1, maxQty: 2, compte: '61522', recuperable: true }
+  ],
+  SER: [{ unite: 'u', minQty: 1, maxQty: 2, compte: '6063', recuperable: true }],
+  CHAU: [
+    { unite: 'h', minQty: 1, maxQty: 3, compte: '61522', recuperable: false },
+    { unite: 'u', minQty: 1, maxQty: 2, compte: '615228', recuperable: true }
+  ],
+  GRO: [
+    { unite: 'forfait', minQty: 1, maxQty: 1, compte: '2132', recuperable: false },
+    { unite: 'm2', minQty: 20, maxQty: 80, compte: '2132', recuperable: false }
+  ],
+  NET: [
+    { unite: 'forfait', minQty: 1, maxQty: 1, compte: '61522', recuperable: true },
+    { unite: 'h', minQty: 2, maxQty: 6, compte: '61522', recuperable: true }
+  ]
+}
+
+const TCE_RELOCATION_LINES = [
+  {
+    label: 'Isolation thermique et remise en peinture murs séjour',
+    unite: 'm2',
+    minQty: 24,
+    maxQty: 48,
+    compte: '2132',
+    recuperable: false,
+    tva: 5.5,
+    weight: 0.4
+  },
+  {
+    label: 'Ragréage et pose revêtement sol PVC pièces sèches',
+    unite: 'm2',
+    minQty: 14,
+    maxQty: 32,
+    compte: '61522',
+    recuperable: false,
+    tva: 10,
+    weight: 0.22
+  },
+  {
+    label: 'Reprise plinthes et barres de seuil',
+    unite: 'ml',
+    minQty: 8,
+    maxQty: 20,
+    compte: '61522',
+    recuperable: false,
+    tva: 10,
+    weight: 0.2
+  },
+  {
+    label: 'Fourniture et pose abattant WC et flexible douche',
+    unite: 'u',
+    minQty: 1,
+    maxQty: 1,
+    compte: '615228',
+    recuperable: true,
+    tva: 20,
+    weight: 0.1
+  },
+  {
+    label: 'Forfait déplacement et prise en charge chantier',
+    unite: 'forfait',
+    minQty: 1,
+    maxQty: 1,
+    compte: '6063',
+    recuperable: false,
+    tva: 20,
+    weight: 0.08
+  }
+] as const
+
+function splitCents(total: number, weights: readonly number[]): number[] {
+  if (weights.length <= 1) return [total]
+  const weightSum = weights.reduce((acc, w) => acc + w, 0)
+  const parts = weights.map((w) => Math.floor((total * w) / weightSum))
+  const remainder = total - parts.reduce((acc, p) => acc + p, 0)
+  let maxIdx = 0
+  for (let i = 1; i < weights.length; i++) {
+    if (weights[i]! > weights[maxIdx]!) maxIdx = i
+  }
+  parts[maxIdx] = parts[maxIdx]! + remainder
+  return parts
+}
+
+function splitFactureWithTva(
+  factureHtCents: number | null,
+  factureTtcCents: number | null,
+  tvas: readonly number[],
+  weights: readonly number[]
+): { ht: Array<number | null>; ttc: Array<number | null> } {
+  if (factureHtCents === null) {
+    return { ht: weights.map(() => null), ttc: weights.map(() => null) }
+  }
+  const htParts = splitCents(factureHtCents, weights)
+  if (factureTtcCents === null) {
+    return { ht: htParts, ttc: weights.map(() => null) }
+  }
+  const ttcParts = htParts.map((ht, i) => Math.round(ht * (1 + (tvas[i] ?? 10) / 100)))
+  const diff = factureTtcCents - ttcParts.reduce((acc, v) => acc + v, 0)
+  if (diff !== 0) {
+    let bestIdx = 0
+    for (let i = 1; i < htParts.length; i++) {
+      if (Math.abs(htParts[i]!) > Math.abs(htParts[bestIdx]!)) bestIdx = i
+    }
+    ttcParts[bestIdx] = ttcParts[bestIdx]! + diff
+  }
+  return { ht: htParts, ttc: ttcParts }
+}
+
+function expandWorkToPrestations(travaux: readonly Work[], lots: readonly Lot[]): Row[] {
+  const workLinesRng = createRng(20260402)
+  const lotsByBuilding = new Map<string, Lot[]>()
+  for (const lot of lots) {
+    if (lot.nature !== 'logement') continue
+    let list = lotsByBuilding.get(lot.building.def.id)
+    if (!list) {
+      list = []
+      lotsByBuilding.set(lot.building.def.id, list)
+    }
+    list.push(lot)
+  }
+
+  let tceCount = 0
+  let hasMultiLot = false
+  let hasDiscount = false
+  const rows: Row[] = []
+
+  function emitRow(
+    work: Work,
+    seq: number,
+    line: {
+      lot: string
+      etage: string
+      entree: string
+      batiment: string
+      residence: string
+      label: string
+      quantite: string
+      unite: string
+      compte: string
+      recuperable: boolean
+      tva: number
+      engageHtCents: number
+      factureHtCents: number | null
+      factureTtcCents: number | null
+    }
+  ) {
+    rows.push(
+      blank(PRESTATIONS_TRAVAUX_COLUMNS, {
+        id_prestation: `${work.id}-${pad2(seq)}`,
+        id_commande: work.id,
+        id_lot: line.lot,
+        numero_etage: line.etage,
+        entree: line.entree,
+        batiment: line.batiment,
+        residence: line.residence,
+        id_bail: work.bail,
+        id_reclamation: work.reclamation,
+        contexte_intervention: work.contexte,
+        libelle_prestation: line.label,
+        quantite: line.quantite,
+        unite: line.unite,
+        compte_comptable: line.compte,
+        est_charge_recuperable: line.recuperable ? 'true' : 'false',
+        taux_tva_en_pourcent: String(line.tva),
+        id_prestataire: work.providerId,
+        nom_prestataire: work.providerName,
+        montant_engage_ht_en_euros: euros(line.engageHtCents),
+        montant_facture_ht_en_euros: line.factureHtCents === null ? '' : euros(line.factureHtCents),
+        montant_facture_ttc_en_euros:
+          line.factureTtcCents === null ? '' : euros(line.factureTtcCents),
+        commande_emise_le: work.cree,
+        debut_travaux_prevu_le: work.debutTheorique,
+        fin_travaux_prevue_le: work.finTheorique,
+        debut_travaux_reel_le: work.debutReel,
+        fin_travaux_reelle_le: work.finReelle,
+        facturation_soldee_le: work.soldeLe
+      })
+    )
+  }
+
+  for (const work of travaux) {
+    const spec = TRADE_SPECS[work.code] ?? TRADE_SPECS['PLO']!
+    const baseBatiment = work.lot || work.residence ? '' : work.building.def.name
+
+    // 1. Commandes TCE relocation multi-métiers (TVA mixte 5.5 / 10 / 20, unités m2/ml/u/forfait, comptes PCG/M31)
+    if (
+      tceCount < 6 &&
+      work.contexte === 'relocation' &&
+      (work.code === 'PEI' || work.code === 'SOL') &&
+      work.engageHtCents >= 60_000
+    ) {
+      tceCount++
+      const weights = TCE_RELOCATION_LINES.map((l) => l.weight)
+      const tvas = TCE_RELOCATION_LINES.map((l) => l.tva)
+      const engageParts = splitCents(work.engageHtCents, weights)
+      const billed = splitFactureWithTva(work.factureHtCents, work.factureTtcCents, tvas, weights)
+      TCE_RELOCATION_LINES.forEach((tpl, idx) => {
+        emitRow(work, idx + 1, {
+          lot: work.lot,
+          etage: work.etage,
+          entree: work.entree,
+          batiment: baseBatiment,
+          residence: work.residence,
+          label: tpl.label,
+          quantite: String(workLinesRng.int(tpl.minQty, tpl.maxQty)),
+          unite: tpl.unite,
+          compte: tpl.compte,
+          recuperable: tpl.recuperable,
+          tva: tpl.tva,
+          engageHtCents: engageParts[idx]!,
+          factureHtCents: billed.ht[idx]!,
+          factureTtcCents: billed.ttc[idx]!
+        })
+      })
+      continue
+    }
+
+    // 2. Commande multi-lots (3 lots du même bâtiment sous un même id_commande)
+    const buildingLots = lotsByBuilding.get(work.building.def.id) ?? []
+    if (
+      !hasMultiLot &&
+      work.soldeLe !== '' &&
+      work.bail === '' &&
+      work.reclamation === '' &&
+      work.code !== 'NUI' &&
+      buildingLots.length >= 3
+    ) {
+      hasMultiLot = true
+      const targetLots = buildingLots.slice(0, 3)
+      const weights = [0.36, 0.34, 0.3]
+      const tvas = [spec.tva, spec.tva, spec.tva]
+      const engageParts = splitCents(work.engageHtCents, weights)
+      const billed = splitFactureWithTva(work.factureHtCents, work.factureTtcCents, tvas, weights)
+      const baseLabel = work.prestations.split('\n')[0] ?? work.prestations
+      const profile = (TRADE_LINE_PROFILES[work.code] ?? TRADE_LINE_PROFILES['PLO']!)[0]!
+      targetLots.forEach((targetLot, idx) => {
+        emitRow(work, idx + 1, {
+          lot: targetLot.id,
+          etage: '',
+          entree: '',
+          batiment: '',
+          residence: '',
+          label: `${baseLabel} (lot ${targetLot.id})`,
+          quantite: String(workLinesRng.int(profile.minQty, profile.maxQty)),
+          unite: profile.unite,
+          compte: profile.compte,
+          recuperable: profile.recuperable,
+          tva: spec.tva,
+          engageHtCents: engageParts[idx]!,
+          factureHtCents: billed.ht[idx]!,
+          factureTtcCents: billed.ttc[idx]!
+        })
+      })
+      continue
+    }
+
+    // 3. Commande soldée incluant une ligne négative de remise commerciale (somme exacte préservée)
+    if (
+      !hasDiscount &&
+      work.soldeLe !== '' &&
+      work.factureHtCents !== null &&
+      work.factureTtcCents !== null &&
+      work.code !== 'NUI' &&
+      spec.tva === 10 &&
+      work.engageHtCents >= 40_000
+    ) {
+      hasDiscount = true
+      const discountHt = -3500
+      const discountTtc = -3850
+      const rawLines = work.prestations
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+      const posWeights = rawLines.map((_, idx) => (idx === 0 ? 0.65 : 0.35))
+      const posTvas = rawLines.map(() => spec.tva)
+      const posEngage = splitCents(work.engageHtCents - discountHt, posWeights)
+      const posBilled = splitFactureWithTva(
+        work.factureHtCents - discountHt,
+        work.factureTtcCents - discountTtc,
+        posTvas,
+        posWeights
+      )
+      const profiles = TRADE_LINE_PROFILES[work.code] ?? TRADE_LINE_PROFILES['PLO']!
+      rawLines.forEach((label, idx) => {
+        const profile = profiles[idx % profiles.length]!
+        emitRow(work, idx + 1, {
+          lot: work.lot,
+          etage: work.etage,
+          entree: work.entree,
+          batiment: baseBatiment,
+          residence: work.residence,
+          label,
+          quantite: String(workLinesRng.int(profile.minQty, profile.maxQty)),
+          unite: profile.unite,
+          compte: profile.compte,
+          recuperable: profile.recuperable,
+          tva: spec.tva,
+          engageHtCents: posEngage[idx]!,
+          factureHtCents: posBilled.ht[idx]!,
+          factureTtcCents: posBilled.ttc[idx]!
+        })
+      })
+      emitRow(work, rawLines.length + 1, {
+        lot: work.lot,
+        etage: work.etage,
+        entree: work.entree,
+        batiment: baseBatiment,
+        residence: work.residence,
+        label: 'Remise commerciale fidélité marché BPU',
+        quantite: '-1',
+        unite: 'forfait',
+        compte: '61522',
+        recuperable: false,
+        tva: spec.tva,
+        engageHtCents: discountHt,
+        factureHtCents: discountHt,
+        factureTtcCents: discountTtc
+      })
+      continue
+    }
+
+    // 4. Ventilation standard 1..N lignes depuis work.prestations
+    const rawLines = work.prestations
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+    const lines = rawLines.length > 0 ? rawLines : [work.prestations]
+    const weights = lines.map((_, idx) =>
+      lines.length === 1 ? 1 : idx === 0 ? 0.55 + workLinesRng.next() * 0.2 : 0.35
+    )
+    const tvas = lines.map(() => spec.tva)
+    const engageParts = splitCents(work.engageHtCents, weights)
+    const billed = splitFactureWithTva(work.factureHtCents, work.factureTtcCents, tvas, weights)
+    const profiles = TRADE_LINE_PROFILES[work.code] ?? TRADE_LINE_PROFILES['PLO']!
+
+    lines.forEach((label, idx) => {
+      const profile = profiles[idx % profiles.length]!
+      emitRow(work, idx + 1, {
+        lot: work.lot,
+        etage: work.etage,
+        entree: work.entree,
+        batiment: baseBatiment,
+        residence: work.residence,
+        label,
+        quantite: String(workLinesRng.int(profile.minQty, profile.maxQty)),
+        unite: profile.unite,
+        compte: profile.compte,
+        recuperable: profile.recuperable,
+        tva: spec.tva,
+        engageHtCents: engageParts[idx]!,
+        factureHtCents: billed.ht[idx]!,
+        factureTtcCents: billed.ttc[idx]!
+      })
+    })
+  }
+
+  return rows
 }
 
 export function generateCoreData(today: string): CoreData {
@@ -1688,7 +2083,7 @@ export function generateCoreData(today: string): CoreData {
         partialRestitutionDone = true
       } else {
         annex.occupant = hostBail.id
-        // Cas métier valide : travaux sur une annexe du bail (bons_travaux.id_lot != baux.id_lot_principal)
+        // Cas métier valide : travaux sur une annexe du bail (prestations_travaux.id_lot != baux.id_lot_principal)
         if (!annexWorkDone) {
           annexWorkDone = true
           addWork({
@@ -2009,7 +2404,7 @@ export function generateCoreData(today: string): CoreData {
     })
   }
 
-  // Travaux complémentaires : entretien courant, gros_entretien, sinistre, diagnostic, autre + 1 régularisation d’astreinte (debut_travaux_reel_le < bon_emis_le)
+  // Travaux complémentaires : entretien courant, gros_entretien, sinistre, diagnostic, autre + 1 régularisation d’astreinte (debut_travaux_reel_le < commande_emise_le)
   for (let i = 0; i < 28; i++) {
     const b = buildings[i % (buildings.length - 1)]!
     const isGros = i < 4
@@ -2039,7 +2434,7 @@ export function generateCoreData(today: string): CoreData {
       cree,
       debutTheorique: addDays(cree, 3),
       finTheorique: addDays(cree, 15),
-      // Cas métier valide : régularisation après intervention d’astreinte sur i === 6 (debut_travaux_reel_le < bon_emis_le)
+      // Cas métier valide : régularisation après intervention d’astreinte sur i === 6 (debut_travaux_reel_le < commande_emise_le)
       debutReel: i === 6 ? addDays(cree, -2) : addDays(cree, 3),
       finReelle: done ? addDays(cree, rng.int(6, 18)) : ''
     })
@@ -2747,7 +3142,7 @@ export function generateCoreData(today: string): CoreData {
       'core.ecritures_locataires.csv': extractionStamp,
       'core.reclamations.csv': extractionStamp,
       'core.candidatures.csv': extractionStamp,
-      'core.bons_travaux.csv': extractionStamp
+      'core.prestations_travaux.csv': extractionStamp
     }
   }
 
@@ -2827,7 +3222,7 @@ export function generateCoreData(today: string): CoreData {
         categorie_ecriture: entry.categorie,
         libelle_ecriture: entry.libelle,
         variation_dette_ttc_en_euros: euros(entry.cents),
-        id_bon_travaux: entry.travaux
+        id_commande: entry.travaux
       })
     ),
     reclamations: claims.map((claim) =>
@@ -2876,32 +3271,7 @@ export function generateCoreData(today: string): CoreData {
         rang_caleol: cand.rang
       })
     }),
-    bons_travaux: travaux.map((work) =>
-      blank(BONS_TRAVAUX_COLUMNS, {
-        id_bon_travaux: work.id,
-        id_lot: work.lot,
-        numero_etage: work.etage,
-        entree: work.entree,
-        batiment: work.lot || work.residence ? '' : work.building.def.name,
-        residence: work.residence,
-        id_bail: work.bail,
-        id_reclamation: work.reclamation,
-        contexte_intervention: work.contexte,
-        prestations: work.prestations,
-        id_prestataire: work.providerId,
-        nom_prestataire: work.providerName,
-        montant_engage_ht_en_euros: euros(work.engageHtCents),
-        montant_facture_ht_en_euros: work.factureHtCents === null ? '' : euros(work.factureHtCents),
-        montant_facture_ttc_en_euros:
-          work.factureTtcCents === null ? '' : euros(work.factureTtcCents),
-        bon_emis_le: work.cree,
-        debut_travaux_prevu_le: work.debutTheorique,
-        fin_travaux_prevue_le: work.finTheorique,
-        debut_travaux_reel_le: work.debutReel,
-        fin_travaux_reelle_le: work.finReelle,
-        facturation_soldee_le: work.soldeLe
-      })
-    )
+    prestations_travaux: expandWorkToPrestations(travaux, lots)
   }
 }
 
@@ -2912,7 +3282,7 @@ const TABLES: ReadonlyArray<readonly [DatastoreTable, readonly string[]]> = [
   ['ecritures_locataires', ECRITURES_COLUMNS],
   ['reclamations', RECLAMATIONS_COLUMNS],
   ['candidatures', CANDIDATURES_COLUMNS],
-  ['bons_travaux', BONS_TRAVAUX_COLUMNS]
+  ['prestations_travaux', PRESTATIONS_TRAVAUX_COLUMNS]
 ]
 
 function toBundle(data: CoreData): BundleData {

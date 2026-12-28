@@ -16,7 +16,7 @@ export type DatastoreTable =
   | 'ecritures_locataires'
   | 'reclamations'
   | 'candidatures'
-  | 'bons_travaux'
+  | 'prestations_travaux'
 
 type EnumName = keyof typeof rawSchema.enums
 

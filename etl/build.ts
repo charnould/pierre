@@ -13,6 +13,7 @@ import {
   CORE_META_FILENAME,
   type CoreColumnContract,
   type CoreMeta,
+  DATASTORE_TABLES,
   type DatastoreTable,
   isSentinel,
   normalizeHierarchy,
@@ -711,23 +712,9 @@ function parsePreservedMeta(
   return { timeZone, rawStamps }
 }
 
-const OTHER_TABLES: readonly DatastoreTable[] = [
-  'baux',
-  'ecritures_locataires',
-  'reclamations',
-  'candidatures',
-  'bons_travaux'
-]
-
-const META_ORDER: readonly DatastoreTable[] = [
-  'patrimoine',
-  'baux',
-  'communes',
-  'ecritures_locataires',
-  'reclamations',
-  'candidatures',
-  'bons_travaux'
-]
+const OTHER_TABLES: readonly DatastoreTable[] = DATASTORE_TABLES.filter(
+  (table) => table !== 'patrimoine' && table !== 'communes'
+)
 
 export async function buildBundle(
   sourcePath: string,
@@ -819,7 +806,7 @@ export async function buildBundle(
   const communesStamp = patStamp
 
   const extractions: Record<string, string> = {}
-  for (const tableName of META_ORDER) {
+  for (const tableName of DATASTORE_TABLES) {
     if (!tables.has(tableName)) continue
     const filename = CONTRACT_BY_TABLE.get(tableName)!.filename
     let stamp: string

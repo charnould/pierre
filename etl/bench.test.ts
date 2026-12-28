@@ -73,7 +73,7 @@ function makePiJsonl(opts: {
       type: 'message_end',
       message: {
         role: 'assistant',
-        model: opts.model ?? 'claude-sonnet-4-6',
+        model: opts.model ?? 'claude-sonnet-5-6',
         provider: opts.provider ?? 'anthropic',
         ...(opts.errorMessage
           ? {
@@ -324,20 +324,20 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
         `)
       })
 
-      // Q12 — Bons de travaux sur les 3 communes singulières (zone tendue, FRR/ZRR, hors 21)
+      // Q12 — Commandes de travaux sur les 3 communes singulières (zone tendue, FRR/ZRR, hors 21)
       check('Q12', {
         rows: queryRows(`
           WITH bat AS (SELECT DISTINCT batiment, code_commune_insee FROM patrimoine WHERE batiment IS NOT NULL),
                res AS (SELECT DISTINCT residence, code_commune_insee FROM patrimoine WHERE residence IS NOT NULL),
                resolved AS (
-                 SELECT bt.id_bon_travaux, bt.montant_engage_ht_en_euros,
+                 SELECT pt.id_commande, pt.montant_engage_ht_en_euros,
                         COALESCE(p.code_commune_insee, bat.code_commune_insee, res.code_commune_insee) AS code_insee
-                 FROM bons_travaux bt
-                 LEFT JOIN patrimoine p ON bt.id_lot = p.id_lot
-                 LEFT JOIN bat ON bt.id_lot IS NULL AND bt.batiment = bat.batiment
-                 LEFT JOIN res ON bt.id_lot IS NULL AND bt.batiment IS NULL AND bt.residence = res.residence
+                 FROM prestations_travaux pt
+                 LEFT JOIN patrimoine p ON pt.id_lot = p.id_lot
+                 LEFT JOIN bat ON pt.id_lot IS NULL AND pt.batiment = bat.batiment
+                 LEFT JOIN res ON pt.id_lot IS NULL AND pt.batiment IS NULL AND pt.residence = res.residence
                )
-          SELECT c.code_commune_insee, c.nom_commune, COUNT(*), ROUND(SUM(resolved.montant_engage_ht_en_euros), 2)
+          SELECT c.code_commune_insee, c.nom_commune, COUNT(DISTINCT resolved.id_commande), ROUND(SUM(resolved.montant_engage_ht_en_euros), 2)
           FROM resolved
           JOIN communes c ON c.code_commune_insee = resolved.code_insee
           WHERE c.est_zone_tendue = 1 OR c.est_frr_zrr = 1 OR c.code_departement != '21'
@@ -645,10 +645,10 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
         `)
       })
 
-      // Q30 — Direction racine en charge et transformation en bons de travaux
+      // Q30 — Direction racine en charge et transformation en commandes de travaux
       check('Q30', {
         rows: queryRows(`
-          WITH linked AS (SELECT DISTINCT id_reclamation FROM bons_travaux WHERE id_reclamation IS NOT NULL)
+          WITH linked AS (SELECT DISTINCT id_reclamation FROM prestations_travaux WHERE id_reclamation IS NOT NULL)
           SELECT SUBSTR(r.service_en_charge_hierarchie, 1, INSTR(r.service_en_charge_hierarchie, ' > ') - 1) AS dir,
                  COUNT(*),
                  SUM(CASE WHEN r.date_heure_cloture IS NULL THEN 1 ELSE 0 END),
@@ -709,34 +709,38 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
         `)[0]
       })
 
-      // Axe 6 — Bons de travaux, états financiers & prestataires (Q35–Q39)
+      // Axe 6 — Prestations et commandes de travaux, états financiers & prestataires (Q35–Q39)
 
-      // Q35 — Les 3 états financiers normatifs sans colonne statut
+      // Q35 — Les 3 états financiers normatifs par id_commande sans colonne statut
       check('Q35', {
         rows: queryRows(`
-          SELECT
-            CASE
-              WHEN facturation_soldee_le IS NOT NULL THEN 'solde'
-              WHEN montant_facture_ht_en_euros IS NOT NULL OR montant_facture_ttc_en_euros IS NOT NULL THEN 'partiellement_facture'
-              ELSE 'non_facture'
-            END AS etat,
-            COUNT(*),
-            ROUND(SUM(montant_engage_ht_en_euros), 2)
-          FROM bons_travaux
+          WITH commandes AS (
+            SELECT id_commande,
+                   CASE
+                     WHEN MAX(facturation_soldee_le) IS NOT NULL THEN 'solde'
+                     WHEN MAX(CASE WHEN montant_facture_ht_en_euros IS NOT NULL OR montant_facture_ttc_en_euros IS NOT NULL THEN 1 ELSE 0 END) = 1 THEN 'partiellement_facture'
+                     ELSE 'non_facture'
+                   END AS etat,
+                   SUM(montant_engage_ht_en_euros) AS engage_ht
+            FROM prestations_travaux
+            GROUP BY id_commande
+          )
+          SELECT etat, COUNT(*), ROUND(SUM(engage_ht), 2)
+          FROM commandes
           GROUP BY etat
           ORDER BY 2 DESC, 1 ASC
         `)
       })
 
-      // Q36 — Bons soldés par contexte d'intervention (dérive & TVA effective)
+      // Q36 — Commandes soldées par contexte d'intervention (dérive & TVA effective)
       check('Q36', {
         rows: queryRows(`
           SELECT contexte_intervention,
-                 COUNT(*),
+                 COUNT(DISTINCT id_commande),
                  ROUND(SUM(montant_engage_ht_en_euros), 2),
                  ROUND(SUM(montant_facture_ht_en_euros), 2),
                  ROUND((SUM(montant_facture_ttc_en_euros) / SUM(montant_facture_ht_en_euros) - 1) * 100, 1)
-          FROM bons_travaux
+          FROM prestations_travaux
           WHERE facturation_soldee_le IS NOT NULL
           GROUP BY contexte_intervention
           ORDER BY 2 DESC, 1 ASC
@@ -746,8 +750,8 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
       // Q37 — Retards chantier par prestataire (zéros en tête préservés)
       check('Q37', {
         rows: queryRows(`
-          SELECT id_prestataire, nom_prestataire, COUNT(*), ROUND(SUM(montant_engage_ht_en_euros), 2)
-          FROM bons_travaux
+          SELECT id_prestataire, nom_prestataire, COUNT(DISTINCT id_commande), ROUND(SUM(montant_engage_ht_en_euros), 2)
+          FROM prestations_travaux
           WHERE fin_travaux_reelle_le IS NULL AND fin_travaux_prevue_le < '${REF_DATE}'
           GROUP BY id_prestataire, nom_prestataire
           ORDER BY 3 DESC, 4 DESC, 1 ASC
@@ -757,14 +761,15 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
       // Q38 — Conflit planning travaux de relocation / bail entrant
       check('Q38', {
         rows: queryRows(`
-          SELECT b.id_lot_principal, b.id_bail, b.debut_bail_le, bt.id_bon_travaux, bt.fin_travaux_prevue_le
+          SELECT b.id_lot_principal, b.id_bail, b.debut_bail_le, pt.id_commande, MAX(pt.fin_travaux_prevue_le)
           FROM baux b
-          JOIN bons_travaux bt ON bt.id_lot = b.id_lot_principal
+          JOIN prestations_travaux pt ON pt.id_lot = b.id_lot_principal
           WHERE b.debut_bail_le > '${REF_DATE}'
-            AND bt.contexte_intervention = 'relocation'
-            AND bt.fin_travaux_reelle_le IS NULL
-            AND bt.fin_travaux_prevue_le > b.debut_bail_le
-          ORDER BY b.id_lot_principal ASC, bt.id_bon_travaux ASC
+            AND pt.contexte_intervention = 'relocation'
+            AND pt.fin_travaux_reelle_le IS NULL
+            AND pt.fin_travaux_prevue_le > b.debut_bail_le
+          GROUP BY b.id_lot_principal, b.id_bail, b.debut_bail_le, pt.id_commande
+          ORDER BY b.id_lot_principal ASC, pt.id_commande ASC
         `)
       })
 
@@ -772,8 +777,8 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
       check('Q39', {
         row: queryRows(`
           SELECT
-            (SELECT id_bon_travaux FROM bons_travaux WHERE debut_travaux_reel_le < bon_emis_le),
-            (SELECT bt.id_bon_travaux FROM bons_travaux bt JOIN baux b ON b.id_bail = bt.id_bail WHERE bt.id_lot IS NOT NULL AND bt.id_lot != b.id_lot_principal),
+            (SELECT DISTINCT id_commande FROM prestations_travaux WHERE debut_travaux_reel_le < commande_emise_le),
+            (SELECT DISTINCT pt.id_commande FROM prestations_travaux pt JOIN baux b ON b.id_bail = pt.id_bail WHERE pt.id_lot IS NOT NULL AND pt.id_lot != b.id_lot_principal),
             (SELECT r.id_reclamation FROM reclamations r JOIN baux b ON b.id_bail = r.id_bail WHERE r.id_lot IS NOT NULL AND r.id_lot != b.id_lot_principal)
         `)[0]
       })
@@ -802,17 +807,22 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
         `)[0]![0]
       })
 
-      // Q42 — Bons de travaux nuisibles non soldés
+      // Q42 — Commandes de travaux nuisibles non soldées
       check('Q42', {
         row: queryRows(`
-          SELECT COUNT(*), ROUND(SUM(montant_engage_ht_en_euros), 2)
-          FROM bons_travaux
-          WHERE facturation_soldee_le IS NULL
-            AND (LOWER(prestations) LIKE '%punaise%' OR LOWER(prestations) LIKE '%blatte%' OR LOWER(prestations) LIKE '%cafard%' OR LOWER(prestations) LIKE '%dérat%' OR LOWER(prestations) LIKE '%derat%' OR LOWER(prestations) LIKE '%nuisible%')
+          WITH nuisibles AS (
+            SELECT DISTINCT id_commande
+            FROM prestations_travaux
+            WHERE facturation_soldee_le IS NULL
+              AND (LOWER(libelle_prestation) LIKE '%punaise%' OR LOWER(libelle_prestation) LIKE '%blatte%' OR LOWER(libelle_prestation) LIKE '%cafard%' OR LOWER(libelle_prestation) LIKE '%dérat%' OR LOWER(libelle_prestation) LIKE '%derat%' OR LOWER(libelle_prestation) LIKE '%nuisible%')
+          )
+          SELECT COUNT(DISTINCT pt.id_commande), ROUND(SUM(pt.montant_engage_ht_en_euros), 2)
+          FROM prestations_travaux pt
+          JOIN nuisibles n ON n.id_commande = pt.id_commande
         `)[0]
       })
 
-      // Q43 — Baux > 1000 € avec réclamation ouverte et bons non soldés liés
+      // Q43 — Baux > 1000 € avec réclamation ouverte et commandes non soldées liées
       check('Q43', {
         rows: queryRows(`
           WITH soldes AS (
@@ -822,17 +832,17 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
           recs AS (
             SELECT id_bail, COUNT(*) AS nb_rec FROM reclamations WHERE date_heure_cloture IS NULL AND id_bail IS NOT NULL GROUP BY id_bail
           ),
-          bons AS (
-            SELECT r.id_bail, COUNT(DISTINCT bt.id_bon_travaux) AS nb_bt
+          commandes AS (
+            SELECT r.id_bail, COUNT(DISTINCT pt.id_commande) AS nb_cmd
             FROM reclamations r
-            JOIN bons_travaux bt ON bt.id_reclamation = r.id_reclamation AND bt.facturation_soldee_le IS NULL
+            JOIN prestations_travaux pt ON pt.id_reclamation = r.id_reclamation AND pt.facturation_soldee_le IS NULL
             WHERE r.date_heure_cloture IS NULL AND r.id_bail IS NOT NULL
             GROUP BY r.id_bail
           )
-          SELECT s.id_bail, s.solde, recs.nb_rec, COALESCE(bons.nb_bt, 0)
+          SELECT s.id_bail, s.solde, recs.nb_rec, COALESCE(commandes.nb_cmd, 0)
           FROM soldes s
           JOIN recs ON recs.id_bail = s.id_bail
-          LEFT JOIN bons ON bons.id_bail = s.id_bail
+          LEFT JOIN commandes ON commandes.id_bail = s.id_bail
           ORDER BY s.solde DESC
         `)
       })
@@ -850,15 +860,22 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
         `)[0]
       })
 
-      // Q45 — Chaîne causale réclamation -> bon -> refacturation
+      // Q45 — Chaîne causale réclamation -> commande -> refacturation (pré-agrégation anti fan-out)
       check('Q45', {
         row: queryRows(`
+          WITH commandes AS (
+            SELECT id_commande,
+                   ROUND(SUM(montant_facture_ttc_en_euros), 2) AS total_facture_ttc,
+                   MAX(CASE WHEN id_reclamation IS NOT NULL THEN 1 ELSE 0 END) AS has_rec
+            FROM prestations_travaux
+            GROUP BY id_commande
+          )
           SELECT COUNT(*),
                  ROUND(SUM(e.variation_dette_ttc_en_euros), 2),
-                 ROUND(SUM(bt.montant_facture_ttc_en_euros), 2),
-                 COUNT(DISTINCT CASE WHEN bt.id_reclamation IS NOT NULL THEN bt.id_bon_travaux END)
+                 ROUND(SUM(c.total_facture_ttc), 2),
+                 COUNT(DISTINCT CASE WHEN c.has_rec = 1 THEN c.id_commande END)
           FROM ecritures_locataires e
-          JOIN bons_travaux bt ON bt.id_bon_travaux = e.id_bon_travaux
+          JOIN commandes c ON c.id_commande = e.id_commande
         `)[0]
       })
 
@@ -906,11 +923,11 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
       expect(csvTpl.datasetFormat).toBe('core_data_hlm_csv')
       expect((await readdir(csvTpl.templateDir)).toSorted()).toEqual([
         'core.baux.csv',
-        'core.bons_travaux.csv',
         'core.candidatures.csv',
         'core.communes.csv',
         'core.ecritures_locataires.csv',
         'core.patrimoine.csv',
+        'core.prestations_travaux.csv',
         'core.reclamations.csv'
       ])
     } finally {
@@ -937,11 +954,11 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
         expect(tables).not.toContain(SQLITE_META_TABLE)
         expect(tables).toEqual([
           'baux',
-          'bons_travaux',
           'candidatures',
           'communes',
           'ecritures_locataires',
           'patrimoine',
+          'prestations_travaux',
           'reclamations'
         ])
       } finally {
@@ -1060,7 +1077,9 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
       'core.',
       'id_bail',
       'id_lot',
-      'id_bon_travaux',
+      'id_prestation',
+      'id_commande',
+      'prestations_travaux',
       'id_reclamation',
       'id_candidature',
       'id_client',
@@ -1124,11 +1143,14 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
       'proposition_expire_le',
       'id_client_existant',
       'contexte_intervention',
+      'libelle_prestation',
+      'est_charge_recuperable',
+      'taux_tva_en_pourcent',
       'facturation_soldee_le',
       'montant_engage_ht',
       'montant_facture_ht',
       'montant_facture_ttc',
-      'bon_emis_le',
+      'commande_emise_le',
       'debut_travaux_reel_le',
       'fin_travaux_prevue_le',
       'fin_travaux_reelle_le',
@@ -1207,7 +1229,7 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
     const parsed = parsePiJsonl(
       makePiJsonl({
         text: '{"value": 27}',
-        model: 'claude-sonnet-4-6-20260501',
+        model: 'claude-sonnet-5-6-20260501',
         provider: 'anthropic',
         turns: 4,
         tools: 3,
@@ -1219,7 +1241,7 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
     expect(parsed.text).toBe('{"value": 27}')
     expect(parsed.turns).toBe(4)
     expect(parsed.toolCalls).toBe(3)
-    expect(parsed.resolvedModel).toBe('claude-sonnet-4-6-20260501')
+    expect(parsed.resolvedModel).toBe('claude-sonnet-5-6-20260501')
     expect(parsed.resolvedProvider).toBe('anthropic')
     expect(parsed.totalTokens).toBe(2600)
     expect(parsed.costUsd).toBe(0.0155)
@@ -1227,6 +1249,7 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
 
     const errParsed = parsePiJsonl(makePiJsonl({ text: '', errorMessage: '429 rate limit' }))
     expect(errParsed.providerError).toBe('429 rate limit')
+    expect(errParsed.text).toBe('')
   })
 
   it('compare avec tolérance numérique, rows_ordered/rows_unordered et abstentions strictes', () => {
@@ -1378,7 +1401,7 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
         '--format',
         'sqlite',
         '--model',
-        'claude-sonnet-4-6',
+        'claude-sonnet-5-6',
         '--thinking',
         'medium',
         '--question',
@@ -1445,7 +1468,7 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
     expect(report.avg_turns).toBe(2)
 
     // Erreur claire (code 2) si `pi` est absent
-    const missingPi = await runCaptured(['bench', '--model', 'claude-sonnet-4-6'], {
+    const missingPi = await runCaptured(['bench', '--model', 'claude-sonnet-5-6'], {
       benchDeps: {
         detectPiVersion: async () => {
           throw new Error('Exécutable « pi » introuvable dans le PATH.')
@@ -1463,6 +1486,8 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
     expect(parseAgentAnswer('Résultat : [1, 2]')).toEqual([1, 2])
     expect(() => parseAgentAnswer('   ')).toThrow(/vide/)
     expect(() => parseAgentAnswer('aucun json ici')).toThrow(/Impossible/)
+    expect(() => parseAgentAnswer('{invalide}')).toThrow(/Impossible/)
+    expect(() => parseAgentAnswer('[invalide]')).toThrow(/Impossible/)
 
     expect(normalizeAnswerToRows([[42]], 'scalar_number')).toEqual([[42]])
     expect(normalizeAnswerToRows([['A', 1]], 'single_row')).toEqual([['A', 1]])

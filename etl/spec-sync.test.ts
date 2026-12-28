@@ -22,7 +22,7 @@ const ERP_TABLE_DOCS = [
   ['ecritures_locataires', 'tables/ecritures-locataires.md'],
   ['reclamations', 'tables/reclamations.md'],
   ['candidatures', 'tables/candidatures.md'],
-  ['bons_travaux', 'tables/bons-travaux.md']
+  ['prestations_travaux', 'tables/prestations-travaux.md']
 ] as const
 
 function readSpec(name: string): Promise<string> {
@@ -143,7 +143,7 @@ describe('synchronisation core-data-hlm.json ↔ spécification Markdown', () =>
     expect(md).toContain(`**${erpRequiredCount} colonnes strictement non nulles**`)
   })
 
-  it('aligne le manifeste core.meta.json, les 7 tables métier (118 colonnes), 5 énumérations et 17 signes recommandés avec les tables .md', async () => {
+  it('aligne le manifeste core.meta.json, les 7 tables métier (124 colonnes), 5 énumérations et 17 signes recommandés avec les tables .md', async () => {
     const modeleMd = await readSpec('modele.md')
     expect(modeleMd).toContain(`v${CORE_DATA_SPEC_RELEASE}`)
 
@@ -168,7 +168,7 @@ describe('synchronisation core-data-hlm.json ↔ spécification Markdown', () =>
       totalColumns += assertTableColumns(tableName, md, '##')
     }
 
-    expect(totalColumns).toBe(118)
+    expect(totalColumns).toBe(124)
     expect(CORE_DATA_CONTRACT).toHaveLength(7)
     expect(CORE_META_FILENAME).toBe('core.meta.json')
 
@@ -187,7 +187,7 @@ describe('synchronisation core-data-hlm.json ↔ spécification Markdown', () =>
     expect(docSigns).toEqual(RECOMMENDED_ECRITURE_SIGNS)
   })
 
-  it('aligne les 17 dates observées de modele.md, les 3 FK critiques, les 5 enums, les 7 référentiels ouverts et otto.md', async () => {
+  it('aligne les 17 dates observées de modele.md, les 3 FK critiques, les 5 enums, les 8 référentiels ouverts et otto.md', async () => {
     const modeleMd = await readSpec('modele.md')
     expect(modeleMd).toContain(`v${CORE_DATA_SPEC_RELEASE}`)
     const dateSection = modeleMd.slice(modeleMd.indexOf('### Classement des colonnes `DATE`'))
@@ -224,7 +224,8 @@ describe('synchronisation core-data-hlm.json ↔ spécification Markdown', () =>
       'baux.motif_fin_bail',
       'ecritures_locataires.categorie_ecriture',
       'reclamations.canal_entree',
-      'candidatures.contingent_reservataire'
+      'candidatures.contingent_reservataire',
+      'prestations_travaux.unite'
     ])
 
     const criticalFks: string[] = []

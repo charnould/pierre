@@ -23,7 +23,7 @@ describe('shared/core-data', () => {
       'ecritures_locataires',
       'reclamations',
       'candidatures',
-      'bons_travaux'
+      'prestations_travaux'
     ])
     expect(REQUIRED_CORE_FILENAMES).toEqual([
       'core.patrimoine.csv',
@@ -33,7 +33,9 @@ describe('shared/core-data', () => {
     expect(coreDataContractForFilename('core.ecritures_locataires.csv')?.primaryKey).toBe(
       'id_ecriture'
     )
-    expect(coreDataContractForFilename('core.bons_travaux.csv')?.primaryKey).toBe('id_bon_travaux')
+    expect(coreDataContractForFilename('core.prestations_travaux.csv')?.primaryKey).toBe(
+      'id_prestation'
+    )
     expect(coreDataContractForFilename('core.comptes.csv')).toBeNull()
     expect(coreDataContractForFilename('core.travaux.csv')).toBeNull()
   })

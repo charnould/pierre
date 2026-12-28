@@ -456,7 +456,7 @@ export function parseAgentAnswer(rawOutput: string): unknown {
     for (
       let start = trimmed.lastIndexOf('{', lastBrace);
       start !== -1;
-      start = trimmed.lastIndexOf('{', start - 1)
+      start = start > 0 ? trimmed.lastIndexOf('{', start - 1) : -1
     ) {
       try {
         return JSON.parse(trimmed.slice(start, lastBrace + 1)) as unknown
@@ -471,7 +471,7 @@ export function parseAgentAnswer(rawOutput: string): unknown {
     for (
       let start = trimmed.lastIndexOf('[', lastBracket);
       start !== -1;
-      start = trimmed.lastIndexOf('[', start - 1)
+      start = start > 0 ? trimmed.lastIndexOf('[', start - 1) : -1
     ) {
       try {
         return JSON.parse(trimmed.slice(start, lastBracket + 1)) as unknown
@@ -923,6 +923,7 @@ export async function prepareBenchTemplate(opts: {
 
 /** Extrait la réponse texte et la télémétrie complète (tours, outils, tokens, coût) du flux JSONL de Pi. */
 export function parsePiJsonl(stdout: string): PiParsedMetrics {
+  let jsonlEvents = 0
   let turnEnds = 0
   let assistantMessages = 0
   let toolCalls = 0
@@ -962,6 +963,7 @@ export function parsePiJsonl(stdout: string): PiParsedMetrics {
         }
       }
 
+      jsonlEvents++
       if (ev.type === 'turn_end') turnEnds++
       if (ev.type === 'tool_execution_start') toolCalls++
       if (ev.type === 'message_end' && ev.message?.role === 'assistant') {
@@ -1018,7 +1020,7 @@ export function parsePiJsonl(stdout: string): PiParsedMetrics {
   }
 
   return {
-    text: lastText || stdout.trim(),
+    text: lastText || (jsonlEvents > 0 ? '' : stdout.trim()),
     turns: turnEnds > 0 ? turnEnds : assistantMessages,
     toolCalls,
     ...(resolvedModel ? { resolvedModel } : {}),

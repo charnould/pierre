@@ -11,7 +11,7 @@ export const BULK_SOURCES = [
   'baux',
   'candidatures',
   'reclamations',
-  'bons_travaux'
+  'prestations_travaux'
 ] as const
 export type BulkSource = (typeof BULK_SOURCES)[number]
 

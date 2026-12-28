@@ -138,7 +138,7 @@ describe('OTTO (8 verbes)', () => {
         ['patrimoine', data.patrimoine],
         ['candidatures', data.candidatures],
         ['reclamations', data.reclamations],
-        ['bons_travaux', data.bons_travaux],
+        ['prestations_travaux', data.prestations_travaux],
         ['ecritures_locataires', data.ecritures_locataires]
       ] as const
 
@@ -197,7 +197,7 @@ describe('OTTO (8 verbes)', () => {
     }
   })
 
-  it('projette core (défaut), datapackage et les 7 dialectes SQL via `schema` (7 tables métier / 118 colonnes + manifeste core.meta.json)', async () => {
+  it('projette core (défaut), datapackage et les 7 dialectes SQL via `schema` (7 tables métier / 124 colonnes + manifeste core.meta.json)', async () => {
     const pg = await runCaptured(['schema', 'postgres'])
     expect(pg.code).toBe(0)
     expect(pg.out).toContain('NUMERIC(12, 2)')
@@ -236,7 +236,7 @@ describe('OTTO (8 verbes)', () => {
     expect(coreJson.spec_version).toBe('1.0')
     expect(coreJson.manifest.filename).toBe('core.meta.json')
     expect(coreJson.tables).toHaveLength(7)
-    expect(coreJson.tables.reduce((sum, t) => sum + t.columns.length, 0)).toBe(118)
+    expect(coreJson.tables.reduce((sum, t) => sum + t.columns.length, 0)).toBe(124)
 
     const dp = await runCaptured(['schema', 'datapackage'])
     expect(dp.code).toBe(0)
@@ -246,7 +246,7 @@ describe('OTTO (8 verbes)', () => {
     }
     expect(dpJson.$schema).toContain('datapackage.org/profiles/2.0/datapackage.json')
     expect(dpJson.resources).toHaveLength(7)
-    expect(dpJson.resources.reduce((sum, r) => sum + r.schema.fields.length, 0)).toBe(118)
+    expect(dpJson.resources.reduce((sum, r) => sum + r.schema.fields.length, 0)).toBe(124)
   })
 
   it('exécute demo (.zip / dossier / .sqlite), audit (ANSI TTY, NO_COLOR, JSON) et build (ETL + gatekeeper)', async () => {

@@ -131,12 +131,9 @@ const MAX_EXAMPLES = 5
 const SPEC_VERSION_RE = /^(\d+)\.(\d+)$/u
 const textEncoder = new TextEncoder()
 
-const OPTIONAL_MODULES: readonly DatastoreTable[] = [
-  'ecritures_locataires',
-  'reclamations',
-  'candidatures',
-  'bons_travaux'
-]
+const OPTIONAL_MODULES: readonly DatastoreTable[] = CORE_DATA_CONTRACT.filter(
+  (table) => !table.required
+).map((table) => table.table)
 
 function truncateValue(value: string): string {
   return value.length > 80 ? `${value.slice(0, 77)}...` : value
@@ -2710,14 +2707,23 @@ async function runAuditResolved(
     })
   }
 
-  // --- Passe 7 : core.bons_travaux.csv (optionnel) ---
-  const travauxIds = new Set<string>()
-  const travInput = bundle.tables.get('core.bons_travaux.csv')
+  // --- Passe 7 : core.prestations_travaux.csv (optionnel) ---
+  const commandeMeta = new Map<
+    string,
+    { prestataire: string | null; emise: string | null; solde: string | null }
+  >()
+  const inconsistentCommandes = new Set<string>()
+  const travInput = bundle.tables.get('core.prestations_travaux.csv')
   if (travInput) {
-    const schema = CONTRACT_BY_TABLE.get('bons_travaux')!
+    const schema = CONTRACT_BY_TABLE.get('prestations_travaux')!
     const travDateRef = dateRefOf(schema.filename)
-    const iBt = schemaIndexOf(schema, 'id_bon_travaux')
-    const iPrest = schemaIndexOf(schema, 'prestations')
+    const iCmd = schemaIndexOf(schema, 'id_commande')
+    const iLib = schemaIndexOf(schema, 'libelle_prestation')
+    const iQty = schemaIndexOf(schema, 'quantite')
+    const iTva = schemaIndexOf(schema, 'taux_tva_en_pourcent')
+    const iPrestataire = schemaIndexOf(schema, 'id_prestataire')
+    const iEmise = schemaIndexOf(schema, 'commande_emise_le')
+    const iSolde = schemaIndexOf(schema, 'facturation_soldee_le')
     const iLot = schemaIndexOf(schema, 'id_lot')
     const iResidence = schemaIndexOf(schema, 'residence')
     const iBat = schemaIndexOf(schema, 'batiment')
@@ -2738,8 +2744,13 @@ async function runAuditResolved(
       collector,
       digests,
       (row, line) => {
-        const idBonTravaux = row.texts[iBt]!
-        const prestations = row.texts[iPrest]!
+        const idCommande = row.texts[iCmd]!
+        const libellePrestation = row.texts[iLib]!
+        const quantite = row.nums[iQty]!
+        const tauxTva = row.nums[iTva]!
+        const idPrestataire = row.texts[iPrestataire]!
+        const commandeEmise = row.texts[iEmise]!
+        const facturationSoldee = row.texts[iSolde]!
         const idLot = row.texts[iLot]!
         const residence = row.texts[iResidence]!
         const batiment = row.texts[iBat]!
@@ -2752,14 +2763,57 @@ async function runAuditResolved(
         const debutReel = row.texts[iDebReel]!
         const finReelle = row.texts[iFinReelle]!
 
-        if (idBonTravaux !== null) travauxIds.add(idBonTravaux)
+        if (idCommande !== null) {
+          const prev = commandeMeta.get(idCommande)
+          if (!prev) {
+            commandeMeta.set(idCommande, {
+              prestataire: idPrestataire,
+              emise: commandeEmise,
+              solde: facturationSoldee
+            })
+          } else if (
+            !inconsistentCommandes.has(idCommande) &&
+            (prev.prestataire !== idPrestataire ||
+              prev.emise !== commandeEmise ||
+              prev.solde !== facturationSoldee)
+          ) {
+            inconsistentCommandes.add(idCommande)
+            collector.warn('WARN_COMMANDE_INCONSISTENT', {
+              file: schema.filename,
+              line,
+              column: 'id_commande',
+              value: idCommande,
+              message: `Divergence intra-commande sur « ${idCommande} » (id_prestataire, commande_emise_le ou facturation_soldee_le).`
+            })
+          }
+        }
 
-        if (prestations === null) {
-          collector.warn('WARN_EMPTY_PRESTATIONS', {
+        if (libellePrestation === null) {
+          collector.warn('WARN_EMPTY_PRESTATION', {
             file: schema.filename,
             line,
-            column: 'prestations',
-            message: 'Bon de travaux sans libellé de prestations.'
+            column: 'libelle_prestation',
+            message: 'Prestation travaux sans libellé.'
+          })
+        }
+
+        if (!Number.isNaN(quantite) && quantite === 0) {
+          collector.warn('WARN_ZERO_QUANTITY', {
+            file: schema.filename,
+            line,
+            column: 'quantite',
+            value: '0',
+            message: 'Quantité de prestation nulle (0).'
+          })
+        }
+
+        if (!Number.isNaN(tauxTva) && tauxTva > 100) {
+          collector.warn('WARN_INVALID_TVA', {
+            file: schema.filename,
+            line,
+            column: 'taux_tva_en_pourcent',
+            value: String(tauxTva),
+            message: `Taux de TVA supérieur à 100 % (${tauxTva}).`
           })
         }
 
@@ -2774,10 +2828,10 @@ async function runAuditResolved(
         }
 
         if (idLot === null && batiment === null && residence === null) {
-          collector.warn('WARN_BONS_TRAVAUX_UNANCHORED', {
+          collector.warn('WARN_PRESTATIONS_TRAVAUX_UNANCHORED', {
             file: schema.filename,
             line,
-            message: 'Bon de travaux sans aucune clé spatiale.'
+            message: 'Prestation travaux sans aucune clé spatiale.'
           })
         }
 
@@ -2800,13 +2854,17 @@ async function runAuditResolved(
           })
         }
 
-        if (!Number.isNaN(factureHt) && !Number.isNaN(factureTtc) && factureTtc < factureHt) {
+        if (
+          !Number.isNaN(factureHt) &&
+          !Number.isNaN(factureTtc) &&
+          (factureHt * factureTtc < 0 || Math.abs(factureTtc) < Math.abs(factureHt))
+        ) {
           collector.warn('WARN_TTC_LT_HT', {
             file: schema.filename,
             line,
             column: 'montant_facture_ttc_en_euros',
-            value: `${factureTtc} < ${factureHt}`,
-            message: `Montant facturé TTC (${factureTtc}) inférieur au montant HT (${factureHt}).`
+            value: `${factureTtc} vs ${factureHt}`,
+            message: `Montant facturé TTC (${factureTtc}) incohérent avec le montant HT (${factureHt}).`
           })
         }
 
@@ -2828,9 +2886,9 @@ async function runAuditResolved(
       }
     )
     fileSummaries.push(summary)
-    fkTargets.set('bons_travaux.id_bon_travaux', {
+    fkTargets.set('prestations_travaux.id_commande', {
       filename: schema.filename,
-      has: (v) => travauxIds.has(v)
+      has: (v) => commandeMeta.has(v)
     })
   }
 

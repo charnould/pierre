@@ -110,12 +110,12 @@ describe('conformité Core Data HLM v1.0 et archive (demo)', () => {
       .toSorted()
     expect(names).toEqual([
       'core.baux.csv',
-      'core.bons_travaux.csv',
       'core.candidatures.csv',
       'core.communes.csv',
       'core.ecritures_locataires.csv',
       'core.meta.json',
       'core.patrimoine.csv',
+      'core.prestations_travaux.csv',
       'core.reclamations.csv'
     ])
 
@@ -131,7 +131,7 @@ describe('conformité Core Data HLM v1.0 et archive (demo)', () => {
       ['core.ecritures_locataires.csv', data.ecritures_locataires],
       ['core.reclamations.csv', data.reclamations],
       ['core.candidatures.csv', data.candidatures],
-      ['core.bons_travaux.csv', data.bons_travaux]
+      ['core.prestations_travaux.csv', data.prestations_travaux]
     ] as Array<[string, Row[]]>) {
       const text = zip.get(name)?.text() ?? ''
       expect(text.charCodeAt(0)).not.toBe(0xfeff)
@@ -170,10 +170,13 @@ describe('conformité Core Data HLM v1.0 et archive (demo)', () => {
     expect(data.patrimoine.length).toBeGreaterThanOrEqual(620)
     expect(data.reclamations.length).toBeGreaterThanOrEqual(220)
     expect(data.candidatures.length).toBeGreaterThanOrEqual(130)
-    expect(data.bons_travaux.length).toBeGreaterThanOrEqual(180)
+    expect(data.prestations_travaux.length).toBeGreaterThanOrEqual(300)
+    expect(
+      new Set(data.prestations_travaux.map((r) => r['id_commande'])).size
+    ).toBeGreaterThanOrEqual(180)
   })
 
-  it('expose exactement les 118 colonnes normatives en ordre logique + 1 colonne extra_ pédagogique, zéro legacy', () => {
+  it('expose exactement les 124 colonnes normatives en ordre logique + 1 colonne extra_ pédagogique, zéro legacy', () => {
     const byTable: Record<string, Row[]> = {
       communes: data.communes,
       patrimoine: data.patrimoine,
@@ -181,7 +184,7 @@ describe('conformité Core Data HLM v1.0 et archive (demo)', () => {
       ecritures_locataires: data.ecritures_locataires,
       reclamations: data.reclamations,
       candidatures: data.candidatures,
-      bons_travaux: data.bons_travaux
+      prestations_travaux: data.prestations_travaux
     }
 
     let normativeCount = 0
@@ -193,7 +196,7 @@ describe('conformité Core Data HLM v1.0 et archive (demo)', () => {
       const extras = header.slice(expectedNormative.length)
       for (const extra of extras) expect(extra).toMatch(/^extra_[a-z][a-z0-9_]*$/u)
     }
-    expect(normativeCount).toBe(118)
+    expect(normativeCount).toBe(124)
 
     expect(Object.keys(data.patrimoine[0] ?? {}).slice(-1)).toEqual(['extra_reference_porte'])
     expect(Object.keys(data.meta)).toEqual([
@@ -210,7 +213,7 @@ describe('conformité Core Data HLM v1.0 et archive (demo)', () => {
       data.ecritures_locataires,
       data.reclamations,
       data.candidatures,
-      data.bons_travaux
+      data.prestations_travaux
     ]) {
       const header = Object.keys(rows[0] ?? {})
       for (const legacy of [
@@ -243,8 +246,8 @@ describe('conformité Core Data HLM v1.0 et archive (demo)', () => {
   })
 })
 
-describe('couverture exhaustive des 5 énumérations, 118 colonnes et invariants métier HLM', () => {
-  it('couvre les 5 énumérations, les 118 colonnes normatives, les 17 catégories recommandées et les hiérarchies', () => {
+describe('couverture exhaustive des 5 énumérations, 124 colonnes et invariants métier HLM', () => {
+  it('couvre les 5 énumérations, les 124 colonnes normatives, les 17 catégories recommandées et les hiérarchies', () => {
     function valuesOf(rows: Row[], col: string) {
       return new Set(rows.map((r) => r[col] ?? '').filter(Boolean))
     }
@@ -260,7 +263,7 @@ describe('couverture exhaustive des 5 énumérations, 118 colonnes et invariants
       expect(valuesOf(data.candidatures, 'decision_caleol').has(v)).toBe(true)
     }
     for (const v of CONTEXTE_INTERVENTION) {
-      expect(valuesOf(data.bons_travaux, 'contexte_intervention').has(v)).toBe(true)
+      expect(valuesOf(data.prestations_travaux, 'contexte_intervention').has(v)).toBe(true)
     }
 
     const byTable: Record<string, Row[]> = {
@@ -270,7 +273,7 @@ describe('couverture exhaustive des 5 énumérations, 118 colonnes et invariants
       ecritures_locataires: data.ecritures_locataires,
       reclamations: data.reclamations,
       candidatures: data.candidatures,
-      bons_travaux: data.bons_travaux
+      prestations_travaux: data.prestations_travaux
     }
     for (const table of CORE_DATA_CONTRACT) {
       const rows = byTable[table.table]!
@@ -278,6 +281,41 @@ describe('couverture exhaustive des 5 énumérations, 118 colonnes et invariants
         expect(rows.some((row) => (row[col.name] ?? '') !== '')).toBe(true)
       }
     }
+
+    // Couverture réaliste prestations_travaux : unités, comptes, TVA mixte, charge récupérable, multi-lots, remise négative
+    expect(valuesOf(data.prestations_travaux, 'unite')).toEqual(
+      new Set(['m2', 'ml', 'u', 'forfait', 'h'])
+    )
+    expect(valuesOf(data.prestations_travaux, 'taux_tva_en_pourcent')).toEqual(
+      new Set(['5.5', '10', '20'])
+    )
+    expect(valuesOf(data.prestations_travaux, 'est_charge_recuperable')).toEqual(
+      new Set(['true', 'false'])
+    )
+    expect(valuesOf(data.prestations_travaux, 'compte_comptable')).toEqual(
+      new Set(['61522', '615228', '6063', '611', '2132'])
+    )
+    expect(
+      data.prestations_travaux.some(
+        (r) =>
+          cents(r['montant_engage_ht_en_euros'] ?? '') < 0 &&
+          cents(r['montant_facture_ht_en_euros'] ?? '') < 0 &&
+          (r['facturation_soldee_le'] ?? '') !== ''
+      )
+    ).toBe(true)
+    const lotsByCommande = new Map<string, Set<string>>()
+    for (const r of data.prestations_travaux) {
+      const cmd = r['id_commande'] ?? ''
+      const lot = r['id_lot'] ?? ''
+      if (!cmd || !lot) continue
+      let set = lotsByCommande.get(cmd)
+      if (!set) {
+        set = new Set()
+        lotsByCommande.set(cmd, set)
+      }
+      set.add(lot)
+    }
+    expect([...lotsByCommande.values()].some((set) => set.size >= 2)).toBe(true)
 
     const ecritureCategories = valuesOf(data.ecritures_locataires, 'categorie_ecriture')
     for (const category of Object.keys(RECOMMENDED_ECRITURE_SIGNS)) {
@@ -373,7 +411,9 @@ describe('couverture exhaustive des 5 énumérations, 118 colonnes et invariants
     expect(data.candidatures.some((r) => (r['numero_demande_sne'] ?? '').startsWith('0'))).toBe(
       true
     )
-    expect(data.bons_travaux.some((r) => (r['id_prestataire'] ?? '').startsWith('0'))).toBe(true)
+    expect(data.prestations_travaux.some((r) => (r['id_prestataire'] ?? '').startsWith('0'))).toBe(
+      true
+    )
   })
 
   it('couvre vacance, préavis, OSDT, multi-lots, impayés réalistes, travaux et vitrines Frise', () => {

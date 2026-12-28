@@ -89,7 +89,7 @@ const ECRITURES_COLS = [
   'categorie_ecriture',
   'libelle_ecriture',
   'variation_dette_ttc_en_euros',
-  'id_bon_travaux'
+  'id_commande'
 ]
 
 const REC_COLS = [
@@ -128,8 +128,9 @@ const CAND_COLS = [
   'rang_caleol'
 ]
 
-const BONS_TRAV_COLS = [
-  'id_bon_travaux',
+const PRESTATIONS_TRAV_COLS = [
+  'id_prestation',
+  'id_commande',
   'id_lot',
   'numero_etage',
   'entree',
@@ -138,13 +139,18 @@ const BONS_TRAV_COLS = [
   'id_bail',
   'id_reclamation',
   'contexte_intervention',
-  'prestations',
+  'libelle_prestation',
+  'quantite',
+  'unite',
+  'compte_comptable',
+  'est_charge_recuperable',
+  'taux_tva_en_pourcent',
   'id_prestataire',
   'nom_prestataire',
   'montant_engage_ht_en_euros',
   'montant_facture_ht_en_euros',
   'montant_facture_ttc_en_euros',
-  'bon_emis_le',
+  'commande_emise_le',
   'debut_travaux_prevu_le',
   'fin_travaux_prevue_le',
   'debut_travaux_reel_le',
@@ -300,14 +306,14 @@ describe('audit : socle minimal (4 fichiers), format filaire durci, ZIP et SQLit
         'ecritures_locataires',
         'reclamations',
         'candidatures',
-        'bons_travaux'
+        'prestations_travaux'
       ])
 
       const formatted = formatReport(report)
       expect(formatted).toContain('CONFORME')
       expect(formatted).toContain('13 communes')
       expect(formatted).toContain(
-        'modules : ecritures_locataires, reclamations, candidatures, bons_travaux'
+        'modules : ecritures_locataires, reclamations, candidatures, prestations_travaux'
       )
     } finally {
       await rm(dir, { recursive: true, force: true })
@@ -489,7 +495,7 @@ describe('audit : règles durcies en ERROR et conservation des 22 WARNING ERP', 
       'core.ecritures_locataires.csv',
       'core.reclamations.csv',
       'core.candidatures.csv',
-      'core.bons_travaux.csv'
+      'core.prestations_travaux.csv'
     ])
     b['core.patrimoine.csv'] = toCsv(PAT_COLS, [
       {
@@ -582,14 +588,36 @@ describe('audit : règles durcies en ERROR et conservation des 22 WARNING ERP', 
         batiment: 'Immeuble Autre'
       }
     ])
-    b['core.bons_travaux.csv'] = toCsv(BONS_TRAV_COLS, [
+    b['core.prestations_travaux.csv'] = toCsv(PRESTATIONS_TRAV_COLS, [
       {
-        id_bon_travaux: 'T-1',
-        bon_emis_le: '2026-11-10',
-        prestations: '',
+        id_prestation: 'T-1-01',
+        id_commande: 'T-1',
+        commande_emise_le: '2026-11-10',
+        libelle_prestation: '',
+        quantite: '0',
+        taux_tva_en_pourcent: '120',
+        id_prestataire: 'P-1',
         montant_facture_ht_en_euros: '200.00',
         montant_facture_ttc_en_euros: '180.00',
         id_reclamation: 'REC-INCONNU'
+      },
+      {
+        id_prestation: 'T-1-02',
+        id_commande: 'T-1',
+        id_lot: 'LOT-1',
+        commande_emise_le: '2026-11-11',
+        libelle_prestation: 'Remise',
+        id_prestataire: 'P-2',
+        montant_facture_ht_en_euros: '-50.00',
+        montant_facture_ttc_en_euros: '55.00'
+      },
+      {
+        id_prestation: 'T-1-03',
+        id_commande: 'T-1',
+        id_lot: 'LOT-1',
+        commande_emise_le: '2026-11-12',
+        libelle_prestation: 'Autre divergence même commande',
+        id_prestataire: 'P-3'
       }
     ])
     b['core.ecritures_locataires.csv'] = toCsv(ECRITURES_COLS, [
@@ -610,27 +638,33 @@ describe('audit : règles durcies en ERROR et conservation des 22 WARNING ERP', 
         'WARN_A_LIVRER_ACTIVE',
         'WARN_ANNEX_INVALID_BAIL',
         'WARN_BAIL_CANDIDATURE_LOT_MISMATCH',
-        'WARN_BONS_TRAVAUX_UNANCHORED',
         'WARN_BUILDING_MULTI_INSEE',
+        'WARN_COMMANDE_INCONSISTENT',
         'WARN_DATE_INVERSION',
         'WARN_DECISION_WITHOUT_DATE',
         'WARN_DOUBLE_ACTIVE_BAIL',
         'WARN_DPE_DATE_WITHOUT_CLASS',
         'WARN_DST_NONEXISTENT_TIME',
         'WARN_EMPTY_MESSAGE',
-        'WARN_EMPTY_PRESTATIONS',
+        'WARN_EMPTY_PRESTATION',
         'WARN_ENTREE_WITHOUT_BATIMENT',
         'WARN_FK_MISSING',
         'WARN_FUTURE_OBSERVED_DATE',
         'WARN_INVALID_BOUND',
+        'WARN_INVALID_TVA',
         'WARN_OCCUPATION_DESYNC',
+        'WARN_PRESTATIONS_TRAVAUX_UNANCHORED',
         'WARN_RANG_OUTSIDE_ATTRIBUTION',
         'WARN_RECLAMATION_UNANCHORED',
         'WARN_SPATIAL_DRIFT',
         'WARN_TTC_LT_HT',
-        'WARN_ZERO_AMOUNT'
+        'WARN_ZERO_AMOUNT',
+        'WARN_ZERO_QUANTITY'
       ])
     )
+    const report = await auditBundle(b)
+    expect(report.issues.find((i) => i.code === 'WARN_COMMANDE_INCONSISTENT')?.count).toBe(1)
+    expect(report.issues.find((i) => i.code === 'WARN_TTC_LT_HT')?.count).toBe(2)
   })
 
   it('accepte entree local au bâtiment, valide (batiment, entree) et contrôle l’énumération contexte_intervention', async () => {
@@ -640,7 +674,7 @@ describe('audit : règles durcies en ERROR et conservation des 22 WARNING ERP', 
       'core.baux.csv',
       'core.communes.csv',
       'core.reclamations.csv',
-      'core.bons_travaux.csv'
+      'core.prestations_travaux.csv'
     ])
     ok['core.patrimoine.csv'] = toCsv(PAT_COLS, [
       {
@@ -673,13 +707,34 @@ describe('audit : règles durcies en ERROR et conservation des 22 WARNING ERP', 
         entree: 'A'
       }
     ])
-    ok['core.bons_travaux.csv'] = toCsv(BONS_TRAV_COLS, [
+    ok['core.prestations_travaux.csv'] = toCsv(PRESTATIONS_TRAV_COLS, [
       {
-        id_bon_travaux: 'BT-1',
+        id_prestation: 'BT-1-01',
+        id_commande: 'BT-1',
         id_lot: 'LOT-2',
         contexte_intervention: 'relocation',
-        prestations: 'Peinture séjour',
-        bon_emis_le: '2026-11-12'
+        libelle_prestation: 'Peinture séjour',
+        quantite: '24',
+        unite: 'm2',
+        taux_tva_en_pourcent: '10',
+        montant_engage_ht_en_euros: '480.00',
+        montant_facture_ht_en_euros: '480.00',
+        montant_facture_ttc_en_euros: '528.00',
+        commande_emise_le: '2026-11-12'
+      },
+      {
+        id_prestation: 'BT-1-02',
+        id_commande: 'BT-1',
+        id_lot: 'LOT-2',
+        contexte_intervention: 'relocation',
+        libelle_prestation: 'Remise commerciale',
+        quantite: '-1',
+        unite: 'forfait',
+        taux_tva_en_pourcent: '10',
+        montant_engage_ht_en_euros: '-40.00',
+        montant_facture_ht_en_euros: '-40.00',
+        montant_facture_ttc_en_euros: '-44.00',
+        commande_emise_le: '2026-11-12'
       }
     ])
     expect(await codesOf(ok, true)).toEqual({
@@ -706,13 +761,14 @@ describe('audit : règles durcies en ERROR et conservation des 22 WARNING ERP', 
         id_bail: 'BAIL-1'
       }
     ])
-    ko['core.bons_travaux.csv'] = toCsv(BONS_TRAV_COLS, [
+    ko['core.prestations_travaux.csv'] = toCsv(PRESTATIONS_TRAV_COLS, [
       {
-        id_bon_travaux: 'BT-1',
+        id_prestation: 'BT-1-01',
+        id_commande: 'BT-1',
         id_lot: 'LOT-2',
         contexte_intervention: 'remise_en_etat',
-        prestations: 'Peinture séjour',
-        bon_emis_le: '2026-11-12'
+        libelle_prestation: 'Peinture séjour',
+        commande_emise_le: '2026-11-12'
       }
     ])
     const res = await codesOf(ko)
