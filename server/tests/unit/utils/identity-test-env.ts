@@ -5,7 +5,7 @@ import { deleteAllUsers } from '../../../utils/handle-user'
 import { setDatastoreRoot, testDatastoreRoot } from '../../../utils/paths'
 import { setup } from '../../../utils/setup'
 
-export const use_identity_test_env = (label: string): void => {
+export function setupIdentityTestEnv(label: string): void {
   const root = testDatastoreRoot(label)
 
   beforeAll(async () => {

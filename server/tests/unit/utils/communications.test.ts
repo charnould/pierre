@@ -82,7 +82,9 @@ describe('communications', () => {
       })
     ).toThrow(CommunicationsError)
 
-    const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
+    const db = new Database(`${paths.root}/datastore.sqlite`, {
+      readonly: true
+    })
     const count = db
       .query<{ count: number }, [string]>(
         'SELECT COUNT(*) AS count FROM activites WHERE cle_idempotence = ?'

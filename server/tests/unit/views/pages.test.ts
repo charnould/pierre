@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { existsSync } from 'node:fs'
 
 import type { ChatbotConfig } from '../../../utils/_schema'
-import { chatCss, chatJs, readChatWebEntry, widgetAssets } from '../../../views/assets'
+import { CHAT_CSS, CHAT_JS, readChatWebEntry, widgetAssets } from '../../../views/assets'
 import { chatPage } from '../../../views/chat'
 import { emptyPage } from '../../../views/empty'
 
@@ -30,8 +30,8 @@ describe('chat web assets', () => {
     const entry = readChatWebEntry()
     expect(entry.jsHref).toMatch(HASHED_JS)
     expect(entry.cssHref).toMatch(HASHED_CSS)
-    expect(entry.jsHref).toBe(chatJs)
-    expect(entry.cssHref).toBe(chatCss)
+    expect(entry.jsHref).toBe(CHAT_JS)
+    expect(entry.cssHref).toBe(CHAT_CSS)
     expect(existsSync(entry.jsPath)).toBe(true)
     expect(existsSync(entry.cssPath)).toBe(true)
   })
@@ -40,8 +40,8 @@ describe('chat web assets', () => {
 describe('pages', () => {
   it('serves the public chat shell without a build stamp', async () => {
     const html = await render(chatPage({ active_config: defaultConfig, dataParam: 'L-42' }))
-    expect(html).toContain(`href="${chatCss}"`)
-    expect(html).toContain(`src="${chatJs}"`)
+    expect(html).toContain(`href="${CHAT_CSS}"`)
+    expect(html).toContain(`src="${CHAT_JS}"`)
     expect(html).toContain('id="pierre-data"')
     expect(html).toContain('"dataParam":"L-42"')
     expect(html).toContain('id="root"')
@@ -64,8 +64,8 @@ describe('pages', () => {
     const html = await render(emptyPage())
     expect(html).toContain('<title>Accès réservé</title>')
     expect(html).toContain('/assets/404.svg')
-    expect(html).toContain(`href="${chatCss}"`)
-    expect(html).not.toContain(chatJs)
+    expect(html).toContain(`href="${CHAT_CSS}"`)
+    expect(html).not.toContain(CHAT_JS)
     expect(html).not.toContain('id="pierre-data"')
     expect(html).not.toMatch(/<body[^>]*>[\s\S]*Rien ici/)
     expect(html).not.toMatch(STAMPED_ASSET)

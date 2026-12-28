@@ -24,7 +24,7 @@ import { toCmNumber } from '../../utils/rcs/wrap'
 
 class WebhookValidationError extends Error {}
 
-const objects = (value: unknown): Record<string, unknown>[] => {
+function objects(value: unknown): Record<string, unknown>[] {
   if (Array.isArray(value)) {
     return value.filter(
       (item): item is Record<string, unknown> =>
@@ -36,7 +36,7 @@ const objects = (value: unknown): Record<string, unknown>[] => {
     : []
 }
 
-const payloads = (raw: unknown): Record<string, unknown>[] => {
+function payloads(raw: unknown): Record<string, unknown>[] {
   const root = objects(raw)
   if (root.length !== 1) return root
   const messages = root[0]?.['messages']
@@ -46,7 +46,7 @@ const payloads = (raw: unknown): Record<string, unknown>[] => {
   return root
 }
 
-const stringAt = (value: unknown, ...path: string[]): string | null => {
+function stringAt(value: unknown, ...path: string[]): string | null {
   let current = value
   for (const key of path) {
     if (current == null || typeof current !== 'object' || Array.isArray(current)) return null
@@ -55,7 +55,7 @@ const stringAt = (value: unknown, ...path: string[]): string | null => {
   return typeof current === 'string' && current.trim() ? current.trim() : null
 }
 
-const numberAt = (value: unknown, ...path: string[]): number | null => {
+function numberAt(value: unknown, ...path: string[]): number | null {
   let current = value
   for (const key of path) {
     if (current == null || typeof current !== 'object' || Array.isArray(current)) return null
@@ -65,20 +65,23 @@ const numberAt = (value: unknown, ...path: string[]): number | null => {
   return Number.isFinite(number) ? number : null
 }
 
-const providerEventId = (payload: Record<string, unknown>): string | null =>
-  stringAt(payload, 'messageId') ??
-  stringAt(payload, 'message', 'id') ??
-  stringAt(payload, 'event', 'id') ??
-  stringAt(payload, 'id') ??
-  (stringAt(payload, 'messageContext') ? stringAt(payload, 'reference') : null)
+function providerEventId(payload: Record<string, unknown>): string | null {
+  return (
+    stringAt(payload, 'messageId') ??
+    stringAt(payload, 'message', 'id') ??
+    stringAt(payload, 'event', 'id') ??
+    stringAt(payload, 'id') ??
+    (stringAt(payload, 'messageContext') ? stringAt(payload, 'reference') : null)
+  )
+}
 
-const inboundIdempotencyKey = (
+function inboundIdempotencyKey(
   payload: Record<string, unknown>,
   phone: string,
   occurredAt: string,
   content: string,
   contextReference: string | null
-): string => {
+): string {
   const eventId = providerEventId(payload)
   const identity = eventId
     ? `event:${eventId}`
@@ -86,7 +89,7 @@ const inboundIdempotencyKey = (
   return `cm:inbound:${new Bun.CryptoHasher('sha256').update(identity).digest('hex')}`
 }
 
-const contentFrom = (payload: Record<string, unknown>): string | null => {
+function contentFrom(payload: Record<string, unknown>): string | null {
   const text = stringAt(payload, 'message', 'text')
   if (text) return text
   const choice =
@@ -95,7 +98,7 @@ const contentFrom = (payload: Record<string, unknown>): string | null => {
   return choice ? `Le locataire a choisi « ${choice} ».` : null
 }
 
-const statusFromCm = (code: number): 'sent' | 'delivered' | 'read' | 'failed' | null => {
+function statusFromCm(code: number): 'sent' | 'delivered' | 'read' | 'failed' | null {
   if (code === 0) return 'sent'
   if (code === 1 || code === 3) return 'failed'
   if (code === 2) return 'delivered'
@@ -103,10 +106,11 @@ const statusFromCm = (code: number): 'sent' | 'delivered' | 'read' | 'failed' | 
   return null
 }
 
-const mobileChannel = (payload: Record<string, unknown>): 'rcs' | 'sms' =>
-  stringAt(payload, 'channel')?.toLowerCase() === 'sms' ? 'sms' : 'rcs'
+function mobileChannel(payload: Record<string, unknown>): 'rcs' | 'sms' {
+  return stringAt(payload, 'channel')?.toLowerCase() === 'sms' ? 'sms' : 'rcs'
+}
 
-const handleStatus = async (payload: Record<string, unknown>): Promise<void> => {
+async function handleStatus(payload: Record<string, unknown>): Promise<void> {
   const reference = stringAt(payload, 'reference')
   const code = numberAt(payload, 'status', 'code')
   if (!reference || code == null) throw new WebhookValidationError('Statut webhook incomplet')
@@ -133,7 +137,7 @@ const handleStatus = async (payload: Record<string, unknown>): Promise<void> => 
   })
 }
 
-const dispatchSmsFallback = async (sms: OutboundMessageActivity): Promise<void> => {
+async function dispatchSmsFallback(sms: OutboundMessageActivity): Promise<void> {
   if (!sms.recipient || !sms.content) return
   const phone = toCmNumber(sms.recipient)
   if (!phone) return
@@ -168,14 +172,14 @@ const dispatchSmsFallback = async (sms: OutboundMessageActivity): Promise<void> 
 }
 
 /** CM envoie `timeUtc` en UTC, sans `Z`. */
-const cmInstant = (value: string): string | null => {
+function cmInstant(value: string): string | null {
   const trimmed = value.trim()
   const withZone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(trimmed) ? trimmed : `${trimmed}Z`
   const date = new Date(withZone)
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
-const handleInbound = (payload: Record<string, unknown>): void => {
+function handleInbound(payload: Record<string, unknown>): void {
   const rawPhone = stringAt(payload, 'from', 'number')
   if (!rawPhone) throw new WebhookValidationError('Expéditeur manquant')
   const phone = normalizeTelephone(rawPhone)
@@ -262,18 +266,34 @@ const handleInbound = (payload: Record<string, unknown>): void => {
   })
 }
 
-export const receiveRcsWebhook = async (c: Context) => {
+export async function receiveRcsWebhook(c: Context) {
   const secret = c.req.header('Webhook-Secret')
   if (!cmWebhookAuthorized(secret)) {
     return c.json({ error: { code: 'unauthorized', message: 'Webhook key invalide' } }, 401)
   }
   const declaredLength = Number(c.req.header('content-length') ?? '0')
   if (Number.isFinite(declaredLength) && declaredLength > 256_000) {
-    return c.json({ error: { code: 'payload_too_large', message: 'Webhook trop volumineux' } }, 413)
+    return c.json(
+      {
+        error: {
+          code: 'payload_too_large',
+          message: 'Webhook trop volumineux'
+        }
+      },
+      413
+    )
   }
   const text = await c.req.text()
   if (text.length > 256_000) {
-    return c.json({ error: { code: 'payload_too_large', message: 'Webhook trop volumineux' } }, 413)
+    return c.json(
+      {
+        error: {
+          code: 'payload_too_large',
+          message: 'Webhook trop volumineux'
+        }
+      },
+      413
+    )
   }
   let raw: unknown
   try {
@@ -313,7 +333,12 @@ export const receiveRcsWebhook = async (c: Context) => {
     }
     if (!(error instanceof RcsSendError)) console.error('[post.webhook.rcs]', error)
     return c.json(
-      { error: { code: 'processing_failed', message: 'Webhook processing failed' } },
+      {
+        error: {
+          code: 'processing_failed',
+          message: 'Webhook processing failed'
+        }
+      },
       500
     )
   }

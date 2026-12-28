@@ -11,7 +11,15 @@ export const documents = new Hono<AuthEnv>()
 documents.get('/:id/content', authenticate, (c) => {
   const id = c.req.param('id')?.trim()
   if (!id) {
-    return c.json({ error: { code: 'invalid_id', message: 'Identifiant de document requis' } }, 400)
+    return c.json(
+      {
+        error: {
+          code: 'invalid_id',
+          message: 'Identifiant de document requis'
+        }
+      },
+      400
+    )
   }
 
   const doc = getDocumentBytes(id)

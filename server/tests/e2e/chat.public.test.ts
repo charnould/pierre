@@ -1,9 +1,9 @@
 import { expect, it } from 'bun:test'
 
-import { createE2EView, currentUrl, e2eUrl, evaluate, navigate, waitForDom } from './launch-browser'
+import { createE2eView, currentUrl, e2eUrl, evaluate, navigate, waitForDom } from './launch-browser'
 
 it('serves the public chatbot on / and embeds ?data= in the boot payload', async () => {
-  await using view = createE2EView()
+  await using view = createE2eView()
 
   await navigate(view, e2eUrl('/'))
   expect(await currentUrl(view)).toBe(e2eUrl('/'))

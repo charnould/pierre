@@ -18,14 +18,15 @@ import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const paths = withTestDatastore('telemetry', { scope: 'each' })
 
-const telemetryRows = (db: Database) =>
-  db
+function telemetryRows(db: Database) {
+  return db
     .query<{ created_at: string; host: string; event: string }, []>(
       'SELECT created_at, host, event FROM telemetry ORDER BY id'
     )
     .all()
+}
 
-const withHost = async (host: string | undefined, run: () => void | Promise<void>) => {
+async function withHost(host: string | undefined, run: () => void | Promise<void>) {
   const previous = Bun.env['HOST']
   if (host === undefined) delete Bun.env['HOST']
   else Bun.env['HOST'] = host
@@ -37,7 +38,7 @@ const withHost = async (host: string | undefined, run: () => void | Promise<void
   }
 }
 
-const withFetchSpy = async (run: (spy: ReturnType<typeof spyOn>) => void | Promise<void>) => {
+async function withFetchSpy(run: (spy: ReturnType<typeof spyOn>) => void | Promise<void>) {
   const spy = spyOn(globalThis, 'fetch').mockImplementation(
     Object.assign(() => Promise.resolve(new Response(null, { status: 204 })), {
       preconnect: () => {}
@@ -50,7 +51,7 @@ const withFetchSpy = async (run: (spy: ReturnType<typeof spyOn>) => void | Promi
   }
 }
 
-const forwardedCall = (spy: ReturnType<typeof spyOn>, index = 0) => {
+function forwardedCall(spy: ReturnType<typeof spyOn>, index = 0) {
   const [url, init] = spy.mock.calls[index] ?? []
   const body = (init as RequestInit | undefined)?.body
   return {
@@ -106,7 +107,12 @@ describe('telemetry', () => {
 
   it('maps activity rows to famille.brique events and skips agent notes/tasks', () => {
     using db = new Database(paths.database)
-    const facets = { id_client: null, id_bail: null, id_lot: null, id_reclamation: 'REQ-1' }
+    const facets = {
+      id_client: null,
+      id_bail: null,
+      id_lot: null,
+      id_reclamation: 'REQ-1'
+    }
 
     insertActiviteRow(db, {
       date_heure: '2026-01-01T00:00:00Z',
@@ -157,11 +163,20 @@ describe('telemetry', () => {
       module: 'campagnes',
       id_dossier: 'CAMP-1',
       auteur: 'campagne',
-      facets: { id_client: null, id_bail: null, id_lot: null, id_reclamation: null },
+      facets: {
+        id_client: null,
+        id_bail: null,
+        id_lot: null,
+        id_reclamation: null
+      },
       type: 'campagne',
       statut: 'reussi',
       objet: 'Relance',
-      details: { source: 'ecritures_locataires', mode: 'envoi', totaux: { total: 1 } }
+      details: {
+        source: 'ecritures_locataires',
+        mode: 'envoi',
+        totaux: { total: 1 }
+      }
     })
     insertActiviteRow(db, {
       date_heure: '2026-01-01T00:05:00Z',
@@ -207,7 +222,12 @@ describe('telemetry', () => {
     recordLlmRun({ ...base, operation: 'workflow', status: 'success' })
     recordLlmRun({ ...base, operation: 'mention', status: 'success' })
     recordLlmRun({ ...base, operation: 'automation', status: 'success' })
-    recordLlmRun({ ...base, operation: 'chat', status: 'error', error: 'boom' })
+    recordLlmRun({
+      ...base,
+      operation: 'chat',
+      status: 'error',
+      error: 'boom'
+    })
 
     using db = new Database(paths.database)
     expect(telemetryRows(db).map((row) => row.event)).toEqual([

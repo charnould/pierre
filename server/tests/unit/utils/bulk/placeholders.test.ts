@@ -12,10 +12,9 @@ import {
 
 describe('placeholders', () => {
   it('collecte les clés dans une chaîne et un objet RCS', () => {
-    expect([...collectPlaceholders('Bonjour {{ nom_locataire }} ({{id_bail}})')].sort()).toEqual([
-      'id_bail',
-      'nom_locataire'
-    ])
+    expect(
+      [...collectPlaceholders('Bonjour {{ nom_locataire }} ({{id_bail}})')].toSorted()
+    ).toEqual(['id_bail', 'nom_locataire'])
     expect([
       ...collectPlaceholders({
         conversation: [{ text: 'Réf. {{id_bail}}' }, { amount: 12 }]
@@ -55,7 +54,10 @@ describe('placeholders', () => {
           action: 'Relancer',
           subject: 'Solde {{montant}}',
           body: 'Au {{date}}',
-          placeholderBindings: { montant: 'solde_locataire', date: 'date_du_jour' }
+          placeholderBindings: {
+            montant: 'solde_locataire',
+            date: 'date_du_jour'
+          }
         }
       ]
     }

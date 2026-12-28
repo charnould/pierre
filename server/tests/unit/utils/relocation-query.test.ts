@@ -304,7 +304,12 @@ describe('listRelocationRotations', () => {
     const res = listRelocationRotations({ db, today })
     const byLot = new Map(res.rotations.map((r) => [r.id_lot, r]))
 
-    expect([...byLot.keys()].sort()).toEqual(['LOT-DAYJ', 'LOT-EARLY', 'LOT-MIN', 'LOT-PRE-SIGN'])
+    expect([...byLot.keys()].toSorted()).toEqual([
+      'LOT-DAYJ',
+      'LOT-EARLY',
+      'LOT-MIN',
+      'LOT-PRE-SIGN'
+    ])
 
     const dayJ = byLot.get('LOT-DAYJ')!
     expect(dayJ.id_dossier).toBe('LOT-DAYJ::B-DAYJ')

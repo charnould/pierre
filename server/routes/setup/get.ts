@@ -17,18 +17,20 @@ import {
   ticketsReady
 } from '../../utils/setup-store'
 
-const documentTags = () => ({
-  diagnostic: tagsOf('repayment/diagnostic.docx'),
-  plan: tagsOf('repayment/plan.docx'),
-  protocole: tagsOf('repayment/protocole.docx')
-})
+function documentTags() {
+  return {
+    diagnostic: tagsOf('repayment/diagnostic.docx'),
+    plan: tagsOf('repayment/plan.docx'),
+    protocole: tagsOf('repayment/protocole.docx')
+  }
+}
 
-const tagsOf = (id: string): string[] | null => {
+function tagsOf(id: string): string[] | null {
   const bytes = readSetupBytes(id)
   return bytes ? repaymentDocumentTags(bytes) : null
 }
 
-export const getSetup = (c: AuthContext) => {
+export function getSetup(c: AuthContext) {
   const tickets = ticketsReady()
   const repayment = repaymentReady()
   return c.json({
@@ -36,7 +38,11 @@ export const getSetup = (c: AuthContext) => {
       name: name(),
       tickets,
       repayments: repayment
-        ? { ...repayment, messages: repaymentMessages(), documentTags: documentTags() }
+        ? {
+            ...repayment,
+            messages: repaymentMessages(),
+            documentTags: documentTags()
+          }
         : null,
       repaymentGaps: repayment ? [] : repaymentGaps(),
       relocation: {

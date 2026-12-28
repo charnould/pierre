@@ -13,8 +13,9 @@ export type AuthContext = Context<AuthEnv>
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
-const unauthorizedOtto = (c: Context) =>
-  c.json({ error: { code: 'unauthorized', message: 'Authentication required' } }, 401)
+function unauthorizedOtto(c: Context) {
+  return c.json({ error: { code: 'unauthorized', message: 'Authentication required' } }, 401)
+}
 
 export const authenticateOtto = bearerAuth({
   verifyToken: (token) => verifyOttoToken(token),

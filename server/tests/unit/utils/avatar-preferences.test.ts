@@ -14,9 +14,9 @@ import {
 import { userHasAvatar } from '../../../utils/user-avatars'
 import { parseStoredUserPreferences } from '../../../utils/user-preferences-stored'
 import { createTestUser } from '../../test-user'
-import { use_identity_test_env } from './identity-test-env'
+import { setupIdentityTestEnv } from './identity-test-env'
 
-use_identity_test_env('_test_avatar_preferences')
+setupIdentityTestEnv('_test_avatar_preferences')
 
 describe('parseStoredUserPreferences', () => {
   test('parses display_name and pinned automation ids', () => {

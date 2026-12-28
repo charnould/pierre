@@ -4,16 +4,18 @@ import { EmailSendError } from './errors'
 
 export { EmailSendError }
 
-const escapeHtml = (value: string): string =>
-  value
+function escapeHtml(value: string): string {
+  return value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll('\n', '<br>')
+}
 
-const invalidResponse = (): EmailSendError =>
-  new EmailSendError(502, 'cm_invalid_response', 'Réponse CM.com invalide', true)
+function invalidResponse(): EmailSendError {
+  return new EmailSendError(502, 'cm_invalid_response', 'Réponse CM.com invalide', true)
+}
 
 export async function sendTransactionalEmail(input: {
   from: string

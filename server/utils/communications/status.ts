@@ -29,12 +29,10 @@ const FAILURE_REASON_LABELS: Record<string, string> = {
   unclaimed: 'Non réclamé'
 }
 
-const normalizeProviderStatus = (
-  raw: string
-): {
+function normalizeProviderStatus(raw: string): {
   status: Extract<OutboundStatus, 'envoye' | 'distribue' | 'lu' | 'echoue'>
   defaultReason?: string
-} => {
+} {
   const lowered = raw.trim().toLowerCase()
   if (lowered === 'sent' || lowered === 'envoye') return { status: 'envoye' }
   if (lowered === 'delivered' || lowered === 'distribue') return { status: 'distribue' }
@@ -48,11 +46,11 @@ const normalizeProviderStatus = (
   throw new CommunicationsError(`Statut de livraison inconnu : ${raw}`, 'invalid_status')
 }
 
-const transitionAllowed = (
+function transitionAllowed(
   current: OutboundStatus,
   next: Extract<OutboundStatus, 'envoye' | 'distribue' | 'lu' | 'echoue'>,
   channel: string | null
-): boolean => {
+): boolean {
   if (TERMINAL_OUTBOUND_STATUSES.has(current)) return false
   if (current === 'soumis') return true
   if (current === 'envoye') return next === 'distribue' || next === 'lu' || next === 'echoue'
@@ -74,14 +72,18 @@ export type UpdateStatusInput = {
   id_externe?: string
 }
 
-export const projectCommunicationStatusWithDb = (
+export function projectCommunicationStatusWithDb(
   db: Database,
   input: UpdateStatusInput
 ): {
   activity: Activity
   projected: boolean
-  transition: { activity: OutboundMessageActivity; status: string; occurredAt: string } | null
-} => {
+  transition: {
+    activity: OutboundMessageActivity
+    status: string
+    occurredAt: string
+  } | null
+} {
   const occurred = new Date(input.occurred_at)
   if (Number.isNaN(occurred.getTime())) {
     throw new CommunicationsError('occurredAt invalide')
@@ -116,7 +118,9 @@ export const projectCommunicationStatusWithDb = (
   const nextDetails = {
     ...currentDetails,
     ...(nextStatus === 'echoue'
-      ? { motif_echec: input.reason?.trim() || defaultReason || 'Échec d’acheminement' }
+      ? {
+          motif_echec: input.reason?.trim() || defaultReason || 'Échec d’acheminement'
+        }
       : {}),
     historique_statuts: appendStatusHistory(
       currentDetails.historique_statuts,

@@ -42,9 +42,9 @@ type ParsedDesktopTimelineQuery =
     }
   | { ok: false; message: string }
 
-const validateCommonOptions = (
+function validateCommonOptions(
   searchParams: URLSearchParams
-): { ok: true; comptes?: '0' | '1'; depuis?: string } | { ok: false; message: string } => {
+): { ok: true; comptes?: '0' | '1'; depuis?: string } | { ok: false; message: string } {
   const rawComptes = searchParams.get('comptes')
   if (rawComptes !== null && rawComptes !== '0' && rawComptes !== '1') {
     return { ok: false, message: "comptes must be '0' or '1'" }
@@ -67,7 +67,7 @@ const validateCommonOptions = (
   }
 }
 
-export const parseTimelineQuery = (searchParams: URLSearchParams): ParsedTimelineQuery => {
+export function parseTimelineQuery(searchParams: URLSearchParams): ParsedTimelineQuery {
   const seen = new Set<string>()
   for (const key of searchParams.keys()) {
     if (!ALLOWED_QUERY_PARAMS.has(key)) {
@@ -92,12 +92,18 @@ export const parseTimelineQuery = (searchParams: URLSearchParams): ParsedTimelin
     const id = raw.trim()
     if (!id) return { ok: false, message: `${param} must not be empty` }
     if (id.length > MAX_ID_LENGTH) {
-      return { ok: false, message: `${param} must be at most ${MAX_ID_LENGTH} characters` }
+      return {
+        ok: false,
+        message: `${param} must be at most ${MAX_ID_LENGTH} characters`
+      }
     }
     anchor = { type, id }
   }
   if (!anchor) {
-    return { ok: false, message: 'One of id_bail, id_reclamation, or id_lot is required' }
+    return {
+      ok: false,
+      message: 'One of id_bail, id_reclamation, or id_lot is required'
+    }
   }
 
   const opts = validateCommonOptions(searchParams)
@@ -110,7 +116,7 @@ export const parseTimelineQuery = (searchParams: URLSearchParams): ParsedTimelin
   }
 }
 
-const parseDesktopTimelineQuery = (searchParams: URLSearchParams): ParsedDesktopTimelineQuery => {
+function parseDesktopTimelineQuery(searchParams: URLSearchParams): ParsedDesktopTimelineQuery {
   const seen = new Set<string>()
   for (const key of searchParams.keys()) {
     if (!ALLOWED_DESKTOP_QUERY_PARAMS.has(key)) {
@@ -133,7 +139,10 @@ const parseDesktopTimelineQuery = (searchParams: URLSearchParams): ParsedDesktop
     const id = raw.trim()
     if (!id) return { ok: false, message: `${param} must not be empty` }
     if (id.length > MAX_ID_LENGTH) {
-      return { ok: false, message: `${param} must be at most ${MAX_ID_LENGTH} characters` }
+      return {
+        ok: false,
+        message: `${param} must be at most ${MAX_ID_LENGTH} characters`
+      }
     }
     anchor = { type, id }
   }
@@ -144,7 +153,10 @@ const parseDesktopTimelineQuery = (searchParams: URLSearchParams): ParsedDesktop
     const id = rawClient.trim()
     if (!id) return { ok: false, message: 'id_client must not be empty' }
     if (id.length > MAX_ID_LENGTH) {
-      return { ok: false, message: `id_client must be at most ${MAX_ID_LENGTH} characters` }
+      return {
+        ok: false,
+        message: `id_client must be at most ${MAX_ID_LENGTH} characters`
+      }
     }
     idClient = id
   }
@@ -187,7 +199,12 @@ timeline.get(
     const grant = resolved.grant.timeline
     if (!grant) {
       return c.json(
-        { error: { code: 'forbidden', message: 'Timeline access not authorized' } },
+        {
+          error: {
+            code: 'forbidden',
+            message: 'Timeline access not authorized'
+          }
+        },
         403
       )
     }

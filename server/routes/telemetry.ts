@@ -19,7 +19,7 @@ import {
  * when this server runs in telemetry collector mode.
  * Stores `(created_at, host, event)` rows in the local `telemetry` table.
  */
-export const postTelemetry = async (c: Context) => {
+export async function postTelemetry(c: Context) {
   if (!isTelemetryCollector()) {
     return c.json({ error: { code: 'not_found', message: 'Not found' } }, 404)
   }

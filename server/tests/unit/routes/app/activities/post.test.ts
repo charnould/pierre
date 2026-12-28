@@ -36,11 +36,13 @@ const base = {
   content: 'Bonjour'
 }
 
-const jsonRequest = (method: string, body?: unknown, headers: Record<string, string> = {}) => ({
-  method,
-  headers: { 'Content-Type': 'application/json', ...headers },
-  ...(body === undefined ? {} : { body: JSON.stringify(body) })
-})
+function jsonRequest(method: string, body?: unknown, headers: Record<string, string> = {}) {
+  return {
+    method,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  }
+}
 
 describe('activity write routes', () => {
   for (const field of ['author', 'threadId', 'externalId', 'status'] as const) {
@@ -53,7 +55,9 @@ describe('activity write routes', () => {
         })
       )
       expect(response.status).toBe(400)
-      expect(await response.json()).toMatchObject({ error: { code: 'invalid_body' } })
+      expect(await response.json()).toMatchObject({
+        error: { code: 'invalid_body' }
+      })
     })
   }
 
@@ -63,7 +67,9 @@ describe('activity write routes', () => {
       jsonRequest('POST', base, { 'x-test-email': 'alice@example.org' })
     )
     expect(createdResponse.status).toBe(201)
-    const created = (await createdResponse.json()) as { data: { id: number; author: string } }
+    const created = (await createdResponse.json()) as {
+      data: { id: number; author: string }
+    }
     expect(created.data.author).toBe('@alice')
 
     for (const method of ['PATCH', 'DELETE'] as const) {
@@ -76,7 +82,9 @@ describe('activity write routes', () => {
         )
       )
       expect(response.status).toBe(403)
-      expect(await response.json()).toMatchObject({ error: { code: 'forbidden' } })
+      expect(await response.json()).toMatchObject({
+        error: { code: 'forbidden' }
+      })
     }
 
     const edited = await app.request(
@@ -144,7 +152,10 @@ describe('activity write routes', () => {
     const discarded = await app.request(`/activities/${activityId}`, jsonRequest('DELETE'))
     expect(discarded.status).toBe(200)
     expect(
-      listActivities('alice@example.org', { module: 'reclamations', targetRef: 'REQ-DRAFT' })
+      listActivities('alice@example.org', {
+        module: 'reclamations',
+        targetRef: 'REQ-DRAFT'
+      })
     ).toEqual([])
 
     const disposable = createActivity('alice@example.org', {

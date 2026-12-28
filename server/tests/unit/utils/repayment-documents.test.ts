@@ -13,13 +13,19 @@ import {
 } from '../../../utils/repayment-documents'
 import { filledChronology, filledRepaymentCaseFile } from '../../repayment-document-fixture'
 
-const templates = join(import.meta.dir, '../../../../docs/public/core-intelligence-hlm/templates')
+const TEMPLATES_DIR = join(
+  import.meta.dir,
+  '../../../../docs/public/core-intelligence-hlm/templates'
+)
 const caseFile = filledRepaymentCaseFile()
 
-const template = (name: string) =>
-  new Uint8Array(readFileSync(join(templates, `Impayés - docx - ${name}.docx`)))
+function template(name: string) {
+  return new Uint8Array(readFileSync(join(TEMPLATES_DIR, `Impayés - docx - ${name}.docx`)))
+}
 
-const xmlOf = (bytes: Uint8Array) => new PizZip(bytes).file('word/document.xml')!.asText()
+function xmlOf(bytes: Uint8Array) {
+  return new PizZip(bytes).file('word/document.xml')!.asText()
+}
 
 describe('documents d’apurement', () => {
   it('remplit les trois modèles sans imprimer les lignes vides', async () => {

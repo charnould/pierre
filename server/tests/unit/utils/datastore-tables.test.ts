@@ -14,8 +14,11 @@ import { withTestDatastore } from '../../helpers/with-test-datastore'
 const paths = withTestDatastore('datastore_tables', { scope: 'each' })
 const DATASTORE_SQLITE = paths.database
 
-const all_missing = (): DatastoreTableStatus[] =>
-  [...DATASTORE_TABLES].sort((a, b) => a.localeCompare(b)).map((name) => ({ name, exists: false }))
+function allMissing(): DatastoreTableStatus[] {
+  return [...DATASTORE_TABLES]
+    .toSorted((a, b) => a.localeCompare(b))
+    .map((name) => ({ name, exists: false }))
+}
 
 describe('get_datastore_tables', () => {
   it('exposes the canonical Core Data contract in business order', () => {
@@ -23,7 +26,10 @@ describe('get_datastore_tables', () => {
       { table: 'patrimoine', filename: 'core.patrimoine.csv' },
       { table: 'baux', filename: 'core.baux.csv' },
       { table: 'communes', filename: 'core.communes.csv' },
-      { table: 'ecritures_locataires', filename: 'core.ecritures_locataires.csv' },
+      {
+        table: 'ecritures_locataires',
+        filename: 'core.ecritures_locataires.csv'
+      },
       { table: 'reclamations', filename: 'core.reclamations.csv' },
       { table: 'candidatures', filename: 'core.candidatures.csv' },
       { table: 'bons_travaux', filename: 'core.bons_travaux.csv' }
@@ -31,12 +37,12 @@ describe('get_datastore_tables', () => {
   })
 
   it('returns all tables as absent when none are imported', () => {
-    expect(getDatastoreTables().tables).toEqual(all_missing())
+    expect(getDatastoreTables().tables).toEqual(allMissing())
   })
 
   it('returns all tables as absent when datastore.sqlite is missing', async () => {
     await rm(DATASTORE_SQLITE, { force: true })
-    expect(getDatastoreTables().tables).toEqual(all_missing())
+    expect(getDatastoreTables().tables).toEqual(allMissing())
   })
 
   it('propagates datastore corruption instead of reporting every table absent', async () => {

@@ -1,8 +1,10 @@
 import type { Database } from 'bun:sqlite'
 
-const quote = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
+function quote(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`
+}
 
-export const sourceTableName = (sourceId: string): string => {
+export function sourceTableName(sourceId: string): string {
   const compact = sourceId.replaceAll('-', '')
   if (!/^[0-9a-f]{32}$/i.test(compact)) {
     throw new Error('Invalid knowledge source table')
@@ -10,6 +12,6 @@ export const sourceTableName = (sourceId: string): string => {
   return `knowledge_source_${compact}`
 }
 
-export const dropSourceTable = (db: Database, sourceId: string): void => {
+export function dropSourceTable(db: Database, sourceId: string): void {
   db.run(`DROP TABLE IF EXISTS ${quote(sourceTableName(sourceId))}`)
 }

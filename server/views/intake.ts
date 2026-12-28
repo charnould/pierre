@@ -1,7 +1,7 @@
 import { html, raw } from 'hono/html'
 
 import type { IntakePublicBoot, IntakeRecord } from '../../shared/intakes'
-import { intakeCss, intakeJs } from './assets'
+import { INTAKE_CSS, INTAKE_JS } from './assets'
 import { htmlPage } from './document'
 
 export function intakePage(params: {
@@ -40,10 +40,10 @@ export function intakePage(params: {
 
   return htmlPage({
     title: `${form.title} — ${organizationName}`,
-    stylesheet: intakeCss,
+    stylesheet: INTAKE_CSS,
     bodyClass: 'bg-background text-foreground',
     head: html`<meta name="robots" content="noindex, nofollow" />
-      <script type="module" src="${intakeJs}"></script>`,
+      <script type="module" src="${INTAKE_JS}"></script>`,
     body: html`<script type="application/json" id="intake-data">
         ${raw(bootJson)}
       </script>

@@ -110,7 +110,7 @@ const NOISE_SELECTOR = [
 
 // ── HTML → Markdown ──────────────────────────────────────────────────────────
 
-const cleanDocument = (doc: Document, title: string): HTMLElement => {
+function cleanDocument(doc: Document, title: string): HTMLElement {
   const body = doc.querySelector<HTMLElement>('.mw-parser-output') ?? doc.body
 
   for (const el of body.querySelectorAll(NOISE_SELECTOR)) el.remove()
@@ -149,7 +149,7 @@ const cleanDocument = (doc: Document, title: string): HTMLElement => {
   return body
 }
 
-const markdownTable = (table: HTMLTableElement): string => {
+function markdownTable(table: HTMLTableElement): string {
   const rows = Array.from(table.rows)
   if (rows.length === 0) return ''
 
@@ -176,8 +176,9 @@ const markdownTable = (table: HTMLTableElement): string => {
   const header = grid[0]
   if (width === 0 || !header) return ''
 
-  const line = (row: string[]): string =>
-    `| ${Array.from({ length: width }, (_, i) => row[i] ?? '').join(' | ')} |`
+  function line(row: string[]): string {
+    return `| ${Array.from({ length: width }, (_, i) => row[i] ?? '').join(' | ')} |`
+  }
   const separator = `| ${Array.from({ length: width }, () => '---').join(' | ')} |`
   const caption = table.caption?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
   const tableMd = [line(header), separator, ...grid.slice(1).map(line)].join('\n')
@@ -209,7 +210,7 @@ turndown.addRule('links', {
  * Cleans raw Wikipedia `action=parse` HTML and renders Markdown directly from
  * the happy-dom tree without re-parsing.
  */
-export const renderWikipediaMarkdown = (html: string, title: string): string => {
+export function renderWikipediaMarkdown(html: string, title: string): string {
   const win = new Window({
     settings: {
       disableJavaScriptEvaluation: true,
@@ -231,7 +232,7 @@ export const renderWikipediaMarkdown = (html: string, title: string): string => 
 
 // ── Wikipedia API helpers ────────────────────────────────────────────────────
 
-export const buildWikipediaUrl = (page: string): string => {
+export function buildWikipediaUrl(page: string): string {
   const url = new URL(WIKIPEDIA_API_URL)
   url.searchParams.set('action', 'parse')
   url.searchParams.set('prop', 'text')
@@ -242,10 +243,10 @@ export const buildWikipediaUrl = (page: string): string => {
   return url.href
 }
 
-export const parseWikipediaResponse = (
+export function parseWikipediaResponse(
   payload: unknown,
   page: string
-): { title: string; html: string } => {
+): { title: string; html: string } {
   if (!payload || typeof payload !== 'object') {
     throw new Error(`Wikipedia "${page}": unexpected non-object response`)
   }
@@ -282,11 +283,11 @@ export const parseWikipediaResponse = (
 
 // ── Atomic corpus installation ───────────────────────────────────────────────
 
-const replaceDirectoryAtomic = async (
+async function replaceDirectoryAtomic(
   targetDir: string,
   files: ReadonlyMap<string, string>,
   beforeSwap: (stagingDir: string) => Promise<void>
-): Promise<void> => {
+): Promise<void> {
   const parent = dirname(targetDir)
   const id = Bun.randomUUIDv7()
   const staging = join(parent, `_tmp-wikipedia-${id}`)
@@ -320,7 +321,7 @@ const replaceDirectoryAtomic = async (
 
 // ── Main entry point ─────────────────────────────────────────────────────────
 
-const scrapeWikipedia = async (): Promise<void> => {
+async function scrapeWikipedia(): Promise<void> {
   const rendered = new Map<string, string>()
   const failures: string[] = []
 

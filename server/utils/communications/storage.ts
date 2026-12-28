@@ -31,33 +31,38 @@ import { normalizeEmail, normalizeTelephone } from '../contacts'
 import { openDatastore } from '../datastore-db'
 
 export class CommunicationsError extends Error {
+  readonly code: 'not_found' | 'forbidden' | 'invalid_body' | 'conflict' | 'invalid_status'
+
   constructor(
     message: string,
-    readonly code:
+    code:
       'not_found' | 'forbidden' | 'invalid_body' | 'conflict' | 'invalid_status' = 'invalid_body'
   ) {
     super(message)
+    this.code = code
     this.name = 'CommunicationsError'
   }
 }
 
-const tableHasColumn = (db: Database, table: string, column: string): boolean =>
-  db
+function tableHasColumn(db: Database, table: string, column: string): boolean {
+  return db
     .query<{ name: string }, []>(`PRAGMA table_info("${table.replaceAll('"', '""')}")`)
     .all()
     .some((item) => item.name === column)
+}
 
-const toActor = (actor: string): string =>
-  actor.startsWith('@') || ['erp', 'campagne', 'automatisation', 'systeme'].includes(actor)
+function toActor(actor: string): string {
+  return actor.startsWith('@') || ['erp', 'campagne', 'automatisation', 'systeme'].includes(actor)
     ? actor
     : actorToken(actor)
+}
 
-const resolveCommunicationFacets = (
+function resolveCommunicationFacets(
   db: Database,
   module: ActivityModule,
   targetRef: string,
   explicitLeaseId?: string | null
-): ActivityFacets => {
+): ActivityFacets {
   if (module === 'relocation' && !parseRelocationTargetRef(targetRef)) {
     throw new CommunicationsError(
       'targetRef relocation invalide : format attendu "<id_lot>::<id_bail|initial>"'
@@ -118,10 +123,10 @@ export type CreateOutboundInput = {
   idempotencyKey: string
 }
 
-export const createOutboundWithDb = (
+export function createOutboundWithDb(
   db: Database,
   input: CreateOutboundInput
-): { activity: OutboundMessageActivity; replayed: boolean } => {
+): { activity: OutboundMessageActivity; replayed: boolean } {
   const status: OutboundStatus = input.status ?? 'soumis'
   const rawRecipient = input.recipient ?? ''
   const destination =
@@ -184,7 +189,10 @@ export const createOutboundWithDb = (
         'conflict'
       )
     }
-    return { activity: rowToActivity(existing) as OutboundMessageActivity, replayed: true }
+    return {
+      activity: rowToActivity(existing) as OutboundMessageActivity,
+      replayed: true
+    }
   }
 
   const facets = resolveCommunicationFacets(db, input.module, targetRef, input.id_bail)
@@ -267,12 +275,16 @@ export const createOutboundWithDb = (
     technique
   })
 
-  return { activity: rowToActivity(row) as OutboundMessageActivity, replayed: false }
+  return {
+    activity: rowToActivity(row) as OutboundMessageActivity,
+    replayed: false
+  }
 }
 
-export const createOutbound = (
-  input: CreateOutboundInput
-): { activity: OutboundMessageActivity; replayed: boolean } => {
+export function createOutbound(input: CreateOutboundInput): {
+  activity: OutboundMessageActivity
+  replayed: boolean
+} {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
@@ -292,7 +304,7 @@ export type DispatchClaim = 'claimed' | 'pending' | 'not_queued'
 export const DISPATCH_RETRY_AFTER_SECONDS = 30
 const DISPATCH_LEASE_MS = DISPATCH_RETRY_AFTER_SECONDS * 1000
 
-export const completeOutboundDispatchWithDb = (db: Database, activityId: number): void => {
+export function completeOutboundDispatchWithDb(db: Database, activityId: number): void {
   const row = getActiviteRowWithDb(db, activityId)
   if (!row?.technique) return
   const technique = parseTechnique(row.technique)
@@ -310,7 +322,7 @@ export const completeOutboundDispatchWithDb = (db: Database, activityId: number)
   ])
 }
 
-export const releaseOutboundDispatch = (activityId: number): void => {
+export function releaseOutboundDispatch(activityId: number): void {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
@@ -324,7 +336,7 @@ export const releaseOutboundDispatch = (activityId: number): void => {
   }
 }
 
-export const claimOutboundDispatch = (activityId: number): DispatchClaim => {
+export function claimOutboundDispatch(activityId: number): DispatchClaim {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
@@ -382,7 +394,7 @@ export type CreateInboundInput = {
   externalId?: string | null
 }
 
-export const createInbound = (input: CreateInboundInput): InboundMessageActivity => {
+export function createInbound(input: CreateInboundInput): InboundMessageActivity {
   const occurredAt = normalizeOccurredAt(input.occurredAt)
   const db = openDatastore()
   try {
@@ -449,12 +461,13 @@ export const createInbound = (input: CreateInboundInput): InboundMessageActivity
   }
 }
 
-export const createUnmatchedInbound = (
+export function createUnmatchedInbound(
   input: Omit<CreateInboundInput, 'module' | 'targetRef' | 'threadId'>
-): InboundMessageActivity =>
-  createInbound({
+): InboundMessageActivity {
+  return createInbound({
     ...input,
     module: 'a_qualifier',
     targetRef: Bun.randomUUIDv7(),
     senderRole: input.senderRole ?? 'tiers'
   })
+}

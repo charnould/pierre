@@ -3,16 +3,17 @@ import { describe, expect, it } from 'bun:test'
 
 import { ensureDatastoreIndexes } from '../../../utils/datastore-indexes'
 
-const listIndexes = (db: Database) =>
-  db
+function listIndexes(db: Database) {
+  return db
     .query<{ name: string; tbl_name: string; sql: string }, []>(
       `SELECT name, tbl_name, sql FROM sqlite_master
        WHERE type = 'index' AND sql IS NOT NULL
        ORDER BY name`
     )
     .all()
+}
 
-const createAllCoreTables = (db: Database) => {
+function createAllCoreTables(db: Database) {
   db.run('CREATE TABLE communes (code_commune_insee TEXT PRIMARY KEY)')
   db.run(
     'CREATE TABLE patrimoine (id_lot TEXT PRIMARY KEY, id_bail_occupant TEXT, batiment TEXT, code_commune_insee TEXT)'

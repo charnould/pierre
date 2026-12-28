@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 import { DATASTORE_TABLES, type DatastoreTable } from '../../../shared/core-data'
 
-const Sha256Hex = z.string().regex(/^[a-f0-9]{64}$/)
+const Sha256HexSchema = z.string().regex(/^[a-f0-9]{64}$/)
 
 const KnowledgeProfileIdsSchema = z
   .array(z.string().trim().min(1))
@@ -18,16 +18,18 @@ export const KnowledgeSourceDocumentSchema = z
       .string()
       .trim()
       .min(1)
-      .refine((name) => name === basename(name), { message: 'Invalid filename' }),
+      .refine((name) => name === basename(name), {
+        message: 'Invalid filename'
+      }),
     fileType: z.enum(['csv', 'md', 'docx', 'xlsx', 'intake']),
     sizeBytes: z.number().int().nonnegative(),
-    contentHash: Sha256Hex.nullable().default(null),
-    fileHash: Sha256Hex.nullable().default(null),
+    contentHash: Sha256HexSchema.nullable().default(null),
+    fileHash: Sha256HexSchema.nullable().default(null),
     title: z.string().trim().min(1),
     description: z.string().trim().min(1).nullable().optional(),
     sheetName: z.string().trim().min(1).nullable().default(null),
     headerRow: z.number().int().positive().nullable().default(null),
-    headerHash: Sha256Hex.nullable().default(null),
+    headerHash: Sha256HexSchema.nullable().default(null),
     profileIds: KnowledgeProfileIdsSchema
   })
   .strict()
@@ -128,5 +130,6 @@ export type KnowledgeCatalogSnapshot = {
   fingerprint: string
 }
 
-export const isReservedCoreDataTitle = (title: string): boolean =>
-  (DATASTORE_TABLES as readonly string[]).includes(title)
+export function isReservedCoreDataTitle(title: string): boolean {
+  return (DATASTORE_TABLES as readonly string[]).includes(title)
+}

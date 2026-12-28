@@ -7,10 +7,13 @@ import {
   isIntakeInputField
 } from '../../../shared/intakes'
 
-export const quoteSqlIdent = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
+export function quoteSqlIdent(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`
+}
 
-export const intakeBusinessColumns = (fields: readonly IntakeField[]): string[] =>
-  fields.filter(isIntakeInputField).map((field) => intakeFieldColumnName(field.label))
+export function intakeBusinessColumns(fields: readonly IntakeField[]): string[] {
+  return fields.filter(isIntakeInputField).map((field) => intakeFieldColumnName(field.label))
+}
 
 export function parseIntakeJsonArray(value: unknown): string[] | null {
   if (Array.isArray(value)) return value.map(String)

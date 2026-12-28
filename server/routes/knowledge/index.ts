@@ -18,7 +18,15 @@ import {
 const uploadBodyLimit = bodyLimit({
   maxSize: MAX_KNOWLEDGE_UPLOAD_BYTES + 64 * 1024,
   onError: (c) =>
-    c.json({ error: { code: 'file_too_large', message: 'Le fichier dépasse 100 Mo.' } }, 413)
+    c.json(
+      {
+        error: {
+          code: 'file_too_large',
+          message: 'Le fichier dépasse 100 Mo.'
+        }
+      },
+      413
+    )
 })
 
 export const knowledge = new Hono<AuthEnv>()

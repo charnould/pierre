@@ -12,10 +12,11 @@ import { readDatastore } from '../datastore-db'
 import { type ActiviteDbRow, parseTechnique, rowToActivity } from './rows'
 import type { ListActivitiesOptions } from './schema'
 
-const toActorHandle = (actor: string): string =>
-  actor.startsWith('@') ? actor.trim().toLowerCase() : actorToken(actor)
+function toActorHandle(actor: string): string {
+  return actor.startsWith('@') ? actor.trim().toLowerCase() : actorToken(actor)
+}
 
-const extractReactions = (interactions: TeamInteractions | undefined): Record<string, string> => {
+function extractReactions(interactions: TeamInteractions | undefined): Record<string, string> {
   const map: Record<string, string> = {}
   if (!interactions) return map
   for (const [actor, state] of Object.entries(interactions)) {
@@ -24,7 +25,7 @@ const extractReactions = (interactions: TeamInteractions | undefined): Record<st
   return map
 }
 
-const toListItem = (row: ActiviteDbRow, viewerHandle: string): ActivityListItem => {
+function toListItem(row: ActiviteDbRow, viewerHandle: string): ActivityListItem {
   const technique = parseTechnique(row.technique)
   const activity = rowToActivity(row, technique)
   const interactions = technique.interactions
@@ -38,11 +39,11 @@ const toListItem = (row: ActiviteDbRow, viewerHandle: string): ActivityListItem 
   }
 }
 
-const appendVisibilityConditions = (
+function appendVisibilityConditions(
   conditions: string[],
   params: Array<string | number>,
   visibleTargetRefs?: Partial<Record<'collectes' | 'automatisations', string[]>>
-): void => {
+): void {
   if (!visibleTargetRefs) return
   for (const mod of ['collectes', 'automatisations'] as const) {
     const ids = visibleTargetRefs[mod]
@@ -57,11 +58,11 @@ const appendVisibilityConditions = (
   }
 }
 
-const listInbox = (
+function listInbox(
   db: Database,
   viewerHandle: string,
   options: ListActivitiesOptions
-): ActivityListItem[] => {
+): ActivityListItem[] {
   if (options.modules && options.modules.length === 0) return []
 
   const conditions: string[] = [
@@ -169,11 +170,11 @@ const listInbox = (
   return sliced.map((entry) => entry.item)
 }
 
-const queryActivitiesOnDb = (
+function queryActivitiesOnDb(
   db: Database,
   viewerHandle: string,
   options: ListActivitiesOptions
-): ActivityListItem[] => {
+): ActivityListItem[] {
   if (options.inbox) {
     return listInbox(db, viewerHandle, options)
   }
@@ -262,10 +263,10 @@ const queryActivitiesOnDb = (
   return rows.map((row) => toListItem(row, viewerHandle))
 }
 
-export const listActivities = (
+export function listActivities(
   actor: string,
   options: ListActivitiesOptions = {}
-): ActivityListItem[] => {
+): ActivityListItem[] {
   const viewerHandle = toActorHandle(actor)
   const { db } = readDatastore()
   return queryActivitiesOnDb(db, viewerHandle, options)
@@ -281,13 +282,18 @@ export type QueryActivityFeedOptions = {
   tasksLimit: number
 }
 
-export const queryActivityFeed = (
+export function queryActivityFeed(
   db: Database,
   actor: string,
   options: QueryActivityFeedOptions
-): ActivityFeedSyncData => {
+): ActivityFeedSyncData {
   if (options.modules.length === 0) {
-    return { notifications: [], authored: [], tasksMine: [], tasksDelegated: [] }
+    return {
+      notifications: [],
+      authored: [],
+      tasksMine: [],
+      tasksDelegated: []
+    }
   }
 
   const viewerHandle = toActorHandle(actor)

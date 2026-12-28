@@ -6,7 +6,12 @@ type CompareOperator = 'gt' | 'gte' | 'lt' | 'lte'
 
 export type TicketFilterRule =
   | { kind: 'values'; column: string; values: string[] }
-  | { kind: 'compare'; column: string; operator: CompareOperator; value: string }
+  | {
+      kind: 'compare'
+      column: string
+      operator: CompareOperator
+      value: string
+    }
 
 export type PartitionedFilterRules = {
   valid: TicketFilterRule[]
@@ -20,16 +25,16 @@ const COMPARE_SQL: Record<CompareOperator, string> = {
   lte: '<='
 }
 
-const isNonEmptyRule = (rule: TicketFilterRule): boolean => {
+function isNonEmptyRule(rule: TicketFilterRule): boolean {
   if (rule.kind === 'values') return rule.values.length > 0
   return rule.value.trim().length > 0
 }
 
 /** Splits rules against current `reclamations` column names (runtime introspection). */
-export const partitionFilterRules = (
+export function partitionFilterRules(
   rules: TicketFilterRule[],
   columnNames: Iterable<string>
-): PartitionedFilterRules => {
+): PartitionedFilterRules {
   const allowed = new Set(columnNames)
   const valid: TicketFilterRule[] = []
   const orphaned: TicketFilterRule[] = []
@@ -47,11 +52,11 @@ export const partitionFilterRules = (
 }
 
 /** Builds a SQLite WHERE clause from rules valid for the given column names. */
-export const buildTicketFiltersWhere = (
+export function buildTicketFiltersWhere(
   rules: TicketFilterRule[],
   columnNames: Iterable<string>,
   qualifyColumn: (column: string) => string = (column) => `"${column}"`
-): { where: string; params: string[] } => {
+): { where: string; params: string[] } {
   const { valid } = partitionFilterRules(rules, columnNames)
   const conditions: string[] = []
   const params: string[] = []
@@ -79,7 +84,7 @@ export const buildTicketFiltersWhere = (
 }
 
 /** UI hint: prefer comparison operators for date-like columns. */
-export const suggestCompareForColumn = (column: TicketsColumnMeta): boolean => {
+export function suggestCompareForColumn(column: TicketsColumnMeta): boolean {
   const name = column.name.toLowerCase()
   const type = column.type.toUpperCase()
   if (type === 'DATE' || type === 'DATETIME') return true
@@ -87,13 +92,13 @@ export const suggestCompareForColumn = (column: TicketsColumnMeta): boolean => {
   return false
 }
 
-const parseCompareOperator = (value: unknown): CompareOperator | null => {
+function parseCompareOperator(value: unknown): CompareOperator | null {
   if (value === 'gt' || value === 'gte' || value === 'lt' || value === 'lte') return value
   return null
 }
 
 /** Parses JSON filter rules from API query param. Invalid entries are dropped. */
-export const parseTicketFilterRules = (raw: unknown): TicketFilterRule[] => {
+export function parseTicketFilterRules(raw: unknown): TicketFilterRule[] {
   if (!Array.isArray(raw)) return []
   const rules: TicketFilterRule[] = []
 
@@ -112,7 +117,12 @@ export const parseTicketFilterRules = (raw: unknown): TicketFilterRule[] => {
     if (item['kind'] === 'compare' && typeof item['value'] === 'string') {
       const operator = parseCompareOperator(item['operator'])
       if (operator && item['value'].trim()) {
-        rules.push({ kind: 'compare', column, operator, value: item['value'].trim() })
+        rules.push({
+          kind: 'compare',
+          column,
+          operator,
+          value: item['value'].trim()
+        })
       }
     }
   }

@@ -1,9 +1,10 @@
 import { readDatastore } from './datastore-db'
 
-export const quoteIdentifier = (identifier: string): string =>
-  `"${identifier.replaceAll('"', '""')}"`
+export function quoteIdentifier(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`
+}
 
-export const asText = (value: unknown): string | null => {
+export function asText(value: unknown): string | null {
   if (typeof value === 'string') {
     const trimmed = value.trim()
     return trimmed.length > 0 ? trimmed : null
@@ -12,7 +13,7 @@ export const asText = (value: unknown): string | null => {
   return null
 }
 
-export const asNumber = (value: unknown): number | null => {
+export function asNumber(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
   if (typeof value === 'string') {
     const trimmed = value.trim()

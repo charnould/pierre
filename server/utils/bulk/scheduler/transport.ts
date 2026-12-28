@@ -48,26 +48,30 @@ let clock: Clock = { now: () => new Date() }
 let clockOverridden = false
 let transactionHook: ((point: 'fallback_created' | 'rich_created') => void) | null = null
 
-export const setBulkTransportForTests = (override: SimulationOverride | null): void => {
+export function setBulkTransportForTests(override: SimulationOverride | null): void {
   simulationOverride = override
 }
 
-export const setTransportClockForTests = (override: Clock | null): void => {
+export function setTransportClockForTests(override: Clock | null): void {
   clockOverridden = override !== null
   clock = override ?? { now: () => new Date() }
 }
 
-export const setBulkTransactionHookForTests = (
+export function setBulkTransactionHookForTests(
   hook: ((point: 'fallback_created' | 'rich_created') => void) | null
-): void => {
+): void {
   transactionHook = hook
 }
 
-export const bulkNow = (): Date => clock.now()
+export function bulkNow(): Date {
+  return clock.now()
+}
 
-export const bulkClockOverridden = (): boolean => clockOverridden
+export function bulkClockOverridden(): boolean {
+  return clockOverridden
+}
 
-const hash = (value: string): number => {
+function hash(value: string): number {
   let result = 2166136261
   for (const char of value) {
     result ^= char.charCodeAt(0)
@@ -76,13 +80,15 @@ const hash = (value: string): number => {
   return result >>> 0
 }
 
-const transitionDelay = (key: string, status: DeliveryStatus): number =>
-  5 + (hash(`${key}:${status}`) % 6)
+function transitionDelay(key: string, status: DeliveryStatus): number {
+  return 5 + (hash(`${key}:${status}`) % 6)
+}
 
-const guardedContext = (db: Database, job: Job): BulkRunContext | null =>
-  loadBulkRunContextWithDb(db, job.execution_id, job.bulk_operation_id)
+function guardedContext(db: Database, job: Job): BulkRunContext | null {
+  return loadBulkRunContextWithDb(db, job.execution_id, job.bulk_operation_id)
+}
 
-const buildPostalDelivery = (row: PreviewRow): MailevaDelivery => {
+function buildPostalDelivery(row: PreviewRow): MailevaDelivery {
   const street = (row.adresse ?? '').trim()
   const postalCode =
     typeof row.values['code_postal'] === 'string' ? row.values['code_postal'].trim() : ''
@@ -103,7 +109,7 @@ const buildPostalDelivery = (row: PreviewRow): MailevaDelivery => {
   return { kind: 'postal', lines, country: 'FR' }
 }
 
-const buildElectronicDelivery = (row: PreviewRow, email: string): MailevaDelivery => {
+function buildElectronicDelivery(row: PreviewRow, email: string): MailevaDelivery {
   const parts = (row.nom ?? '').trim().split(/\s+/).filter(Boolean)
   const firstName = parts.length > 1 ? parts[0]! : ''
   const lastName = parts.length > 1 ? parts.slice(1).join(' ') : (parts[0] ?? '')
@@ -117,13 +123,13 @@ const buildElectronicDelivery = (row: PreviewRow, email: string): MailevaDeliver
   }
 }
 
-const dispatchFallbackStep = async (input: {
+async function dispatchFallbackStep(input: {
   activity: Activity
   step: SimpleDeliveryStep
   row: PreviewRow
   confirmedAt: string
   rendered: ReturnType<typeof renderFallbackStep>
-}): Promise<string | undefined> => {
+}): Promise<string | undefined> {
   const { activity, step, row, confirmedAt, rendered } = input
   const destination = bulkStepDestination(row, step)
   const reference = communicationReference(activity.id)
@@ -229,19 +235,20 @@ const dispatchFallbackStep = async (input: {
   return sendingId
 }
 
-const markFallbackAwaitingDelivery = (
-  jobId: string,
-  activityId: number,
-  stepIndex: number
-): void => {
+function markFallbackAwaitingDelivery(jobId: string, activityId: number, stepIndex: number): void {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
     try {
       const current = db
-        .query<{ report_status: string; activity_id: number | null; payload: string }, [string]>(
-          'SELECT report_status, activity_id, payload FROM bulk_jobs WHERE id = ?'
-        )
+        .query<
+          {
+            report_status: string
+            activity_id: number | null
+            payload: string
+          },
+          [string]
+        >('SELECT report_status, activity_id, payload FROM bulk_jobs WHERE id = ?')
         .get(jobId)
       const currentPayload = current ? parseStoredPayload(JSON.parse(current.payload)) : null
       if (
@@ -272,10 +279,10 @@ const markFallbackAwaitingDelivery = (
   }
 }
 
-const processFallbackAttempt = async (
+async function processFallbackAttempt(
   job: Job,
   payload: Extract<BulkItemPayload, { kind: 'fallback' }>
-): Promise<void> => {
+): Promise<void> {
   let context: BulkRunContext | null
   let activePayload = payload
   let skipped: typeof payload.row.skippedSteps
@@ -387,7 +394,10 @@ const processFallbackAttempt = async (
              WHERE id = ? AND report_status = 'in_progress'`,
             [
               activity.id,
-              stringifyStoredPayload({ ...preparedPayload, stage: 'awaiting_delivery' }),
+              stringifyStoredPayload({
+                ...preparedPayload,
+                stage: 'awaiting_delivery'
+              }),
               job.id
             ]
           )
@@ -463,9 +473,14 @@ const processFallbackAttempt = async (
         return
       }
       const current = db
-        .query<{ report_status: string; activity_id: number | null; payload: string }, [string]>(
-          'SELECT report_status, activity_id, payload FROM bulk_jobs WHERE id = ?'
-        )
+        .query<
+          {
+            report_status: string
+            activity_id: number | null
+            payload: string
+          },
+          [string]
+        >('SELECT report_status, activity_id, payload FROM bulk_jobs WHERE id = ?')
         .get(job.id)
       const currentPayload = current ? parseStoredPayload(JSON.parse(current.payload)) : null
       if (
@@ -509,15 +524,20 @@ const processFallbackAttempt = async (
   }
 }
 
-const processFallbackStatus = (job: Job): void => {
+function processFallbackStatus(job: Job): void {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
     try {
       const current = db
-        .query<{ payload: string; activity_id: number | null; report_status: string }, [string]>(
-          'SELECT payload, activity_id, report_status FROM bulk_jobs WHERE id = ?'
-        )
+        .query<
+          {
+            payload: string
+            activity_id: number | null
+            report_status: string
+          },
+          [string]
+        >('SELECT payload, activity_id, report_status FROM bulk_jobs WHERE id = ?')
         .get(job.id)
       if (!current || current.report_status !== 'in_progress' || current.activity_id == null) {
         db.run('COMMIT')
@@ -566,7 +586,10 @@ const processFallbackStatus = (job: Job): void => {
                     remaining[0]!
                   )
               ).toISOString(),
-              stringifyStoredPayload({ ...afterPayload, remainingStatuses: remaining }),
+              stringifyStoredPayload({
+                ...afterPayload,
+                remainingStatuses: remaining
+              }),
               job.id
             ])
           }
@@ -582,10 +605,10 @@ const processFallbackStatus = (job: Job): void => {
   }
 }
 
-const processRichSend = async (
+async function processRichSend(
   job: Job,
   payload: Extract<BulkItemPayload, { kind: 'rich_rcs' }>
-): Promise<void> => {
+): Promise<void> {
   let activity: Activity | null
   let rendered: { body: string; richContent: Record<string, unknown> } | null
   const db = openDatastore()
@@ -688,18 +711,23 @@ const processRichSend = async (
   }
 }
 
-const processRichTimeout = (
+function processRichTimeout(
   job: Job,
   payload: Extract<BulkItemPayload, { kind: 'rich_rcs' }>
-): void => {
+): void {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
     try {
       const current = db
-        .query<{ payload: string; report_status: string; activity_id: number | null }, [string]>(
-          `SELECT payload, report_status, activity_id FROM bulk_jobs WHERE id = ?`
-        )
+        .query<
+          {
+            payload: string
+            report_status: string
+            activity_id: number | null
+          },
+          [string]
+        >(`SELECT payload, report_status, activity_id FROM bulk_jobs WHERE id = ?`)
         .get(job.id)
       const currentPayload = current ? parseStoredPayload(JSON.parse(current.payload)) : null
       if (
@@ -728,7 +756,7 @@ const processRichTimeout = (
   }
 }
 
-export const processJob = async (job: Job): Promise<void> => {
+export async function processJob(job: Job): Promise<void> {
   try {
     const payload = parseStoredPayload(JSON.parse(job.payload))
     if (payload.kind === 'fallback') {

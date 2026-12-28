@@ -51,33 +51,31 @@ app.delete('/admin/users/:email', authorizeAdministrator, deleteUserController)
 
 let adminCookie = ''
 let requestIp = 1
-const nextIp = (): string => {
+function nextIp(): string {
   requestIp += 1
   return `198.51.100.${requestIp}`
 }
 
-const request = (
-  path: string,
-  init: RequestInit = {},
-  actor: 'admin' | 'user' | null = 'admin'
-) => {
+function request(path: string, init: RequestInit = {}, actor: 'admin' | 'user' | null = 'admin') {
   const headers = new Headers(init.headers)
   if (actor && !headers.has('x-test-user')) headers.set('x-test-user', actor)
   if (actor === 'admin' && !headers.has('cookie')) headers.set('cookie', adminCookie)
   return app.request(path, { ...init, headers })
 }
 
-const jsonRequest = (method: string, body: unknown) => ({
-  method,
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body)
-})
+function jsonRequest(method: string, body: unknown) {
+  return {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  }
+}
 
 const authApp = new Hono()
 authApp.post('/auth/sign-in/email', postSignInEmail)
 
-const canSignIn = async (email: string, password: string): Promise<boolean> =>
-  (
+async function canSignIn(email: string, password: string): Promise<boolean> {
+  return (
     await authApp.request('/auth/sign-in/email', {
       method: 'POST',
       headers: {
@@ -87,6 +85,7 @@ const canSignIn = async (email: string, password: string): Promise<boolean> =>
       body: JSON.stringify({ email, password })
     })
   ).ok
+}
 
 beforeEach(async () => {
   await deleteAllUsers()
@@ -313,9 +312,13 @@ describe('administrator users API', () => {
       chatbotIds: []
     })
 
-    const inUse = await request(`/admin/users/profiles/${profile.id}`, { method: 'DELETE' })
+    const inUse = await request(`/admin/users/profiles/${profile.id}`, {
+      method: 'DELETE'
+    })
     expect(inUse.status).toBe(409)
-    expect(await inUse.json()).toMatchObject({ error: { code: 'profile_in_use' } })
+    expect(await inUse.json()).toMatchObject({
+      error: { code: 'profile_in_use' }
+    })
 
     const duplicate = await request(
       '/admin/users/profiles',
@@ -326,14 +329,18 @@ describe('administrator users API', () => {
       })
     )
     expect(duplicate.status).toBe(409)
-    expect(await duplicate.json()).toMatchObject({ error: { code: 'profile_name_taken' } })
+    expect(await duplicate.json()).toMatchObject({
+      error: { code: 'profile_name_taken' }
+    })
 
     const missingProfile = await request(
       '/admin/users/profiles/missing-profile',
       jsonRequest('PATCH', { name: 'Absent' })
     )
     expect(missingProfile.status).toBe(404)
-    expect(await missingProfile.json()).toMatchObject({ error: { code: 'profile_not_found' } })
+    expect(await missingProfile.json()).toMatchObject({
+      error: { code: 'profile_not_found' }
+    })
 
     const missing = await request(
       '/admin/users',
@@ -347,7 +354,9 @@ describe('administrator users API', () => {
       })
     )
     expect(missing.status).toBe(404)
-    expect(await missing.json()).toMatchObject({ error: { code: 'profile_not_found' } })
+    expect(await missing.json()).toMatchObject({
+      error: { code: 'profile_not_found' }
+    })
   })
 
   it('attaches a profile with PATCH profileId only', async () => {
@@ -390,7 +399,9 @@ describe('administrator users API', () => {
       jsonRequest('PATCH', { profileId: 'missing-profile' })
     )
     expect(missing.status).toBe(404)
-    expect(await missing.json()).toMatchObject({ error: { code: 'profile_not_found' } })
+    expect(await missing.json()).toMatchObject({
+      error: { code: 'profile_not_found' }
+    })
   })
 
   it('detaches a profile and persists empty custom access', async () => {
@@ -502,7 +513,12 @@ describe('administrator users API', () => {
 
   it('rejects changing the current administrator password through CSV', async () => {
     const form = new FormData()
-    form.set('file', new File([`${ADMIN.email},replacement`], 'users.csv', { type: 'text/csv' }))
+    form.set(
+      'file',
+      new File([`${ADMIN.email},replacement`], 'users.csv', {
+        type: 'text/csv'
+      })
+    )
     const response = await request('/admin/users/import', {
       method: 'POST',
       body: form

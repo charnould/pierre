@@ -5,15 +5,15 @@ import { chatbotSiteFields } from './_schema'
 export type { ChatBoot }
 
 export function buildChatBoot(
-  active_config: ChatbotConfig,
+  activeConfig: ChatbotConfig,
   displayable: Array<{ id: string; display: string }>,
   dataParam = '',
   embed = false
 ): ChatBoot {
-  const site = chatbotSiteFields(active_config)
+  const site = chatbotSiteFields(activeConfig)
   return {
     convId: Bun.randomUUIDv7(),
-    configId: active_config.id,
+    configId: activeConfig.id,
     dataParam,
     greetings: site.greetings,
     disclaimer: site.disclaimer,
@@ -21,10 +21,10 @@ export function buildChatBoot(
     displayableConfigs: displayable.map((c) => ({
       id: c.id,
       display: c.display,
-      isActive: c.id === active_config.id
+      isActive: c.id === activeConfig.id
     })),
-    trace: active_config.trace,
-    attachments: active_config.attachments,
+    trace: activeConfig.trace,
+    attachments: activeConfig.attachments,
     embed
   }
 }

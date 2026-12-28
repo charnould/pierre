@@ -24,11 +24,11 @@ import { moduleActions, repaymentReady } from '../setup-store'
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 export class BulkQueryError extends Error {
-  constructor(
-    message: string,
-    readonly code: 'invalid_query' | 'not_implemented' = 'invalid_query'
-  ) {
+  readonly code: 'invalid_query' | 'not_implemented'
+
+  constructor(message: string, code: 'invalid_query' | 'not_implemented' = 'invalid_query') {
     super(message)
+    this.code = code
     this.name = 'BulkQueryError'
   }
 }
@@ -103,19 +103,37 @@ const DocxStepSchema = z
   .strict()
   .superRefine((step, ctx) => {
     if (new Set(step.placeholders).size !== step.placeholders.length) {
-      ctx.addIssue({ code: 'custom', path: ['placeholders'], message: 'Placeholders dupliqués' })
+      ctx.addIssue({
+        code: 'custom',
+        path: ['placeholders'],
+        message: 'Placeholders dupliqués'
+      })
     }
-    if ([...step.placeholders].sort().some((value, index) => value !== step.placeholders[index])) {
-      ctx.addIssue({ code: 'custom', path: ['placeholders'], message: 'Placeholders non triés' })
+    if (
+      [...step.placeholders].toSorted().some((value, index) => value !== step.placeholders[index])
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['placeholders'],
+        message: 'Placeholders non triés'
+      })
     }
     const filename = step.filename.trim()
     const fileBase64 = step.fileBase64.trim()
     if (!filename && !fileBase64) return
     if (!filename || !/\.docx$/i.test(filename)) {
-      ctx.addIssue({ code: 'custom', path: ['filename'], message: 'Nom de fichier Word invalide' })
+      ctx.addIssue({
+        code: 'custom',
+        path: ['filename'],
+        message: 'Nom de fichier Word invalide'
+      })
     }
     if (!fileBase64) {
-      ctx.addIssue({ code: 'custom', path: ['fileBase64'], message: 'Fichier Word manquant' })
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fileBase64'],
+        message: 'Fichier Word manquant'
+      })
       return
     }
     let bytes: Uint8Array
@@ -125,13 +143,25 @@ const DocxStepSchema = z
       bytes = new Uint8Array()
     }
     if (!/^[A-Za-z0-9+/]*={0,2}$/.test(fileBase64) || bytes.toBase64() !== fileBase64) {
-      ctx.addIssue({ code: 'custom', path: ['fileBase64'], message: 'Base64 invalide' })
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fileBase64'],
+        message: 'Base64 invalide'
+      })
     } else {
       if (bytes.byteLength > 1_000_000) {
-        ctx.addIssue({ code: 'custom', path: ['fileBase64'], message: 'DOCX trop volumineux' })
+        ctx.addIssue({
+          code: 'custom',
+          path: ['fileBase64'],
+          message: 'DOCX trop volumineux'
+        })
       }
       if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
-        ctx.addIssue({ code: 'custom', path: ['fileBase64'], message: 'Signature DOCX invalide' })
+        ctx.addIssue({
+          code: 'custom',
+          path: ['fileBase64'],
+          message: 'Signature DOCX invalide'
+        })
       }
     }
   })
@@ -190,16 +220,16 @@ const DeliverySchema = z.discriminatedUnion('kind', [
     })
 ])
 
-const parseBound = (raw: string | undefined): number | null => {
+function parseBound(raw: string | undefined): number | null {
   if (raw == null || raw.trim() === '') return null
   const value = Number(raw.trim().replace(',', '.'))
   return Number.isFinite(value) ? value : Number.NaN
 }
 
-const validateAudience = (
+function validateAudience(
   definition: z.infer<z.ZodObject<typeof QueryAudienceSchema>>,
   ctx: z.RefinementCtx
-): void => {
+): void {
   for (const key of [
     'requiredBuckets',
     'requiredActions',
@@ -249,10 +279,18 @@ const validateAudience = (
     const from = parseBound(range.from)
     const to = parseBound(range.to)
     if (Number.isNaN(from)) {
-      ctx.addIssue({ code: 'custom', path: [key, 'from'], message: 'Borne non finie' })
+      ctx.addIssue({
+        code: 'custom',
+        path: [key, 'from'],
+        message: 'Borne non finie'
+      })
     }
     if (Number.isNaN(to)) {
-      ctx.addIssue({ code: 'custom', path: [key, 'to'], message: 'Borne non finie' })
+      ctx.addIssue({
+        code: 'custom',
+        path: [key, 'to'],
+        message: 'Borne non finie'
+      })
     }
     if (from != null && to != null && !Number.isNaN(from) && !Number.isNaN(to) && from > to) {
       ctx.addIssue({
@@ -301,12 +339,12 @@ export const BulkOperationDefinitionSchema = z
     }
   }) as unknown as z.ZodType<BulkOperationDefinition>
 
-const quoteIdent = (name: string): string => {
+function quoteIdent(name: string): string {
   if (!IDENTIFIER.test(name)) throw new BulkQueryError(`Identifiant invalide : ${name}`)
   return `"${name}"`
 }
 
-const tableExists = (db: Database, table: string): boolean => {
+function tableExists(db: Database, table: string): boolean {
   const row = db
     .query<{ n: number }, [string]>(
       `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?`
@@ -315,20 +353,21 @@ const tableExists = (db: Database, table: string): boolean => {
   return (row?.n ?? 0) > 0
 }
 
-const tableColumns = (db: Database, table: string): Set<string> =>
-  new Set(
+function tableColumns(db: Database, table: string): Set<string> {
+  return new Set(
     db
       .query<{ name: string }, []>(`PRAGMA table_info(${quoteIdent(table)})`)
       .all()
       .map((row) => row.name)
   )
+}
 
 export type CompiledQuery = {
   sql: string
   params: Array<string | number>
 }
 
-export const compileQuery = (
+export function compileQuery(
   definition: BulkOperationQueryDefinition,
   existingColumns: Set<string>,
   hasContacts = false,
@@ -336,7 +375,7 @@ export const compileQuery = (
   patrimoineColumns = new Set<string>(),
   hasCases = true,
   hasCommunes = false
-): CompiledQuery => {
+): CompiledQuery {
   const parsed = BulkOperationQueryDefinitionSchema.parse({
     source: definition.source,
     requiredBuckets: definition.requiredBuckets,
@@ -352,8 +391,9 @@ export const compileQuery = (
     }
   }
 
-  const toMeta = (columns: Set<string>): LedgerColumnMeta[] =>
-    [...columns].map((name) => ({ name, type: 'TEXT' }))
+  function toMeta(columns: Set<string>): LedgerColumnMeta[] {
+    return [...columns].map((name) => ({ name, type: 'TEXT' }))
+  }
   const ledgerSql = buildLedgerViewSql(
     toMeta(bauxColumns),
     toMeta(patrimoineColumns),
@@ -413,7 +453,7 @@ FROM (${ledgerSql}) ledger${casesJoin}${where.length ? `\nWHERE ${where.join('\n
   return { sql, params }
 }
 
-export const executeQuery = (db: Database, compiled: CompiledQuery): Record<string, unknown>[] => {
+export function executeQuery(db: Database, compiled: CompiledQuery): Record<string, unknown>[] {
   const rows = db
     .query<Record<string, unknown>, Array<string | number>>(compiled.sql)
     .all(...compiled.params)
@@ -431,10 +471,10 @@ export const executeQuery = (db: Database, compiled: CompiledQuery): Record<stri
   return rows
 }
 
-export const compileForDb = (
+export function compileForDb(
   db: Database,
   definition: BulkOperationQueryDefinition | BulkOperationDefinition
-): CompiledQuery => {
+): CompiledQuery {
   if (definition.source !== 'ecritures_locataires') {
     throw new BulkQueryError(`Source non implémentée : ${definition.source}`, 'not_implemented')
   }

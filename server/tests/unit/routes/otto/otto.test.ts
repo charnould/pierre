@@ -23,7 +23,7 @@ import { listLedgerBalances, listLedgerMovements } from '../../../../utils/ledge
 import { createOttoToken } from '../../../../utils/otto-tokens'
 import { datastorePaths } from '../../../../utils/paths'
 import * as qualifyModel from '../../../../utils/qualify-model'
-import { listTickets, TicketsPaginationQuery } from '../../../../utils/tickets-query'
+import { listTickets, TicketsPaginationQuerySchema } from '../../../../utils/tickets-query'
 import { getTimeline } from '../../../../utils/timeline'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
@@ -40,7 +40,7 @@ type OttoPushJson = {
   serverResponse?: Record<string, unknown>
 }
 
-const runOtto = async (args: string[], token?: string): Promise<string> => {
+async function runOtto(args: string[], token?: string): Promise<string> {
   const proc = Bun.spawn(['bun', OTTO_CLI, ...args], {
     env: {
       ...process.env,
@@ -62,16 +62,17 @@ const runOtto = async (args: string[], token?: string): Promise<string> => {
   return stdout
 }
 
-const runOttoPush = async (
+async function runOttoPush(
   sourcePath: string,
   targetUrl: string,
   token: string
-): Promise<OttoPushJson> =>
-  JSON.parse(await runOtto(['push', sourcePath, targetUrl, '--json'], token)) as OttoPushJson
+): Promise<OttoPushJson> {
+  return JSON.parse(await runOtto(['push', sourcePath, targetUrl, '--json'], token)) as OttoPushJson
+}
 
 let ottoToken = ''
 
-const buildWorkbookBytes = (sheets: Array<[string, unknown[][]]>) => {
+function buildWorkbookBytes(sheets: Array<[string, unknown[][]]>) {
   const book = XLSX.utils.book_new()
   for (const [name, rows] of sheets) {
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name)
@@ -258,8 +259,12 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
         Authorization: `Bearer ${ottoToken}`,
         'Content-Type': 'application/json'
       }
-      const enc = (text: string) => new TextEncoder().encode(text)
-      const sha = (b: Uint8Array) => new Bun.CryptoHasher('sha256').update(b).digest('hex')
+      function enc(text: string) {
+        return new TextEncoder().encode(text)
+      }
+      function sha(b: Uint8Array) {
+        return new Bun.CryptoHasher('sha256').update(b).digest('hex')
+      }
 
       const patBytes = enc(
         'id_lot,statut_patrimonial,nature_du_lot,code_commune_insee\nLOT-1,en_exploitation,logement,21231\n'
@@ -291,8 +296,14 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
         body: JSON.stringify({
           spec_version: '1.0',
           files: {
-            'core.meta.json': { sha256: sha(meta1Bytes), bytes: meta1Bytes.byteLength },
-            'core.patrimoine.csv': { sha256: sha(patBytes), bytes: patBytes.byteLength }
+            'core.meta.json': {
+              sha256: sha(meta1Bytes),
+              bytes: meta1Bytes.byteLength
+            },
+            'core.patrimoine.csv': {
+              sha256: sha(patBytes),
+              bytes: patBytes.byteLength
+            }
           }
         })
       })
@@ -304,16 +315,35 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
         body: JSON.stringify({
           spec_version: '1.0',
           files: {
-            'core.meta.json': { sha256: sha(meta1Bytes), bytes: meta1Bytes.byteLength },
-            'core.patrimoine.csv': { sha256: sha(patBytes), bytes: patBytes.byteLength },
-            'core.baux.csv': { sha256: sha(bauxBytes), bytes: bauxBytes.byteLength },
-            'core.communes.csv': { sha256: sha(comBytes), bytes: comBytes.byteLength },
-            'core.bons_travaux.csv': { sha256: sha(travBytes), bytes: travBytes.byteLength }
+            'core.meta.json': {
+              sha256: sha(meta1Bytes),
+              bytes: meta1Bytes.byteLength
+            },
+            'core.patrimoine.csv': {
+              sha256: sha(patBytes),
+              bytes: patBytes.byteLength
+            },
+            'core.baux.csv': {
+              sha256: sha(bauxBytes),
+              bytes: bauxBytes.byteLength
+            },
+            'core.communes.csv': {
+              sha256: sha(comBytes),
+              bytes: comBytes.byteLength
+            },
+            'core.bons_travaux.csv': {
+              sha256: sha(travBytes),
+              bytes: travBytes.byteLength
+            }
           }
         })
       })
       expect(planRes.status).toBe(201)
-      const plan = (await planRes.json()) as { id: string; missing: string[]; encoding: string }
+      const plan = (await planRes.json()) as {
+        id: string
+        missing: string[]
+        encoding: string
+      }
       expect(plan.encoding).toBe('zstd')
       expect(plan.missing).toHaveLength(5)
 
@@ -387,11 +417,26 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
         body: JSON.stringify({
           spec_version: '1.0',
           files: {
-            'core.meta.json': { sha256: sha(meta1Bytes), bytes: meta1Bytes.byteLength },
-            'core.patrimoine.csv': { sha256: sha(patBytes), bytes: patBytes.byteLength },
-            'core.baux.csv': { sha256: sha(bauxBytes), bytes: bauxBytes.byteLength },
-            'core.communes.csv': { sha256: sha(comBytes), bytes: comBytes.byteLength },
-            'core.bons_travaux.csv': { sha256: sha(travBytes), bytes: travBytes.byteLength }
+            'core.meta.json': {
+              sha256: sha(meta1Bytes),
+              bytes: meta1Bytes.byteLength
+            },
+            'core.patrimoine.csv': {
+              sha256: sha(patBytes),
+              bytes: patBytes.byteLength
+            },
+            'core.baux.csv': {
+              sha256: sha(bauxBytes),
+              bytes: bauxBytes.byteLength
+            },
+            'core.communes.csv': {
+              sha256: sha(comBytes),
+              bytes: comBytes.byteLength
+            },
+            'core.bons_travaux.csv': {
+              sha256: sha(travBytes),
+              bytes: travBytes.byteLength
+            }
           }
         })
       })
@@ -415,15 +460,30 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
         body: JSON.stringify({
           spec_version: '1.0',
           files: {
-            'core.meta.json': { sha256: sha(meta2Bytes), bytes: meta2Bytes.byteLength },
-            'core.patrimoine.csv': { sha256: sha(patBytes), bytes: patBytes.byteLength },
-            'core.baux.csv': { sha256: sha(bauxBytes), bytes: bauxBytes.byteLength },
-            'core.communes.csv': { sha256: sha(comBytes), bytes: comBytes.byteLength }
+            'core.meta.json': {
+              sha256: sha(meta2Bytes),
+              bytes: meta2Bytes.byteLength
+            },
+            'core.patrimoine.csv': {
+              sha256: sha(patBytes),
+              bytes: patBytes.byteLength
+            },
+            'core.baux.csv': {
+              sha256: sha(bauxBytes),
+              bytes: bauxBytes.byteLength
+            },
+            'core.communes.csv': {
+              sha256: sha(comBytes),
+              bytes: comBytes.byteLength
+            }
           }
         })
       })
       expect(nextPlanRes.status).toBe(201)
-      const nextPlan = (await nextPlanRes.json()) as { id: string; missing: string[] }
+      const nextPlan = (await nextPlanRes.json()) as {
+        id: string
+        missing: string[]
+      }
       expect(nextPlan.missing).toEqual(['core.meta.json'])
       await app.request(`/otto/${nextPlan.id}/core.meta.json`, {
         method: 'PUT',
@@ -445,7 +505,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       expect(
         getKnowledgeCatalogSnapshot()
           .sources.map((s) => s.originalName)
-          .sort()
+          .toSorted()
       ).toEqual(['core.baux.csv', 'core.communes.csv', 'core.patrimoine.csv'])
     } finally {
       requestBuild.mockRestore()
@@ -509,12 +569,18 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       expect(movements.meta.total).toBeGreaterThan(0)
       expect(movements.data[0]).toHaveProperty('variation_dette_ttc_en_euros')
 
-      const tickets = listTickets({ ...TicketsPaginationQuery.parse({ limit: 5 }), filters: {} })
+      const tickets = listTickets({
+        ...TicketsPaginationQuerySchema.parse({ limit: 5 }),
+        filters: {}
+      })
       expect(tickets.meta.total).toBeGreaterThan(0)
       expect(tickets.data[0]).toHaveProperty('pierre_adresse')
       expect(tickets.data[0]).toHaveProperty('pierre_ville')
 
-      const tl = getTimeline(db, { anchor: { type: 'bail', id: idBail }, includeLedger: true })
+      const tl = getTimeline(db, {
+        anchor: { type: 'bail', id: idBail },
+        includeLedger: true
+      })
       expect(tl?.cible).toEqual({ type: 'bail', id: idBail })
       expect(tl?.bail?.finances?.solde_exigible_en_euros).toBeGreaterThan(0)
       expect(tl?.evenements.length).toBeGreaterThan(0)
@@ -532,7 +598,10 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
                 action: 'Envoyer un e-mail de relance',
                 subject: 'Relance {{id_bail}}',
                 body: 'Solde {{solde}}',
-                placeholderBindings: { id_bail: 'id_bail', solde: 'solde_locataire' }
+                placeholderBindings: {
+                  id_bail: 'id_bail',
+                  solde: 'solde_locataire'
+                }
               }
             ]
           },

@@ -10,14 +10,16 @@ import {
   authorizeModule
 } from '../../../utils/authorize-role'
 
-const user = (isAdministrator: boolean): User => ({
-  email: `${isAdministrator ? 'admin' : 'user'}@example.org`,
-  isAdministrator,
-  moduleIds: [],
-  chatbotIds: ['default']
-})
+function user(isAdministrator: boolean): User {
+  return {
+    email: `${isAdministrator ? 'admin' : 'user'}@example.org`,
+    isAdministrator,
+    moduleIds: [],
+    chatbotIds: ['default']
+  }
+}
 
-const app_for = (isAdministrator?: boolean) => {
+function appFor(isAdministrator?: boolean) {
   const app = new Hono<{ Variables: { user: User } }>()
   app.use('*', async (c, next) => {
     if (isAdministrator !== undefined) c.set('user', user(isAdministrator))
@@ -33,13 +35,13 @@ const app_for = (isAdministrator?: boolean) => {
 
 describe('administrator authorization policy', () => {
   it('allows standard authenticated users to use ordinary desktop routes', async () => {
-    expect((await app_for(false).request('/read')).status).toBe(200)
-    expect((await app_for(false).request('/me/preferences', { method: 'PATCH' })).status).toBe(200)
-    expect((await app_for(false).request('/write', { method: 'POST' })).status).toBe(200)
+    expect((await appFor(false).request('/read')).status).toBe(200)
+    expect((await appFor(false).request('/me/preferences', { method: 'PATCH' })).status).toBe(200)
+    expect((await appFor(false).request('/write', { method: 'POST' })).status).toBe(200)
   })
 
   it('reserves bulk execution for administrators and normalizes denials', async () => {
-    const forbidden = await app_for(false).request('/bulk/execute', {
+    const forbidden = await appFor(false).request('/bulk/execute', {
       method: 'POST'
     })
     expect(forbidden.status).toBe(403)
@@ -48,7 +50,7 @@ describe('administrator authorization policy', () => {
     })
     expect(
       (
-        await app_for(true).request('/bulk/execute', {
+        await appFor(true).request('/bulk/execute', {
           method: 'POST'
         })
       ).status
@@ -56,7 +58,7 @@ describe('administrator authorization policy', () => {
   })
 
   it('allows only users explicitly assigned to a business module', async () => {
-    expect((await app_for(true).request('/tickets')).status).toBe(403)
+    expect((await appFor(true).request('/tickets')).status).toBe(403)
 
     const app = new Hono<{ Variables: { user: User } }>()
     app.use('*', async (c, next) => {

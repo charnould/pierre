@@ -33,7 +33,11 @@ describe('bun run demo (isolated seeder)', () => {
     const today = '2026-12-22'
     const adminPassword = 'demo-admin-password-123'
 
-    const result = await seedDemo({ today, skipKnowledgeBuild: true, adminPassword })
+    const result = await seedDemo({
+      today,
+      skipKnowledgeBuild: true,
+      adminPassword
+    })
     expect(result.today).toBe(today)
     expect(result.collaboratorCount).toBe(DEMO_COLLABORATORS.length)
 
@@ -55,7 +59,9 @@ describe('bun run demo (isolated seeder)', () => {
     const cookie = await signIn(result.adminEmail, adminPassword)
 
     // 1. Collaborators, display names & WebP avatars
-    const usersRes = await app.request('/users', { headers: { Cookie: cookie } })
+    const usersRes = await app.request('/users', {
+      headers: { Cookie: cookie }
+    })
     expect(usersRes.status).toBe(200)
     const usersBody = (await usersRes.json()) as {
       data: Array<{
@@ -107,7 +113,9 @@ describe('bun run demo (isolated seeder)', () => {
     expect(feed.tasksDelegated.some((t) => (t.dueOn ?? '') < today)).toBe(true)
 
     // 3. Key module endpoints & insurance PDFs all return 200
-    const insRes = await app.request('/insurance', { headers: { Cookie: cookie } })
+    const insRes = await app.request('/insurance', {
+      headers: { Cookie: cookie }
+    })
     expect(insRes.status).toBe(200)
     const insBody = ((await insRes.json()) as { data: InsuranceResponse }).data
     expect(insBody.cases.filter((c) => c.statut === 'a_valider').length).toBe(20)
@@ -118,16 +126,24 @@ describe('bun run demo (isolated seeder)', () => {
     expect(pdfRes.status).toBe(200)
     expect(pdfRes.headers.get('content-type')).toBe('application/pdf')
 
-    const ledgerRes = await app.request('/ledger', { headers: { Cookie: cookie } })
+    const ledgerRes = await app.request('/ledger', {
+      headers: { Cookie: cookie }
+    })
     expect(ledgerRes.status).toBe(200)
 
-    const relocRes = await app.request('/relocation', { headers: { Cookie: cookie } })
+    const relocRes = await app.request('/relocation', {
+      headers: { Cookie: cookie }
+    })
     expect(relocRes.status).toBe(200)
 
-    const autoRes = await app.request('/automations', { headers: { Cookie: cookie } })
+    const autoRes = await app.request('/automations', {
+      headers: { Cookie: cookie }
+    })
     expect(autoRes.status).toBe(200)
 
-    const intakeRes = await app.request('/intakes', { headers: { Cookie: cookie } })
+    const intakeRes = await app.request('/intakes', {
+      headers: { Cookie: cookie }
+    })
     expect(intakeRes.status).toBe(200)
 
     const bulkRes = await app.request('/bulk', { headers: { Cookie: cookie } })

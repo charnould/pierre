@@ -3,41 +3,43 @@ import { describe, expect, test } from 'bun:test'
 
 import type { ActivityFeedSyncData, ActivityListItem } from '../../../../../../shared/activities'
 import {
-  ActivityFeedQuery as Query,
+  ActivityFeedQuerySchema as Query,
   etagForActivityFeed as etagFor
 } from '../../../../../routes/activities'
 import { queryActivityFeed } from '../../../../../utils/activities/query'
 import baselineSql from '../../../../../utils/migrations/000.sql' with { type: 'text' }
 
-const activity = (read: boolean): ActivityListItem => ({
-  id: 1,
-  threadId: null,
-  module: 'reclamations',
-  targetRef: 'REC-1',
-  id_bail: null,
-  id_lot: null,
-  id_reclamation: 'REC-1',
-  id_client: null,
-  occurredAt: '2026-08-31T10:00:00Z',
-  updatedAt: null,
-  author: '@alice',
-  updatedBy: null,
-  dueOn: null,
-  channel: null,
-  recipient: null,
-  externalId: null,
-  idempotencyKey: null,
-  mentions: [{ actor: '@bob', role: 'mention' }],
-  type: 'note',
-  status: null,
-  subject: null,
-  content: 'Test',
-  details: null,
-  my: { actor: '@bob', role: 'mention' },
-  read,
-  reaction: null,
-  reactions: {}
-})
+function activity(read: boolean): ActivityListItem {
+  return {
+    id: 1,
+    threadId: null,
+    module: 'reclamations',
+    targetRef: 'REC-1',
+    id_bail: null,
+    id_lot: null,
+    id_reclamation: 'REC-1',
+    id_client: null,
+    occurredAt: '2026-08-31T10:00:00Z',
+    updatedAt: null,
+    author: '@alice',
+    updatedBy: null,
+    dueOn: null,
+    channel: null,
+    recipient: null,
+    externalId: null,
+    idempotencyKey: null,
+    mentions: [{ actor: '@bob', role: 'mention' }],
+    type: 'note',
+    status: null,
+    subject: null,
+    content: 'Test',
+    details: null,
+    my: { actor: '@bob', role: 'mention' },
+    read,
+    reaction: null,
+    reactions: {}
+  }
+}
 
 describe('GET /activities/feed', () => {
   test('parses bounded feed windows and unique authors', () => {
@@ -66,8 +68,14 @@ describe('GET /activities/feed', () => {
 
   test('changes the ETag when mention read state or tasks change', () => {
     const empty = { authored: [], tasksMine: [], tasksDelegated: [] }
-    const unread: ActivityFeedSyncData = { notifications: [activity(false)], ...empty }
-    const read: ActivityFeedSyncData = { notifications: [activity(true)], ...empty }
+    const unread: ActivityFeedSyncData = {
+      notifications: [activity(false)],
+      ...empty
+    }
+    const read: ActivityFeedSyncData = {
+      notifications: [activity(true)],
+      ...empty
+    }
     expect(etagFor(unread)).not.toBe(etagFor(read))
     expect(etagFor(unread)).toBe(etagFor(unread))
   })
@@ -96,7 +104,9 @@ describe('GET /activities/feed', () => {
           null,
           `2026-12-1${i}`,
           JSON.stringify({ assignes: ['@alice'] }),
-          JSON.stringify({ interactions: { '@alice': { role: 'assignation' } } })
+          JSON.stringify({
+            interactions: { '@alice': { role: 'assignation' } }
+          })
         )
       }
       // 2 open tasks authored by @alice and delegated to @bob (later due dates)

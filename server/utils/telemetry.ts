@@ -32,7 +32,7 @@ const BLOCKED_DOMAINS = [
 
 export type TelemetryBatchItem = { event: string; createdAt: string }
 
-export const normalizeHost = (raw: string | undefined): string => {
+export function normalizeHost(raw: string | undefined): string {
   const trimmed = raw?.trim()
   if (!trimmed) return 'unknown'
   try {
@@ -43,19 +43,23 @@ export const normalizeHost = (raw: string | undefined): string => {
   }
 }
 
-export const isTelemetryCollector = (): boolean =>
-  Bun.env['PIERRE_TELEMETRY_COLLECTOR'] === '1' || normalizeHost(Bun.env['HOST']) === COLLECTOR_HOST
+export function isTelemetryCollector(): boolean {
+  return (
+    Bun.env['PIERRE_TELEMETRY_COLLECTOR'] === '1' ||
+    normalizeHost(Bun.env['HOST']) === COLLECTOR_HOST
+  )
+}
 
-export const isTelemetryHostAllowed = (host: string): boolean => {
+export function isTelemetryHostAllowed(host: string): boolean {
   if (!PUBLIC_HOST_RE.test(host) || IPV4_RE.test(host) || host === COLLECTOR_HOST) return false
   return !BLOCKED_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`))
 }
 
-export const persistTelemetryEvents = (
+export function persistTelemetryEvents(
   db: Database,
   host: string,
   events: readonly TelemetryBatchItem[]
-): void => {
+): void {
   if (events.length === 0) return
   if (events.length === 1) {
     const item = events[0]!
@@ -80,13 +84,13 @@ let pendingHost: string | null = null
 let pending: TelemetryBatchItem[] = []
 let flushTimer: ReturnType<typeof setTimeout> | null = null
 
-const clearFlushTimer = (): void => {
+function clearFlushTimer(): void {
   if (flushTimer === null) return
   clearTimeout(flushTimer)
   flushTimer = null
 }
 
-export const flushTelemetry = async (): Promise<void> => {
+export async function flushTelemetry(): Promise<void> {
   clearFlushTimer()
   if (pending.length === 0 || !pendingHost) return
   const host = pendingHost
@@ -113,12 +117,15 @@ export const flushTelemetry = async (): Promise<void> => {
  * Records `count` local telemetry rows and queues them for batched forwarding on public hosts.
  * Pass `db` to reuse the caller's open connection or transaction. Never throws.
  */
-export const recordTelemetry = (event: TelemetryEvent, db?: Database, count = 1): void => {
+export function recordTelemetry(event: TelemetryEvent, db?: Database, count = 1): void {
   const n = Math.floor(count)
   if (n <= 0) return
   const host = normalizeHost(Bun.env['HOST'])
   const createdAt = activityTimestamp()
-  const items: TelemetryBatchItem[] = Array.from({ length: n }, () => ({ event, createdAt }))
+  const items: TelemetryBatchItem[] = Array.from({ length: n }, () => ({
+    event,
+    createdAt
+  }))
 
   try {
     if (db) persistTelemetryEvents(db, host, items)
@@ -146,10 +153,10 @@ export const recordTelemetry = (event: TelemetryEvent, db?: Database, count = 1)
   }
 }
 
-export const summarizeTelemetry = (
+export function summarizeTelemetry(
   period: UsagePeriod,
   now = new Date()
-): TelemetryActivitySummary => {
+): TelemetryActivitySummary {
   const zone = timezone()
   const range = periodRange(now, period, zone)
   const { db } = readDatastore()
@@ -185,7 +192,7 @@ export const summarizeTelemetry = (
   }))
   const byEvent = [...byEventMap.entries()]
     .map(([event, count]) => ({ event, count }))
-    .sort((a, b) => b.count - a.count || a.event.localeCompare(b.event))
+    .toSorted((a, b) => b.count - a.count || a.event.localeCompare(b.event))
 
   return {
     total: rows.length,

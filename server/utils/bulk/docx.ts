@@ -9,7 +9,7 @@ export class BulkDocxError extends Error {
   }
 }
 
-export const renderBulkDocx = (fileBase64: string, values: Record<string, string>): Uint8Array => {
+export function renderBulkDocx(fileBase64: string, values: Record<string, string>): Uint8Array {
   let source: Uint8Array
   try {
     source = Uint8Array.fromBase64(fileBase64)
@@ -25,7 +25,7 @@ export const renderBulkDocx = (fileBase64: string, values: Record<string, string
   }
 }
 
-export const convertBulkDocxToPdf = async (bytes: Uint8Array): Promise<Uint8Array> => {
+export async function convertBulkDocxToPdf(bytes: Uint8Array): Promise<Uint8Array> {
   try {
     return await docxToPdf(bytes)
   } catch {
@@ -35,7 +35,9 @@ export const convertBulkDocxToPdf = async (bytes: Uint8Array): Promise<Uint8Arra
   }
 }
 
-export const renderBulkDocxPdf = async (
+export async function renderBulkDocxPdf(
   fileBase64: string,
   values: Record<string, string>
-): Promise<Uint8Array> => convertBulkDocxToPdf(renderBulkDocx(fileBase64, values))
+): Promise<Uint8Array> {
+  return convertBulkDocxToPdf(renderBulkDocx(fileBase64, values))
+}

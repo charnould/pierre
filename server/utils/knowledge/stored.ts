@@ -55,8 +55,8 @@ const StoredBuildSchema = z
   })
   .strict()
 
-const storedSourceDocument = (document: KnowledgeSourceDocument) =>
-  StoredSourceSchema.parse({
+function storedSourceDocument(document: KnowledgeSourceDocument) {
+  return StoredSourceSchema.parse({
     original_name: document.originalName,
     file_type: document.fileType,
     size_bytes: document.sizeBytes,
@@ -69,8 +69,9 @@ const storedSourceDocument = (document: KnowledgeSourceDocument) =>
     header_hash: document.headerHash,
     profile_ids: document.profileIds
   })
+}
 
-export const parseStoredSourceDocument = (raw: unknown): KnowledgeSourceDocument => {
+export function parseStoredSourceDocument(raw: unknown): KnowledgeSourceDocument {
   const stored = StoredSourceSchema.parse(raw)
   return KnowledgeSourceDocumentSchema.parse({
     originalName: stored.original_name,
@@ -87,8 +88,8 @@ export const parseStoredSourceDocument = (raw: unknown): KnowledgeSourceDocument
   })
 }
 
-const storedBuildDocument = (document: KnowledgeBuildDocument) =>
-  StoredBuildSchema.parse({
+function storedBuildDocument(document: KnowledgeBuildDocument) {
+  return StoredBuildSchema.parse({
     status: document.status,
     trigger: document.trigger,
     requested_by: document.requestedBy,
@@ -101,8 +102,9 @@ const storedBuildDocument = (document: KnowledgeBuildDocument) =>
     items: document.items,
     diagnostics: document.diagnostics
   })
+}
 
-export const parseStoredBuildDocument = (raw: unknown): KnowledgeBuildDocument => {
+export function parseStoredBuildDocument(raw: unknown): KnowledgeBuildDocument {
   const stored = StoredBuildSchema.parse(raw)
   return KnowledgeBuildDocumentSchema.parse({
     status: stored.status,
@@ -119,8 +121,10 @@ export const parseStoredBuildDocument = (raw: unknown): KnowledgeBuildDocument =
   })
 }
 
-export const stringifyStoredSourceDocument = (document: KnowledgeSourceDocument): string =>
-  JSON.stringify(storedSourceDocument(document))
+export function stringifyStoredSourceDocument(document: KnowledgeSourceDocument): string {
+  return JSON.stringify(storedSourceDocument(document))
+}
 
-export const stringifyStoredBuildDocument = (document: KnowledgeBuildDocument): string =>
-  JSON.stringify(storedBuildDocument(document))
+export function stringifyStoredBuildDocument(document: KnowledgeBuildDocument): string {
+  return JSON.stringify(storedBuildDocument(document))
+}

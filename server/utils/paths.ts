@@ -6,10 +6,10 @@ import microvmVersions from '../microvm/versions.json' with { type: 'json' }
 
 // In the compiled executable every module shares the entry directory, and --asset
 // lands next to it. In the repo, this file lives in server/utils.
-const moduleDir = import.meta.dir
-export const SERVER_ROOT = existsSync(join(moduleDir, 'assets/dist/manifest.json'))
-  ? moduleDir
-  : resolve(moduleDir, '..')
+const MODULE_DIR = import.meta.dir
+export const SERVER_ROOT = existsSync(join(MODULE_DIR, 'assets/dist/manifest.json'))
+  ? MODULE_DIR
+  : resolve(MODULE_DIR, '..')
 
 export const COMMUNITY_KNOWLEDGE_DIR = existsSync(join(SERVER_ROOT, 'knowledge'))
   ? join(SERVER_ROOT, 'knowledge')

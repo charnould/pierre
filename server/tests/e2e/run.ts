@@ -16,7 +16,7 @@ async function serverIsReady(serverUrl: string): Promise<boolean> {
   }
 }
 
-const reservePort = (): number => {
+function reservePort(): number {
   const reservation = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -43,15 +43,15 @@ async function waitForServer(
   throw new Error('Timed out waiting for the E2E server')
 }
 
-const datastoreRoot = join(tmpdir(), `pierre-e2e-${Bun.randomUUIDv7()}`)
-const port = reservePort()
-const serverUrl = `http://127.0.0.1:${port}`
+const DATASTORE_ROOT = join(tmpdir(), `pierre-e2e-${Bun.randomUUIDv7()}`)
+const PORT = reservePort()
+const SERVER_URL = `http://127.0.0.1:${PORT}`
 const env = {
   ...process.env,
   NODE_ENV: 'test',
-  PIERRE_HOME: datastoreRoot,
-  BUN_PORT: String(port),
-  E2E_BASE_URL: serverUrl,
+  PIERRE_HOME: DATASTORE_ROOT,
+  BUN_PORT: String(PORT),
+  E2E_BASE_URL: SERVER_URL,
   SMOLVM_POOL_SIZE: '0',
   PIERRE_DEV_ADMIN_PASSWORD: 'e2e-password'
 }
@@ -59,8 +59,8 @@ const env = {
 let server: ReturnType<typeof Bun.spawn> | null = null
 
 try {
-  await mkdir(datastoreRoot, { recursive: true })
-  Bun.env['PIERRE_HOME'] = datastoreRoot
+  await mkdir(DATASTORE_ROOT, { recursive: true })
+  Bun.env['PIERRE_HOME'] = DATASTORE_ROOT
   const [{ setup }, { seedInstanceSetup }] = await Promise.all([
     import('../../utils/setup'),
     import('../seed-setup')
@@ -75,7 +75,7 @@ try {
     stdout: 'inherit',
     stderr: 'inherit'
   })
-  await waitForServer(server, serverUrl)
+  await waitForServer(server, SERVER_URL)
 
   const tests = Bun.spawn({
     cmd: [process.execPath, 'test', 'tests/e2e', '--timeout', '60000', '--max-concurrency', '1'],
@@ -90,5 +90,5 @@ try {
     server.kill()
     await server.exited
   }
-  await rm(datastoreRoot, { recursive: true, force: true })
+  await rm(DATASTORE_ROOT, { recursive: true, force: true })
 }

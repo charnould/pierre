@@ -21,19 +21,23 @@ const report = {
   config: { prompt: 'Les impayés de la semaine.', maxReports: 6 }
 } satisfies AutomationRecord
 
-const run = (
+function run(
   content: Array<
     | { type: 'text'; text: string }
     | { type: 'toolCall'; id: string; name: string; arguments: unknown }
   >
-) =>
-  executeAutomation(
+) {
+  return executeAutomation(
     report,
     { runToken: 'run-1', signal: new AbortController().signal },
     async function* () {
-      yield { type: 'message_end' as const, message: { role: 'assistant' as const, content } }
+      yield {
+        type: 'message_end' as const,
+        message: { role: 'assistant' as const, content }
+      }
     }
   )
+}
 
 describe('report consigne', () => {
   it('replaces the slot with the form prompt', () => {

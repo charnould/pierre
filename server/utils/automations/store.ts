@@ -28,11 +28,14 @@ import {
 } from './stored'
 
 export class AutomationsError extends Error {
+  readonly code: 'not_found' | 'forbidden' | 'invalid' | 'conflict' | 'unavailable'
+
   constructor(
     message: string,
-    readonly code: 'not_found' | 'forbidden' | 'invalid' | 'conflict' | 'unavailable' = 'invalid'
+    code: 'not_found' | 'forbidden' | 'invalid' | 'conflict' | 'unavailable' = 'invalid'
   ) {
     super(message)
+    this.code = code
     this.name = 'AutomationsError'
   }
 }
@@ -54,8 +57,9 @@ type AutomationDbRow = {
   payload: string
 }
 
-const resolveCanonicalMentions = (db: Database, values: readonly string[]): string[] =>
-  canonicalMentions(db, values, (message) => new AutomationsError(message))
+function resolveCanonicalMentions(db: Database, values: readonly string[]): string[] {
+  return canonicalMentions(db, values, (message) => new AutomationsError(message))
+}
 
 function rowToRecord(row: AutomationDbRow, pinned = false): AutomationRecord {
   const state = parseStoredAutomationState({
@@ -81,7 +85,7 @@ function rowToRecord(row: AutomationDbRow, pinned = false): AutomationRecord {
   return { ...record, type: state.type, config: state.config }
 }
 
-const getUserPreferencesWithDb = (db: Database, email: string): UserPreferences => {
+function getUserPreferencesWithDb(db: Database, email: string): UserPreferences {
   const row = db
     .query<{ preferences: string | null }, [string]>(
       'SELECT preferences FROM users WHERE lower(email) = ? LIMIT 1'
@@ -90,11 +94,7 @@ const getUserPreferencesWithDb = (db: Database, email: string): UserPreferences 
   return parseStoredUserPreferences(row?.preferences)
 }
 
-const setUserPreferencesWithDb = (
-  db: Database,
-  email: string,
-  preferences: UserPreferences
-): void => {
+function setUserPreferencesWithDb(db: Database, email: string, preferences: UserPreferences): void {
   db.run('UPDATE users SET preferences = ? WHERE lower(email) = ?', [
     JSON.stringify(storedUserPreferences(preferences)),
     email.toLowerCase().trim()
@@ -186,7 +186,10 @@ export async function createAutomation(
   owner: string,
   body: CreateAutomationBody
 ): Promise<AutomationRecord> {
-  const config = { prompt: await formatMarkdown(body.prompt), maxReports: body.maxReports ?? 6 }
+  const config = {
+    prompt: await formatMarkdown(body.prompt),
+    maxReports: body.maxReports ?? 6
+  }
   const canonicalOwner = normalizeCollaboratorPrincipal(owner)
   const id = Bun.randomUUIDv7()
   const nextRunAt = computeNextOccurrence(body.schedule, timezone())
@@ -316,7 +319,10 @@ export function setAutomationPin(
       const set = new Set(prefs.pinnedAutomationIds)
       if (pinned) set.add(id)
       else set.delete(id)
-      setUserPreferencesWithDb(db, actor.email, { ...prefs, pinnedAutomationIds: [...set] })
+      setUserPreferencesWithDb(db, actor.email, {
+        ...prefs,
+        pinnedAutomationIds: [...set]
+      })
       return rowToRecord(row, pinned)
     })
     .immediate()
@@ -357,7 +363,9 @@ export function listStuckRunningIds(
     .all(nowIso)
 }
 
-const leaseExpiry = (): string => new Date(Date.now() + 2 * 60_000).toISOString()
+function leaseExpiry(): string {
+  return new Date(Date.now() + 2 * 60_000).toISOString()
+}
 
 /** Claim for scheduler: scheduled → running. Returns a fencing token. */
 export function claimAutomation(

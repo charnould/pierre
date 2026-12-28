@@ -5,7 +5,8 @@ import {
   applySentBucketEffectWithDb,
   type DeliveryStatus,
   scheduleBulkFallbackWithDb,
-  settleBulkItemForStatusWithDb
+  settleBulkItemForStatusWithDb,
+  wakeBulkScheduler
 } from './bulk/jobs'
 import { handleRichRcsStatusWithDb } from './bulk/rich-rcs'
 import { projectCommunicationStatusWithDb, type UpdateStatusInput } from './communications/status'
@@ -14,26 +15,33 @@ import { openDatastore } from './datastore-db'
 
 let transitionHook: (() => void) | null = null
 
-export const setDeliveryStatusHookForTests = (hook: (() => void) | null): void => {
+export function setDeliveryStatusHookForTests(hook: (() => void) | null): void {
   transitionHook = hook
 }
 
-const isFallbackStatus = (type: string | undefined, status: string): boolean =>
-  status === 'failed' ||
-  status === 'echoue' ||
-  (type === 'courrier' && status === 'returned') ||
-  (type === 'lrar' && (status === 'returned' || status === 'refused')) ||
-  ((type === 'lre' || type === 'ere') &&
-    (status === 'refused' || status === 'expired' || status === 'unclaimed'))
+function isFallbackStatus(type: string | undefined, status: string): boolean {
+  return (
+    status === 'failed' ||
+    status === 'echoue' ||
+    (type === 'courrier' && status === 'returned') ||
+    (type === 'lrar' && (status === 'returned' || status === 'refused')) ||
+    ((type === 'lre' || type === 'ere') &&
+      (status === 'refused' || status === 'expired' || status === 'unclaimed'))
+  )
+}
 
-export const updateStatusWithDb = (
+export function updateStatusWithDb(
   db: Database,
   input: UpdateStatusInput
-): { activity: Activity; fallbackScheduled: boolean; projected: boolean } => {
+): { activity: Activity; fallbackScheduled: boolean; projected: boolean } {
   const result = projectCommunicationStatusWithDb(db, input)
   completeOutboundDispatchWithDb(db, input.activity_id)
   if (!result.transition) {
-    return { activity: result.activity, fallbackScheduled: false, projected: false }
+    return {
+      activity: result.activity,
+      fallbackScheduled: false,
+      projected: false
+    }
   }
 
   transitionHook?.()
@@ -50,7 +58,9 @@ export const updateStatusWithDb = (
   return { activity, fallbackScheduled, projected: true }
 }
 
-export const settleDelivery = (input: UpdateStatusInput): { activity: Activity } => {
+export function settleDelivery(input: UpdateStatusInput): {
+  activity: Activity
+} {
   const db = openDatastore()
   let result: ReturnType<typeof updateStatusWithDb>
   try {
@@ -64,11 +74,11 @@ export const settleDelivery = (input: UpdateStatusInput): { activity: Activity }
     db.close()
   }
   if (result!.fallbackScheduled) {
-    queueMicrotask(() => {
-      void import('./bulk/scheduler/queue').then(({ armBulkScheduler }) => armBulkScheduler())
-    })
+    queueMicrotask(wakeBulkScheduler)
   }
   return { activity: result!.activity }
 }
 
-export const updateStatus = (input: UpdateStatusInput): Activity => settleDelivery(input).activity
+export function updateStatus(input: UpdateStatusInput): Activity {
+  return settleDelivery(input).activity
+}

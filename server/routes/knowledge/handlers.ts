@@ -29,7 +29,7 @@ import { listKnowledgeProfiles } from '../../utils/knowledge/profiles'
 
 export const MAX_KNOWLEDGE_UPLOAD_BYTES = 100 * 1024 * 1024
 
-const PatchSourceBody = z
+const PatchSourceBodySchema = z
   .object({
     title: z.string().trim().min(1),
     headerRow: z.number().int().positive().optional(),
@@ -37,23 +37,28 @@ const PatchSourceBody = z
   })
   .strict()
 
-const PutProfileSourcesBody = z
+const PutProfileSourcesBodySchema = z
   .object({
     sourceIds: z.array(z.string().trim().min(1))
   })
   .strict()
 
-const apiError = (c: AuthContext, status: 400 | 404 | 409 | 500, code: string, message: string) =>
-  c.json({ error: { code, message } }, status)
+function apiError(c: AuthContext, status: 400 | 404 | 409 | 500, code: string, message: string) {
+  return c.json({ error: { code, message } }, status)
+}
 
-const requester = (c: AuthContext): string | null => c.get('user')?.email ?? null
+function requester(c: AuthContext): string | null {
+  return c.get('user')?.email ?? null
+}
 
-export const toKnowledgeSourceDto = (source: KnowledgeSource): KnowledgeSourceDto => ({
-  ...source,
-  coreDataTable: coreDataContractForFilename(source.originalName)?.table ?? null
-})
+export function toKnowledgeSourceDto(source: KnowledgeSource): KnowledgeSourceDto {
+  return {
+    ...source,
+    coreDataTable: coreDataContractForFilename(source.originalName)?.table ?? null
+  }
+}
 
-export const getKnowledge = async (c: AuthContext) => {
+export async function getKnowledge(c: AuthContext) {
   const profiles = await listKnowledgeProfiles()
   const builds = listKnowledgeBuilds()
   const snapshot = getKnowledgeCatalogSnapshot()
@@ -80,7 +85,7 @@ export const getKnowledge = async (c: AuthContext) => {
   return c.json({ data })
 }
 
-export const postKnowledgeSources = async (c: AuthContext) => {
+export async function postKnowledgeSources(c: AuthContext) {
   try {
     const body = await c.req.parseBody({ all: true })
     const rawFiles = body['files[]'] ?? body['files']
@@ -91,7 +96,10 @@ export const postKnowledgeSources = async (c: AuthContext) => {
     return c.json(
       {
         data: {
-          sources: sources.map((item) => ({ ...item, source: toKnowledgeSourceDto(item.source) }))
+          sources: sources.map((item) => ({
+            ...item,
+            source: toKnowledgeSourceDto(item.source)
+          }))
         }
       },
       201
@@ -106,7 +114,7 @@ export const postKnowledgeSources = async (c: AuthContext) => {
   }
 }
 
-export const getKnowledgeSourcePreview = (c: AuthContext) => {
+export function getKnowledgeSourcePreview(c: AuthContext) {
   const id = c.req.param('id')
   if (!id) return apiError(c, 404, 'source_not_found', 'Source introuvable.')
   const source = getKnowledgeSourceWithContent(id)
@@ -136,12 +144,12 @@ export const getKnowledgeSourcePreview = (c: AuthContext) => {
   }
 }
 
-export const patchKnowledgeSource = async (c: AuthContext) => {
+export async function patchKnowledgeSource(c: AuthContext) {
   const id = c.req.param('id')
   if (!id) return apiError(c, 404, 'source_not_found', 'Source introuvable.')
   const previous = getKnowledgeSource(id)
   if (!previous) return apiError(c, 404, 'source_not_found', 'Source introuvable.')
-  const parsed = await parseJsonBody(c, PatchSourceBody, {
+  const parsed = await parseJsonBody(c, PatchSourceBodySchema, {
     code: 'invalid_source',
     invalidJsonMessage: 'Configuration invalide.',
     validationMessage: 'Configuration invalide.'
@@ -180,10 +188,10 @@ export const patchKnowledgeSource = async (c: AuthContext) => {
   }
 }
 
-export const putKnowledgeProfileSources = async (c: AuthContext) => {
+export async function putKnowledgeProfileSources(c: AuthContext) {
   const profileId = c.req.param('profileId')
   if (!profileId) return apiError(c, 404, 'profile_not_found', 'Profil introuvable.')
-  const parsed = await parseJsonBody(c, PutProfileSourcesBody, {
+  const parsed = await parseJsonBody(c, PutProfileSourcesBodySchema, {
     code: 'invalid_profile_sources',
     invalidJsonMessage: 'Sélection invalide.',
     validationMessage: 'Sélection invalide.'
@@ -218,7 +226,7 @@ export const putKnowledgeProfileSources = async (c: AuthContext) => {
   }
 }
 
-export const deleteKnowledgeSourceController = (c: AuthContext) => {
+export function deleteKnowledgeSourceController(c: AuthContext) {
   const id = c.req.param('id')
   if (!id) return apiError(c, 404, 'source_not_found', 'Source introuvable.')
 
@@ -234,10 +242,11 @@ export const deleteKnowledgeSourceController = (c: AuthContext) => {
   }
 }
 
-export const getKnowledgeBuilds = (c: AuthContext) =>
-  c.json({ data: { builds: listKnowledgeBuilds() } })
+export function getKnowledgeBuilds(c: AuthContext) {
+  return c.json({ data: { builds: listKnowledgeBuilds() } })
+}
 
-export const postKnowledgeBuild = (c: AuthContext) => {
+export function postKnowledgeBuild(c: AuthContext) {
   const build = requestKnowledgeBuild('manual', requester(c))
   return c.json({ data: { build } }, 202)
 }

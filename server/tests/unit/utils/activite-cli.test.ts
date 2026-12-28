@@ -80,24 +80,32 @@ describe('activite CLI', () => {
       return Response.json({ data: { id: seq, type: body.type ?? 'note' } }, { status: 201 })
     }
 
-    const noteArg = await runActivite(['note', '@alice Synthèse rapide.'], { tokenPath })
+    const noteArg = await runActivite(['note', '@alice Synthèse rapide.'], {
+      tokenPath
+    })
     expect(noteArg.exitCode).toBe(0)
     expect(noteArg.stderr).toBe('')
-    expect(JSON.parse(noteArg.stdout)).toEqual({ data: { id: 11, type: 'note' } })
+    expect(JSON.parse(noteArg.stdout)).toEqual({
+      data: { id: 11, type: 'note' }
+    })
 
     const noteStdin = await runActivite(['note'], {
       tokenPath,
       stdin: '@alice Ligne 1\nLigne 2\n'
     })
     expect(noteStdin.exitCode).toBe(0)
-    expect(JSON.parse(noteStdin.stdout)).toEqual({ data: { id: 12, type: 'note' } })
+    expect(JSON.parse(noteStdin.stdout)).toEqual({
+      data: { id: 12, type: 'note' }
+    })
 
     const taskMin = await runActivite(
       ['tache', '--action', 'Analyser le dossier', '--echeance', '2026-07-01'],
       { tokenPath }
     )
     expect(taskMin.exitCode).toBe(0)
-    expect(JSON.parse(taskMin.stdout)).toEqual({ data: { id: 13, type: 'tache' } })
+    expect(JSON.parse(taskMin.stdout)).toEqual({
+      data: { id: 13, type: 'tache' }
+    })
 
     const taskFull = await runActivite(
       [
@@ -132,7 +140,11 @@ describe('activite CLI', () => {
         method: 'POST',
         pathname: '/activities',
         authorization: 'Bearer secret-vm-token',
-        body: { type: 'tache', subject: 'Analyser le dossier', dueOn: '2026-07-01' }
+        body: {
+          type: 'tache',
+          subject: 'Analyser le dossier',
+          dueOn: '2026-07-01'
+        }
       },
       {
         method: 'POST',
@@ -195,7 +207,11 @@ describe('activite CLI', () => {
     expect(bad.stdout).toBe('')
     expect(bad.stderr).toContain('Action non autorisée')
 
-    const closed = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() })
+    const closed = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: () => new Response()
+    })
     const closedOrigin = closed.url.origin
     await closed.stop(true)
     const unreachable = await runActivite(['note', 'Test'], {

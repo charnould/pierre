@@ -77,7 +77,7 @@ const manifest = readManifest()
 const chatWeb = readWebEntry('src/chat-web/main.tsx', manifest)
 const intakeWeb = readWebEntry('src/intake-web/main.tsx', manifest)
 
-export const chatJs = chatWeb.jsHref
-export const chatCss = chatWeb.cssHref
-export const intakeJs = intakeWeb.jsHref
-export const intakeCss = intakeWeb.cssHref
+export const CHAT_JS = chatWeb.jsHref
+export const CHAT_CSS = chatWeb.cssHref
+export const INTAKE_JS = intakeWeb.jsHref
+export const INTAKE_CSS = intakeWeb.cssHref

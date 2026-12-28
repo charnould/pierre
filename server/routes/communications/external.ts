@@ -28,7 +28,7 @@ const OccurredAtSchema = z
     { message: 'Horodatage invalide' }
   )
 
-const OutboundBody = z
+const OutboundBodySchema = z
   .object({
     direction: z.literal('sortante').default('sortante'),
     module: z.enum(ACTIVITY_MODULES),
@@ -52,7 +52,7 @@ const OutboundBody = z
   })
   .strict()
 
-const InboundBody = z
+const InboundBodySchema = z
   .object({
     direction: z.literal('entrante'),
     module: z.enum(ACTIVITY_MODULES),
@@ -75,13 +75,13 @@ const InboundBody = z
   })
   .strict()
 
-const Body = z.union([OutboundBody, InboundBody])
+const ExternalBodySchema = z.union([OutboundBodySchema, InboundBodySchema])
 
 /** Journalise une communication externe (sortante ou entrante), sans appeler de fournisseur. */
-export const postExternal = async (c: AuthContext) => {
+export async function postExternal(c: AuthContext) {
   const idempotencyKey = requireIdempotencyKey(c)
   if (idempotencyKey instanceof Response) return idempotencyKey
-  const data = await parseValidatedBody(c, Body)
+  const data = await parseValidatedBody(c, ExternalBodySchema)
   if (data instanceof Response) return data
   const denied = assertModuleAccess(c, data.module)
   if (denied) return denied

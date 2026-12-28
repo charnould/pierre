@@ -24,14 +24,14 @@ const AckBodySchema = z
 
 const RESERVED_QUERY_KEYS = new Set(['since', 'after', 'limit'])
 
-const toCsvCell = (value: unknown): string => {
+function toCsvCell(value: unknown): string {
   if (value === null || value === undefined) return ''
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   return JSON.stringify(value)
 }
 
-const wantsCsv = (c: Context, rawTableParam: string): { tableName: string; asCsv: boolean } => {
+function wantsCsv(c: Context, rawTableParam: string): { tableName: string; asCsv: boolean } {
   if (rawTableParam.endsWith('.csv')) {
     return { tableName: rawTableParam.slice(0, -4), asCsv: true }
   }
@@ -40,25 +40,30 @@ const wantsCsv = (c: Context, rawTableParam: string): { tableName: string; asCsv
   return { tableName: rawTableParam, asCsv }
 }
 
-const handleOttoQueryError = (c: Context, error: unknown): Response => {
+function handleOttoQueryError(c: Context, error: unknown): Response {
   if (error instanceof OttoQueryError) {
     return c.json({ error: { code: error.code, message: error.message } }, error.status)
   }
   throw error
 }
 
-export const getOttoManifestHandler = (c: Context) => {
+export function getOttoManifestHandler(c: Context) {
   const manifest = getOttoManifest()
   c.header('Cache-Control', 'private, no-store')
   return c.json({ data: manifest })
 }
 
-export const getOttoTableHandler = (c: Context) => {
+export function getOttoTableHandler(c: Context) {
   const rawTable = c.req.param('table')?.trim() ?? ''
   const { tableName, asCsv } = wantsCsv(c, rawTable)
   if (!isOttoPublicTable(tableName)) {
     return c.json(
-      { error: { code: 'table_not_found', message: `Table inconnue : ${tableName}` } },
+      {
+        error: {
+          code: 'table_not_found',
+          message: `Table inconnue : ${tableName}`
+        }
+      },
       404
     )
   }
@@ -138,12 +143,17 @@ export const getOttoTableHandler = (c: Context) => {
   }
 }
 
-export const getOttoRowHandler = (c: Context) => {
+export function getOttoRowHandler(c: Context) {
   const tableName = c.req.param('table')?.trim() ?? ''
   const id = c.req.param('id')?.trim() ?? ''
   if (!isOttoPublicTable(tableName)) {
     return c.json(
-      { error: { code: 'table_not_found', message: `Table inconnue : ${tableName}` } },
+      {
+        error: {
+          code: 'table_not_found',
+          message: `Table inconnue : ${tableName}`
+        }
+      },
       404
     )
   }
@@ -154,7 +164,12 @@ export const getOttoRowHandler = (c: Context) => {
     const row = getOttoRowById(tableName, id)
     if (!row) {
       return c.json(
-        { error: { code: 'not_found', message: `Enregistrement introuvable dans ${tableName}.` } },
+        {
+          error: {
+            code: 'not_found',
+            message: `Enregistrement introuvable dans ${tableName}.`
+          }
+        },
         404
       )
     }
@@ -166,11 +181,16 @@ export const getOttoRowHandler = (c: Context) => {
   }
 }
 
-export const getOttoDocumentContentHandler = (c: Context) => {
+export function getOttoDocumentContentHandler(c: Context) {
   const id = c.req.param('id')?.trim() ?? ''
   if (!id) {
     return c.json(
-      { error: { code: 'invalid_id', message: 'Identifiant de document requis.' } },
+      {
+        error: {
+          code: 'invalid_id',
+          message: 'Identifiant de document requis.'
+        }
+      },
       400
     )
   }
@@ -182,7 +202,7 @@ export const getOttoDocumentContentHandler = (c: Context) => {
   return streamDocumentResponse(c, doc)
 }
 
-export const patchOttoActivitiesHandler = async (c: Context) => {
+export async function patchOttoActivitiesHandler(c: Context) {
   const parsed = await parseJsonBody(c, AckBodySchema)
   if (!parsed.ok) return parsed.response
   const updated = ackOttoActivities(parsed.data.sentActivityIds)

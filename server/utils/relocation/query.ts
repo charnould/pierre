@@ -42,7 +42,7 @@ import {
 
 type SqlRow = RelocationSqlRow
 
-const asBool = (value: unknown): boolean | null => {
+function asBool(value: unknown): boolean | null {
   if (value == null) return null
   if (typeof value === 'boolean') return value
   if (typeof value === 'number') return value !== 0
@@ -133,19 +133,22 @@ type DossierActivityState = {
   derniere_activite: string | null
 }
 
-const emptyActivityState = (): DossierActivityState => ({
-  etape: null,
-  referents: [],
-  etiquettes: [],
-  disponibilite_manuelle_le: null,
-  pierreDates: {},
-  derniere_activite: null
-})
+function emptyActivityState(): DossierActivityState {
+  return {
+    etape: null,
+    referents: [],
+    etiquettes: [],
+    disponibilite_manuelle_le: null,
+    pierreDates: {},
+    derniere_activite: null
+  }
+}
 
-const parseStringList = (raw: unknown): string[] =>
-  Array.isArray(raw)
+function parseStringList(raw: unknown): string[] {
+  return Array.isArray(raw)
     ? raw.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
     : []
+}
 
 export type RelocationQueryOptions = {
   db?: Database
@@ -192,7 +195,7 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
     communesCols.has('code_commune_insee') &&
     communesCols.has('nom_commune')
 
-  const extraCols = [...patCols].filter((col) => col.startsWith('extra_')).sort()
+  const extraCols = [...patCols].filter((col) => col.startsWith('extra_')).toSorted()
   const patSelect = [
     ...PATRIMOINE_CANONICAL_COLUMNS.filter((col) => patCols.has(col)).map(
       (col) => `p.${quoteId(col)}`
@@ -384,7 +387,12 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
     const changeRows = queryChunked(dossierIds, (chunk) =>
       db
         .query<
-          { id_dossier: string; objet: string; details: string | null; date_heure: string },
+          {
+            id_dossier: string
+            objet: string
+            details: string | null
+            date_heure: string
+          },
           string[]
         >(
           `SELECT id_dossier, objet, details, date_heure
@@ -462,47 +470,57 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
   const rotations: RelocationRotation[] = []
 
   for (const item of detected) {
-    const { lotRow, id_lot, id_dossier, occupantLeaseId, b_out, b_in } = item
-    const act = activityStates.get(id_dossier) ?? emptyActivityState()
+    const {
+      lotRow,
+      id_lot: lotId,
+      id_dossier: caseId,
+      occupantLeaseId,
+      b_out: outgoingRow,
+      b_in: incomingRow
+    } = item
+    const act = activityStates.get(caseId) ?? emptyActivityState()
 
-    const bail_sortant: RelocationOutgoingLease | null = b_out
+    const outgoingLease: RelocationOutgoingLease | null = outgoingRow
       ? {
-          id_bail: b_out.id_bail,
-          id_client: b_out.id_client ?? '',
-          noms_titulaires: b_out.noms_titulaires ?? null,
-          emails_titulaires: b_out.emails_titulaires ?? null,
-          telephones_titulaires: b_out.telephones_titulaires ?? null,
-          fin_juridique_bail_le: b_out.fin_juridique_bail_le ?? null,
-          liberation_physique_le: b_out.liberation_physique_le ?? null
+          id_bail: outgoingRow.id_bail,
+          id_client: outgoingRow.id_client ?? '',
+          noms_titulaires: outgoingRow.noms_titulaires ?? null,
+          emails_titulaires: outgoingRow.emails_titulaires ?? null,
+          telephones_titulaires: outgoingRow.telephones_titulaires ?? null,
+          fin_juridique_bail_le: outgoingRow.fin_juridique_bail_le ?? null,
+          liberation_physique_le: outgoingRow.liberation_physique_le ?? null
         }
       : null
 
-    const bail_entrant: RelocationIncomingLease | null = b_in
+    const incomingLease: RelocationIncomingLease | null = incomingRow
       ? {
-          id_bail: b_in.id_bail,
-          id_client: b_in.id_client ?? '',
-          id_candidature: b_in.id_candidature ?? null,
-          noms_titulaires: b_in.noms_titulaires ?? null,
-          emails_titulaires: b_in.emails_titulaires ?? null,
-          telephones_titulaires: b_in.telephones_titulaires ?? null,
-          debut_bail_le: b_in.debut_bail_le
+          id_bail: incomingRow.id_bail,
+          id_client: incomingRow.id_client ?? '',
+          id_candidature: incomingRow.id_candidature ?? null,
+          noms_titulaires: incomingRow.noms_titulaires ?? null,
+          emails_titulaires: incomingRow.emails_titulaires ?? null,
+          telephones_titulaires: incomingRow.telephones_titulaires ?? null,
+          debut_bail_le: incomingRow.debut_bail_le
         }
       : null
 
-    const rawApps = appsByLot.get(id_lot) ?? []
+    const rawApps = appsByLot.get(lotId) ?? []
     const matchedApps = rawApps.filter(
       (c) =>
-        (b_in != null && b_in.id_candidature != null && b_in.id_candidature === c.id_candidature) ||
-        isInCurrentRotation(c.proposition_emise_le, b_out, b_in)
+        (incomingRow != null &&
+          incomingRow.id_candidature != null &&
+          incomingRow.id_candidature === c.id_candidature) ||
+        isInCurrentRotation(c.proposition_emise_le, outgoingRow, incomingRow)
     )
-    const candidatures = sortApplications(matchedApps, today, b_in?.id_candidature ?? null)
+    const candidatures = sortApplications(matchedApps, today, incomingRow?.id_candidature ?? null)
 
-    const rawWork = workByLot.get(id_lot) ?? []
+    const rawWork = workByLot.get(lotId) ?? []
     const matchedWork = rawWork
       .filter(
         (entry) =>
-          (b_out != null && entry.id_bail === b_out.id_bail) ||
-          (entry.id_bail == null && isInCurrentRotation(entry.work.bon_emis_le, b_out, b_in))
+          (outgoingRow != null && entry.id_bail === outgoingRow.id_bail) ||
+          (entry.id_bail == null &&
+            isInCurrentRotation(entry.work.bon_emis_le, outgoingRow, incomingRow))
       )
       .map((entry) => entry.work)
     const travaux = sortWorkOrders(matchedWork)
@@ -511,43 +529,43 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
       pre_etat_des_lieux_sortie_prevu_le: resolveRelocationDate(
         'pre_etat_des_lieux_sortie_prevu_le',
         config,
-        b_out?.pre_etat_des_lieux_sortie_prevu_le ?? null,
+        outgoingRow?.pre_etat_des_lieux_sortie_prevu_le ?? null,
         act.pierreDates.pre_etat_des_lieux_sortie_prevu_le ?? null
       ),
       pre_etat_des_lieux_sortie_realise_le: resolveRelocationDate(
         'pre_etat_des_lieux_sortie_realise_le',
         config,
-        b_out?.pre_etat_des_lieux_sortie_realise_le ?? null,
+        outgoingRow?.pre_etat_des_lieux_sortie_realise_le ?? null,
         act.pierreDates.pre_etat_des_lieux_sortie_realise_le ?? null
       ),
       etat_des_lieux_sortie_prevu_le: resolveRelocationDate(
         'etat_des_lieux_sortie_prevu_le',
         config,
-        b_out?.etat_des_lieux_sortie_prevu_le ?? null,
+        outgoingRow?.etat_des_lieux_sortie_prevu_le ?? null,
         act.pierreDates.etat_des_lieux_sortie_prevu_le ?? null
       ),
       etat_des_lieux_sortie_realise_le: resolveRelocationDate(
         'etat_des_lieux_sortie_realise_le',
         config,
-        b_out?.etat_des_lieux_sortie_realise_le ?? null,
+        outgoingRow?.etat_des_lieux_sortie_realise_le ?? null,
         act.pierreDates.etat_des_lieux_sortie_realise_le ?? null
       ),
       signature_bail_le: resolveRelocationDate(
         'signature_bail_le',
         config,
-        b_in?.signature_bail_le ?? null,
+        incomingRow?.signature_bail_le ?? null,
         act.pierreDates.signature_bail_le ?? null
       ),
       etat_des_lieux_entree_prevu_le: resolveRelocationDate(
         'etat_des_lieux_entree_prevu_le',
         config,
-        b_in?.etat_des_lieux_entree_prevu_le ?? null,
+        incomingRow?.etat_des_lieux_entree_prevu_le ?? null,
         act.pierreDates.etat_des_lieux_entree_prevu_le ?? null
       ),
       etat_des_lieux_entree_realise_le: resolveRelocationDate(
         'etat_des_lieux_entree_realise_le',
         config,
-        b_in?.etat_des_lieux_entree_realise_le ?? null,
+        incomingRow?.etat_des_lieux_entree_realise_le ?? null,
         act.pierreDates.etat_des_lieux_entree_realise_le ?? null
       )
     }
@@ -555,7 +573,7 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
     const jalons = computeRelocationMilestones({
       resolvedDates,
       candidatures,
-      b_in: bail_entrant,
+      b_in: incomingLease,
       today
     })
 
@@ -565,8 +583,8 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
 
     const indicators = computeRelocationIndicators({
       today,
-      b_out: bail_sortant,
-      b_in: bail_entrant,
+      b_out: outgoingLease,
+      b_in: incomingLease,
       loyer_mensuel_hors_charges_en_euros: loyerHc,
       charges_mensuelles_en_euros: charges,
       surface_en_m2: surface,
@@ -582,11 +600,11 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
       disponibilite_manuelle_le: act.disponibilite_manuelle_le,
       jours_conflit_entree: indicators.jours_conflit_entree,
       today,
-      incomingLeaseCandidatureId: b_in?.id_candidature ?? null
+      incomingLeaseCandidatureId: incomingRow?.id_candidature ?? null
     })
 
     const statut = classifyRotationStatus({
-      hasIncomingLease: b_in != null,
+      hasIncomingLease: incomingRow != null,
       hasOccupantLease: occupantLeaseId != null
     })
 
@@ -596,8 +614,8 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
     }
 
     const rotation: RelocationRotation = {
-      id_dossier,
-      id_lot,
+      id_dossier: caseId,
+      id_lot: lotId,
       id_bail_occupant: occupantLeaseId,
       statut_patrimonial: asText(lotRow['statut_patrimonial']),
       statut,
@@ -626,12 +644,12 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
       est_avec_ascenseur: asBool(lotRow['est_avec_ascenseur']),
       accessibilite: asText(lotRow['accessibilite']),
       id_rpls: asText(lotRow['id_rpls']),
-      id_bail: b_out?.id_bail ?? b_in?.id_bail ?? null,
-      locataire_sortant: firstListLine(b_out?.noms_titulaires),
-      locataire_entrant: firstListLine(b_in?.noms_titulaires),
-      debut_bail_le: b_in?.debut_bail_le ?? null,
-      bail_sortant,
-      bail_entrant,
+      id_bail: outgoingRow?.id_bail ?? incomingRow?.id_bail ?? null,
+      locataire_sortant: firstListLine(outgoingRow?.noms_titulaires),
+      locataire_entrant: firstListLine(incomingRow?.noms_titulaires),
+      debut_bail_le: incomingRow?.debut_bail_le ?? null,
+      bail_sortant: outgoingLease,
+      bail_entrant: incomingLease,
       ...indicators,
       disponibilite_manuelle_le: act.disponibilite_manuelle_le,
       candidatures,

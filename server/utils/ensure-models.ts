@@ -79,7 +79,9 @@ export async function ensureModel(name: ModelName, dir = modelDir(name)): Promis
   let release: Channel | null
   try {
     release = await fetchChannel(name, async (url) => {
-      const response = await fetch(url, { headers: { 'user-agent': 'pierre' } })
+      const response = await fetch(url, {
+        headers: { 'user-agent': 'pierre' }
+      })
       return { status: response.status, body: await response.text() }
     })
   } catch (error) {

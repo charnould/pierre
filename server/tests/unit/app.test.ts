@@ -148,17 +148,26 @@ describe('createApp', () => {
     for (const path of ['/carl', '/mario'] as const) {
       const first = await app.request(path, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.10'
+        },
         body: JSON.stringify({})
       })
       const second = await app.request(path, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.10'
+        },
         body: JSON.stringify({})
       })
       const third = await app.request(path, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.10'
+        },
         body: JSON.stringify({})
       })
       expect(first.status, path).toBe(400)
@@ -184,7 +193,10 @@ describe('createApp', () => {
     try {
       const tooLong = await app.request('/telemetry', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.20' },
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.20'
+        },
         body: JSON.stringify({
           host: 'a'.repeat(256),
           events: [{ event: 'ia.discussion', createdAt: '2026-12-20T10:00:00Z' }]
@@ -194,7 +206,10 @@ describe('createApp', () => {
 
       const limited = await app.request('/telemetry', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.20' },
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.20'
+        },
         body: JSON.stringify({
           host: 'ia.bailleur.fr',
           events: [{ event: 'ia.discussion', createdAt: '2026-12-20T10:00:00Z' }]

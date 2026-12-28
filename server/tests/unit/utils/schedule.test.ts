@@ -18,13 +18,24 @@ describe('schedule Zod validation', () => {
       frequency: 'hourly',
       minute: 15
     })
-    expect(RecurrenceScheduleSchema.parse({ frequency: 'daily', hour: 8, minute: 30 })).toEqual({
+    expect(
+      RecurrenceScheduleSchema.parse({
+        frequency: 'daily',
+        hour: 8,
+        minute: 30
+      })
+    ).toEqual({
       frequency: 'daily',
       hour: 8,
       minute: 30
     })
     expect(
-      RecurrenceScheduleSchema.parse({ frequency: 'weekly', days: [5, 1, 3], hour: 9, minute: 0 })
+      RecurrenceScheduleSchema.parse({
+        frequency: 'weekly',
+        days: [5, 1, 3],
+        hour: 9,
+        minute: 0
+      })
     ).toEqual({
       frequency: 'weekly',
       days: [1, 3, 5],
@@ -32,7 +43,12 @@ describe('schedule Zod validation', () => {
       minute: 0
     })
     expect(
-      RecurrenceScheduleSchema.parse({ frequency: 'monthly', dayOfMonth: 28, hour: 7, minute: 45 })
+      RecurrenceScheduleSchema.parse({
+        frequency: 'monthly',
+        dayOfMonth: 28,
+        hour: 7,
+        minute: 45
+      })
     ).toEqual({
       frequency: 'monthly',
       dayOfMonth: 28,
@@ -76,7 +92,13 @@ describe('schedule Zod validation', () => {
       { frequency: 'monthly', dayOfMonth: 0, hour: 8, minute: 0 },
       { frequency: 'monthly', dayOfMonth: 29, hour: 8, minute: 0 },
       { frequency: 'months', months: [], dayOfMonth: 1, hour: 8, minute: 0 },
-      { frequency: 'months', months: [3, 3], dayOfMonth: 1, hour: 8, minute: 0 },
+      {
+        frequency: 'months',
+        months: [3, 3],
+        dayOfMonth: 1,
+        hour: 8,
+        minute: 0
+      },
       { frequency: 'months', months: [13], dayOfMonth: 1, hour: 8, minute: 0 },
       { frequency: 'none', extra: true },
       { frequency: 'immediate', minute: 0 }
@@ -222,7 +244,13 @@ describe('computeNextOccurrence', () => {
     // Quarterly [3, 6, 9, 12] on the 15th at 09:00 Paris
     expect(
       computeNextOccurrence(
-        { frequency: 'months', months: [3, 6, 9, 12], dayOfMonth: 15, hour: 9, minute: 0 },
+        {
+          frequency: 'months',
+          months: [3, 6, 9, 12],
+          dayOfMonth: 15,
+          hour: 9,
+          minute: 0
+        },
         'Europe/Paris',
         new Date('2026-07-01T00:00:00.000Z')
       )
@@ -231,7 +259,13 @@ describe('computeNextOccurrence', () => {
     // December only, after the slot -> next year December
     expect(
       computeNextOccurrence(
-        { frequency: 'months', months: [12], dayOfMonth: 15, hour: 9, minute: 0 },
+        {
+          frequency: 'months',
+          months: [12],
+          dayOfMonth: 15,
+          hour: 9,
+          minute: 0
+        },
         'Europe/Paris',
         new Date('2026-12-15T08:01:00.000Z')
       )
@@ -306,7 +340,9 @@ describe('nextMinuteBoundary & shared schedule helpers', () => {
       hour: 8,
       minute: 0
     })
-    expect(switchScheduleFrequency(start, 'none')).toEqual({ frequency: 'none' })
+    expect(switchScheduleFrequency(start, 'none')).toEqual({
+      frequency: 'none'
+    })
   })
 
   it('formats readable French schedule summaries', () => {
@@ -316,12 +352,22 @@ describe('nextMinuteBoundary & shared schedule helpers', () => {
     expect(formatScheduleSummary({ frequency: 'daily', hour: 8, minute: 0 })).toBe(
       'Tous les jours à 08:00'
     )
-    expect(formatScheduleSummary({ frequency: 'weekly', days: [1, 4], hour: 8, minute: 0 })).toBe(
-      'Les lundis et jeudis à 08:00'
-    )
-    expect(formatScheduleSummary({ frequency: 'monthly', dayOfMonth: 1, hour: 8, minute: 0 })).toBe(
-      'Le 1er de chaque mois à 08:00'
-    )
+    expect(
+      formatScheduleSummary({
+        frequency: 'weekly',
+        days: [1, 4],
+        hour: 8,
+        minute: 0
+      })
+    ).toBe('Les lundis et jeudis à 08:00')
+    expect(
+      formatScheduleSummary({
+        frequency: 'monthly',
+        dayOfMonth: 1,
+        hour: 8,
+        minute: 0
+      })
+    ).toBe('Le 1er de chaque mois à 08:00')
     expect(
       formatScheduleSummary({
         frequency: 'months',

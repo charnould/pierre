@@ -19,7 +19,7 @@ function prune(timestamps: number[], windowMs: number, now: number): number[] {
 export function createSlidingWindow(limit: number, windowMs: number) {
   const store = new Map<string, number[]>()
 
-  const sweepIfLarge = (now: number) => {
+  function sweepIfLarge(now: number) {
     if (store.size < SWEEP_THRESHOLD) return
     for (const [key, timestamps] of store) {
       const recent = prune(timestamps, windowMs, now)
@@ -28,7 +28,7 @@ export function createSlidingWindow(limit: number, windowMs: number) {
     }
   }
 
-  const check = (key: string, now: number): RateLimitResult => {
+  function check(key: string, now: number): RateLimitResult {
     const recent = prune(store.get(key) ?? [], windowMs, now)
     if (recent.length === 0) {
       store.delete(key)
@@ -37,12 +37,15 @@ export function createSlidingWindow(limit: number, windowMs: number) {
     store.set(key, recent)
     if (recent.length >= limit) {
       const oldest = recent[0] ?? now
-      return { ok: false, retryAfter: Math.max(1, Math.ceil((oldest + windowMs - now) / 1000)) }
+      return {
+        ok: false,
+        retryAfter: Math.max(1, Math.ceil((oldest + windowMs - now) / 1000))
+      }
     }
     return { ok: true }
   }
 
-  const record = (key: string, now: number): void => {
+  function record(key: string, now: number): void {
     sweepIfLarge(now)
     if (!store.has(key) && store.size >= MAX_TRACKED_KEYS) {
       const oldestKey = store.keys().next().value
@@ -53,18 +56,18 @@ export function createSlidingWindow(limit: number, windowMs: number) {
     store.set(key, recent)
   }
 
-  const consume = (key: string, now: number): RateLimitResult => {
+  function consume(key: string, now: number): RateLimitResult {
     const status = check(key, now)
     if (!status.ok) return status
     record(key, now)
     return { ok: true }
   }
 
-  const clear = (key: string): void => {
+  function clear(key: string): void {
     store.delete(key)
   }
 
-  const reset = (): void => {
+  function reset(): void {
     store.clear()
   }
 

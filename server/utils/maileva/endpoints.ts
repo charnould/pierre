@@ -20,7 +20,10 @@ export const MAILEVA_PRODUCTS = {
 
 export type MailevaProduct = keyof typeof MAILEVA_PRODUCTS
 
-export function mailevaHosts(target: MailevaTarget): { auth: string; api: string } {
+export function mailevaHosts(target: MailevaTarget): {
+  auth: string
+  api: string
+} {
   return HOSTS[target]
 }
 

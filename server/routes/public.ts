@@ -12,7 +12,7 @@ function dataQuery(c: Context): string {
   return value
 }
 
-const getHome = async (c: Context) => {
+async function getHome(c: Context) {
   try {
     const config = await loadChatbotConfig('default')
     if (!isDefaultChatbotConfig(config)) {
@@ -26,7 +26,7 @@ const getHome = async (c: Context) => {
   }
 }
 
-export const getEmbed = async (c: Context) => {
+export async function getEmbed(c: Context) {
   const dest = c.req.header('sec-fetch-dest')
   if (dest !== 'iframe' && !(dest == null && Boolean(c.req.query('host')))) return c.redirect('/')
 

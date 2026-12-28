@@ -30,7 +30,7 @@ export class DatastoreVersionError extends Error {
   }
 }
 
-const validateMigrations = (migrations: readonly DatastoreMigration[]): void => {
+function validateMigrations(migrations: readonly DatastoreMigration[]): void {
   for (const [index, migration] of migrations.entries()) {
     const expected = index + 1
     if (migration.version !== expected) {
@@ -39,7 +39,7 @@ const validateMigrations = (migrations: readonly DatastoreMigration[]): void => 
   }
 }
 
-const runMigration = (db: Database, migration: DatastoreMigration): void => {
+function runMigration(db: Database, migration: DatastoreMigration): void {
   db.run('BEGIN IMMEDIATE')
   try {
     db.run(migration.sql)
@@ -54,12 +54,12 @@ const runMigration = (db: Database, migration: DatastoreMigration): void => {
   }
 }
 
-const apply = (db: Database, migrations: readonly DatastoreMigration[]): number[] => {
+function apply(db: Database, migrations: readonly DatastoreMigration[]): number[] {
   for (const migration of migrations) runMigration(db, migration)
   return migrations.map((migration) => migration.version)
 }
 
-const recreateMissingTables = (db: Database, migrations: readonly DatastoreMigration[]): void => {
+function recreateMissingTables(db: Database, migrations: readonly DatastoreMigration[]): void {
   const reference = new Database(':memory:')
   try {
     for (const migration of migrations) reference.run(migration.sql)
@@ -103,7 +103,7 @@ const recreateMissingTables = (db: Database, migrations: readonly DatastoreMigra
   }
 }
 
-const bootstrap = (path: string, migrations: readonly DatastoreMigration[]): number[] => {
+function bootstrap(path: string, migrations: readonly DatastoreMigration[]): number[] {
   const db = openDatastore({ path, create: true })
   try {
     db.run('PRAGMA journal_mode = WAL')
@@ -114,15 +114,17 @@ const bootstrap = (path: string, migrations: readonly DatastoreMigration[]): num
   }
 }
 
-const openExisting = (path: string): Database => {
+function openExisting(path: string): Database {
   try {
     return openDatastore({ path })
   } catch (error) {
-    throw new Error(`Datastore is unreadable. ${MANUAL_REPAIR}`, { cause: error })
+    throw new Error(`Datastore is unreadable. ${MANUAL_REPAIR}`, {
+      cause: error
+    })
   }
 }
 
-const appliedVersion = (db: Database, migrations: readonly DatastoreMigration[]): number => {
+function appliedVersion(db: Database, migrations: readonly DatastoreMigration[]): number {
   let applied: Array<{ version: number; name: string }>
   try {
     applied = db
@@ -198,13 +200,14 @@ const REQUIRED_INDEXES = [
   'idx_telemetry_created_at'
 ] as const
 
-const hasColumn = (db: Database, table: string, column: string): boolean =>
-  db
+function hasColumn(db: Database, table: string, column: string): boolean {
+  return db
     .query<{ name: string }, []>(`PRAGMA table_info("${table}")`)
     .all()
     .some((row) => row.name === column)
+}
 
-const assertNoObsoleteTables = (db: Database): void => {
+function assertNoObsoleteTables(db: Database): void {
   const tables = new Set(
     db
       .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
@@ -217,7 +220,7 @@ const assertNoObsoleteTables = (db: Database): void => {
   }
 }
 
-const assertCurrentSchemaBaseline = (db: Database): void => {
+function assertCurrentSchemaBaseline(db: Database): void {
   const tables = new Set(
     db
       .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
@@ -249,7 +252,7 @@ const assertCurrentSchemaBaseline = (db: Database): void => {
   }
 }
 
-const repairBaselineConstraints = (db: Database): void => {
+function repairBaselineConstraints(db: Database): void {
   const llmRuns = db
     .query<{ sql: string | null }, []>(
       `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'llm_runs'`
@@ -316,10 +319,10 @@ const repairBaselineConstraints = (db: Database): void => {
   }
 }
 
-export const migrateDatastore = async (
+export async function migrateDatastore(
   path: string,
   migrations: readonly DatastoreMigration[] = APP_MIGRATIONS
-): Promise<readonly number[]> => {
+): Promise<readonly number[]> {
   validateMigrations(migrations)
   closeReadonlyDatastore(path)
   if (!(await Bun.file(path).exists())) return bootstrap(path, migrations)

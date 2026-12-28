@@ -62,27 +62,29 @@ withTestDatastore('bulk_operations_preview', {
   }
 })
 
-const fallback = (): BulkOperationDefinition => ({
-  ...emptyBulkOperationDefinition(),
-  delivery: {
-    kind: 'fallback',
-    steps: [
-      {
-        medium: 'rcs',
-        action: 'RCS',
-        body: 'Bonjour {{nom}}',
-        placeholderBindings: { nom: 'noms_titulaires' }
-      },
-      {
-        medium: 'email',
-        action: 'Courriel',
-        subject: 'Relance {{id}}',
-        body: 'Bonjour {{nom}}',
-        placeholderBindings: { id: 'id_bail', nom: 'noms_titulaires' }
-      }
-    ]
+function fallback(): BulkOperationDefinition {
+  return {
+    ...emptyBulkOperationDefinition(),
+    delivery: {
+      kind: 'fallback',
+      steps: [
+        {
+          medium: 'rcs',
+          action: 'RCS',
+          body: 'Bonjour {{nom}}',
+          placeholderBindings: { nom: 'noms_titulaires' }
+        },
+        {
+          medium: 'email',
+          action: 'Courriel',
+          subject: 'Relance {{id}}',
+          body: 'Bonjour {{nom}}',
+          placeholderBindings: { id: 'id_bail', nom: 'noms_titulaires' }
+        }
+      ]
+    }
   }
-})
+}
 
 describe('bulk preview', () => {
   it('resolves fallback routes without copying content into rows', () => {
@@ -117,7 +119,10 @@ describe('bulk preview', () => {
   })
 
   it('renders inline text through explicit bindings', async () => {
-    const result = await previewMessage({ definition: fallback(), id_bail: 'EMAIL' })
+    const result = await previewMessage({
+      definition: fallback(),
+      id_bail: 'EMAIL'
+    })
     expect(result).toMatchObject({
       kind: 'text',
       medium: 'email',

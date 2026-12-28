@@ -6,7 +6,7 @@ import { type DataRow, isKeepAsTextColumn, stringifyIdentifier } from './ingest-
 
 export type { DataRow }
 
-const buildUniqueSqlIdentifiers = (keys: string[]): string[] => {
+function buildUniqueSqlIdentifiers(keys: string[]): string[] {
   const seen = new Map<string, number>()
   return keys.map((key) => {
     const baseIdentifier = normalizeKnowledgeName(key) || 'column'
@@ -20,7 +20,7 @@ const buildUniqueSqlIdentifiers = (keys: string[]): string[] => {
  * Atomically replaces a non-core table (Excel sheet, annex CSV, or intake) with the supplied rows.
  * Core Data HLM tables use streaming `core-import.ts` instead.
  */
-export const importRows = (
+export function importRows(
   db: Database,
   tableName: string,
   rows: DataRow[],
@@ -29,7 +29,7 @@ export const importRows = (
     restrictToColumns?: boolean
     transaction?: boolean
   } = {}
-): Promise<void> => {
+): Promise<void> {
   const keySet = new Set<string>(options.columns ?? [])
   if (!options.restrictToColumns) {
     for (const row of rows) {
@@ -53,7 +53,9 @@ export const importRows = (
   const allNumbers = new Uint8Array(colCount).fill(1)
   const allIntegers = new Uint8Array(colCount).fill(1)
 
-  const flat = Array.from<string | number | null>({ length: rowCount * colCount })
+  const flat = Array.from<string | number | null>({
+    length: rowCount * colCount
+  })
   for (let r = 0; r < rowCount; r++) {
     const row = rows[r]!
     const base = r * colCount
@@ -97,7 +99,7 @@ export const importRows = (
   const colDefs = quotedKeys.map((key, index) => `${key} ${colTypes[index]}`).join(', ')
   const placeholders = sanitizedKeys.map(() => '?').join(', ')
 
-  const replaceTable = () => {
+  function replaceTable() {
     db.run(`CREATE TABLE ${quotedStaging} (${colDefs})`)
     const insert = db.prepare(
       `INSERT INTO ${quotedStaging} (${quotedKeys.join(', ')}) VALUES (${placeholders})`

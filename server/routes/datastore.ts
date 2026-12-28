@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 import { authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { getDatastoreTables } from '../utils/datastore-tables'
 
-export const listDatastoreTables = (c: Context<AuthEnv>) => {
+export function listDatastoreTables(c: Context<AuthEnv>) {
   try {
     return c.json({ data: getDatastoreTables() })
   } catch (error) {

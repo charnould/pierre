@@ -45,58 +45,62 @@ import { createTestUser } from '../../../test-user'
 
 const PDF_BYTES = new TextEncoder().encode('%PDF-1.7\nhello-intake\n')
 
-const baseConfig = (overrides: Partial<IntakeConfig> = {}): IntakeConfig => ({
-  form: {
-    title: 'Demande de travaux',
-    description: 'Signalez un besoin technique.',
-    notice: 'Vos données sont utilisées uniquement pour le suivi.',
-    fields: [
-      { type: 'section', label: 'Coordonnées' },
-      { type: 'short_text', label: 'Nom', required: true },
-      { type: 'email', label: 'Email', required: false },
-      { type: 'phone', label: 'Telephone', required: false },
-      { type: 'long_text', label: 'Commentaire', required: false },
-      { type: 'number', label: 'Surface', required: false },
-      { type: 'date', label: 'Date souhaitée', required: false },
-      { type: 'datetime', label: 'Créneau', required: false },
-      {
-        type: 'single_choice',
-        label: 'Urgence',
-        required: true,
-        display: 'radio',
-        options: ['Normale', 'Haute']
-      },
-      {
-        type: 'multiple_choice',
-        label: 'Équipements',
-        required: false,
-        options: ['Chauffage', 'Plomberie', 'Électricité']
-      },
-      { type: 'checkbox', label: 'Accord accès', required: false },
-      {
-        type: 'file',
-        label: 'Pièces jointes',
-        required: false,
-        accept: ['application/pdf', 'image/png'],
-        maxFiles: 2,
-        maxFileBytes: 1024 * 1024
-      }
-    ]
-  },
-  access: { passwords: [] },
-  notifications: { frequency: 'immediate' },
-  ...overrides
-})
+function baseConfig(overrides: Partial<IntakeConfig> = {}): IntakeConfig {
+  return {
+    form: {
+      title: 'Demande de travaux',
+      description: 'Signalez un besoin technique.',
+      notice: 'Vos données sont utilisées uniquement pour le suivi.',
+      fields: [
+        { type: 'section', label: 'Coordonnées' },
+        { type: 'short_text', label: 'Nom', required: true },
+        { type: 'email', label: 'Email', required: false },
+        { type: 'phone', label: 'Telephone', required: false },
+        { type: 'long_text', label: 'Commentaire', required: false },
+        { type: 'number', label: 'Surface', required: false },
+        { type: 'date', label: 'Date souhaitée', required: false },
+        { type: 'datetime', label: 'Créneau', required: false },
+        {
+          type: 'single_choice',
+          label: 'Urgence',
+          required: true,
+          display: 'radio',
+          options: ['Normale', 'Haute']
+        },
+        {
+          type: 'multiple_choice',
+          label: 'Équipements',
+          required: false,
+          options: ['Chauffage', 'Plomberie', 'Électricité']
+        },
+        { type: 'checkbox', label: 'Accord accès', required: false },
+        {
+          type: 'file',
+          label: 'Pièces jointes',
+          required: false,
+          accept: ['application/pdf', 'image/png'],
+          maxFiles: 2,
+          maxFileBytes: 1024 * 1024
+        }
+      ]
+    },
+    access: { passwords: [] },
+    notifications: { frequency: 'immediate' },
+    ...overrides
+  }
+}
 
-const baseBody = (overrides: Partial<CreateIntakeBody> = {}): CreateIntakeBody => ({
-  name: 'Demande de travaux',
-  description: 'Suivi des travaux demandés par les locataires',
-  tableName: 'demandes_travaux',
-  publishToKnowledge: false,
-  mentions: ['bob@example.org'],
-  config: baseConfig(),
-  ...overrides
-})
+function baseBody(overrides: Partial<CreateIntakeBody> = {}): CreateIntakeBody {
+  return {
+    name: 'Demande de travaux',
+    description: 'Suivi des travaux demandés par les locataires',
+    tableName: 'demandes_travaux',
+    publishToKnowledge: false,
+    mentions: ['bob@example.org'],
+    config: baseConfig(),
+    ...overrides
+  }
+}
 
 const paths = withTestDatastore('intakes_core', {
   scope: 'each',
@@ -148,7 +152,9 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(() => updateIntake(created.id, bob, { name: 'Hack' })).toThrow(IntakesError)
     expect(getIntake(created.id, carol)).toBeNull()
 
-    const editedByAdmin = updateIntake(created.id, admin, { name: 'Demande de travaux v2' })
+    const editedByAdmin = updateIntake(created.id, admin, {
+      name: 'Demande de travaux v2'
+    })
     expect(editedByAdmin.name).toBe('Demande de travaux v2')
   })
 
@@ -189,13 +195,20 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     // Cannot change type of an existing published column
     const mutatedType = structuredClone(published.config)
     const surfaceIndex = mutatedType.form.fields.findIndex((f) => f.label === 'Surface')
-    mutatedType.form.fields[surfaceIndex] = { type: 'short_text', label: 'Surface' }
+    mutatedType.form.fields[surfaceIndex] = {
+      type: 'short_text',
+      label: 'Surface'
+    }
     expect(() => updateIntake(draft.id, alice, { config: mutatedType })).toThrow(IntakesError)
 
     // Can add a new field and remove an existing field (column stays in SQLite, cannot be reused)
     const evolved = structuredClone(published.config)
     evolved.form.fields = evolved.form.fields.filter((f) => f.label !== 'Surface')
-    evolved.form.fields.push({ type: 'short_text', label: 'Bâtiment', required: false })
+    evolved.form.fields.push({
+      type: 'short_text',
+      label: 'Bâtiment',
+      required: false
+    })
     const afterEvolve = updateIntake(draft.id, alice, { config: evolved })
     expect(afterEvolve.lockedColumns).toContain('surface')
     expect(afterEvolve.lockedColumns).toContain('batiment')
@@ -211,7 +224,11 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(() =>
       recordIntakeSubmission(published, {
         submissionId: '0198f1a0-7b6c-7000-8000-000000000998',
-        columnValues: { nom: 'Stale token', urgence: 'Normale', accord_acces: 0 },
+        columnValues: {
+          nom: 'Stale token',
+          urgence: 'Normale',
+          accord_acces: 0
+        },
         files: []
       })
     ).toThrow(IntakesError)
@@ -305,7 +322,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(activities[0]?.type).toBe('collecte')
     expect(activities[0]?.auteur).toBe('systeme')
     const interactions = JSON.parse(activities[0]?.technique ?? '{}').interactions ?? {}
-    expect(Object.keys(interactions).sort()).toEqual(['@alice', '@bob'])
+    expect(Object.keys(interactions).toSorted()).toEqual(['@alice', '@bob'])
     const parsed = JSON.parse(activities[0]!.details!) as {
       id_soumission?: string
       fichiers?: unknown[]
@@ -363,7 +380,9 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
         alice.email,
         baseBody({
           tableName: 'digest_horaire',
-          config: baseConfig({ notifications: { frequency: 'hourly', minute: 15 } })
+          config: baseConfig({
+            notifications: { frequency: 'hourly', minute: 15 }
+          })
         })
       ).id,
       alice
@@ -440,7 +459,9 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
         alice.email,
         baseBody({
           tableName: 'digest_quotidien',
-          config: baseConfig({ notifications: { frequency: 'daily', hour: 18, minute: 30 } })
+          config: baseConfig({
+            notifications: { frequency: 'daily', hour: 18, minute: 30 }
+          })
         })
       ).id,
       alice
@@ -472,7 +493,12 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
         baseBody({
           tableName: 'digest_hebdo',
           config: baseConfig({
-            notifications: { frequency: 'weekly', days: [4, 1], hour: 8, minute: 0 }
+            notifications: {
+              frequency: 'weekly',
+              days: [4, 1],
+              hour: 8,
+              minute: 0
+            }
           })
         })
       ).id,
@@ -594,7 +620,9 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
         alice.email,
         baseBody({
           tableName: 'digest_close',
-          config: baseConfig({ notifications: { frequency: 'hourly', minute: 0 } })
+          config: baseConfig({
+            notifications: { frequency: 'hourly', minute: 0 }
+          })
         })
       ).id,
       alice
@@ -627,7 +655,9 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
         alice.email,
         baseBody({
           tableName: 'digest_dst',
-          config: baseConfig({ notifications: { frequency: 'daily', hour: 2, minute: 30 } })
+          config: baseConfig({
+            notifications: { frequency: 'daily', hour: 2, minute: 30 }
+          })
         })
       ).id,
       alice
@@ -818,7 +848,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
       )
       .get(published.id)
     const interactions = JSON.parse(activity?.technique ?? '{}').interactions ?? {}
-    expect(Object.keys(interactions).sort()).toEqual(['@alice', '@carol'])
+    expect(Object.keys(interactions).toSorted()).toEqual(['@alice', '@carol'])
     expect(activity?.objet).toBe('Demande renommée')
 
     // Remove checkbox + file + multiple_choice + short_text fields from form; CSV export formats
@@ -889,7 +919,9 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     tooBigFd.set('nom', 'Test')
     tooBigFd.append(
       'pieces_jointes',
-      new File([new Uint8Array(150 * 1024)], 'lourd.pdf', { type: 'application/pdf' })
+      new File([new Uint8Array(150 * 1024)], 'lourd.pdf', {
+        type: 'application/pdf'
+      })
     )
     const tooBigResult = await validateIntakeSubmission(plainTextIntake, tooBigFd)
     expect(tooBigResult.ok).toBe(false)
@@ -919,7 +951,9 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
 
     const strippedConfig = structuredClone(plainTextIntake.config)
     strippedConfig.form.fields = [{ type: 'short_text', label: 'Nom', required: true }]
-    const stripped = updateIntake(plainTextIntake.id, alice, { config: strippedConfig })
+    const stripped = updateIntake(plainTextIntake.id, alice, {
+      config: strippedConfig
+    })
     const files = await new Bun.Archive((await exportIntakeZip(stripped.id, alice)).bytes).files()
     const csvText = await files.get(`${stripped.tableName}.csv`)!.text()
     const [, rowLine] = csvText.trim().split('\r\n')

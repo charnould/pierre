@@ -12,7 +12,10 @@ import {
 } from '../../../../utils/setup-store'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 
-withTestDatastore('setup_chatbot_readiness', { scope: 'each', init: 'migrate' })
+withTestDatastore('setup_chatbot_readiness', {
+  scope: 'each',
+  init: 'migrate'
+})
 
 function app() {
   const routed = new Hono<{ Variables: { user: User } }>()

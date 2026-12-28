@@ -42,12 +42,15 @@ const patrimoineColumns = [
 ]
 const patrimoineColumnSet = new Set(patrimoineColumns)
 
-const toMeta = (names: string[]): LedgerColumnMeta[] =>
-  names.map((name) => ({ name, type: 'TEXT' }))
+function toMeta(names: string[]): LedgerColumnMeta[] {
+  return names.map((name) => ({ name, type: 'TEXT' }))
+}
 
-const base = (): BulkOperationQueryDefinition => emptyBulkOperationQueryDefinition()
+function base(): BulkOperationQueryDefinition {
+  return emptyBulkOperationQueryDefinition()
+}
 
-const database = (): Database => {
+function database(): Database {
   const db = new Database(':memory:')
   db.run(baselineSql)
   db.run(`CREATE TABLE ecritures_locataires (
@@ -65,17 +68,21 @@ const database = (): Database => {
   return db
 }
 
-const run = (db: Database, definition: BulkOperationQueryDefinition) =>
-  executeQuery(
+function run(db: Database, definition: BulkOperationQueryDefinition) {
+  return executeQuery(
     db,
     compileQuery(definition, movementColumnSet, true, bauxColumnSet, patrimoineColumnSet, true)
   )
+}
 
 describe('BulkOperationQueryDefinitionSchema', () => {
   it('valide strictement les bornes', () => {
     for (const range of [{ from: 'Infinity' }, { from: 'abc' }, { from: '2', to: '1' }]) {
       expect(() =>
-        BulkOperationQueryDefinitionSchema.parse({ ...base(), amountRange: range })
+        BulkOperationQueryDefinitionSchema.parse({
+          ...base(),
+          amountRange: range
+        })
       ).toThrow()
     }
     expect(
@@ -88,7 +95,10 @@ describe('BulkOperationQueryDefinitionSchema', () => {
 
   it('valide les tags contre le catalogue, sans doublon ni intersection', () => {
     expect(() =>
-      BulkOperationQueryDefinitionSchema.parse({ ...base(), requiredTags: ['inconnu'] })
+      BulkOperationQueryDefinitionSchema.parse({
+        ...base(),
+        requiredTags: ['inconnu']
+      })
     ).toThrow(/Tag inconnu/)
     expect(() =>
       BulkOperationQueryDefinitionSchema.parse({

@@ -21,7 +21,7 @@ import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 import { createTestUser } from '../../test-user'
 
-const ORIGINAL_FETCH = globalThis.fetch
+const originalFetch = globalThis.fetch
 const app = createApp()
 
 const paths = withTestDatastore('p0_security_integrity', {
@@ -34,7 +34,7 @@ const paths = withTestDatastore('p0_security_integrity', {
     stopBulkScheduler()
     setBulkTransportForTests(null)
     setBulkClockForTests(null)
-    globalThis.fetch = ORIGINAL_FETCH
+    globalThis.fetch = originalFetch
     await deleteAllUsers()
   }
 })
@@ -139,7 +139,9 @@ describe('P0 security and data integrity regressions', () => {
     const form = new FormData()
     form.append(
       'file',
-      new File(['alice@domain-b.org,ValidPassword123!\n'], 'users.csv', { type: 'text/csv' })
+      new File(['alice@domain-b.org,ValidPassword123!\n'], 'users.csv', {
+        type: 'text/csv'
+      })
     )
     const res = await app.request('/admin/users/import', {
       method: 'POST',
@@ -269,9 +271,13 @@ describe('P0 security and data integrity regressions', () => {
     const ownerCookie = await signIn('owner@example.org')
     const otherCookie = await signIn('other@example.org')
 
-    const otherList = await app.request('/activities', { headers: { Cookie: otherCookie } })
+    const otherList = await app.request('/activities', {
+      headers: { Cookie: otherCookie }
+    })
     expect(otherList.status).toBe(200)
-    const otherBody = (await otherList.json()) as { data: Array<{ targetRef: string }> }
+    const otherBody = (await otherList.json()) as {
+      data: Array<{ targetRef: string }>
+    }
     expect(otherBody.data.map((item) => item.targetRef)).toEqual([])
 
     const otherDirect = await app.request('/activities?module=collectes&targetRef=INT-PRIV', {
@@ -291,9 +297,16 @@ describe('P0 security and data integrity regressions', () => {
     })
     expect(otherPost.status).toBe(403)
 
-    const ownerList = await app.request('/activities', { headers: { Cookie: ownerCookie } })
+    const ownerList = await app.request('/activities', {
+      headers: { Cookie: ownerCookie }
+    })
     expect(ownerList.status).toBe(200)
-    const ownerBody = (await ownerList.json()) as { data: Array<{ targetRef: string }> }
-    expect(ownerBody.data.map((item) => item.targetRef).sort()).toEqual(['AUT-PRIV', 'INT-PRIV'])
+    const ownerBody = (await ownerList.json()) as {
+      data: Array<{ targetRef: string }>
+    }
+    expect(ownerBody.data.map((item) => item.targetRef).toSorted()).toEqual([
+      'AUT-PRIV',
+      'INT-PRIV'
+    ])
   })
 })

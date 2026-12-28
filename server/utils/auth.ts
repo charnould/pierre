@@ -41,10 +41,11 @@ export function serverBaseUrl(): string {
   return host.startsWith('http://') || host.startsWith('https://') ? host : `https://${host}`
 }
 
-const verifyPassword = (password: string, hash: string): Promise<boolean> =>
-  Bun.password.verify(password, hash)
+function verifyPassword(password: string, hash: string): Promise<boolean> {
+  return Bun.password.verify(password, hash)
+}
 
-const cookieOptions = () => {
+function cookieOptions() {
   const isHttps = serverBaseUrl().startsWith('https://')
   return {
     prefix: isHttps ? ('host' as const) : undefined,
@@ -55,14 +56,18 @@ const cookieOptions = () => {
   }
 }
 
-const readSessionToken = (c: Context): string | undefined =>
-  getCookie(c, SESSION_COOKIE, cookieOptions().prefix)
-
-const writeSessionCookie = (c: Context, token: string): void => {
-  setCookie(c, SESSION_COOKIE, token, { ...cookieOptions(), maxAge: THIRTY_DAYS_SEC })
+function readSessionToken(c: Context): string | undefined {
+  return getCookie(c, SESSION_COOKIE, cookieOptions().prefix)
 }
 
-const clearSessionCookie = (c: Context): void => {
+function writeSessionCookie(c: Context, token: string): void {
+  setCookie(c, SESSION_COOKIE, token, {
+    ...cookieOptions(),
+    maxAge: THIRTY_DAYS_SEC
+  })
+}
+
+function clearSessionCookie(c: Context): void {
   deleteCookie(c, SESSION_COOKIE, cookieOptions())
 }
 
@@ -70,8 +75,9 @@ export function assertSameOrigin(c: Context, requireHeader = false): Response | 
   const secFetchSite = c.req.header('sec-fetch-site')
   const origin = c.req.header('origin')
   const expected = new URL(serverBaseUrl()).origin
-  const denied = () =>
-    c.json({ error: { code: 'forbidden', message: 'Origine de requête refusée.' } }, 403)
+  function denied() {
+    return c.json({ error: { code: 'forbidden', message: 'Origine de requête refusée.' } }, 403)
+  }
 
   if (secFetchSite === 'cross-site' || secFetchSite === 'same-site') return denied()
   if (origin !== undefined && origin !== expected) return denied()
@@ -153,7 +159,12 @@ export async function postSignInEmail(c: Context): Promise<Response> {
   const password = typeof body?.password === 'string' ? body.password : ''
   if (!email || !password || password.length > 128) {
     return c.json(
-      { error: { code: 'invalid_credentials', message: 'Identifiants invalides.' } },
+      {
+        error: {
+          code: 'invalid_credentials',
+          message: 'Identifiants invalides.'
+        }
+      },
       401
     )
   }
@@ -168,7 +179,12 @@ export async function postSignInEmail(c: Context): Promise<Response> {
     if (!ipStatus.ok) {
       c.header('Retry-After', String(ipStatus.retryAfter))
       return c.json(
-        { error: { code: 'rate_limited', message: 'Trop de tentatives. Veuillez patienter.' } },
+        {
+          error: {
+            code: 'rate_limited',
+            message: 'Trop de tentatives. Veuillez patienter.'
+          }
+        },
         429
       )
     }
@@ -176,13 +192,23 @@ export async function postSignInEmail(c: Context): Promise<Response> {
     if (!accountStatus.ok) {
       c.header('Retry-After', String(accountStatus.retryAfter))
       return c.json(
-        { error: { code: 'rate_limited', message: 'Trop de tentatives. Veuillez patienter.' } },
+        {
+          error: {
+            code: 'rate_limited',
+            message: 'Trop de tentatives. Veuillez patienter.'
+          }
+        },
         429
       )
     }
   }
 
-  let row: { id: string; email: string; password_hash: string; role: string } | null
+  let row: {
+    id: string
+    email: string
+    password_hash: string
+    role: string
+  } | null
   {
     using db = openDatastore({ readonly: true })
     row = db
@@ -199,7 +225,12 @@ export async function postSignInEmail(c: Context): Promise<Response> {
       accountLoginLimiter.record(accountKey, now)
     }
     return c.json(
-      { error: { code: 'invalid_credentials', message: 'Identifiants invalides.' } },
+      {
+        error: {
+          code: 'invalid_credentials',
+          message: 'Identifiants invalides.'
+        }
+      },
       401
     )
   }
@@ -281,7 +312,7 @@ export async function bootstrapAdmin(explicitPassword?: string): Promise<string 
     moduleIds: BUSINESS_MODULE_IDS,
     chatbotIds: listInternalChatbots()
       .map((chatbot) => chatbot.id)
-      .sort(),
+      .toSorted(),
     profileId: null
   })
   return created.ok ? password : null

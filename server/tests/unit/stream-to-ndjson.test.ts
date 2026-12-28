@@ -36,7 +36,10 @@ describe('copilotChunkToNdjson', () => {
     ]).toEqual([
       {
         type: 'message_end',
-        message: { role: 'assistant', content: [{ type: 'text', text: 'public' }] }
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'public' }]
+        }
       }
     ])
   })
@@ -47,11 +50,21 @@ describe('copilotChunkToNdjson', () => {
     )
     expect([
       ...copilotChunkToNdjson(
-        { type: 'toolcall_start', contentIndex: 1, toolCallId: 'call-1', toolName: 'read' },
+        {
+          type: 'toolcall_start',
+          contentIndex: 1,
+          toolCallId: 'call-1',
+          toolName: 'read'
+        },
         'tools'
       )
     ]).toEqual([
-      { type: 'toolcall_start', contentIndex: 1, toolCallId: 'call-1', toolName: 'read' }
+      {
+        type: 'toolcall_start',
+        contentIndex: 1,
+        toolCallId: 'call-1',
+        toolName: 'read'
+      }
     ])
     expect([
       ...copilotChunkToNdjson(
@@ -83,7 +96,11 @@ describe('copilotChunkToNdjson', () => {
   })
 
   test('keeps thinking and tools for collapsed and expanded', () => {
-    const thinking = { type: 'thinking_delta' as const, contentIndex: 0, delta: 'why' }
+    const thinking = {
+      type: 'thinking_delta' as const,
+      contentIndex: 0,
+      delta: 'why'
+    }
     const tool = {
       type: 'tool_execution_end' as const,
       toolCallId: 'call-1',

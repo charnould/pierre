@@ -12,17 +12,20 @@ import {
 const ROOT = 'datastores/_test_migrations'
 const PATH = `${ROOT}/datastore.sqlite`
 
-const open = (): Database => new Database(PATH)
+function open(): Database {
+  return new Database(PATH)
+}
 
-const versions = (db: Database): number[] =>
-  db
+function versions(db: Database): number[] {
+  return db
     .query<{ version: number }, []>('SELECT version FROM schema_migrations ORDER BY version')
     .all()
     .map((row) => row.version)
+}
 
 const APP_VERSIONS = APP_MIGRATIONS.map((migration) => migration.version)
 
-const future_migration: DatastoreMigration = {
+const futureMigration: DatastoreMigration = {
   version: APP_MIGRATIONS.length + 1,
   name: 'future-example',
   sql: 'CREATE TABLE future_records (id TEXT PRIMARY KEY, value TEXT NOT NULL)'
@@ -268,10 +271,10 @@ describe('datastore migrations', () => {
 
   it('applies ordered pending migrations to the baseline database', async () => {
     await migrateDatastore(PATH)
-    await migrateDatastore(PATH, [...APP_MIGRATIONS, future_migration])
+    await migrateDatastore(PATH, [...APP_MIGRATIONS, futureMigration])
 
     using db = open()
-    expect(versions(db)).toEqual([...APP_VERSIONS, future_migration.version])
+    expect(versions(db)).toEqual([...APP_VERSIONS, futureMigration.version])
     db.run("INSERT INTO future_records VALUES ('future-1', 'ok')")
   })
 
@@ -300,12 +303,12 @@ describe('datastore migrations', () => {
   })
 
   it('fails without resetting when the database version is ahead', async () => {
-    await migrateDatastore(PATH, [...APP_MIGRATIONS, future_migration])
+    await migrateDatastore(PATH, [...APP_MIGRATIONS, futureMigration])
 
     await expect(migrateDatastore(PATH)).rejects.toBeInstanceOf(DatastoreVersionError)
 
     using db = open()
-    expect(versions(db)).toEqual([...APP_VERSIONS, future_migration.version])
+    expect(versions(db)).toEqual([...APP_VERSIONS, futureMigration.version])
     expect(
       db
         .query<{ n: number }, []>(

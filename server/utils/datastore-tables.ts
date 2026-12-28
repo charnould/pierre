@@ -15,14 +15,18 @@ export type DatastoreTablesResult = {
   tables: DatastoreTableStatus[]
 }
 
-const compareTableStatus = (a: DatastoreTableStatus, b: DatastoreTableStatus): number =>
-  a.exists === b.exists ? a.name.localeCompare(b.name) : a.exists ? -1 : 1
+function compareTableStatus(a: DatastoreTableStatus, b: DatastoreTableStatus): number {
+  return a.exists === b.exists ? a.name.localeCompare(b.name) : a.exists ? -1 : 1
+}
 
-const toResult = (existing: ReadonlySet<DatastoreTable>): DatastoreTablesResult => ({
-  tables: DATASTORE_TABLES.map((name) => ({ name, exists: existing.has(name) })).sort(
-    compareTableStatus
-  )
-})
+function toResult(existing: ReadonlySet<DatastoreTable>): DatastoreTablesResult {
+  return {
+    tables: DATASTORE_TABLES.map((name) => ({
+      name,
+      exists: existing.has(name)
+    })).toSorted(compareTableStatus)
+  }
+}
 
 export function getDatastoreTables(): DatastoreTablesResult {
   const path = datastorePaths().database

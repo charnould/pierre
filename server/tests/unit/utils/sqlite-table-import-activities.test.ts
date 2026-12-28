@@ -20,9 +20,11 @@ type Activity = {
   details: string | null
 }
 
-const enc = (text: string) => new TextEncoder().encode(text)
+function enc(text: string) {
+  return new TextEncoder().encode(text)
+}
 
-const readActivities = () => {
+function readActivities() {
   const db = new Database(datastorePaths().database, { readonly: true })
   try {
     return db
@@ -35,7 +37,7 @@ const readActivities = () => {
   }
 }
 
-const pushSnapshot = async (reclamationsCsv: string, stamp = '2026-07-01T06:00:00') => {
+async function pushSnapshot(reclamationsCsv: string, stamp = '2026-07-01T06:00:00') {
   const meta = JSON.stringify({
     version_standard: '1.0',
     fuseau_horaire_iana: 'Europe/Paris',

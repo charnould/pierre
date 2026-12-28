@@ -28,7 +28,7 @@ import {
   LedgerSchemaError,
   PATRIMOINE_TABLE
 } from './schema'
-import { buildLedgerViewSql, nonEmptyBail, planOnlyLedgerSql } from './view'
+import { buildLedgerViewSql, NON_EMPTY_BAIL, planOnlyLedgerSql } from './view'
 
 const MAX_CACHE_ENTRIES = 32
 
@@ -39,14 +39,14 @@ type LedgerCache = {
 
 let ledgerCache: LedgerCache | null = null
 
-const currentLedgerCache = (version: string): LedgerCache => {
+function currentLedgerCache(version: string): LedgerCache {
   if (!ledgerCache || ledgerCache.version !== version) {
     ledgerCache = { version, balances: new Map() }
   }
   return ledgerCache
 }
 
-const setBounded = <V>(map: Map<string, V>, key: string, value: V): void => {
+function setBounded<V>(map: Map<string, V>, key: string, value: V): void {
   if (map.size >= MAX_CACHE_ENTRIES) {
     const oldest = map.keys().next().value
     if (oldest !== undefined) map.delete(oldest)
@@ -54,13 +54,14 @@ const setBounded = <V>(map: Map<string, V>, key: string, value: V): void => {
   map.set(key, value)
 }
 
-const getTableColumns = (db: Database, table: string): LedgerColumnMeta[] =>
-  db
+function getTableColumns(db: Database, table: string): LedgerColumnMeta[] {
+  return db
     .query<{ name: string; type: string }, []>(`PRAGMA table_info("${table}")`)
     .all()
     .map(({ name, type }) => ({ name, type }))
+}
 
-const tableHasNonEmptyGestionnaire = (db: Database, table: string): boolean => {
+function tableHasNonEmptyGestionnaire(db: Database, table: string): boolean {
   if (!tableExists(db, table)) return false
   if (!getTableColumns(db, table).some((column) => column.name === 'gestionnaire')) return false
   return (
@@ -74,10 +75,11 @@ const tableHasNonEmptyGestionnaire = (db: Database, table: string): boolean => {
   )
 }
 
-const isGestionnaireAssignable = (db: Database): boolean =>
-  !tableHasNonEmptyGestionnaire(db, BAUX_TABLE)
+function isGestionnaireAssignable(db: Database): boolean {
+  return !tableHasNonEmptyGestionnaire(db, BAUX_TABLE)
+}
 
-const assertCoreEcrituresColumns = (columns: LedgerColumnMeta[]): void => {
+function assertCoreEcrituresColumns(columns: LedgerColumnMeta[]): void {
   const names = new Set(columns.map((c) => c.name))
   for (const core of CORE_ECRITURES_COLUMNS) {
     if (!names.has(core)) {
@@ -94,18 +96,19 @@ const PLAN_ONLY_BAUX_COLUMNS: LedgerColumnMeta[] = [
   { name: 'adresse_voie', type: 'TEXT' }
 ]
 
-const stripInternalColumns = (rows: Record<string, unknown>[]): Record<string, unknown>[] =>
-  rows.map((row) => {
+function stripInternalColumns(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+  return rows.map((row) => {
     const rest = { ...row }
     delete rest['_ledger_total']
     return rest
   })
+}
 
 /**
  * Lists tenant balances from `lease_balances` (solde exigible),
  * enriched with `baux`, `patrimoine`, `communes`, and `contacts`.
  */
-export const listLedgerBalances = (input: LedgerListInput): LedgerListResult => {
+export function listLedgerBalances(input: LedgerListInput): LedgerListResult {
   const { db, version } = readDatastore()
   const cache = currentLedgerCache(version)
   const cacheKey = JSON.stringify(input)
@@ -187,7 +190,7 @@ export const listLedgerBalances = (input: LedgerListInput): LedgerListResult => 
         : undefined
 
   const stripped = stripInternalColumns(rows)
-  const leaseIdOf = (row: Record<string, unknown>): string => {
+  function leaseIdOf(row: Record<string, unknown>): string {
     const raw = row['id_bail']
     return typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : ''
   }
@@ -237,7 +240,7 @@ export const listLedgerBalances = (input: LedgerListInput): LedgerListResult => 
 /**
  * Lists all financial movements for a single `id_bail`, newest first.
  */
-export const listLedgerMovements = (leaseId: string): LedgerMovementsResult => {
+export function listLedgerMovements(leaseId: string): LedgerMovementsResult {
   const { db } = readDatastore()
 
   if (!tableExists(db, ECRITURES_TABLE)) {
@@ -251,7 +254,7 @@ export const listLedgerMovements = (leaseId: string): LedgerMovementsResult => {
     .query<Record<string, unknown>, [string]>(
       `SELECT *
        FROM "${ECRITURES_TABLE}"
-       WHERE ${nonEmptyBail} AND "id_bail" = ?
+       WHERE ${NON_EMPTY_BAIL} AND "id_bail" = ?
        ORDER BY "exigible_le" DESC, rowid DESC`
     )
     .all(leaseId)

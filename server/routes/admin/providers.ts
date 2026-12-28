@@ -22,8 +22,9 @@ import { invalidateAllVms } from '../../utils/vm-registry'
 const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i
 
-const invalid = (c: AuthContext, message: string) =>
-  c.json({ error: { code: 'invalid', message } }, 400)
+function invalid(c: AuthContext, message: string) {
+  return c.json({ error: { code: 'invalid', message } }, 400)
+}
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
@@ -128,12 +129,12 @@ async function probe(type: LlmType, baseUrl: string, apiKey: string): Promise<st
   }
 }
 
-export const getProviders = (c: AuthContext) => {
+export function getProviders(c: AuthContext) {
   c.header('Cache-Control', 'no-store')
   return c.json({ data: view(readProviders()) })
 }
 
-export const putProviders = async (c: AuthContext) => {
+export async function putProviders(c: AuthContext) {
   const parsed = await readJsonBody(c, 'JSON requis.', 'invalid_providers')
   if (!parsed.ok) return parsed.response
   if (!isRecord(parsed.data)) return invalid(c, 'JSON requis.')
@@ -218,7 +219,13 @@ export const putProviders = async (c: AuthContext) => {
     if (!UUID.test(emailAccount)) {
       return invalid(c, 'L’identifiant de compte doit être un UUID avec ses tirets.')
     }
-    await writeProviders({ ...current, emailDomain, emailToken, emailAccount, emailSecret })
+    await writeProviders({
+      ...current,
+      emailDomain,
+      emailToken,
+      emailAccount,
+      emailSecret
+    })
     return c.json({ data: {} })
   }
 

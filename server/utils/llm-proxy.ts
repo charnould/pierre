@@ -7,8 +7,9 @@ const DEFAULT_UPSTREAM_BASE_URLS: Partial<Record<LlmType, string>> = {
 
 const activeTokenHashes = new Set<string>()
 
-const hashToken = (token: string): string =>
-  new Bun.CryptoHasher('sha512').update(token).digest('hex')
+function hashToken(token: string): string {
+  return new Bun.CryptoHasher('sha512').update(token).digest('hex')
+}
 
 export function issueLlmProxyToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
@@ -27,7 +28,7 @@ export function isValidLlmProxyToken(token: string | null | undefined): boolean 
   return activeTokenHashes.has(hashToken(token))
 }
 
-const extractProxyToken = (headers: Headers): string | null => {
+function extractProxyToken(headers: Headers): string | null {
   const apiKey = headers.get('x-api-key')?.trim()
   if (apiKey) return apiKey
   const auth = headers.get('authorization')?.trim()
@@ -37,7 +38,7 @@ const extractProxyToken = (headers: Headers): string | null => {
   return null
 }
 
-const resolveUpstreamBase = (provider: LlmType, configuredBaseUrl: string): string => {
+function resolveUpstreamBase(provider: LlmType, configuredBaseUrl: string): string {
   const trimmed = configuredBaseUrl.trim().replace(/\/+$/, '')
   if (trimmed) return trimmed
   return DEFAULT_UPSTREAM_BASE_URLS[provider] ?? ''
@@ -75,7 +76,12 @@ export async function proxyLlmRequest(
   const provider = providers.llmType
   if (provider !== 'anthropic' && provider !== 'openai' && provider !== 'openai-compatible') {
     return Response.json(
-      { error: { code: 'not_configured', message: 'LLM provider not configured' } },
+      {
+        error: {
+          code: 'not_configured',
+          message: 'LLM provider not configured'
+        }
+      },
       { status: 503 }
     )
   }
@@ -83,7 +89,12 @@ export async function proxyLlmRequest(
   const upstreamBase = resolveUpstreamBase(provider, providers.llmBaseUrl)
   if (!upstreamBase) {
     return Response.json(
-      { error: { code: 'not_configured', message: 'LLM base URL not configured' } },
+      {
+        error: {
+          code: 'not_configured',
+          message: 'LLM base URL not configured'
+        }
+      },
       { status: 503 }
     )
   }

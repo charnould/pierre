@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { clientAddress } from '../../../utils/client-address'
 import { beginPublicChat, resetPublicChatLimit } from '../../../utils/public-chat-limit'
 
-const originalPerMinute = Bun.env['PUBLIC_CHAT_PER_MINUTE']
-const originalMaxActive = Bun.env['SMOLVM_MAX_ACTIVE']
+const ORIGINAL_PER_MINUTE = Bun.env['PUBLIC_CHAT_PER_MINUTE']
+const ORIGINAL_MAX_ACTIVE = Bun.env['SMOLVM_MAX_ACTIVE']
 
 beforeEach(() => {
   Bun.env['PUBLIC_CHAT_PER_MINUTE'] = '20'
@@ -13,10 +13,10 @@ beforeEach(() => {
 
 afterEach(() => {
   resetPublicChatLimit()
-  if (originalPerMinute === undefined) delete Bun.env['PUBLIC_CHAT_PER_MINUTE']
-  else Bun.env['PUBLIC_CHAT_PER_MINUTE'] = originalPerMinute
-  if (originalMaxActive === undefined) delete Bun.env['SMOLVM_MAX_ACTIVE']
-  else Bun.env['SMOLVM_MAX_ACTIVE'] = originalMaxActive
+  if (ORIGINAL_PER_MINUTE === undefined) delete Bun.env['PUBLIC_CHAT_PER_MINUTE']
+  else Bun.env['PUBLIC_CHAT_PER_MINUTE'] = ORIGINAL_PER_MINUTE
+  if (ORIGINAL_MAX_ACTIVE === undefined) delete Bun.env['SMOLVM_MAX_ACTIVE']
+  else Bun.env['SMOLVM_MAX_ACTIVE'] = ORIGINAL_MAX_ACTIVE
 })
 
 describe('public chat limit', () => {

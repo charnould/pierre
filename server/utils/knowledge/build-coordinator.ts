@@ -27,16 +27,22 @@ import {
 const PROCESS_ID = Bun.randomUUIDv7()
 let worker: Promise<void> | null = null
 let currentBuild: KnowledgeBuild | null = null
-let pending: { trigger: KnowledgeBuildTrigger; requestedBy: string | null } | null = null
+let pending: {
+  trigger: KnowledgeBuildTrigger
+  requestedBy: string | null
+} | null = null
 
-const changesCatalog = (trigger: KnowledgeBuildTrigger): boolean =>
-  trigger === 'otto' ||
-  trigger === 'patch' ||
-  trigger === 'delete' ||
-  trigger === 'chatbot' ||
-  trigger === 'intake'
+function changesCatalog(trigger: KnowledgeBuildTrigger): boolean {
+  return (
+    trigger === 'otto' ||
+    trigger === 'patch' ||
+    trigger === 'delete' ||
+    trigger === 'chatbot' ||
+    trigger === 'intake'
+  )
+}
 
-const executeBuild = async (build: KnowledgeBuild): Promise<void> => {
+async function executeBuild(build: KnowledgeBuild): Promise<void> {
   const heartbeat = setInterval(() => {
     try {
       updateKnowledgeBuild(build.id, { heartbeatAt: new Date().toISOString() })
@@ -98,7 +104,7 @@ const executeBuild = async (build: KnowledgeBuild): Promise<void> => {
   }
 }
 
-const startWorker = (build: KnowledgeBuild): void => {
+function startWorker(build: KnowledgeBuild): void {
   currentBuild = build
   worker = executeBuild(build).finally(() => {
     worker = null
@@ -109,10 +115,10 @@ const startWorker = (build: KnowledgeBuild): void => {
   })
 }
 
-export const requestKnowledgeBuild = (
+export function requestKnowledgeBuild(
   trigger: KnowledgeBuildTrigger,
   requestedBy: string | null
-): KnowledgeBuild => {
+): KnowledgeBuild {
   failInterruptedKnowledgeBuilds()
 
   if (worker) {
@@ -172,7 +178,7 @@ export async function syncKnowledgeProfiles(): Promise<void> {
   if (needsBuild) await awaitKnowledgeBuild('chatbot', null)
 }
 
-export const cleanupKnowledgeStaging = async (): Promise<void> => {
+export async function cleanupKnowledgeStaging(): Promise<void> {
   await pruneExpiredOttoSessions()
   const stagingRoot = join(datastorePaths().knowledge, '.staging')
   const entries = await readdir(stagingRoot, { withFileTypes: true }).catch(
@@ -187,12 +193,15 @@ export const cleanupKnowledgeStaging = async (): Promise<void> => {
       .map(async (entry) => {
         const build = getKnowledgeBuild(entry.name)
         if (build?.status === 'queued' || build?.status === 'running') return
-        await rm(join(stagingRoot, entry.name), { recursive: true, force: true })
+        await rm(join(stagingRoot, entry.name), {
+          recursive: true,
+          force: true
+        })
       })
   )
 }
 
-export const initializeKnowledgeBuildCoordinator = async (): Promise<KnowledgeBuild> => {
+export async function initializeKnowledgeBuildCoordinator(): Promise<KnowledgeBuild> {
   // A fresh process cannot resume work owned by the previous in-memory worker.
   failInterruptedKnowledgeBuilds(new Date(Date.now() + 1))
   await cleanupKnowledgeStaging()

@@ -5,17 +5,26 @@ import { authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { authorizeAnyModule, authorizeModule } from '../utils/authorize-role'
 import { parseLedgerFilters } from '../utils/ledger/filters'
 import { listLedgerBalances } from '../utils/ledger/query'
-import { LedgerPaginationQuery, LedgerQueryError, LedgerSchemaError } from '../utils/ledger/schema'
+import {
+  LedgerPaginationQuerySchema,
+  LedgerQueryError,
+  LedgerSchemaError
+} from '../utils/ledger/schema'
 
-export const listLedger = (c: Context<AuthEnv>) => {
+export function listLedger(c: Context<AuthEnv>) {
   const searchParams = new URL(c.req.url).searchParams
   if (['limit', 'offset', 'sort'].some((key) => searchParams.getAll(key).length > 1)) {
     return c.json(
-      { error: { code: 'invalid_query', message: 'Pagination parameters must be unique' } },
+      {
+        error: {
+          code: 'invalid_query',
+          message: 'Pagination parameters must be unique'
+        }
+      },
       400
     )
   }
-  const parsed = LedgerPaginationQuery.safeParse({
+  const parsed = LedgerPaginationQuerySchema.safeParse({
     limit: searchParams.get('limit') ?? undefined,
     offset: searchParams.get('offset') ?? undefined,
     sort: searchParams.get('sort') || undefined
@@ -38,13 +47,23 @@ export const listLedger = (c: Context<AuthEnv>) => {
     if (error instanceof LedgerSchemaError) {
       console.error('[ledger] Schema error:', error)
       return c.json(
-        { error: { code: 'invalid_schema', message: 'Schema de la table ledger invalide.' } },
+        {
+          error: {
+            code: 'invalid_schema',
+            message: 'Schema de la table ledger invalide.'
+          }
+        },
         500
       )
     }
     console.error('[ledger] Error:', error)
     return c.json(
-      { error: { code: 'internal_error', message: 'Erreur lors de la lecture du ledger.' } },
+      {
+        error: {
+          code: 'internal_error',
+          message: 'Erreur lors de la lecture du ledger.'
+        }
+      },
       500
     )
   }

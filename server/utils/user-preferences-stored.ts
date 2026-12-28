@@ -14,7 +14,7 @@ const StoredUserPreferencesSchema = z
   })
   .strict()
 
-export const parseStoredUserPreferences = (raw: unknown): UserPreferences => {
+export function parseStoredUserPreferences(raw: unknown): UserPreferences {
   if (raw == null || raw === '') {
     return { pinnedAutomationIds: [], displayName: null, preferredName: null }
   }
@@ -26,9 +26,10 @@ export const parseStoredUserPreferences = (raw: unknown): UserPreferences => {
   }
 }
 
-export const storedUserPreferences = (preferences: UserPreferences) =>
-  StoredUserPreferencesSchema.parse({
+export function storedUserPreferences(preferences: UserPreferences) {
+  return StoredUserPreferencesSchema.parse({
     pinned_automation_ids: preferences.pinnedAutomationIds,
     display_name: preferences.displayName,
     preferred_name: preferences.preferredName
   })
+}

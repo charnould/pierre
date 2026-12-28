@@ -127,7 +127,10 @@ beforeEach(async () => {
   noAccessCookie = await signInCookie('tickets@example.org')
 })
 
-function seedInsuranceTestCases(today: string): { pendingId: string; inProgressId: string } {
+function seedInsuranceTestCases(today: string): {
+  pendingId: string
+  inProgressId: string
+} {
   using db = openDatastore()
   const rows = db
     .query<{ id_bail: string; echeance: string | null }, []>(
@@ -184,7 +187,11 @@ function seedInsuranceTestCases(today: string): { pendingId: string; inProgressI
       },
       technique: {
         attestation: {
-          attendu: { titulaire: 'Locataire Test', adresse: '1 rue Test', echeance: today },
+          attendu: {
+            titulaire: 'Locataire Test',
+            adresse: '1 rue Test',
+            echeance: today
+          },
           lu: { titulaire: 'Locataire T.', assureur: 'MAIF' },
           motif: null
         }
@@ -241,7 +248,9 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
     )
 
     // Without activities, read stays purely read-only (zero auto-seeded attestations)
-    const emptyRes = await app.request('/insurance', { headers: { Cookie: insuranceCookie } })
+    const emptyRes = await app.request('/insurance', {
+      headers: { Cookie: insuranceCookie }
+    })
     expect(emptyRes.status).toBe(200)
     const emptyBody = (await emptyRes.json()) as { data: InsuranceResponse }
     expect(emptyBody.data.enabled).toBe(true)
@@ -251,7 +260,9 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
 
     // With explicit activities, all statuses and signed jours_expiration are projected and sorted
     seedInsuranceTestCases(currentCivilDate(timezone()))
-    const res = await app.request('/insurance', { headers: { Cookie: insuranceCookie } })
+    const res = await app.request('/insurance', {
+      headers: { Cookie: insuranceCookie }
+    })
     expect(res.status).toBe(200)
     const body = (await res.json()) as { data: InsuranceResponse }
     const statuses = new Set(body.data.cases.map((row) => row.statut))
@@ -306,7 +317,10 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
         JSON.stringify({
           ...DEFAULT_INSURANCE_CONFIG,
           decisions: {
-            on_validate: { message_action: 'validation', create_task: 'Mettre à jour l’ERP' },
+            on_validate: {
+              message_action: 'validation',
+              create_task: 'Mettre à jour l’ERP'
+            },
             on_reject: {
               message_action: 'refus',
               resume_workflow: true,
@@ -317,7 +331,9 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
       )
     )
 
-    const listRes = await app.request('/insurance', { headers: { Cookie: insuranceCookie } })
+    const listRes = await app.request('/insurance', {
+      headers: { Cookie: insuranceCookie }
+    })
     const listBody = (await listRes.json()) as { data: InsuranceResponse }
     const pending = listBody.data.cases.find((row) => row.id_bail === pendingId)!
     const inProgress = listBody.data.cases.find((row) => row.id_bail === inProgressId)!
@@ -329,7 +345,10 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
     )
     expect(actRes.status).toBe(200)
     const actBody = (await actRes.json()) as {
-      data: Array<{ type: string; attestation?: { attendu?: { titulaire: string } } | null }>
+      data: Array<{
+        type: string
+        attestation?: { attendu?: { titulaire: string } } | null
+      }>
     }
     const pepinActivity = actBody.data.find((a) => a.type === 'attestation_assurance')
     expect(pepinActivity?.attestation?.attendu?.titulaire).toBeTruthy()
@@ -337,7 +356,10 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
     // Validate -> renouvele_humain + simulated message + configured task
     const validateRes = await app.request(`/insurance/${pending.id_bail}/decision`, {
       method: 'POST',
-      headers: { Cookie: insuranceCookie, 'Content-Type': 'application/json' },
+      headers: {
+        Cookie: insuranceCookie,
+        'Content-Type': 'application/json'
+      },
       body: JSON.stringify({
         decision: 'valide',
         assureur: 'MAIF',
@@ -354,7 +376,10 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
     await app.request(`/insurance/${pending.id_bail}/decision`, {
       method: 'POST',
       headers: { Cookie: insuranceCookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decision: 'rouvert', motif: 'Vérification complémentaire' })
+      body: JSON.stringify({
+        decision: 'rouvert',
+        motif: 'Vérification complémentaire'
+      })
     })
     await app.request('/activities', {
       method: 'POST',
@@ -369,7 +394,10 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
     })
     const rejectRes = await app.request(`/insurance/${pending.id_bail}/decision`, {
       method: 'POST',
-      headers: { Cookie: insuranceCookie, 'Content-Type': 'application/json' },
+      headers: {
+        Cookie: insuranceCookie,
+        'Content-Type': 'application/json'
+      },
       body: JSON.stringify({
         decision: 'rejete',
         motif: 'Document expiré'
@@ -399,7 +427,10 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
     // Simulated contact updates workflow stage
     const contactRes = await app.request(`/insurance/${inProgress.id_bail}/contact`, {
       method: 'POST',
-      headers: { Cookie: insuranceCookie, 'Content-Type': 'application/json' },
+      headers: {
+        Cookie: insuranceCookie,
+        'Content-Type': 'application/json'
+      },
       body: JSON.stringify({
         channel: 'rcs',
         action: 'rcs_2',

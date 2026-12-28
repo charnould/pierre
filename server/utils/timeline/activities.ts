@@ -21,11 +21,11 @@ import {
 // 4. Activity projection (17 public columns only — ZERO PII, ZERO technique)
 // ---------------------------------------------------------------------------
 
-const compactCaseFilePublicDetails = (
+function compactCaseFilePublicDetails(
   row: ActivityTimelineRow,
   details: Record<string, unknown>,
   includeActiveFields: boolean
-): Record<string, unknown> => {
+): Record<string, unknown> {
   const { chronologie: _chronologie, historique_statuts: _history, ...rest } = details
   const cleaned = compactObject(rest)
   if (row.contenu?.trim()) {
@@ -34,7 +34,10 @@ const compactCaseFilePublicDetails = (
     cleaned['diagnostic'] = diag
   }
   const history = Array.isArray(details['historique_statuts'])
-    ? (details['historique_statuts'] as Array<{ statut?: string; date_heure?: string }>)
+    ? (details['historique_statuts'] as Array<{
+        statut?: string
+        date_heure?: string
+      }>)
     : []
   const lastHistoryAt = history.at(-1)?.date_heure
   return {
@@ -47,7 +50,7 @@ const compactCaseFilePublicDetails = (
   }
 }
 
-const lastStatusTimestamp = (details: Record<string, unknown>): string | undefined => {
+function lastStatusTimestamp(details: Record<string, unknown>): string | undefined {
   const history = Array.isArray(details['historique_statuts'])
     ? (details['historique_statuts'] as Array<{ date_heure?: unknown }>)
     : []
@@ -55,9 +58,9 @@ const lastStatusTimestamp = (details: Record<string, unknown>): string | undefin
   return typeof last === 'string' && last.length > 0 ? last : undefined
 }
 
-const assignThreadLabels = (rows: readonly ActivityTimelineRow[]): Map<number, string> => {
+function assignThreadLabels(rows: readonly ActivityTimelineRow[]): Map<number, string> {
   const counts = new Map<number, number>()
-  const ordered = [...rows].sort(
+  const ordered = [...rows].toSorted(
     (a, b) => asciiCompare(a.date_heure, b.date_heure) || a.id_activite - b.id_activite
   )
   for (const row of ordered) {
@@ -81,7 +84,7 @@ const assignThreadLabels = (rows: readonly ActivityTimelineRow[]): Map<number, s
   return labels
 }
 
-export const projectActivityRows = (input: {
+export function projectActivityRows(input: {
   rows: readonly ActivityTimelineRow[]
   activeCaseFileRow: ActivityTimelineRow | null
   asOf: string
@@ -93,7 +96,7 @@ export const projectActivityRows = (input: {
   openComms: TimelineOpenCommunication[]
   caseTrackingByKey: Map<string, TimelineCaseTracking>
   moratoriumEndDate?: string
-} => {
+} {
   const { rows, activeCaseFileRow, asOf, asOfDate, includeDesktopMeta } = input
   const events: RankedEvent[] = []
   const openTasks: TimelineOpenTask[] = []
@@ -106,7 +109,7 @@ export const projectActivityRows = (input: {
       ? [...rows, activeCaseFileRow]
       : [...rows]
 
-  const orderedAsc = [...allRows].sort(
+  const orderedAsc = [...allRows].toSorted(
     (a, b) => asciiCompare(a.date_heure, b.date_heure) || a.id_activite - b.id_activite
   )
   const threadLabels = assignThreadLabels(orderedAsc)
@@ -131,10 +134,10 @@ export const projectActivityRows = (input: {
 
   let moratoriumEndDate: string | undefined
 
-  const emitCaseFileChronology = (
+  function emitCaseFileChronology(
     row: ActivityTimelineRow,
     details: Record<string, unknown>
-  ): void => {
+  ): void {
     const chronologie = Array.isArray(details['chronologie'])
       ? (details['chronologie'] as Array<{
           realisee_le?: unknown

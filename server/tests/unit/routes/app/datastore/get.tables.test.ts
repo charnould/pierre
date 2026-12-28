@@ -14,15 +14,18 @@ const DATASTORE_SQLITE = paths.database
 const app = new Hono()
 app.get('/datastore', get_app_datastore_tables)
 
-const fetch_tables = (): Promise<Response> =>
-  Promise.resolve(app.fetch(new Request('http://localhost/datastore')))
+function fetchTables(): Promise<Response> {
+  return Promise.resolve(app.fetch(new Request('http://localhost/datastore')))
+}
 
 describe('GET /datastore', () => {
   it('returns 200 with every canonical table and presence flags', async () => {
-    const res = await fetch_tables()
+    const res = await fetchTables()
     expect(res.status).toBe(200)
 
-    const { data: body } = (await res.json()) as { data: DatastoreTablesResult }
+    const { data: body } = (await res.json()) as {
+      data: DatastoreTablesResult
+    }
 
     expect(body.tables).toHaveLength(DATASTORE_TABLES.length)
     expect(
@@ -39,10 +42,12 @@ describe('GET /datastore', () => {
       db.close()
     }
 
-    const res = await fetch_tables()
+    const res = await fetchTables()
     expect(res.status).toBe(200)
 
-    const { data: body } = (await res.json()) as { data: DatastoreTablesResult }
+    const { data: body } = (await res.json()) as {
+      data: DatastoreTablesResult
+    }
 
     expect(body.tables.find((row) => row.name === 'bons_travaux')?.exists).toBe(true)
     expect(body.tables.filter((row) => row.exists)).toHaveLength(1)

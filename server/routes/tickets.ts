@@ -8,13 +8,13 @@ import {
   getTicketColumnFacets,
   listTickets as queryTickets,
   parseTicketsFilters,
-  TicketsPaginationQuery,
+  TicketsPaginationQuerySchema,
   TicketsQueryError,
   TicketsSchemaError
 } from '../utils/tickets-query'
 
-export const listTickets = (c: Context<AuthEnv>) => {
-  const parsed = TicketsPaginationQuery.safeParse({
+export function listTickets(c: Context<AuthEnv>) {
+  const parsed = TicketsPaginationQuerySchema.safeParse({
     limit: c.req.query('limit'),
     offset: c.req.query('offset'),
     sort: c.req.query('sort') || undefined,
@@ -36,14 +36,23 @@ export const listTickets = (c: Context<AuthEnv>) => {
       filterRules = parseTicketFilterRules(decoded)
     } catch {
       return c.json(
-        { error: { code: 'invalid_query', message: 'rules must be a valid JSON array' } },
+        {
+          error: {
+            code: 'invalid_query',
+            message: 'rules must be a valid JSON array'
+          }
+        },
         400
       )
     }
   }
 
   try {
-    const result = queryTickets({ ...parsed.data, filters, filter_rules: filterRules })
+    const result = queryTickets({
+      ...parsed.data,
+      filters,
+      filter_rules: filterRules
+    })
     return c.json(c.req.path.endsWith('/meta') ? { meta: result.meta } : result)
   } catch (error) {
     if (error instanceof TicketsQueryError) {
@@ -52,19 +61,29 @@ export const listTickets = (c: Context<AuthEnv>) => {
     if (error instanceof TicketsSchemaError) {
       console.error('[tickets] Schema error:', error)
       return c.json(
-        { error: { code: 'invalid_schema', message: 'Schema de la table tickets invalide.' } },
+        {
+          error: {
+            code: 'invalid_schema',
+            message: 'Schema de la table tickets invalide.'
+          }
+        },
         500
       )
     }
     console.error('[tickets] Error:', error)
     return c.json(
-      { error: { code: 'internal_error', message: 'Erreur lors de la lecture des tickets.' } },
+      {
+        error: {
+          code: 'internal_error',
+          message: 'Erreur lors de la lecture des tickets.'
+        }
+      },
       500
     )
   }
 }
 
-export const listTicketFacets = (c: Context<AuthEnv>) => {
+export function listTicketFacets(c: Context<AuthEnv>) {
   const column = c.req.query('column')?.trim()
   if (!column) {
     return c.json({ error: { code: 'invalid_query', message: 'column is required' } }, 400)
@@ -81,13 +100,23 @@ export const listTicketFacets = (c: Context<AuthEnv>) => {
     if (error instanceof TicketsSchemaError) {
       console.error('[tickets] Schema error:', error)
       return c.json(
-        { error: { code: 'invalid_schema', message: 'Schema de la table tickets invalide.' } },
+        {
+          error: {
+            code: 'invalid_schema',
+            message: 'Schema de la table tickets invalide.'
+          }
+        },
         500
       )
     }
     console.error('[tickets] Error:', error)
     return c.json(
-      { error: { code: 'internal_error', message: 'Erreur lors de la lecture des facettes.' } },
+      {
+        error: {
+          code: 'internal_error',
+          message: 'Erreur lors de la lecture des facettes.'
+        }
+      },
       500
     )
   }

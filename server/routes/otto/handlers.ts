@@ -36,7 +36,7 @@ import { recordTelemetry } from '../../utils/telemetry'
 export const MAX_OTTO_PUT_BYTES = 256 * 1024 * 1024
 const MAX_OTTO_RAW_BYTES = 512 * 1024 * 1024
 
-const Sha256Hex = z.string().regex(/^[a-f0-9]{64}$/u)
+const Sha256HexSchema = z.string().regex(/^[a-f0-9]{64}$/u)
 
 const PlanBodySchema = z
   .object({
@@ -45,7 +45,7 @@ const PlanBodySchema = z
       z.string().trim().min(1),
       z
         .object({
-          sha256: Sha256Hex,
+          sha256: Sha256HexSchema,
           bytes: z.number().int().positive().max(MAX_OTTO_RAW_BYTES)
         })
         .strict()
@@ -53,13 +53,15 @@ const PlanBodySchema = z
   })
   .strict()
 
-const apiError = (c: Context, status: 400 | 404 | 409 | 413 | 500, code: string, message: string) =>
-  c.json({ error: { code, message } }, status)
+function apiError(c: Context, status: 400 | 404 | 409 | 413 | 500, code: string, message: string) {
+  return c.json({ error: { code, message } }, status)
+}
 
-const sha256Hex = (bytes: Uint8Array): string =>
-  new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+function sha256Hex(bytes: Uint8Array): string {
+  return new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+}
 
-const existingFileHashes = (): Map<string, string> => {
+function existingFileHashes(): Map<string, string> {
   const hashes = new Map<string, string>()
   for (const source of listKnowledgeSources()) {
     const hash = source.fileHash ?? source.contentHash
@@ -70,7 +72,7 @@ const existingFileHashes = (): Map<string, string> => {
   return hashes
 }
 
-const existingCoreFilenames = (): Set<string> => {
+function existingCoreFilenames(): Set<string> {
   const names = new Set<string>()
   for (const source of listKnowledgeSources()) {
     const contract = coreDataContractForFilename(source.originalName)
@@ -79,10 +81,13 @@ const existingCoreFilenames = (): Set<string> => {
   return names
 }
 
-const validatePlanFiles = (
+function validatePlanFiles(
   rawFiles: Record<string, { sha256: string; bytes: number }>,
   specVersion?: string
-): { mode: 'core' | 'files'; files: Record<string, { sha256: string; bytes: number }> } => {
+): {
+  mode: 'core' | 'files'
+  files: Record<string, { sha256: string; bytes: number }>
+} {
   const entries = Object.entries(rawFiles)
   if (entries.length === 0) {
     throw new KnowledgeImportError(400, 'missing_file', 'Aucun fichier déclaré dans le plan.')
@@ -156,7 +161,7 @@ const validatePlanFiles = (
   return { mode: 'files', files: normalized }
 }
 
-export const postOttoPlan = async (c: Context) => {
+export async function postOttoPlan(c: Context) {
   const parsed = await parseJsonBody(c, PlanBodySchema, {
     code: 'invalid_plan',
     invalidJsonMessage: 'Manifeste PLAN invalide.',
@@ -199,7 +204,7 @@ export const postOttoPlan = async (c: Context) => {
   return c.json({ id: session.id, missing: session.missing, encoding: 'zstd' }, 201)
 }
 
-export const putOttoFile = async (c: Context) => {
+export async function putOttoFile(c: Context) {
   const id = c.req.param('id')
   const rawFilename = c.req.param('filename')
   if (!id || !rawFilename || !isValidOttoSessionId(id)) {
@@ -258,9 +263,9 @@ const pendingOttoCommits = new Map<
   Promise<{ status: 200 | 400 | 404 | 409 | 500; body: unknown }>
 >()
 
-const runOttoCommit = async (
+async function runOttoCommit(
   id: string
-): Promise<{ status: 200 | 400 | 404 | 409 | 500; body: unknown }> => {
+): Promise<{ status: 200 | 400 | 404 | 409 | 500; body: unknown }> {
   const alreadyCommitted = await readOttoCommitMarker(id)
   if (alreadyCommitted) {
     return { status: 200, body: alreadyCommitted }
@@ -270,7 +275,12 @@ const runOttoCommit = async (
   if (!session) {
     return {
       status: 404,
-      body: { error: { code: 'unknown_session', message: 'Session OTTO introuvable ou expirée.' } }
+      body: {
+        error: {
+          code: 'unknown_session',
+          message: 'Session OTTO introuvable ou expirée.'
+        }
+      }
     }
   }
 
@@ -281,7 +291,12 @@ const runOttoCommit = async (
 
     if (session.mode === 'core') {
       let manifestBytes: Uint8Array | null = null
-      const stagedCsvs: Array<{ name: string; path: string; sha256: string; bytes: number }> = []
+      const stagedCsvs: Array<{
+        name: string
+        path: string
+        sha256: string
+        bytes: number
+      }> = []
       for (const filename of session.missing) {
         if (filename === CORE_META_FILENAME) {
           const bytes = await readOttoStagedFile(id, filename)
@@ -312,7 +327,12 @@ const runOttoCommit = async (
           }
         }
         const meta = session.files[filename]!
-        stagedCsvs.push({ name: filename, path, sha256: meta.sha256, bytes: meta.bytes })
+        stagedCsvs.push({
+          name: filename,
+          path,
+          sha256: meta.sha256,
+          bytes: meta.bytes
+        })
       }
       const outcome = await importOttoCoreFiles({
         delivered: stagedCsvs,
@@ -357,20 +377,31 @@ const runOttoCommit = async (
     return { status: 200, body: result }
   } catch (error) {
     if (error instanceof KnowledgeImportError || error instanceof CoreImportError) {
-      return { status: error.status, body: { error: { code: error.code, message: error.message } } }
+      return {
+        status: error.status,
+        body: { error: { code: error.code, message: error.message } }
+      }
     }
     if (error instanceof KnowledgeCsvError) {
-      return { status: 400, body: { error: { code: error.code, message: error.message } } }
+      return {
+        status: 400,
+        body: { error: { code: error.code, message: error.message } }
+      }
     }
     console.error(error)
     return {
       status: 500,
-      body: { error: { code: 'commit_failed', message: 'Impossible de valider l’import OTTO.' } }
+      body: {
+        error: {
+          code: 'commit_failed',
+          message: 'Impossible de valider l’import OTTO.'
+        }
+      }
     }
   }
 }
 
-export const postOttoCommit = async (c: Context) => {
+export async function postOttoCommit(c: Context) {
   const id = c.req.param('id')
   if (!id || !isValidOttoSessionId(id)) {
     return apiError(c, 404, 'unknown_session', 'Session OTTO introuvable.')

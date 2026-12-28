@@ -26,7 +26,7 @@ import { emptyProviders, writeProviders } from '../../../../utils/providers'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 
-const ORIGINAL_FETCH = globalThis.fetch
+const originalFetch = globalThis.fetch
 let now = new Date()
 
 const paths = withTestDatastore('bulk_operations_send', {
@@ -62,7 +62,7 @@ const paths = withTestDatastore('bulk_operations_send', {
     setBulkTransactionHookForTests(null)
     setBulkTransportForTests(null)
     setBulkClockForTests(null)
-    globalThis.fetch = ORIGINAL_FETCH
+    globalThis.fetch = originalFetch
   }
 })
 
@@ -92,7 +92,9 @@ describe('bulk execution', () => {
       clientCommandId: 'fallback'
     })
     await drainBulkJobs(now)
-    const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
+    const db = new Database(`${paths.root}/datastore.sqlite`, {
+      readonly: true
+    })
     const run = db
       .query<{ reference_fournisseur: string; details: string }, [string]>(
         `SELECT reference_fournisseur, details FROM activites WHERE type = 'campagne' AND reference_fournisseur = ?`
@@ -108,7 +110,10 @@ describe('bulk execution', () => {
     )
     db.close()
     expect(run.reference_fournisseur).toBe(result.executionId)
-    expect(JSON.parse(run.details)).toMatchObject({ mode: 'envoi', source: 'ecritures_locataires' })
+    expect(JSON.parse(run.details)).toMatchObject({
+      mode: 'envoi',
+      source: 'ecritures_locataires'
+    })
     expect(storedOperation.delivery.steps[0].body).toContain('{{nom}}')
     expect(job.payload).not.toContain('Bonjour {{nom}}')
     expect(
@@ -280,7 +285,9 @@ describe('bulk execution', () => {
         return new Response(
           JSON.stringify({
             errorCode: 0,
-            messages: { msg: [{ reference, status: 'Accepted', messageErrorCode: 0 }] }
+            messages: {
+              msg: [{ reference, status: 'Accepted', messageErrorCode: 0 }]
+            }
           }),
           { status: 200 }
         )
@@ -305,7 +312,13 @@ describe('bulk execution', () => {
                 conversation: [
                   {
                     text: 'Bonjour {{nom}}',
-                    suggestions: [{ action: 'Reply', label: 'Suite', postbackdata: 'suite' }]
+                    suggestions: [
+                      {
+                        action: 'Reply',
+                        label: 'Suite',
+                        postbackdata: 'suite'
+                      }
+                    ]
                   }
                 ]
               },
@@ -329,7 +342,11 @@ describe('bulk execution', () => {
     const first = getActivityByIdempotencyKey(
       `bulk:${result.executionId}:recipient:LOC-1:node:message_1`
     )!
-    expect(first).toMatchObject({ type: 'message_sortant', channel: 'rcs', status: 'envoye' })
+    expect(first).toMatchObject({
+      type: 'message_sortant',
+      channel: 'rcs',
+      status: 'envoye'
+    })
     const inbound = createInbound({
       module: 'impayes',
       targetRef: 'LOC-1',
@@ -357,7 +374,9 @@ describe('bulk execution', () => {
       statut: 'delivered',
       occurred_at: nextStatusTimestamp(second, now)
     })
-    const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
+    const db = new Database(`${paths.root}/datastore.sqlite`, {
+      readonly: true
+    })
     expect(
       db
         .query<{ report_status: string }, [string]>(
@@ -402,7 +421,9 @@ describe('bulk execution', () => {
       clientCommandId: 'rich-no-token'
     })
     await drainBulkJobs(now)
-    const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
+    const db = new Database(`${paths.root}/datastore.sqlite`, {
+      readonly: true
+    })
     const job = db
       .query<{ report_status: string; outcome: string }, [string]>(
         'SELECT report_status, outcome FROM bulk_jobs WHERE execution_id = ?'
@@ -427,7 +448,9 @@ describe('bulk execution', () => {
         return new Response(
           JSON.stringify({
             errorCode: 0,
-            messages: { msg: [{ reference, status: 'Accepted', messageErrorCode: 0 }] }
+            messages: {
+              msg: [{ reference, status: 'Accepted', messageErrorCode: 0 }]
+            }
           }),
           { status: 200 }
         )
@@ -468,7 +491,9 @@ describe('bulk execution', () => {
     await drainBulkJobs(now)
     now = new Date(now.getTime() + 2 * 60 * 60 * 1000 + 1)
     await drainBulkJobs(now)
-    const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
+    const db = new Database(`${paths.root}/datastore.sqlite`, {
+      readonly: true
+    })
     const job = db
       .query<{ report_status: string; outcome: string }, [string]>(
         'SELECT report_status, outcome FROM bulk_jobs WHERE execution_id = ?'
@@ -521,7 +546,9 @@ describe('bulk execution', () => {
     })
     expect(activity.type === 'message_sortant' ? activity.details.action : null).toBe('Courriel')
     expect(activity.content).toContain('Bonjour Ada')
-    const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
+    const db = new Database(`${paths.root}/datastore.sqlite`, {
+      readonly: true
+    })
     expect(
       db
         .query<{ n: number }, [string]>(
@@ -598,7 +625,9 @@ describe('bulk execution', () => {
     })
     startBulkScheduler()
     await enteredGate
-    const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
+    const db = new Database(`${paths.root}/datastore.sqlite`, {
+      readonly: true
+    })
     expect(
       db
         .query<{ report_status: string }, [string]>(
@@ -646,7 +675,9 @@ describe('bulk execution', () => {
       return new Response(
         JSON.stringify({
           errorCode: 0,
-          messages: { msg: [{ reference: ref, status: 'Accepted', messageErrorCode: 0 }] }
+          messages: {
+            msg: [{ reference: ref, status: 'Accepted', messageErrorCode: 0 }]
+          }
         }),
         {
           status: 200,
@@ -679,7 +710,9 @@ describe('bulk execution', () => {
     await drainBulkJobs(now)
     expect(sentCount).toBe(1)
 
-    const db = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
+    const db = new Database(`${paths.root}/datastore.sqlite`, {
+      readonly: true
+    })
     const job = db
       .query<{ report_status: string; run_at: string | null; payload: string }, [string]>(
         `SELECT report_status, run_at, payload FROM bulk_jobs WHERE execution_id = ?`
@@ -716,7 +749,9 @@ describe('bulk execution', () => {
       return new Response(
         JSON.stringify({
           errorCode: 0,
-          messages: { msg: [{ reference: ref, status: 'Accepted', messageErrorCode: 0 }] }
+          messages: {
+            msg: [{ reference: ref, status: 'Accepted', messageErrorCode: 0 }]
+          }
         }),
         {
           status: 200,
@@ -764,14 +799,19 @@ describe('bulk execution', () => {
     await drainBulkJobs(now)
     expect(calls).toBe(2)
 
-    const ro = new Database(`${paths.root}/datastore.sqlite`, { readonly: true })
+    const ro = new Database(`${paths.root}/datastore.sqlite`, {
+      readonly: true
+    })
     const job = ro
       .query<{ report_status: string; run_at: string | null; payload: string }, [string]>(
         `SELECT report_status, run_at, payload FROM bulk_jobs WHERE execution_id = ?`
       )
       .get(result.executionId)
     ro.close()
-    const parsed = JSON.parse(job!.payload) as { stage: string; step_index: number }
+    const parsed = JSON.parse(job!.payload) as {
+      stage: string
+      step_index: number
+    }
     expect(parsed.stage).toBe('awaiting_delivery')
     expect(parsed.step_index).toBe(2)
     expect(job?.run_at).toBeNull()

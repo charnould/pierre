@@ -18,7 +18,12 @@ export function requireIdempotencyKey(c: AuthContext): string | Response {
   const idempotencyKey = c.req.header('Idempotency-Key')?.trim() ?? ''
   if (!z.uuid().safeParse(idempotencyKey).success) {
     return c.json(
-      { error: { code: 'invalid_idempotency_key', message: 'Idempotency-Key UUID requis' } },
+      {
+        error: {
+          code: 'invalid_idempotency_key',
+          message: 'Idempotency-Key UUID requis'
+        }
+      },
       400
     )
   }
@@ -51,7 +56,10 @@ export function claimOrRespondDispatch(
     c.header('Retry-After', String(DISPATCH_RETRY_AFTER_SECONDS))
     return c.json(
       {
-        error: { code: 'dispatch_pending', message: 'Envoi déjà en cours, réessayez plus tard' },
+        error: {
+          code: 'dispatch_pending',
+          message: 'Envoi déjà en cours, réessayez plus tard'
+        },
         data: current
       },
       503

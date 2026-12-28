@@ -16,8 +16,16 @@ const proved = {
 export function filledRepaymentCaseFile(): RepaymentCaseFile {
   const caseFile = emptyRepaymentCaseFile()
   const common = caseFile.donnees_communes
-  common.identification = { id_client: 'CLI-1', id_bail: 'BAIL-1', id_lot: 'LOT-1' }
-  common.logement = { adresse: '1 rue des Lilas', code_postal: '21000', commune: 'Dijon' }
+  common.identification = {
+    id_client: 'CLI-1',
+    id_bail: 'BAIL-1',
+    id_lot: 'LOT-1'
+  }
+  common.logement = {
+    adresse: '1 rue des Lilas',
+    code_postal: '21000',
+    commune: 'Dijon'
+  }
   common.bail.debut_bail_le = '2020-01-01'
   common.compte_locataire.solde_compte_en_euros = 1200
   common.compte_locataire.date_arrete_compte = '2026-11-01'
@@ -77,7 +85,12 @@ export function filledRepaymentCaseFile(): RepaymentCaseFile {
     }
   ]
   common.budget.charges_mensuelles = [
-    { ...blankMonthlyLine(), type: 'cout_logement_net', montant_en_euros: 400, ...proved },
+    {
+      ...blankMonthlyLine(),
+      type: 'cout_logement_net',
+      montant_en_euros: 400,
+      ...proved
+    },
     {
       ...blankMonthlyLine(),
       type: 'energie_eau',

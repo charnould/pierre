@@ -9,9 +9,9 @@ import { authenticate, authenticateOtto } from '../../../utils/authenticate-user
 import { createOttoToken, revokeOttoToken } from '../../../utils/otto-tokens'
 import { datastorePaths } from '../../../utils/paths'
 import { createTestUser } from '../../test-user'
-import { use_identity_test_env } from './identity-test-env'
+import { setupIdentityTestEnv } from './identity-test-env'
 
-use_identity_test_env('_test_authenticate_user')
+setupIdentityTestEnv('_test_authenticate_user')
 
 describe('authenticate', () => {
   test('accepts SQLite revocable Bearer OTTO tokens exclusively on /otto', async () => {
@@ -113,7 +113,9 @@ describe('authenticate', () => {
       headers: { cookie: cookieHeader }
     })
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ email: 'session-test@example.org' })
+    expect(await response.json()).toEqual({
+      email: 'session-test@example.org'
+    })
     expect(
       response.headers.getSetCookie().some((cookie) => cookie.includes('pierre.session='))
     ).toBe(true)

@@ -1,17 +1,22 @@
 import type { AuthContext } from '../../../utils/authenticate-user'
 import { createUser as createUserRecord } from '../../../utils/handle-user'
 import { readJsonBody } from '../../../utils/http-body'
-import { CreateUserBody, invalidBody, profileError, validateChatbotIds } from './shared'
+import { CreateUserBodySchema, invalidBody, profileError, validateChatbotIds } from './shared'
 
-export const createUser = async (c: AuthContext) => {
+export async function createUser(c: AuthContext) {
   const raw = await readJsonBody(c)
-  const parsed = CreateUserBody.safeParse(raw.ok ? raw.data : null)
+  const parsed = CreateUserBodySchema.safeParse(raw.ok ? raw.data : null)
   if (!parsed.success) return c.json(invalidBody(parsed.error), 400)
 
   const input = parsed.data
   const profileId = input.profileId ?? null
   if (!profileId && !(await validateChatbotIds(input.chatbotIds))) {
-    return c.json({ error: { code: 'invalid_chatbot', message: 'Un chatbot est inconnu.' } }, 400)
+    return c.json(
+      {
+        error: { code: 'invalid_chatbot', message: 'Un chatbot est inconnu.' }
+      },
+      400
+    )
   }
 
   const created = await createUserRecord({
@@ -51,7 +56,12 @@ export const createUser = async (c: AuthContext) => {
       )
     }
     return c.json(
-      { error: { code: 'user_exists', message: 'Un utilisateur avec cet e-mail existe déjà.' } },
+      {
+        error: {
+          code: 'user_exists',
+          message: 'Un utilisateur avec cet e-mail existe déjà.'
+        }
+      },
       409
     )
   }

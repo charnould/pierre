@@ -23,8 +23,16 @@ export type QualifiedTableSpec = {
 
 /** Source unique de correspondance table Core Data HLM <-> modèle de qualification (CARL / MARIO). */
 export const QUALIFIED_TABLES: Readonly<Record<string, QualifiedTableSpec>> = {
-  reclamations: { model: 'carl', idCol: 'id_reclamation', knownOrder: CARL_FIELDS },
-  bons_travaux: { model: 'mario', idCol: 'id_bon_travaux', knownOrder: MARIO_FIELDS }
+  reclamations: {
+    model: 'carl',
+    idCol: 'id_reclamation',
+    knownOrder: CARL_FIELDS
+  },
+  bons_travaux: {
+    model: 'mario',
+    idCol: 'id_bon_travaux',
+    knownOrder: MARIO_FIELDS
+  }
 }
 
 export class QualificationError extends Error {
@@ -68,20 +76,24 @@ const MARIO_SPEC: QualificationSpec<MarioResult> = {
   loadBatchClassifier: async () => (await import('./mario-session')).classifyBatch
 }
 
-const tableExists = (db: Database, name: string): boolean =>
-  db
-    .query<{ n: number }, [string]>(
-      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?"
-    )
-    .get(name)?.n === 1
+function tableExists(db: Database, name: string): boolean {
+  return (
+    db
+      .query<{ n: number }, [string]>(
+        "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?"
+      )
+      .get(name)?.n === 1
+  )
+}
 
-const tableColumns = (db: Database, name: string): Set<string> =>
-  new Set(
+function tableColumns(db: Database, name: string): Set<string> {
+  return new Set(
     db
       .query<{ name: string }, []>(`PRAGMA table_info("${name}")`)
       .all()
       .map((row) => row.name)
   )
+}
 
 export function installedModelVersion(model: QualificationModel): string {
   const file = join(modelDir(model), 'version')
@@ -127,7 +139,7 @@ export function qualificationOutputKeys(
   const keySet = new Set(keys)
   const ordered = known.filter((key) => keySet.has(key))
   const knownSet = new Set(ordered)
-  const extras = keys.filter((key) => !knownSet.has(key)).sort()
+  const extras = keys.filter((key) => !knownSet.has(key)).toSorted()
   return [...ordered, ...extras]
 }
 
@@ -255,7 +267,7 @@ async function qualifyModelRows<T extends Record<string, unknown>>(
     const pending: FreshRow[] = []
     let qualified = 0
     const started = performance.now()
-    const flush = () => {
+    function flush() {
       if (pending.length === 0) return
       commit(pending)
       qualified += pending.length
@@ -278,7 +290,10 @@ async function qualifyModelRows<T extends Record<string, unknown>>(
           const chunk = missing.slice(offset, offset + BATCH)
           const outputs = await classifyBatch!(chunk.map((row) => row.text ?? ''))
           for (let i = 0; i < chunk.length; i += 1) {
-            pending.push({ id: chunk[i]!.id, output: JSON.stringify(outputs[i]!) })
+            pending.push({
+              id: chunk[i]!.id,
+              output: JSON.stringify(outputs[i]!)
+            })
           }
           flush()
         }
@@ -295,12 +310,16 @@ async function qualifyModelRows<T extends Record<string, unknown>>(
   }
 }
 
-export const qualifyMissingReclamations = (
+export function qualifyMissingReclamations(
   classifyText?: ClassifyFn<Mention>,
   versionOverride?: string
-): Promise<number> => qualifyModelRows(CARL_SPEC, classifyText, versionOverride)
+): Promise<number> {
+  return qualifyModelRows(CARL_SPEC, classifyText, versionOverride)
+}
 
-export const qualifyMissingBonsTravaux = (
+export function qualifyMissingBonsTravaux(
   classifyText?: ClassifyFn<MarioResult>,
   versionOverride?: string
-): Promise<number> => qualifyModelRows(MARIO_SPEC, classifyText, versionOverride)
+): Promise<number> {
+  return qualifyModelRows(MARIO_SPEC, classifyText, versionOverride)
+}

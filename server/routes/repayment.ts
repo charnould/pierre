@@ -18,13 +18,13 @@ import {
 } from '../utils/repayment-documents'
 import { readSetupBytes, repaymentPhases } from '../utils/setup-store'
 
-const RepaymentTimelineQuery = z
+const RepaymentTimelineQuerySchema = z
   .object({
     id_bail: z.string().trim().min(1).max(256)
   })
   .strict()
 
-const parseQuery = (url: string) => {
+function parseQuery(url: string) {
   const params = new URL(url).searchParams
   if (
     params.getAll('id_bail').length !== 1 ||
@@ -32,27 +32,33 @@ const parseQuery = (url: string) => {
   ) {
     return null
   }
-  const parsed = RepaymentTimelineQuery.safeParse({
+  const parsed = RepaymentTimelineQuerySchema.safeParse({
     id_bail: params.get('id_bail')
   })
   return parsed.success ? parsed.data : null
 }
 
-const openActions = (activities: ActivityListItem[]): ActivityListItem[] =>
-  activities.filter((activity) => activity.type === 'tache' && activity.status === 'ouvert')
+function openActions(activities: ActivityListItem[]): ActivityListItem[] {
+  return activities.filter((activity) => activity.type === 'tache' && activity.status === 'ouvert')
+}
 
-export const listRepayment = (c: Context<AuthEnv>) => {
+export function listRepayment(c: Context<AuthEnv>) {
   const user = c.get('user')
 
   const query = parseQuery(c.req.url)
   if (!query) {
     return c.json(
-      { error: { code: 'invalid_query', message: 'A single id_bail is required' } },
+      {
+        error: {
+          code: 'invalid_query',
+          message: 'A single id_bail is required'
+        }
+      },
       400
     )
   }
 
-  const { id_bail } = query
+  const { id_bail: leaseId } = query
   let movements: Record<string, unknown>[] = []
   let notifications: ActivityListItem[] = []
   let openActionEvents: ActivityListItem[] = []
@@ -63,20 +69,20 @@ export const listRepayment = (c: Context<AuthEnv>) => {
   }
 
   try {
-    movements = listLedgerMovements(id_bail).data
+    movements = listLedgerMovements(leaseId).data
   } catch (error) {
-    console.error('[repayment.movements]', id_bail, error)
+    console.error('[repayment.movements]', leaseId, error)
     errors.movements = true
   }
   try {
     notifications = listActivities(actorToken(user.email), {
       module: 'impayes',
-      targetRef: id_bail,
+      targetRef: leaseId,
       all: true
     })
     openActionEvents = openActions(notifications)
   } catch (error) {
-    console.error('[repayment.activities]', id_bail, error)
+    console.error('[repayment.activities]', leaseId, error)
     errors.notifications = true
     errors.openActions = true
   }
@@ -84,11 +90,11 @@ export const listRepayment = (c: Context<AuthEnv>) => {
   return c.json({
     data: { movements, notifications, openActionEvents },
     errors,
-    agentBusy: isMentionRunning('impayes', id_bail)
+    agentBusy: isMentionRunning('impayes', leaseId)
   })
 }
 
-export const exportRepaymentDocument = async (c: Context<AuthEnv>) => {
+export async function exportRepaymentDocument(c: Context<AuthEnv>) {
   const parsed = await parseJsonBody(c, RepaymentDocumentRequestSchema, {
     invalidJsonMessage: 'Dossier illisible.',
     validationMessage: 'Dossier illisible.'
@@ -101,7 +107,12 @@ export const exportRepaymentDocument = async (c: Context<AuthEnv>) => {
   const template = readSetupBytes(`repayment/${parsed.data.document}.docx`)
   if (!template) {
     return c.json(
-      { error: { code: 'missing_template', message: 'Déposez le modèle Word correspondant.' } },
+      {
+        error: {
+          code: 'missing_template',
+          message: 'Déposez le modèle Word correspondant.'
+        }
+      },
       400
     )
   }

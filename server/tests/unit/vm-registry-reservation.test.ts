@@ -93,8 +93,8 @@ describe('VM registry conversation reservations', () => {
         })
     }
 
-    let releaseFirst = () => {}
-    let releaseSecond = () => {}
+    let releaseFirst: () => void = () => {}
+    let releaseSecond: () => void = () => {}
     try {
       await acquireVm(CONV_ID, 'old-config', dependencies)
       releaseVm(CONV_ID)
@@ -182,7 +182,7 @@ describe('VM registry conversation reservations', () => {
       expect(refreshed).toBe(1)
 
       releaseVm(active)
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await Bun.sleep(0)
       expect(destroyed).toEqual([idle, active])
     } finally {
       await destroyVm(idle)
@@ -287,7 +287,10 @@ describe('VM registry conversation reservations', () => {
   test('passes autonomous=true for automation profiles and false for chat', async () => {
     const root = testDatastoreRoot(`vm-autonomous-${Bun.randomUUIDv7()}`)
     setDatastoreRoot(root)
-    const calls: Array<{ kind: 'pool' | 'create'; autonomous: boolean | undefined }> = []
+    const calls: Array<{
+      kind: 'pool' | 'create'
+      autonomous: boolean | undefined
+    }> = []
     let poolNext: HotPoolVm | undefined = {
       name: 'pierre-pool-1',
       slotKnowledgePath: join(root, 'k'),

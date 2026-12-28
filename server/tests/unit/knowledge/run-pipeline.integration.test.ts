@@ -22,7 +22,9 @@ import { seedInstanceSetup } from '../../seed-setup'
 const TEST_PROFILE = 'default'
 const PROFILES = new Set(['default', 'repayment', 'about', 'report', 'replies'])
 
-const knowledgeDatabase = () => `${datastorePaths().knowledge}/${TEST_PROFILE}/db.sqlite`
+function knowledgeDatabase() {
+  return `${datastorePaths().knowledge}/${TEST_PROFILE}/db.sqlite`
+}
 
 const BASE_CORE_FILES: Record<string, string> = {
   'core.patrimoine.csv':
@@ -36,11 +38,11 @@ const BASE_CORE_FILES: Record<string, string> = {
     '21231,Dijon,21,Côte-d’Or,Bourgogne-Franche-Comté\n'
 }
 
-const uploadCoreZip = async (
+async function uploadCoreZip(
   overrides: Record<string, string>,
   assignments: Record<string, string[]> = {},
   stamp = '2026-12-02T06:00:00'
-) => {
+) {
   const files = { ...BASE_CORE_FILES, ...overrides }
   const meta = JSON.stringify({
     version_standard: '1.0',
@@ -70,11 +72,11 @@ const uploadCoreZip = async (
   return imported.sources
 }
 
-const uploadAnnex = async (
+async function uploadAnnex(
   filename: string,
   body: string,
   entry: { profileIds?: string[]; title?: string } = {}
-) => {
+) {
   const imported = await importKnowledgeFiles([new File([body], filename)])
   let source = imported.sources[0]!.source
   if (entry.title && entry.title !== source.title) {
@@ -102,7 +104,9 @@ const paths = withTestDatastore('pipeline', {
 
 describe('knowledge pipeline', () => {
   it('indexes an assigned Markdown source and keeps only db.sqlite in the profile directory', async () => {
-    await mkdir(`${datastorePaths().knowledge}/${TEST_PROFILE}`, { recursive: true })
+    await mkdir(`${datastorePaths().knowledge}/${TEST_PROFILE}`, {
+      recursive: true
+    })
     await Bun.write(`${datastorePaths().knowledge}/${TEST_PROFILE}/stale.txt`, 'old')
     await uploadAnnex('Guide.md', '# Guide test\n\nContenu propriétaire.', {
       title: 'Guide test',
@@ -198,7 +202,10 @@ describe('knowledge pipeline', () => {
           'SELECT id_bon_travaux, contexte_intervention FROM bons_travaux'
         )
         .get()
-    ).toEqual({ id_bon_travaux: 'TRV-1', contexte_intervention: 'entretien_courant' })
+    ).toEqual({
+      id_bon_travaux: 'TRV-1',
+      contexte_intervention: 'entretien_courant'
+    })
     datastore.close()
 
     const knowledge = new Database(knowledgeDatabase(), { readonly: true })
@@ -473,7 +480,10 @@ describe('knowledge pipeline', () => {
         notifications: { frequency: 'none' }
       }
     })
-    publishIntake(draft.id, { email: 'alice@example.org', isAdministrator: true })
+    publishIntake(draft.id, {
+      email: 'alice@example.org',
+      isAdministrator: true
+    })
 
     await runKnowledgePipeline(Bun.randomUUIDv7())
 

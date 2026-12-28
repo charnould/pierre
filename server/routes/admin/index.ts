@@ -51,7 +51,15 @@ admin.post(
   bodyLimit({
     maxSize: 1024 * 1024 + 64 * 1024,
     onError: (c) =>
-      c.json({ error: { code: 'invalid_file', message: 'Le fichier CSV dépasse 1 Mo.' } }, 413)
+      c.json(
+        {
+          error: {
+            code: 'invalid_file',
+            message: 'Le fichier CSV dépasse 1 Mo.'
+          }
+        },
+        413
+      )
   }),
   importUsers
 )

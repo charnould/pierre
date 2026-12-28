@@ -42,7 +42,7 @@ const paths = withTestDatastore('bulk_reports', {
 })
 const DB_PATH = paths.database
 
-const drainAll = async (): Promise<void> => {
+async function drainAll(): Promise<void> {
   for (let index = 0; index < 8; index += 1) {
     now = new Date(now.getTime() + 60_000)
     await drainBulkJobs()
@@ -50,8 +50,8 @@ const drainAll = async (): Promise<void> => {
   }
 }
 
-const operation = (reportsToKeep = 10) =>
-  createBulkOperation('alice', {
+function operation(reportsToKeep = 10) {
+  return createBulkOperation('alice', {
     name: 'Rapports',
     reportsToKeep,
     definition: {
@@ -71,8 +71,9 @@ const operation = (reportsToKeep = 10) =>
       }
     }
   })
+}
 
-const seed = (withRows: boolean): void => {
+function seed(withRows: boolean): void {
   const db = new Database(DB_PATH)
   db.run(`
     CREATE TABLE ecritures_locataires (
@@ -122,7 +123,12 @@ describe('bulk reports', () => {
     const reports = listBulkReports(bulk.id)
     expect(reports).toHaveLength(1)
     expect(reports[0]?.report.status).toBe('ok')
-    expect(reports[0]?.report.counts).toEqual({ total: 0, inProgress: 0, ok: 0, ko: 0 })
+    expect(reports[0]?.report.counts).toEqual({
+      total: 0,
+      inProgress: 0,
+      ok: 0,
+      ko: 0
+    })
     expect(reports[0]?.items).toEqual([])
     expect(getBulkReport(bulk.id, result.executionId)?.items).toEqual([])
   })
@@ -139,7 +145,12 @@ describe('bulk reports', () => {
     await drainAll()
     const detail = getBulkReport(bulk.id, result.executionId)
     expect(detail?.report.status).toBe('partial')
-    expect(detail?.report.counts).toEqual({ total: 2, inProgress: 0, ok: 1, ko: 1 })
+    expect(detail?.report.counts).toEqual({
+      total: 2,
+      inProgress: 0,
+      ok: 1,
+      ko: 1
+    })
     expect(detail?.items).toHaveLength(2)
     expect(detail?.items.every((item) => item.runAt === null)).toBe(true)
     const listed = listBulkReports(bulk.id)
@@ -195,7 +206,7 @@ describe('bulk reports', () => {
       clientCommandId: 'third'
     })
     expect(listBulkReports(bulk.id).map((detail) => detail.report.executionId)).toEqual(
-      [first.executionId, second.executionId, third.executionId].sort().toReversed()
+      [first.executionId, second.executionId, third.executionId].toSorted().toReversed()
     )
     expect(getBulkReport(bulk.id, first.executionId)).not.toBeNull()
     const db = new Database(DB_PATH, { readonly: true })

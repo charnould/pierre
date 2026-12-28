@@ -22,7 +22,12 @@ function createClassifyHandler(options: {
     if (!limit.ok) {
       c.header('retry-after', String(limit.retryAfter))
       return c.json(
-        { error: { code: 'rate_limited', message: 'Trop de demandes. Veuillez patienter.' } },
+        {
+          error: {
+            code: 'rate_limited',
+            message: 'Trop de demandes. Veuillez patienter.'
+          }
+        },
         429
       )
     }

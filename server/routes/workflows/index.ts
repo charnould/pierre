@@ -13,7 +13,12 @@ workflows.post(
     maxSize: MAX_MULTIPART_REQUEST_BYTES,
     onError: (c) =>
       c.json(
-        { error: { code: 'attachments_too_large', message: 'Multipart request is too large' } },
+        {
+          error: {
+            code: 'attachments_too_large',
+            message: 'Multipart request is too large'
+          }
+        },
         413
       )
   }),

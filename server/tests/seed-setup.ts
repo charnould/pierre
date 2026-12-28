@@ -1,8 +1,12 @@
 import { REPAYMENT_DOCUMENT_IDS, writeSetup } from '../utils/setup-store'
 
-const text = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+function text(value: unknown) {
+  return new TextEncoder().encode(JSON.stringify(value))
+}
 const docx = new Uint8Array([0x50, 0x4b, 0x03, 0x04])
-const agents = (body: string) => new TextEncoder().encode(body)
+function agents(body: string) {
+  return new TextEncoder().encode(body)
+}
 
 export const repaymentSchedule = {
   defaultInstallments: 6,

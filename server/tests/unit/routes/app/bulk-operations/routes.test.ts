@@ -64,14 +64,16 @@ const operationBody = {
   reportsToKeep: 2
 }
 
-const request = (method: string, body?: unknown, isAdministrator = false) => ({
-  method,
-  headers: {
-    'Content-Type': 'application/json',
-    ...(isAdministrator ? { 'x-test-admin': 'true' } : {})
-  },
-  ...(body === undefined ? {} : { body: JSON.stringify(body) })
-})
+function request(method: string, body?: unknown, isAdministrator = false) {
+  return {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(isAdministrator ? { 'x-test-admin': 'true' } : {})
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  }
+}
 
 const paths = withTestDatastore('bulk_routes', {
   scope: 'each',
@@ -116,7 +118,9 @@ describe('bulk CRUD, previews and execution authorization', () => {
   it('covers the CRUD route lifecycle with persisted edit history', async () => {
     const createdResponse = await app.request('/bulk', request('POST', operationBody))
     expect(createdResponse.status).toBe(201)
-    const created = (await createdResponse.json()) as { data: { id: string; edits: unknown[] } }
+    const created = (await createdResponse.json()) as {
+      data: { id: string; edits: unknown[] }
+    }
     expect(created.data.edits).toHaveLength(1)
 
     expect((await app.request('/bulk')).status).toBe(200)
@@ -156,7 +160,9 @@ describe('bulk CRUD, previews and execution authorization', () => {
       })
     )
     expect(conflict.status).toBe(409)
-    expect(await conflict.json()).toMatchObject({ error: { code: 'conflict' } })
+    expect(await conflict.json()).toMatchObject({
+      error: { code: 'conflict' }
+    })
 
     expect(
       (
@@ -213,7 +219,10 @@ describe('bulk CRUD, previews and execution authorization', () => {
 
     const userExecute = await app.request(
       `/bulk/${created.data.id}/execute`,
-      request('POST', { mode: 'apply_without_send', clientCommandId: 'cmd-user' })
+      request('POST', {
+        mode: 'apply_without_send',
+        clientCommandId: 'cmd-user'
+      })
     )
     expect(userExecute.status).toBe(403)
 

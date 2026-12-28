@@ -21,11 +21,11 @@ const paths = withTestDatastore('bulk_operations_store', {
   scope: 'each',
   afterInit: async () => {
     await seedInstanceSetup()
-    seed_mouvements()
+    seedMouvements()
   }
 })
 
-function seed_mouvements() {
+function seedMouvements() {
   const db = new Database(`${paths.root}/datastore.sqlite`)
   db.run(`
     CREATE TABLE ecritures_locataires (
@@ -49,7 +49,7 @@ function seed_mouvements() {
   db.close()
 }
 
-const insert_job = (bulkOperationId: string, status = 'in_progress') => {
+function insertJob(bulkOperationId: string, status = 'in_progress') {
   using db = new Database(paths.database)
   db.run(
     `INSERT INTO bulk_jobs (
@@ -153,7 +153,7 @@ describe('bulk store', () => {
 
   it('verrouille seulement une modification réelle de définition pendant un run actif', () => {
     const created = createBulkOperation('alice', body)
-    insert_job(created.id)
+    insertJob(created.id)
 
     let conflict: unknown
     try {

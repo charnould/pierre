@@ -14,7 +14,7 @@ const AVATAR_FIELD = 'avatar'
 const MAX_CONCURRENT_AVATAR_ENCODINGS = 2
 let activeAvatarEncodings = 0
 
-export const getMe = (c: AuthContext) => {
+export function getMe(c: AuthContext) {
   const user = c.get('user')
   return c.json({
     data: {
@@ -24,7 +24,7 @@ export const getMe = (c: AuthContext) => {
   })
 }
 
-export const patchPreferences = async (c: AuthContext) => {
+export async function patchPreferences(c: AuthContext) {
   const user = c.get('user')
 
   const parsed = await readJsonBody(c, 'Invalid JSON body')
@@ -36,7 +36,11 @@ export const patchPreferences = async (c: AuthContext) => {
   if ('display_name' in record || 'preferred_name' in record || 'pinned_automation_ids' in record) {
     return c.json({ error: { code: 'invalid_body', message: 'Unknown field' } }, 400)
   }
-  const mapped: { avatar?: unknown; displayName?: unknown; preferredName?: unknown } = {}
+  const mapped: {
+    avatar?: unknown
+    displayName?: unknown
+    preferredName?: unknown
+  } = {}
   if ('avatar' in record) mapped.avatar = record['avatar']
   if ('displayName' in record) mapped.displayName = record['displayName']
   if ('preferredName' in record) mapped.preferredName = record['preferredName']
@@ -49,7 +53,7 @@ export const patchPreferences = async (c: AuthContext) => {
   return c.json({ data: result })
 }
 
-export const postAvatar = async (c: AuthContext) => {
+export async function postAvatar(c: AuthContext) {
   const user = c.get('user')
 
   let body: Record<string, unknown>
@@ -92,7 +96,7 @@ export const postAvatar = async (c: AuthContext) => {
   })
 }
 
-export const getAvatar = (c: AuthContext) => {
+export function getAvatar(c: AuthContext) {
   const email = parseAvatarEmail(c.req.param('email'))
   if (!email) {
     return c.json({ error: { code: 'not_found', message: 'Avatar not found' } }, 404)
@@ -113,7 +117,7 @@ export const getAvatar = (c: AuthContext) => {
   })
 }
 
-export const listUsers = (c: AuthContext) => {
+export function listUsers(c: AuthContext) {
   try {
     return c.json({ data: listUserIdentities() })
   } catch (e) {
@@ -141,7 +145,15 @@ account.post(
   bodyLimit({
     maxSize: AVATAR_MAX_UPLOAD_BYTES + 64 * 1024,
     onError: (c) =>
-      c.json({ error: { code: 'avatar_too_large', message: 'Avatar upload is too large' } }, 413)
+      c.json(
+        {
+          error: {
+            code: 'avatar_too_large',
+            message: 'Avatar upload is too large'
+          }
+        },
+        413
+      )
   }),
   postAvatar
 )

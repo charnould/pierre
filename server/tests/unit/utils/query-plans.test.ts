@@ -13,11 +13,12 @@ import { migrateDatastore } from '../../../utils/migrations'
 let tempDir: string
 let db: Database
 
-const explain = (sql: string, params: Array<string | number> = []): string[] =>
-  db
+function explain(sql: string, params: Array<string | number> = []): string[] {
+  return db
     .query<{ detail: string }, Array<string | number>>(`EXPLAIN QUERY PLAN ${sql}`)
     .all(...params)
     .map((row) => row.detail)
+}
 
 beforeAll(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'pierre-query-plans-'))
@@ -159,7 +160,10 @@ beforeAll(async () => {
       null,
       'etape',
       null,
-      JSON.stringify({ avant: null, apres: i % 2 === 0 ? 'amiable' : 'non_traites' }),
+      JSON.stringify({
+        avant: null,
+        apres: i % 2 === 0 ? 'amiable' : 'non_traites'
+      }),
       null,
       null
     )
@@ -200,7 +204,11 @@ beforeAll(async () => {
         'reussi',
         'Relance',
         null,
-        JSON.stringify({ source: 'impayes', mode: 'envoi', totaux: { total: 1, reussis: 1 } }),
+        JSON.stringify({
+          source: 'impayes',
+          mode: 'envoi',
+          totaux: { total: 1, reussis: 1 }
+        }),
         `exec-${i}`,
         null
       )
@@ -235,7 +243,7 @@ afterAll(() => {
   rmSync(tempDir, { recursive: true, force: true })
 })
 
-const assertNoScanOrTempBTree = (plan: string[]) => {
+function assertNoScanOrTempBtree(plan: string[]) {
   const joined = plan.join('\n')
   expect(joined).not.toMatch(/\bSCAN\b/)
   expect(joined).not.toMatch(/USE TEMP B-TREE/)
@@ -251,7 +259,7 @@ describe('EXPLAIN QUERY PLAN guarantees (Core Data HLM v1.0 & activites)', () =>
        ORDER BY a.echeance_le ASC, a.id_activite ASC
        LIMIT 50 OFFSET 0`
     )
-    assertNoScanOrTempBTree(plan)
+    assertNoScanOrTempBtree(plan)
     expect(plan.join('\n')).toContain('idx_activites_ouvertes')
   })
 
@@ -264,7 +272,7 @@ describe('EXPLAIN QUERY PLAN guarantees (Core Data HLM v1.0 & activites)', () =>
        LIMIT 100 OFFSET 0`,
       ['impayes', 'BAIL-10']
     )
-    assertNoScanOrTempBTree(plan)
+    assertNoScanOrTempBtree(plan)
     expect(plan.join('\n')).toContain('idx_activites_dossier')
   })
 
@@ -288,7 +296,7 @@ describe('EXPLAIN QUERY PLAN guarantees (Core Data HLM v1.0 & activites)', () =>
        ORDER BY a.date_heure DESC, a.id_activite DESC`,
       ['LOT-1']
     )
-    assertNoScanOrTempBTree(plan)
+    assertNoScanOrTempBtree(plan)
     expect(plan.join('\n')).toContain('idx_activites_lot')
   })
 
@@ -300,13 +308,13 @@ describe('EXPLAIN QUERY PLAN guarantees (Core Data HLM v1.0 & activites)', () =>
        LIMIT 1`,
       ['reclamations', 'etape', 'REC-1']
     )
-    assertNoScanOrTempBTree(plan)
+    assertNoScanOrTempBtree(plan)
     expect(plan.join('\n')).toContain('idx_activites_changements')
   })
 
   test('Provider reference lookup uses idx_activites_fournisseur without SCAN', () => {
     const plan = explain(`SELECT * FROM activites WHERE reference_fournisseur = ?`, ['exec-11'])
-    assertNoScanOrTempBTree(plan)
+    assertNoScanOrTempBtree(plan)
     expect(plan.join('\n')).toContain('idx_activites_fournisseur')
   })
 

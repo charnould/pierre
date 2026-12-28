@@ -3,7 +3,7 @@ import type { AuthContext } from '../../utils/authenticate-user'
 import { readJsonBody } from '../../utils/http-body'
 import { ModuleMessageError, parseModuleMessage } from '../../utils/module-messages'
 
-export const verifyModuleMessage = async (c: AuthContext) => {
+export async function verifyModuleMessage(c: AuthContext) {
   const raw = await readJsonBody(c)
   if (!raw.ok) return raw.response
   const record =

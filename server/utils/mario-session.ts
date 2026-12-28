@@ -191,7 +191,11 @@ export async function classifyBatch(texts: readonly string[]): Promise<MarioResu
       continue
     }
     const ids = ready.tokenizer.encode(norm).ids
-    nonEmpty.push({ index, ids, cappedLen: Math.min(ids.length, ready.maxTokens) })
+    nonEmpty.push({
+      index,
+      ids,
+      cappedLen: Math.min(ids.length, ready.maxTokens)
+    })
   }
 
   if (nonEmpty.length === 0) return results

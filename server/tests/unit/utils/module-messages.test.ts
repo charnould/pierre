@@ -6,7 +6,7 @@ import {
   parseModuleMessages
 } from '../../../utils/module-messages'
 
-const repaymentRcs = JSON.stringify({
+const REPAYMENT_RCS = JSON.stringify({
   group: 'RCS',
   action: 'Relancer',
   label: 'Relance',
@@ -14,7 +14,7 @@ const repaymentRcs = JSON.stringify({
   choices: [{ type: 'reply', label: 'Oui' }]
 })
 
-const locataire = `---
+const LOCATAIRE = `---
 group: Courriel
 action: Relancer
 to: locataire
@@ -23,7 +23,7 @@ subject: Objet
 ---
 Corps`
 
-const caf = `---
+const CAF = `---
 group: CAF
 action: Contacter la CAF
 to: caf
@@ -33,7 +33,7 @@ email: caf@example.fr
 ---
 Corps`
 
-const relocationRcsDefault = JSON.stringify({
+const RELOCATION_RCS_DEFAULT = JSON.stringify({
   group: 'Visite',
   action: 'Proposer une visite',
   label: 'Visite candidat',
@@ -41,7 +41,7 @@ const relocationRcsDefault = JSON.stringify({
   choices: []
 })
 
-const relocationEmailTiers = `---
+const RELOCATION_EMAIL_TIERS = `---
 group: Prestataires
 action: Relancer le prestataire travaux
 to: tiers
@@ -51,7 +51,7 @@ email: travaux@prestataire.fr
 ---
 Merci de confirmer la disponibilité du {{ disponibilite_du_logement_le }}.`
 
-const relocationEmailSortant = `---
+const RELOCATION_EMAIL_SORTANT = `---
 group: Sortant
 action: Planifier l’état des lieux de sortie
 to: sortant
@@ -62,13 +62,13 @@ Bonjour {{ nom_locataire_sortant }}.`
 
 describe('module messages', () => {
   test('parses repayment RCS and markdown emails identically to v1 contract', () => {
-    expect(parseModuleMessage(repaymentRcs, 'repayment').kind).toBe('rcs')
-    expect(parseModuleMessage(locataire, 'repayment')).toMatchObject({
+    expect(parseModuleMessage(REPAYMENT_RCS, 'repayment').kind).toBe('rcs')
+    expect(parseModuleMessage(LOCATAIRE, 'repayment')).toMatchObject({
       kind: 'email',
       to: 'locataire',
       email: null
     })
-    expect(parseModuleMessage(caf, 'repayment')).toMatchObject({
+    expect(parseModuleMessage(CAF, 'repayment')).toMatchObject({
       kind: 'email',
       to: 'caf',
       email: 'caf@example.fr'
@@ -76,17 +76,17 @@ describe('module messages', () => {
   })
 
   test('parses relocation RCS (default candidat) and markdown emails (candidat/sortant/entrant/tiers)', () => {
-    expect(parseModuleMessage(relocationRcsDefault, 'relocation')).toMatchObject({
+    expect(parseModuleMessage(RELOCATION_RCS_DEFAULT, 'relocation')).toMatchObject({
       kind: 'rcs',
       to: 'candidat',
       label: 'Visite candidat'
     })
-    expect(parseModuleMessage(relocationEmailTiers, 'relocation')).toMatchObject({
+    expect(parseModuleMessage(RELOCATION_EMAIL_TIERS, 'relocation')).toMatchObject({
       kind: 'email',
       to: 'tiers',
       email: 'travaux@prestataire.fr'
     })
-    expect(parseModuleMessage(relocationEmailSortant, 'relocation')).toMatchObject({
+    expect(parseModuleMessage(RELOCATION_EMAIL_SORTANT, 'relocation')).toMatchObject({
       kind: 'email',
       to: 'sortant',
       email: null
@@ -95,7 +95,7 @@ describe('module messages', () => {
     // Tiers without email -> rejected
     expect(() =>
       parseModuleMessage(
-        relocationEmailTiers.replace('email: travaux@prestataire.fr\n', ''),
+        RELOCATION_EMAIL_TIERS.replace('email: travaux@prestataire.fr\n', ''),
         'relocation'
       )
     ).toThrow(ModuleMessageError)
@@ -103,7 +103,7 @@ describe('module messages', () => {
     // Non-tiers with email -> rejected
     expect(() =>
       parseModuleMessage(
-        relocationEmailSortant.replace('to: sortant', 'to: sortant\nemail: x@y.fr'),
+        RELOCATION_EMAIL_SORTANT.replace('to: sortant', 'to: sortant\nemail: x@y.fr'),
         'relocation'
       )
     ).toThrow(ModuleMessageError)
@@ -111,9 +111,9 @@ describe('module messages', () => {
 
   test('rejects unknown keys, duplicate labels, and empty collections', () => {
     expect(() =>
-      parseModuleMessage(repaymentRcs.replace('"group"', '"channel": "rcs", "group"'))
+      parseModuleMessage(REPAYMENT_RCS.replace('"group"', '"channel": "rcs", "group"'))
     ).toThrow(ModuleMessageError)
-    expect(() => parseModuleMessages(JSON.stringify([repaymentRcs, repaymentRcs]))).toThrow(
+    expect(() => parseModuleMessages(JSON.stringify([REPAYMENT_RCS, REPAYMENT_RCS]))).toThrow(
       'en double'
     )
     expect(() => parseModuleMessages('[]')).toThrow('requis')

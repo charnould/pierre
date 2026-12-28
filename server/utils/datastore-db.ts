@@ -68,7 +68,10 @@ export function openDatastore(options?: {
  * callers can memoize derived reads against `version` with zero manual invalidation.
  * Do NOT close the returned `db`.
  */
-export function readDatastore(path?: string): { db: Database; version: string } {
+export function readDatastore(path?: string): {
+  db: Database
+  version: string
+} {
   const target = path ?? datastorePaths().database
   const stat = statSync(target)
   let entry = readonlyHandles.get(target)

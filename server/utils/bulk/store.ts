@@ -18,11 +18,14 @@ import { purgeCompletedRunsWithDb } from './reports'
 import { parseStoredDefinition, stringifyStoredDefinition } from './stored-definition'
 
 export class BulkOperationsError extends Error {
+  readonly code: 'not_found' | 'forbidden' | 'invalid' | 'conflict'
+
   constructor(
     message: string,
-    readonly code: 'not_found' | 'forbidden' | 'invalid' | 'conflict' = 'invalid'
+    code: 'not_found' | 'forbidden' | 'invalid' | 'conflict' = 'invalid'
   ) {
     super(message)
+    this.code = code
     this.name = 'BulkOperationsError'
   }
 }
@@ -63,15 +66,15 @@ const BulkEditSchema = z
   })
   .strict()
 
-const parseEdits = (raw: string): BulkOperationEdit[] =>
-  z.array(BulkEditSchema).parse(JSON.parse(raw))
+function parseEdits(raw: string): BulkOperationEdit[] {
+  return z.array(BulkEditSchema).parse(JSON.parse(raw))
+}
 
-const appendEdit = (edits: BulkOperationEdit[], by: string): BulkOperationEdit[] => [
-  ...edits,
-  { by, at: activityTimestamp() }
-]
+function appendEdit(edits: BulkOperationEdit[], by: string): BulkOperationEdit[] {
+  return [...edits, { by, at: activityTimestamp() }]
+}
 
-const lastRunById = (db: Database, ids: string[]): Map<string, string> => {
+function lastRunById(db: Database, ids: string[]): Map<string, string> {
   const result = new Map<string, string>()
   if (ids.length === 0) return result
   const placeholders = ids.map(() => '?').join(', ')
@@ -87,26 +90,30 @@ const lastRunById = (db: Database, ids: string[]): Map<string, string> => {
   return result
 }
 
-const rowToRecord = (row: DbRow, lastRunAt: string | null): BulkOperationRecord => ({
-  id: row.id,
-  name: row.name,
-  description: row.description,
-  definition: parseStoredDefinition(JSON.parse(row.payload)),
-  reportsToKeep: row.reports_to_keep,
-  edits: parseEdits(row.edits),
-  lastRunAt
-})
+function rowToRecord(row: DbRow, lastRunAt: string | null): BulkOperationRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    definition: parseStoredDefinition(JSON.parse(row.payload)),
+    reportsToKeep: row.reports_to_keep,
+    edits: parseEdits(row.edits),
+    lastRunAt
+  }
+}
 
-const rowToSummary = (row: SummaryDbRow, lastRunAt: string | null): BulkOperationSummary => ({
-  id: row.id,
-  name: row.name,
-  description: row.description,
-  reportsToKeep: row.reports_to_keep,
-  edits: parseEdits(row.edits),
-  lastRunAt
-})
+function rowToSummary(row: SummaryDbRow, lastRunAt: string | null): BulkOperationSummary {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    reportsToKeep: row.reports_to_keep,
+    edits: parseEdits(row.edits),
+    lastRunAt
+  }
+}
 
-export const getBulkOperationWithDb = (db: Database, id: string): BulkOperationRecord | null => {
+export function getBulkOperationWithDb(db: Database, id: string): BulkOperationRecord | null {
   const row = db
     .query<DbRow, [string]>('SELECT * FROM bulk_operations WHERE id = ? LIMIT 1')
     .get(id)
@@ -114,7 +121,7 @@ export const getBulkOperationWithDb = (db: Database, id: string): BulkOperationR
   return rowToRecord(row, lastRunById(db, [id]).get(id) ?? null)
 }
 
-export const listBulkOperations = (): BulkOperationSummary[] => {
+export function listBulkOperations(): BulkOperationSummary[] {
   const { db } = readDatastore()
   const rows = db
     .query<SummaryDbRow, []>(
@@ -128,22 +135,22 @@ export const listBulkOperations = (): BulkOperationSummary[] => {
   )
   return rows
     .map((row) => rowToSummary(row, lastRuns.get(row.id) ?? null))
-    .sort((a, b) => {
+    .toSorted((a, b) => {
       const aAt = lastBulkOperationEdit(a.edits)?.at ?? ''
       const bAt = lastBulkOperationEdit(b.edits)?.at ?? ''
       return bAt.localeCompare(aAt)
     })
 }
 
-export const getBulkOperation = (id: string): BulkOperationRecord | null => {
+export function getBulkOperation(id: string): BulkOperationRecord | null {
   const { db } = readDatastore()
   return getBulkOperationWithDb(db, id)
 }
 
-export const createBulkOperation = (
+export function createBulkOperation(
   actor: string,
   body: CreateBulkOperationBody
-): BulkOperationRecord => {
+): BulkOperationRecord {
   const parsed = CreateBulkOperationBodySchema.parse(body)
   const id = Bun.randomUUIDv7()
   const db = openDatastore()
@@ -172,11 +179,11 @@ export const createBulkOperation = (
   }
 }
 
-export const updateBulkOperation = (
+export function updateBulkOperation(
   id: string,
   actor: string,
   patch: PatchBulkOperationBody
-): BulkOperationRecord => {
+): BulkOperationRecord {
   const parsed = PatchBulkOperationBodySchema.parse(patch)
   const db = openDatastore()
   try {
@@ -234,7 +241,7 @@ export const updateBulkOperation = (
   }
 }
 
-export const deleteBulkOperation = (id: string): BulkOperationRecord => {
+export function deleteBulkOperation(id: string): BulkOperationRecord {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')

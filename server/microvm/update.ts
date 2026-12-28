@@ -48,7 +48,9 @@ export function parseArgs(args: string[]) {
 }
 
 async function text(url: string): Promise<string> {
-  const response = await fetch(url, { headers: { 'user-agent': 'pierre-microvm-update' } })
+  const response = await fetch(url, {
+    headers: { 'user-agent': 'pierre-microvm-update' }
+  })
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
   return response.text()
 }
@@ -111,7 +113,11 @@ async function validatePi(version: string) {
 }
 
 async function run(command: string[], cwd = ROOT) {
-  const process = Bun.spawn(command, { cwd, stderr: 'inherit', stdout: 'inherit' })
+  const process = Bun.spawn(command, {
+    cwd,
+    stderr: 'inherit',
+    stdout: 'inherit'
+  })
   const code = await process.exited
   if (code !== 0) throw new Error(`${command.join(' ')} exited with ${code}`)
 }

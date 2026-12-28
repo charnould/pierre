@@ -22,7 +22,7 @@ import {
 } from '../../../utils/bulk/stored-job'
 import { parseStoredUserPreferences } from '../../../utils/user-preferences-stored'
 
-const camelCaseKeys = (value: unknown, opaque: ReadonlySet<string> = new Set()): string[] => {
+function camelCaseKeys(value: unknown, opaque: ReadonlySet<string> = new Set()): string[] {
   if (!value || typeof value !== 'object') return []
   if (Array.isArray(value)) return value.flatMap((item) => camelCaseKeys(item, opaque))
   return Object.entries(value).flatMap(([key, child]) => {
@@ -45,7 +45,10 @@ describe('stored JSON', () => {
   test('persists automation config and user preferences with snake_case keys', () => {
     const stored = storedAutomationConfig({ prompt: 'Impayés', maxReports: 4 })
     expect(stored).toEqual({ prompt: 'Impayés', max_reports: 4 })
-    expect(parseStoredAutomationConfig(stored)).toEqual({ prompt: 'Impayés', maxReports: 4 })
+    expect(parseStoredAutomationConfig(stored)).toEqual({
+      prompt: 'Impayés',
+      maxReports: 4
+    })
     expect(() => parseStoredAutomationConfig({ prompt: 'Impayés', maxReports: 4 })).toThrow()
     expect(
       parseStoredAutomationState({
@@ -95,7 +98,13 @@ describe('stored JSON', () => {
         values: {},
         status: 'eligible',
         route: { kind: 'fallback', medium: 'email', stepIndex: 1 },
-        skippedSteps: [{ medium: 'rcs', stepIndex: 0, reasons: [{ code: 'missing_destination' }] }]
+        skippedSteps: [
+          {
+            medium: 'rcs',
+            stepIndex: 0,
+            reasons: [{ code: 'missing_destination' }]
+          }
+        ]
       },
       stage: 'attempt',
       stepIndex: 1,

@@ -8,7 +8,7 @@ import { getUserPreferences, setUserPreferences } from '../../../../../../utils/
 import { encodeUserAvatar } from '../../../../../../utils/avatar-image'
 import { setUserAvatar, userHasAvatar } from '../../../../../../utils/user-avatars'
 import { createTestUser } from '../../../../../test-user'
-import { use_identity_test_env } from '../../../../utils/identity-test-env'
+import { setupIdentityTestEnv } from '../../../../utils/identity-test-env'
 
 const app = new Hono<{ Variables: { user: User } }>()
 app.patch(
@@ -25,11 +25,11 @@ app.patch(
   patch_app_me_preferences
 )
 
-const PNG_1x1 = Uint8Array.fromBase64(
+const PNG_1X1 = Uint8Array.fromBase64(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 )
 
-use_identity_test_env('_test_me_preferences')
+setupIdentityTestEnv('_test_me_preferences')
 
 beforeEach(async () => {
   await createTestUser({
@@ -47,7 +47,7 @@ beforeEach(async () => {
 
 describe('PATCH /me/preferences', () => {
   it('clears a stored photo and preserves pinned automations', async () => {
-    const encoded = await encodeUserAvatar(PNG_1x1)
+    const encoded = await encodeUserAvatar(PNG_1X1)
     if ('error' in encoded) throw new Error(encoded.error)
     setUserAvatar('alice.martin@exemple.fr', encoded)
     expect(userHasAvatar('alice.martin@exemple.fr')).toBe(true)
@@ -61,7 +61,11 @@ describe('PATCH /me/preferences', () => {
     )
     expect(res.status).toBe(200)
     const body = (await res.json()) as {
-      data: { hasAvatar: boolean; displayName: string; preferredName: string | null }
+      data: {
+        hasAvatar: boolean
+        displayName: string
+        preferredName: string | null
+      }
     }
     expect(body.data.hasAvatar).toBe(false)
     expect(body.data.displayName).toBe('alice.martin')
@@ -102,7 +106,9 @@ describe('PATCH /me/preferences', () => {
       })
     )
     expect(clearRes.status).toBe(200)
-    const clearBody = (await clearRes.json()) as { data: { displayName: string } }
+    const clearBody = (await clearRes.json()) as {
+      data: { displayName: string }
+    }
     expect(clearBody.data.displayName).toBe('alice.martin')
     expect(getUserPreferences('alice.martin@exemple.fr').displayName).toBeNull()
   })

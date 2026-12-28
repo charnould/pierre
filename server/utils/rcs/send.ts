@@ -125,20 +125,21 @@ async function sendCmMessage(input: {
   return { status: response.status, body, payload }
 }
 
-const isZeroCode = (value: unknown): boolean =>
-  value === 0 || (typeof value === 'string' && value.trim() === '0')
+function isZeroCode(value: unknown): boolean {
+  return value === 0 || (typeof value === 'string' && value.trim() === '0')
+}
 
 type CmAcceptance = 'accepted' | 'rejected' | 'invalid'
 type CmCode = 'ok' | 'error' | 'invalid'
 
-const cmCode = (value: unknown): CmCode => {
+function cmCode(value: unknown): CmCode {
   if (isZeroCode(value)) return 'ok'
   if (typeof value === 'number' && Number.isFinite(value)) return 'error'
   if (typeof value === 'string' && value.trim()) return 'error'
   return 'invalid'
 }
 
-const cmAcceptance = (body: unknown, reference: string): CmAcceptance => {
+function cmAcceptance(body: unknown, reference: string): CmAcceptance {
   if (body == null || typeof body !== 'object') return 'invalid'
   const record = body as Record<string, unknown>
   const rootCode = cmCode(record['errorCode'])

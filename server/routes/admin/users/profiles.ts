@@ -3,18 +3,23 @@ import { createUserProfile, deleteUserProfile, saveUserProfile } from '../../../
 import { readJsonBody } from '../../../utils/http-body'
 import {
   invalidBody,
-  PatchProfileBody,
-  ProfileBody,
+  PatchProfileBodySchema,
+  ProfileBodySchema,
   profileError,
   validateChatbotIds
 } from './shared'
 
-export const post = async (c: AuthContext) => {
+export async function post(c: AuthContext) {
   const raw = await readJsonBody(c)
-  const parsed = ProfileBody.safeParse(raw.ok ? raw.data : null)
+  const parsed = ProfileBodySchema.safeParse(raw.ok ? raw.data : null)
   if (!parsed.success) return c.json(invalidBody(parsed.error), 400)
   if (!(await validateChatbotIds(parsed.data.chatbotIds))) {
-    return c.json({ error: { code: 'invalid_chatbot', message: 'Un chatbot est inconnu.' } }, 400)
+    return c.json(
+      {
+        error: { code: 'invalid_chatbot', message: 'Un chatbot est inconnu.' }
+      },
+      400
+    )
   }
   const created = await createUserProfile(parsed.data)
   if (!created.ok) {
@@ -24,13 +29,18 @@ export const post = async (c: AuthContext) => {
   return c.json({ data: { profile: created.profile } }, 201)
 }
 
-export const patch = async (c: AuthContext) => {
+export async function patch(c: AuthContext) {
   const id = c.req.param('id') ?? ''
   const raw = await readJsonBody(c)
-  const parsed = PatchProfileBody.safeParse(raw.ok ? raw.data : null)
+  const parsed = PatchProfileBodySchema.safeParse(raw.ok ? raw.data : null)
   if (!parsed.success) return c.json(invalidBody(parsed.error), 400)
   if (parsed.data.chatbotIds && !(await validateChatbotIds(parsed.data.chatbotIds))) {
-    return c.json({ error: { code: 'invalid_chatbot', message: 'Un chatbot est inconnu.' } }, 400)
+    return c.json(
+      {
+        error: { code: 'invalid_chatbot', message: 'Un chatbot est inconnu.' }
+      },
+      400
+    )
   }
   const saved = await saveUserProfile(id, parsed.data)
   if (!saved.ok) {
@@ -40,7 +50,7 @@ export const patch = async (c: AuthContext) => {
   return c.json({ data: { profile: saved.profile } })
 }
 
-export const remove = async (c: AuthContext) => {
+export async function remove(c: AuthContext) {
   const id = c.req.param('id') ?? ''
   const deleted = await deleteUserProfile(id)
   if (!deleted.ok) {

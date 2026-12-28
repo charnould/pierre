@@ -45,18 +45,20 @@ import {
 } from './rows'
 import {
   ActivitiesError,
-  ActivityPatchInput,
-  CreateActivityInput,
+  ActivityPatchInputSchema,
+  type CreateActivityInput,
+  CreateActivityInputSchema,
   TrustedAuthorSchema
 } from './schema'
 
-const toActorHandle = (actor: string): string =>
-  actor.startsWith('@') ? actor.trim().toLowerCase() : actorToken(actor)
+function toActorHandle(actor: string): string {
+  return actor.startsWith('@') ? actor.trim().toLowerCase() : actorToken(actor)
+}
 
-const insertOrConflict = (
+function insertOrConflict(
   db: Database,
   values: Parameters<typeof insertActiviteRow>[1]
-): ActiviteDbRow => {
+): ActiviteDbRow {
   try {
     return insertActiviteRow(db, values)
   } catch (error) {
@@ -68,19 +70,19 @@ const insertOrConflict = (
   }
 }
 
-export const createActivity = (
+export function createActivity(
   actor: string,
   input: CreateActivityInput,
   options?: { existingDb?: Database; conversationId?: string }
-): Activity => {
-  const parsed = CreateActivityInput.parse(input)
+): Activity {
+  const parsed = CreateActivityInputSchema.parse(input)
   const actorHandle = toActorHandle(actor)
   const existingDb = options?.existingDb
   const conversationId = options?.conversationId
   const db = existingDb ?? openDatastore()
 
   try {
-    const perform = (): Activity => {
+    function perform(): Activity {
       const targetRef = parsed.targetRef.trim()
       if (parsed.module === 'relocation') validateRelocationTargetRef(targetRef)
       const facets = resolveActivityFacets(db, parsed.module, targetRef)
@@ -312,13 +314,13 @@ export type TrustedActivityInput =
       idempotencyKey?: string | null
     }
 
-export const createTrustedActivity = (
+export function createTrustedActivity(
   input: TrustedActivityInput,
   existingDb?: Database
-): Activity => {
+): Activity {
   const db = existingDb ?? openDatastore()
   try {
-    const perform = (): Activity => {
+    function perform(): Activity {
       const targetRef = input.targetRef.trim()
       if (input.module === 'relocation') validateRelocationTargetRef(targetRef)
       const facets = resolveActivityFacets(db, input.module, targetRef)
@@ -431,11 +433,11 @@ export const createTrustedActivity = (
   }
 }
 
-const saveTechniqueOnly = (
+function saveTechniqueOnly(
   db: Database,
   id: number,
   technique: ReturnType<typeof parseTechnique>
-): ActiviteDbRow => {
+): ActiviteDbRow {
   const updated = db
     .query<ActiviteDbRow, [string | null, number]>(
       'UPDATE activites SET technique = ? WHERE id_activite = ? RETURNING *'
@@ -445,18 +447,18 @@ const saveTechniqueOnly = (
   return updated
 }
 
-export const patchActivity = (
+export function patchActivity(
   actor: string,
   id: number,
   patch: ActivityPatch,
   options?: { isAdministrator?: boolean }
-): Activity => {
-  const parsed = ActivityPatchInput.parse(patch)
+): Activity {
+  const parsed = ActivityPatchInputSchema.parse(patch)
   const actorHandle = toActorHandle(actor)
   const db = openDatastore()
 
   try {
-    const apply = (): Activity => {
+    function apply(): Activity {
       const row = getActiviteRowWithDb(db, id)
       if (!row) throw new ActivitiesError('Activity not found', 'not_found')
 
@@ -477,7 +479,10 @@ export const patchActivity = (
           const unchanged = prev?.reaction === emoji
           interactions[actorHandle] = {
             ...(prev?.role
-              ? { role: prev.role, date_heure_lecture: prev.date_heure_lecture ?? null }
+              ? {
+                  role: prev.role,
+                  date_heure_lecture: prev.date_heure_lecture ?? null
+                }
               : {}),
             reaction: emoji,
             date_heure_reaction: unchanged ? (prev?.date_heure_reaction ?? now) : now,
@@ -495,7 +500,12 @@ export const patchActivity = (
             delete interactions[actorHandle]
           }
         }
-        return rowToActivity(saveTechniqueOnly(db, row.id_activite, { ...technique, interactions }))
+        return rowToActivity(
+          saveTechniqueOnly(db, row.id_activite, {
+            ...technique,
+            interactions
+          })
+        )
       }
 
       if (parsed.operation === 'setBoostRead') {
@@ -510,7 +520,12 @@ export const patchActivity = (
           ...prev,
           date_heure_lecture_reaction: parsed.read ? activityTimestamp() : null
         }
-        return rowToActivity(saveTechniqueOnly(db, row.id_activite, { ...technique, interactions }))
+        return rowToActivity(
+          saveTechniqueOnly(db, row.id_activite, {
+            ...technique,
+            interactions
+          })
+        )
       }
 
       if (parsed.operation === 'setMentionRead') {
@@ -522,7 +537,12 @@ export const patchActivity = (
           ...prev,
           date_heure_lecture: parsed.read ? activityTimestamp() : null
         }
-        return rowToActivity(saveTechniqueOnly(db, row.id_activite, { ...technique, interactions }))
+        return rowToActivity(
+          saveTechniqueOnly(db, row.id_activite, {
+            ...technique,
+            interactions
+          })
+        )
       }
 
       if (isMessageType(row.type)) {
@@ -695,15 +715,15 @@ export const patchActivity = (
   }
 }
 
-export const deleteActivity = (
+export function deleteActivity(
   actor: string,
   id: number,
   options?: { isAdministrator?: boolean }
-): void => {
+): void {
   const actorHandle = toActorHandle(actor)
   const db = openDatastore()
   try {
-    const remove = () => {
+    function remove() {
       const row = getActiviteRowWithDb(db, id)
       if (!row) throw new ActivitiesError('Activity not found', 'not_found')
       if (row.type === 'note' && row.auteur === DESKTOP_AGENT_ACTOR) {

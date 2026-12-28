@@ -10,7 +10,7 @@ import {
   respondCommunicationsError
 } from './shared'
 
-const Body = z
+const ErpBodySchema = z
   .object({
     module: z.enum(OUTBOUND_COMMUNICATION_MODULES),
     targetRef: z.string().trim().min(1),
@@ -28,11 +28,11 @@ const Body = z
   })
   .strict()
 
-export const postErp = async (c: AuthContext) => {
+export async function postErp(c: AuthContext) {
   const idempotencyKey = requireIdempotencyKey(c)
   if (idempotencyKey instanceof Response) return idempotencyKey
 
-  const data = await parseValidatedBody(c, Body)
+  const data = await parseValidatedBody(c, ErpBodySchema)
   if (data instanceof Response) return data
 
   const denied = assertModuleAccess(c, data.module)

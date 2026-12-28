@@ -99,7 +99,7 @@ type StoredStep = z.infer<typeof StepSchema>
 type StoredDelivery = z.infer<typeof DeliverySchema>
 type StoredDefinition = z.infer<typeof DefinitionSchema>
 
-const storedStep = (step: SimpleDeliveryStep): StoredStep => {
+function storedStep(step: SimpleDeliveryStep): StoredStep {
   const placeholderBindings = step.placeholderBindings
   if ('fileBase64' in step) {
     return {
@@ -129,7 +129,7 @@ const storedStep = (step: SimpleDeliveryStep): StoredStep => {
   }
 }
 
-const appStep = (step: StoredStep): SimpleDeliveryStep => {
+function appStep(step: StoredStep): SimpleDeliveryStep {
   if ('file_base64' in step) {
     return {
       medium: step.medium,
@@ -158,7 +158,7 @@ const appStep = (step: StoredStep): SimpleDeliveryStep => {
   }
 }
 
-const storedDelivery = (delivery: BulkDelivery): StoredDelivery => {
+function storedDelivery(delivery: BulkDelivery): StoredDelivery {
   if (delivery.kind === 'fallback') {
     return { kind: 'fallback', steps: delivery.steps.map(storedStep) }
   }
@@ -176,7 +176,7 @@ const storedDelivery = (delivery: BulkDelivery): StoredDelivery => {
   }
 }
 
-const appDelivery = (delivery: StoredDelivery): BulkDelivery => {
+function appDelivery(delivery: StoredDelivery): BulkDelivery {
   if (delivery.kind === 'fallback') {
     const [first, ...rest] = delivery.steps.map(appStep)
     if (!first) throw new Error('Stored bulk delivery has no step')
@@ -206,34 +206,40 @@ const appDelivery = (delivery: StoredDelivery): BulkDelivery => {
   }
 }
 
-const storedDefinition = (definition: BulkOperationDefinition): StoredDefinition => ({
-  source: definition.source,
-  bucket_id: definition.bucketId,
-  delivery: storedDelivery(definition.delivery),
-  notify_manager: definition.notifyManager,
-  required_buckets: definition.requiredBuckets,
-  required_actions: definition.requiredActions,
-  required_tags: definition.requiredTags,
-  excluded_tags: definition.excludedTags,
-  ...(definition.amountRange ? { amount_range: definition.amountRange } : {}),
-  ...(definition.unpaidMonthsRange ? { unpaid_months_range: definition.unpaidMonthsRange } : {})
-})
+function storedDefinition(definition: BulkOperationDefinition): StoredDefinition {
+  return {
+    source: definition.source,
+    bucket_id: definition.bucketId,
+    delivery: storedDelivery(definition.delivery),
+    notify_manager: definition.notifyManager,
+    required_buckets: definition.requiredBuckets,
+    required_actions: definition.requiredActions,
+    required_tags: definition.requiredTags,
+    excluded_tags: definition.excludedTags,
+    ...(definition.amountRange ? { amount_range: definition.amountRange } : {}),
+    ...(definition.unpaidMonthsRange ? { unpaid_months_range: definition.unpaidMonthsRange } : {})
+  }
+}
 
-const appDefinition = (definition: StoredDefinition): BulkOperationDefinition => ({
-  source: definition.source,
-  bucketId: definition.bucket_id,
-  delivery: appDelivery(definition.delivery),
-  notifyManager: definition.notify_manager,
-  requiredBuckets: definition.required_buckets,
-  requiredActions: definition.required_actions,
-  requiredTags: definition.required_tags,
-  excludedTags: definition.excluded_tags,
-  ...(definition.amount_range ? { amountRange: definition.amount_range } : {}),
-  ...(definition.unpaid_months_range ? { unpaidMonthsRange: definition.unpaid_months_range } : {})
-})
+function appDefinition(definition: StoredDefinition): BulkOperationDefinition {
+  return {
+    source: definition.source,
+    bucketId: definition.bucket_id,
+    delivery: appDelivery(definition.delivery),
+    notifyManager: definition.notify_manager,
+    requiredBuckets: definition.required_buckets,
+    requiredActions: definition.required_actions,
+    requiredTags: definition.required_tags,
+    excludedTags: definition.excluded_tags,
+    ...(definition.amount_range ? { amountRange: definition.amount_range } : {}),
+    ...(definition.unpaid_months_range ? { unpaidMonthsRange: definition.unpaid_months_range } : {})
+  }
+}
 
-export const parseStoredDefinition = (raw: unknown): BulkOperationDefinition =>
-  appDefinition(DefinitionSchema.parse(raw))
+export function parseStoredDefinition(raw: unknown): BulkOperationDefinition {
+  return appDefinition(DefinitionSchema.parse(raw))
+}
 
-export const stringifyStoredDefinition = (definition: BulkOperationDefinition): string =>
-  JSON.stringify(DefinitionSchema.parse(storedDefinition(definition)))
+export function stringifyStoredDefinition(definition: BulkOperationDefinition): string {
+  return JSON.stringify(DefinitionSchema.parse(storedDefinition(definition)))
+}

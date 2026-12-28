@@ -25,7 +25,7 @@ export function withTestDatastore(
   const { scope = 'all', init = 'setup', afterInit, beforeCleanup } = options
   const paths = testDatastorePaths(label)
 
-  const initialize = async () => {
+  async function initialize() {
     setDatastoreRoot(paths.root)
     await rm(paths.root, { recursive: true, force: true })
     await mkdir(paths.root, { recursive: true })
@@ -34,7 +34,7 @@ export function withTestDatastore(
     await afterInit?.(paths)
   }
 
-  const cleanup = async () => {
+  async function cleanup() {
     await beforeCleanup?.(paths)
     await rm(paths.root, { recursive: true, force: true })
   }

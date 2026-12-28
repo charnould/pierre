@@ -63,7 +63,7 @@ function mockVmDeps(slotWorkPath: string): AcquireVmDependencies {
     createInstance: async (convId, configId) =>
       ({
         name: `test-${convId}`,
-        knowledgePath: '/tmp/knowledge',
+        knowledgePath: join(tmpdir(), 'knowledge'),
         workspacePath: slotWorkPath,
         slotWorkPath,
         fromPool: false,
@@ -125,7 +125,10 @@ describe('POST /activities VM Bearer mode', () => {
       (
         await app.request('/activities', {
           method: 'POST',
-          headers: { Authorization: 'Bearer nope', 'Content-Type': 'application/json' },
+          headers: {
+            Authorization: 'Bearer nope',
+            'Content-Type': 'application/json'
+          },
           body: JSON.stringify({ type: 'note', content: 'Hi' })
         })
       ).status
@@ -194,7 +197,10 @@ describe('POST /activities VM Bearer mode', () => {
         (
           await app.request('/activities', {
             method: 'POST',
-            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json'
+            },
             body: JSON.stringify({
               type: 'note',
               module: 'impayes',
@@ -208,8 +214,15 @@ describe('POST /activities VM Bearer mode', () => {
         (
           await app.request('/activities', {
             method: 'POST',
-            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: 'changement', field: 'etape', after: 'x' })
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              type: 'changement',
+              field: 'etape',
+              after: 'x'
+            })
           })
         ).status
       ).toBe(400)
@@ -217,12 +230,20 @@ describe('POST /activities VM Bearer mode', () => {
       // Creates note with forced @agent, module, targetRef, id_conversation, idempotencyKey
       const noteRes = await app.request('/activities', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'note', content: '@alice Voici la synthèse du dossier.' })
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          type: 'note',
+          content: '@alice Voici la synthèse du dossier.'
+        })
       })
       expect(noteRes.status).toBe(201)
-      const noteJson = (await noteRes.json()) as { data: { id: number; type: string } }
-      expect(Object.keys(noteJson.data).sort()).toEqual(['id', 'type'])
+      const noteJson = (await noteRes.json()) as {
+        data: { id: number; type: string }
+      }
+      expect(Object.keys(noteJson.data).toSorted()).toEqual(['id', 'type'])
       expect(noteJson.data.type).toBe('note')
 
       {
@@ -251,7 +272,10 @@ describe('POST /activities VM Bearer mode', () => {
       // Second note hits quota -> 429
       const secondNoteRes = await app.request('/activities', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
         body: JSON.stringify({ type: 'note', content: 'Deuxième note' })
       })
       expect(secondNoteRes.status).toBe(429)
@@ -259,7 +283,10 @@ describe('POST /activities VM Bearer mode', () => {
       // Task outside closed list -> 400 with exact allowed list
       const badTaskRes = await app.request('/activities', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
         body: JSON.stringify({
           type: 'tache',
           subject: 'Action inventée',
@@ -267,13 +294,18 @@ describe('POST /activities VM Bearer mode', () => {
         })
       })
       expect(badTaskRes.status).toBe(400)
-      const badTaskBody = (await badTaskRes.json()) as { error: { message: string } }
+      const badTaskBody = (await badTaskRes.json()) as {
+        error: { message: string }
+      }
       expect(badTaskBody.error.message).toContain('Analyser le dossier, Joindre le locataire')
 
       // Invalid assignee (@agent) -> 400 without burning task quota
       const agentAssigneeRes = await app.request('/activities', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
         body: JSON.stringify({
           type: 'tache',
           subject: 'Analyser le dossier',
@@ -287,7 +319,10 @@ describe('POST /activities VM Bearer mode', () => {
       for (let i = 0; i < 5; i += 1) {
         const taskRes = await app.request('/activities', {
           method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
           body: JSON.stringify({
             type: 'tache',
             subject: i % 2 === 0 ? 'Analyser le dossier' : 'Joindre le locataire',
@@ -299,7 +334,10 @@ describe('POST /activities VM Bearer mode', () => {
       }
       const sixthTaskRes = await app.request('/activities', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
         body: JSON.stringify({
           type: 'tache',
           subject: 'Analyser le dossier',
@@ -326,7 +364,10 @@ describe('POST /activities VM Bearer mode', () => {
       const emptyToken = readFileSync(join(workDir, VM_TOKEN_FILENAME), 'utf8').trim()
       const noActionsTaskRes = await app.request('/activities', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${emptyToken}`, 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${emptyToken}`,
+          'Content-Type': 'application/json'
+        },
         body: JSON.stringify({
           type: 'tache',
           subject: 'Analyser le dossier',
@@ -388,11 +429,17 @@ describe('AI note reporting, admin unreport/delete, and LLM quarantine', () => {
     const reportRes = await app.request(`/activities/${aiNote.id}`, {
       method: 'PATCH',
       headers: { Cookie: aliceCookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operation: 'reportAiNote', reason: 'Montant inexact' })
+      body: JSON.stringify({
+        operation: 'reportAiNote',
+        reason: 'Montant inexact'
+      })
     })
     expect(reportRes.status).toBe(200)
     const reported = (await reportRes.json()) as {
-      data: { status: string | null; report: { by: string; at: string; reason: string | null } }
+      data: {
+        status: string | null
+        report: { by: string; at: string; reason: string | null }
+      }
     }
     expect(reported.data.status).toBe('signale')
     expect(reported.data.report.by).toBe('@alice')
@@ -435,7 +482,10 @@ describe('AI note reporting, admin unreport/delete, and LLM quarantine', () => {
         sqlTables: [],
         documents: [],
         fingerprint: 'test-fp',
-        activites: { allowedModules: ['reclamations'], timeZone: 'Europe/Paris' }
+        activites: {
+          allowedModules: ['reclamations'],
+          timeZone: 'Europe/Paris'
+        }
       })
       using profileDb = new Database(profilePath, { readonly: true })
       const rows = profileDb

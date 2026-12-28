@@ -112,16 +112,18 @@ export function withVmCreationSlot<T>(
   })
 }
 
-const positiveInteger = (name: string, fallback: number): number => {
+function positiveInteger(name: string, fallback: number): number {
   const raw = Bun.env[name] ?? String(fallback)
   const n = parseInt(raw, 10)
   return Number.isFinite(n) && n > 0 ? n : fallback
 }
 
-export const vmResources = (): { cpus: number; memoryMiB: number } => ({
-  cpus: positiveInteger('SMOLVM_CPUS', DEFAULT_VM_CPUS),
-  memoryMiB: positiveInteger('SMOLVM_MEMORY_MIB', DEFAULT_VM_MEMORY_MIB)
-})
+export function vmResources(): { cpus: number; memoryMiB: number } {
+  return {
+    cpus: positiveInteger('SMOLVM_CPUS', DEFAULT_VM_CPUS),
+    memoryMiB: positiveInteger('SMOLVM_MEMORY_MIB', DEFAULT_VM_MEMORY_MIB)
+  }
+}
 
 export function getSmolmachinePath(): string {
   const smolmachinePath = resolve(SMOLMACHINE_PATH)
@@ -196,7 +198,10 @@ const defaultStartMachineDeps: StartMachineDeps = {
   exec: async (name, quiet) => {
     const cmd = $`${SMOLVM_BIN} machine start --name ${name}`.nothrow()
     const result = await (quiet ? cmd.quiet() : cmd)
-    return { exitCode: result.exitCode, stderr: result.stderr.toString().trim() }
+    return {
+      exitCode: result.exitCode,
+      stderr: result.stderr.toString().trim()
+    }
   },
   repairTemplates: () => (process.platform === 'linux' ? ensureReadableSmolvmTemplates() : false)
 }
@@ -547,7 +552,7 @@ export function syncDirectoryToSlot(sourceDir: string, targetDir: string): void 
 
   const visited = new Set<string>([canonicalSource])
 
-  const walk = (currentSource: string, currentTarget: string): void => {
+  function walk(currentSource: string, currentTarget: string): void {
     for (const entry of readdirSync(currentSource, { withFileTypes: true })) {
       const srcPath = resolvePathWithin(currentSource, entry.name)
       const dstPath = resolvePathWithin(currentTarget, entry.name)
@@ -599,7 +604,10 @@ export function emptyDirectory(dir: string): void {
     return
   }
   for (const entry of readdirSync(resolved)) {
-    rmSync(resolvePathWithin(resolved, entry), { recursive: true, force: true })
+    rmSync(resolvePathWithin(resolved, entry), {
+      recursive: true,
+      force: true
+    })
   }
 }
 
@@ -719,5 +727,12 @@ export async function createPierreInstance(
   }, 'high')
 
   console.log(`[SMOLVM] VM ${name} ready — Pi RPC subprocess started`)
-  return { name, knowledgePath, workspacePath, fromPool: false, piProcess, thinkingLevel }
+  return {
+    name,
+    knowledgePath,
+    workspacePath,
+    fromPool: false,
+    piProcess,
+    thinkingLevel
+  }
 }

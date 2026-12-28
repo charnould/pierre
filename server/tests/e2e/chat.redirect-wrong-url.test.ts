@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test'
 
-import { createE2EView, currentUrl, e2eUrl, evaluate, navigate } from './launch-browser'
+import { createE2eView, currentUrl, e2eUrl, evaluate, navigate } from './launch-browser'
 
 it('returns JSON for unknown communication API routes instead of the empty page', async () => {
   const response = await fetch(e2eUrl('/communications/unknown'), {
@@ -19,7 +19,7 @@ it('returns JSON for unknown communication API routes instead of the empty page'
 })
 
 it('returns the empty page for unknown HTML paths', async () => {
-  await using view = createE2EView()
+  await using view = createE2eView()
 
   await navigate(view, e2eUrl('/wrong_path'))
   expect(await currentUrl(view)).toBe(e2eUrl('/wrong_path'))

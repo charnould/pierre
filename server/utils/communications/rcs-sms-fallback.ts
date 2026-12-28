@@ -17,9 +17,11 @@ import { openDatastore } from '../datastore-db'
 import { updateStatusWithDb } from '../delivery-status'
 import { CommunicationsError, createOutboundWithDb } from './storage'
 
-const smsFallbackKey = (rcsId: number): string => `fallback:rcs:${rcsId}:sms`
+function smsFallbackKey(rcsId: number): string {
+  return `fallback:rcs:${rcsId}:sms`
+}
 
-const findSmsFallbackWithDb = (db: Database, rcsId: number): OutboundMessageActivity | null => {
+function findSmsFallbackWithDb(db: Database, rcsId: number): OutboundMessageActivity | null {
   const existing = db
     .query<{ id_activite: number }, [string]>(
       'SELECT id_activite FROM activites WHERE cle_idempotence = ? LIMIT 1'
@@ -28,7 +30,7 @@ const findSmsFallbackWithDb = (db: Database, rcsId: number): OutboundMessageActi
   return existing ? (getActivityWithDb(db, existing.id_activite) as OutboundMessageActivity) : null
 }
 
-const createSmsFallbackWithDb = (db: Database, rcsId: number): OutboundMessageActivity | null => {
+function createSmsFallbackWithDb(db: Database, rcsId: number): OutboundMessageActivity | null {
   const row = getActiviteRowWithDb(db, rcsId)
   if (!row || row.type !== 'message_sortant' || row.canal !== 'rcs') return null
   if (!isHumanActor(row.auteur)) return null
@@ -66,16 +68,16 @@ const createSmsFallbackWithDb = (db: Database, rcsId: number): OutboundMessageAc
   }).activity
 }
 
-export const settleDefinitiveRcsFailure = (
-  activity_id: number,
-  occurred_at: string
-): { activity: Activity; smsFallback: OutboundMessageActivity | null } => {
+export function settleDefinitiveRcsFailure(
+  activityId: number,
+  occurredAt: string
+): { activity: Activity; smsFallback: OutboundMessageActivity | null } {
   const db = openDatastore()
   let result: ReturnType<typeof updateStatusWithDb>
   let smsFallback: OutboundMessageActivity | null
   try {
     db.run('BEGIN IMMEDIATE')
-    const source = getActiviteRowWithDb(db, activity_id)
+    const source = getActiviteRowWithDb(db, activityId)
     if (!source) {
       throw new CommunicationsError('Communication introuvable', 'not_found')
     }
@@ -83,14 +85,14 @@ export const settleDefinitiveRcsFailure = (
       throw new CommunicationsError('La communication n’est pas un RCS', 'invalid_body')
     }
     result = updateStatusWithDb(db, {
-      activity_id,
+      activity_id: activityId,
       type: 'rcs',
       statut: 'failed',
-      occurred_at
+      occurred_at: occurredAt
     })
     smsFallback = result.projected
-      ? createSmsFallbackWithDb(db, activity_id)
-      : findSmsFallbackWithDb(db, activity_id)
+      ? createSmsFallbackWithDb(db, activityId)
+      : findSmsFallbackWithDb(db, activityId)
     db.run('COMMIT')
   } catch (error) {
     db.run('ROLLBACK')

@@ -86,13 +86,21 @@ beforeEach(async () => {
 
 describe('relocation routes, RBAC & change-policy', () => {
   it('enforces RBAC on GET /relocation and works out of the box without settings["relocation"]', async () => {
-    const denied = await app.request('/relocation', { headers: { Cookie: noAccessCookie } })
+    const denied = await app.request('/relocation', {
+      headers: { Cookie: noAccessCookie }
+    })
     expect(denied.status).toBe(403)
 
-    const ok = await app.request('/relocation', { headers: { Cookie: relocCookie } })
+    const ok = await app.request('/relocation', {
+      headers: { Cookie: relocCookie }
+    })
     expect(ok.status).toBe(200)
     const body = (await ok.json()) as {
-      data: { today: string; missingTables: string[]; rotations: Array<{ id_dossier: string }> }
+      data: {
+        today: string
+        missingTables: string[]
+        rotations: Array<{ id_dossier: string }>
+      }
     }
     expect(body.data.missingTables).toEqual([])
     expect(body.data.rotations).toHaveLength(1)
@@ -139,7 +147,9 @@ describe('relocation routes, RBAC & change-policy', () => {
     })
     expect(noteRes.status).toBe(201)
     const noteData = (
-      (await noteRes.json()) as { data: { id_lot: string; id_bail: string | null } }
+      (await noteRes.json()) as {
+        data: { id_lot: string; id_bail: string | null }
+      }
     ).data
     expect(noteData.id_lot).toBe('LOT-1')
     expect(noteData.id_bail).toBeNull()
@@ -291,7 +301,9 @@ describe('relocation routes, RBAC & change-policy', () => {
     })
     expect(restoreAvail.status).toBe(201)
     const availData = (
-      (await restoreAvail.json()) as { data: { details: { avant: unknown; apres: unknown } } }
+      (await restoreAvail.json()) as {
+        data: { details: { avant: unknown; apres: unknown } }
+      }
     ).data
     expect(availData.details).toEqual({ avant: null, apres: null })
   })

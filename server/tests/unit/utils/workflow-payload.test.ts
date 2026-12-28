@@ -63,10 +63,16 @@ describe('workflow-payload', () => {
   it('accepts a replies mission and rejects a repayment payload', () => {
     expect(
       parseWorkflowPayload(
-        JSON.stringify({ id_reclamation: 'REQ-1', context: 'Rédige une réponse possible.' }),
+        JSON.stringify({
+          id_reclamation: 'REQ-1',
+          context: 'Rédige une réponse possible.'
+        }),
         'replies'
       )
-    ).toEqual({ id_reclamation: 'REQ-1', context: 'Rédige une réponse possible.' })
+    ).toEqual({
+      id_reclamation: 'REQ-1',
+      context: 'Rédige une réponse possible.'
+    })
     expect(
       parseWorkflowPayload(
         JSON.stringify({ id_bail: 'LOC-1', context: 'Rédige une synthèse.' }),
@@ -76,9 +82,11 @@ describe('workflow-payload', () => {
   })
 
   it('injects the workflow payload once, through the marker or after the prompt', () => {
-    expect(injectWorkflowPayload('Mission\n{{workflow-payload}}', { id_bail: 'LOC-1' })).toBe(
-      'Mission\n{\n  "id_bail": "LOC-1"\n}'
-    )
+    expect(
+      injectWorkflowPayload('Mission\n{{workflow-payload}}', {
+        id_bail: 'LOC-1'
+      })
+    ).toBe('Mission\n{\n  "id_bail": "LOC-1"\n}')
     expect(injectWorkflowPayload('Mission', { id_bail: 'LOC-1', context: '' })).toBe(
       'Mission\n\n{\n  "id_bail": "LOC-1"\n}'
     )

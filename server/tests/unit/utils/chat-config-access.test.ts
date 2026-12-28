@@ -3,12 +3,14 @@ import { describe, expect, test } from 'bun:test'
 import type { ChatbotConfig, User } from '../../../utils/_schema'
 import { resolveAuthorizedChatConfig } from '../../../utils/chat-config-access'
 
-const user = (chatbotIds: string[]): User => ({
-  email: 'alice@example.org',
-  isAdministrator: false,
-  moduleIds: [],
-  chatbotIds
-})
+function user(chatbotIds: string[]): User {
+  return {
+    email: 'alice@example.org',
+    isAdministrator: false,
+    moduleIds: [],
+    chatbotIds
+  }
+}
 
 const publicOn: ChatbotConfig = {
   id: 'default',
@@ -28,13 +30,13 @@ const interne: ChatbotConfig = {
   attachments: false
 }
 
-const load =
-  (configs: Record<string, ChatbotConfig>) =>
-  async (id: string): Promise<ChatbotConfig> => {
+function load(configs: Record<string, ChatbotConfig>) {
+  return async (id: string): Promise<ChatbotConfig> => {
     const config = configs[id]
     if (!config) throw new Error('missing')
     return config
   }
+}
 
 describe('resolveAuthorizedChatConfig', () => {
   test('allows anonymous and session access to the public agent', async () => {

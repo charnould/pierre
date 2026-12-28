@@ -121,9 +121,14 @@ describe('POST /chat multipart and stream boundary', () => {
       const form = new FormData()
       form.set('configId', 'default')
       form.set('conversationId', CONV_ID)
-      const response = await anonymousApp.request('/chat', { method: 'POST', body: form })
+      const response = await anonymousApp.request('/chat', {
+        method: 'POST',
+        body: form
+      })
       expect(response.status).toBe(429)
-      expect(await response.json()).toMatchObject({ error: { code: 'capacity_reached' } })
+      expect(await response.json()).toMatchObject({
+        error: { code: 'capacity_reached' }
+      })
     } finally {
       release()
       if (previous === undefined) delete Bun.env['SMOLVM_MAX_ACTIVE']
@@ -201,7 +206,10 @@ describe('POST /chat multipart and stream boundary', () => {
     form.set('conversationId', CONV_ID)
     form.append('files', new File(['secret'], 'note.txt', { type: 'text/plain' }))
 
-    const response = await disabledApp.request('/chat', { method: 'POST', body: form })
+    const response = await disabledApp.request('/chat', {
+      method: 'POST',
+      body: form
+    })
 
     expect(response.status).toBe(403)
     expect(await response.json()).toEqual({
@@ -256,7 +264,10 @@ describe('POST /chat multipart and stream boundary', () => {
     form.set('conversationId', CONV_ID)
     form.append('files', new File(['x'], 'note.txt', { type: 'text/plain' }))
 
-    const response = await failingApp.request('/chat', { method: 'POST', body: form })
+    const response = await failingApp.request('/chat', {
+      method: 'POST',
+      body: form
+    })
 
     expect(response.status).toBe(200)
     expect(rollbacks).toBe(1)
@@ -273,7 +284,12 @@ describe('POST /chat multipart and stream boundary', () => {
         loadConfig: async (id) => ({ id, attachments: true }),
         processAttachments: async () => {
           processed = true
-          return { content: '', images: [], uploadId: null, ...attachmentLifecycle }
+          return {
+            content: '',
+            images: [],
+            uploadId: null,
+            ...attachmentLifecycle
+          }
         }
       })
     )
@@ -281,11 +297,17 @@ describe('POST /chat multipart and stream boundary', () => {
     form.set('configId', 'interne')
     form.set('conversationId', CONV_ID)
 
-    const response = await anonymousApp.request('/chat', { method: 'POST', body: form })
+    const response = await anonymousApp.request('/chat', {
+      method: 'POST',
+      body: form
+    })
 
     expect(response.status).toBe(403)
     expect(await response.json()).toEqual({
-      error: { code: 'forbidden', message: 'Chatbot configuration access denied' }
+      error: {
+        code: 'forbidden',
+        message: 'Chatbot configuration access denied'
+      }
     })
     expect(processed).toBe(false)
   })
@@ -301,7 +323,12 @@ describe('POST /chat multipart and stream boundary', () => {
         parseContext: async (value) => value as never,
         processAttachments: async (_files, _path, message) => {
           processed = true
-          return { content: message, images: [], uploadId: CONV_ID, ...attachmentLifecycle }
+          return {
+            content: message,
+            images: [],
+            uploadId: CONV_ID,
+            ...attachmentLifecycle
+          }
         },
         streamRequest: async (c, _context, _attachments, lifecycle) => {
           lifecycle?.claim()
@@ -314,7 +341,10 @@ describe('POST /chat multipart and stream boundary', () => {
     form.set('message', 'Bonjour')
     form.set('conversationId', CONV_ID)
 
-    const response = await anonymousApp.request('/chat', { method: 'POST', body: form })
+    const response = await anonymousApp.request('/chat', {
+      method: 'POST',
+      body: form
+    })
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ ok: true })
@@ -352,7 +382,10 @@ describe('POST /chat multipart and stream boundary', () => {
 
     expect(response.status).toBe(413)
     expect(await response.json()).toEqual({
-      error: { code: 'attachments_too_large', message: 'Multipart request is too large' }
+      error: {
+        code: 'attachments_too_large',
+        message: 'Multipart request is too large'
+      }
     })
   })
 
@@ -374,7 +407,10 @@ describe('POST /chat multipart and stream boundary', () => {
     isolatedApp.post(
       '/chat',
       createPostAiController({
-        loadConfig: async (configName) => ({ id: configName, attachments: true }),
+        loadConfig: async (configName) => ({
+          id: configName,
+          attachments: true
+        }),
         findOwner: (convId) => (convId === CONV_ID ? 'alice@example.com' : undefined),
         streamRequest: async (c) => {
           streamed = true
@@ -388,7 +424,10 @@ describe('POST /chat multipart and stream boundary', () => {
     form.set('conversationId', CONV_ID)
     form.set('message', 'Tentative')
 
-    const response = await isolatedApp.request('/chat', { method: 'POST', body: form })
+    const response = await isolatedApp.request('/chat', {
+      method: 'POST',
+      body: form
+    })
 
     expect(response.status).toBe(403)
     expect(await response.json()).toEqual({

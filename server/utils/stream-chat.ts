@@ -1,7 +1,7 @@
-import type { AIContext } from './_schema'
+import type { AiContext } from './_schema'
 
 /** Prefix `custom_data.format()` onto the model prompt, not the user bubble. */
-export function modelPrompt(context: AIContext): string {
+export function modelPrompt(context: AiContext): string {
   const prefix = context.custom_data.transformed.trim()
   return prefix === '' ? context.content : `${prefix}\n\n${context.content}`
 }
@@ -14,7 +14,7 @@ import { copilotChunkToNdjson, ndjsonLine } from './stream-to-ndjson'
  * Chat stream: Copilot → canonical NDJSON, then persist the internal final reply.
  */
 export function streamChatAnswer(
-  context: AIContext,
+  context: AiContext,
   signal?: AbortSignal,
   attachments?: PiImageContent[],
   attachmentLifecycle?: Pick<ProcessedPiAttachments, 'claim' | 'rollback' | 'usage'>,
@@ -28,12 +28,12 @@ export function streamChatAnswer(
   async function* run() {
     let attachmentsReady = false
     let attachmentsReadyEmitted = false
-    const claimAttachments = () => {
+    function claimAttachments() {
       if (!attachmentLifecycle) return
       attachmentLifecycle.claim()
       attachmentsReady = true
     }
-    const readyEvent = () => {
+    function readyEvent() {
       if (!attachmentsReady || attachmentsReadyEmitted) return null
       attachmentsReadyEmitted = true
       return ndjsonLine({

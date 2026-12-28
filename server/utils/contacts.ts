@@ -32,7 +32,7 @@ const EmailRowSchema = z.object({
 
 const EmailSyntaxSchema = z.email()
 
-export const phoneRawFromCell = (value: unknown): string | null => {
+export function phoneRawFromCell(value: unknown): string | null {
   if (value === null || value === undefined) return null
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return null
@@ -45,14 +45,17 @@ export const phoneRawFromCell = (value: unknown): string | null => {
   return s === '' ? null : s
 }
 
-export const cleanPhoneDigits = (raw: string): string => {
+export function cleanPhoneDigits(raw: string): string {
   let s = raw.trim()
   if (s.startsWith('00')) s = `+${s.slice(2)}`
   return s.replace(/[\s.\-()/]/g, '')
 }
 
 /** Normalize + classify a phone for registry insert and outbound validation. */
-export const normalizeTelephone = (raw: unknown): { value: string; status: TelephoneStatus } => {
+export function normalizeTelephone(raw: unknown): {
+  value: string
+  status: TelephoneStatus
+} {
   const asStr = phoneRawFromCell(raw)
   if (asStr === null) return { value: '', status: 'invalid' }
 
@@ -74,7 +77,7 @@ export const normalizeTelephone = (raw: unknown): { value: string; status: Telep
 const FRENCH_PHONE_REGIONS = ['FR', 'RE', 'GP', 'MQ', 'GF', 'YT'] as const
 const FRENCH_PHONE_REGION_SET = new Set<string>(FRENCH_PHONE_REGIONS)
 
-export const normalizeFrenchNationalPhone = (raw: string): string | null => {
+export function normalizeFrenchNationalPhone(raw: string): string | null {
   const cleaned = cleanPhoneDigits(raw)
   if (cleaned === '' || cleaned === '+' || !/^\+?\d+$/.test(cleaned)) return null
   const candidates = cleaned.startsWith('+') ? (['FR'] as const) : FRENCH_PHONE_REGIONS
@@ -89,7 +92,10 @@ export const normalizeFrenchNationalPhone = (raw: string): string | null => {
 }
 
 /** Normalize + classify an email (lowercase trim; syntax via Zod). */
-export const normalizeEmail = (raw: unknown): { value: string; status: EmailStatus } => {
+export function normalizeEmail(raw: unknown): {
+  value: string
+  status: EmailStatus
+} {
   const value = (typeof raw === 'string' ? raw : '').trim().toLowerCase()
   if (value === '') return { value: '', status: 'invalid' }
   return {
@@ -98,13 +104,13 @@ export const normalizeEmail = (raw: unknown): { value: string; status: EmailStat
   }
 }
 
-export const parseContactRow = (row: { value: string; status: string }): ContactRow => {
+export function parseContactRow(row: { value: string; status: string }): ContactRow {
   if (row.value.includes('@')) return EmailRowSchema.parse(row)
   return TelephoneRowSchema.parse(row)
 }
 
 /** `sms_compatible` skips RCS. Absent or `rcs_compatible` still tries RCS. */
-export const mobileChannel = (e164: string, db?: Database): 'rcs' | 'sms' => {
+export function mobileChannel(e164: string, db?: Database): 'rcs' | 'sms' {
   if (!e164) return 'rcs'
   const conn = db ?? readDatastore().db
   const row = conn
@@ -114,7 +120,7 @@ export const mobileChannel = (e164: string, db?: Database): 'rcs' | 'sms' => {
 }
 
 /** Remember that RCS failed for this phone. Re-ingest must not overwrite it. */
-export const markSmsCompatible = (db: Database, value: string, now: Date = new Date()): void => {
+export function markSmsCompatible(db: Database, value: string, now: Date = new Date()): void {
   if (!value || value.includes('@')) return
   const checkedAt = activityTimestamp(now)
   db.run(
@@ -124,12 +130,12 @@ export const markSmsCompatible = (db: Database, value: string, now: Date = new D
   )
 }
 
-export const insertContactIfAbsent = (
+export function insertContactIfAbsent(
   db: Database,
   value: string,
   status: ContactStatus,
   checkedAt: string = activityTimestamp()
-): void => {
+): void {
   if (value === '') return
   const row = parseContactRow({ value, status })
   db.run(
@@ -142,11 +148,11 @@ export const insertContactIfAbsent = (
  * INSERT-only bulk contact registration for Core Data HLM (`baux` / `candidatures`).
  * Existing addresses keep their observed status (`sms_compatible`, email bounces).
  */
-export const insertCoreContacts = (
+export function insertCoreContacts(
   db: Database,
   emails: Iterable<string>,
   phones: Iterable<string>
-): void => {
+): void {
   const checkedAt = activityTimestamp()
   const insert = db.prepare(
     `INSERT INTO contacts (address, status, checked_at) VALUES (?, ?, ?) ON CONFLICT(address) DO NOTHING`
@@ -165,15 +171,15 @@ export const insertCoreContacts = (
   }
 }
 
-const monthsAgo = (months: number, from: Date): Date => {
+function monthsAgo(months: number, from: Date): Date {
   const date = new Date(from.getTime())
   date.setUTCMonth(date.getUTCMonth() - months)
   return date
 }
 
 /** Reset stale `sms_compatible` phones to `rcs_compatible` (same assumption as ingest). */
-export const refreshStaleSmsContacts = (db?: Database, now: Date = new Date()): number => {
-  const run = (database: Database) => {
+export function refreshStaleSmsContacts(db?: Database, now: Date = new Date()): number {
+  function run(database: Database) {
     const checkedAt = activityTimestamp(now)
     const cutoff = activityTimestamp(monthsAgo(RCS_RECHECK_MONTHS, now))
     return database.run(

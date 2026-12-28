@@ -206,12 +206,13 @@ describe('getTimeline — EXPLAIN QUERY PLAN (zero SCAN, zero TEMP B-TREE)', () 
       db.run('COMMIT')
       db.run('ANALYZE')
 
-      const explain = (sql: string, params: Array<string | number>): string =>
-        db
+      function explain(sql: string, params: Array<string | number>): string {
+        return db
           .query<{ detail: string }, Array<string | number>>(`EXPLAIN QUERY PLAN ${sql}`)
           .all(...params)
           .map((r) => r.detail)
           .join('\n')
+      }
 
       const queries: Array<[string, string, Array<string | number>]> = [
         ['baux PK', 'SELECT * FROM "baux" WHERE "id_bail" = ? LIMIT 1', ['BAIL-10']],

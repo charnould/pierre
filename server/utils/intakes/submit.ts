@@ -75,7 +75,12 @@ async function validateFileField(
   totalFileBytes: number,
   usedFilenames: Set<string>
 ): Promise<
-  | { ok: true; value: string | null; uploads: IntakeUploadFile[]; bytes: number }
+  | {
+      ok: true
+      value: string | null
+      uploads: IntakeUploadFile[]
+      bytes: number
+    }
   | { ok: false; error: string }
 > {
   if (rawFiles.length === 0) {
@@ -87,7 +92,10 @@ async function validateFileField(
   const maxFiles = field.maxFiles ?? 1
   if (rawFiles.length > maxFiles) {
     const plural = maxFiles > 1 ? 's' : ''
-    return { ok: false, error: `Maximum ${maxFiles} fichier${plural} autorisé${plural}.` }
+    return {
+      ok: false,
+      error: `Maximum ${maxFiles} fichier${plural} autorisé${plural}.`
+    }
   }
 
   const maxBytes = Math.min(field.maxFileBytes ?? INTAKE_MAX_FILE_BYTES, INTAKE_MAX_FILE_BYTES)
@@ -105,15 +113,26 @@ async function validateFileField(
       }
     }
     if (totalFileBytes + pendingBytes + file.size > INTAKE_MAX_TOTAL_BYTES) {
-      return { ok: false, error: 'La taille cumulée des fichiers dépasse 25 Mo.' }
+      return {
+        ok: false,
+        error: 'La taille cumulée des fichiers dépasse 25 Mo.'
+      }
     }
     const bytes = new Uint8Array(await file.arrayBuffer())
     const detectedMime = sniffAllowedMime(bytes)
     if (!detectedMime || !field.accept.includes(detectedMime)) {
-      return { ok: false, error: `Le fichier « ${file.name} » n’est pas dans un format autorisé.` }
+      return {
+        ok: false,
+        error: `Le fichier « ${file.name} » n’est pas dans un format autorisé.`
+      }
     }
     pendingBytes += file.size
-    pendingUploads.push({ field: col, filename: file.name, mimeType: detectedMime, bytes })
+    pendingUploads.push({
+      field: col,
+      filename: file.name,
+      mimeType: detectedMime,
+      bytes
+    })
   }
 
   const uploads: IntakeUploadFile[] = []
@@ -124,7 +143,12 @@ async function validateFileField(
     acceptedNames.push(uniqueName)
   }
 
-  return { ok: true, value: JSON.stringify(acceptedNames), uploads, bytes: pendingBytes }
+  return {
+    ok: true,
+    value: JSON.stringify(acceptedNames),
+    uploads,
+    bytes: pendingBytes
+  }
 }
 
 function validateScalarField(
@@ -154,7 +178,10 @@ function validateScalarField(
     case 'datetime':
       return isValidLocalDateTime(text)
         ? { ok: true, value: text }
-        : { ok: false, error: 'Veuillez saisir une date et une heure valides.' }
+        : {
+            ok: false,
+            error: 'Veuillez saisir une date et une heure valides.'
+          }
     case 'email': {
       const lowered = text.toLowerCase()
       return EmailSchema.safeParse(lowered).success

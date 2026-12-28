@@ -15,7 +15,12 @@ const ReasonSchema = z.union([
   z.object({ code: z.literal('missing_content') }).strict(),
   z.object({ code: z.literal('missing_file') }).strict(),
   z.object({ code: z.literal('incompatible_contact'), status: z.string() }).strict(),
-  z.object({ code: z.literal('missing_placeholders'), placeholders: z.array(z.string()) }).strict()
+  z
+    .object({
+      code: z.literal('missing_placeholders'),
+      placeholders: z.array(z.string())
+    })
+    .strict()
 ])
 
 const SkippedStepSchema = z
@@ -169,75 +174,95 @@ type StoredRow = z.infer<typeof RowSchema>
 type StoredPayload = z.infer<typeof PayloadSchema>
 type StoredOutcome = z.infer<typeof StoredOutcomeSchema>
 
-const storedSkipped = (step: SkippedDeliveryStep) => ({
-  medium: step.medium,
-  step_index: step.stepIndex,
-  reasons: step.reasons
-})
+function storedSkipped(step: SkippedDeliveryStep) {
+  return {
+    medium: step.medium,
+    step_index: step.stepIndex,
+    reasons: step.reasons
+  }
+}
 
-const appSkipped = (step: z.infer<typeof SkippedStepSchema>): SkippedDeliveryStep => ({
-  medium: step.medium,
-  stepIndex: step.step_index,
-  reasons: step.reasons
-})
+function appSkipped(step: z.infer<typeof SkippedStepSchema>): SkippedDeliveryStep {
+  return {
+    medium: step.medium,
+    stepIndex: step.step_index,
+    reasons: step.reasons
+  }
+}
 
-const storedRow = (row: PreviewRow): StoredRow => ({
-  id_bail: row.id_bail,
-  id_client: row.id_client,
-  nom: row.nom,
-  email: row.email,
-  telephone: row.telephone,
-  adresse: row.adresse,
-  gestionnaire: row.gestionnaire,
-  values: row.values,
-  status: row.status,
-  route:
-    row.route == null
-      ? null
-      : row.route.kind === 'fallback'
-        ? { kind: 'fallback', medium: row.route.medium, step_index: row.route.stepIndex }
-        : { kind: 'rich_rcs', medium: 'rcs' },
-  skipped_steps: row.skippedSteps.map(storedSkipped)
-})
+function storedRow(row: PreviewRow): StoredRow {
+  return {
+    id_bail: row.id_bail,
+    id_client: row.id_client,
+    nom: row.nom,
+    email: row.email,
+    telephone: row.telephone,
+    adresse: row.adresse,
+    gestionnaire: row.gestionnaire,
+    values: row.values,
+    status: row.status,
+    route:
+      row.route == null
+        ? null
+        : row.route.kind === 'fallback'
+          ? {
+              kind: 'fallback',
+              medium: row.route.medium,
+              step_index: row.route.stepIndex
+            }
+          : { kind: 'rich_rcs', medium: 'rcs' },
+    skipped_steps: row.skippedSteps.map(storedSkipped)
+  }
+}
 
-const appRow = (row: StoredRow): PreviewRow => ({
-  id_bail: row.id_bail,
-  id_client: row.id_client,
-  nom: row.nom,
-  email: row.email,
-  telephone: row.telephone,
-  adresse: row.adresse,
-  gestionnaire: row.gestionnaire,
-  values: row.values,
-  status: row.status,
-  route:
-    row.route == null
-      ? null
-      : row.route.kind === 'fallback'
-        ? { kind: 'fallback', medium: row.route.medium, stepIndex: row.route.step_index }
-        : { kind: 'rich_rcs', medium: 'rcs' },
-  skippedSteps: row.skipped_steps.map(appSkipped)
-})
+function appRow(row: StoredRow): PreviewRow {
+  return {
+    id_bail: row.id_bail,
+    id_client: row.id_client,
+    nom: row.nom,
+    email: row.email,
+    telephone: row.telephone,
+    adresse: row.adresse,
+    gestionnaire: row.gestionnaire,
+    values: row.values,
+    status: row.status,
+    route:
+      row.route == null
+        ? null
+        : row.route.kind === 'fallback'
+          ? {
+              kind: 'fallback',
+              medium: row.route.medium,
+              stepIndex: row.route.step_index
+            }
+          : { kind: 'rich_rcs', medium: 'rcs' },
+    skippedSteps: row.skipped_steps.map(appSkipped)
+  }
+}
 
-const storedResponse = (response: BulkRichRcsResponse) => ({
-  node_id: response.nodeId,
-  postback: response.postback,
-  label: response.label,
-  text: response.text,
-  activity_id: response.activityId,
-  occurred_at: response.occurredAt
-})
+function storedResponse(response: BulkRichRcsResponse) {
+  return {
+    node_id: response.nodeId,
+    postback: response.postback,
+    label: response.label,
+    text: response.text,
+    activity_id: response.activityId,
+    occurred_at: response.occurredAt
+  }
+}
 
-const appResponse = (response: z.infer<typeof ResponseSchema>): BulkRichRcsResponse => ({
-  nodeId: response.node_id,
-  postback: response.postback,
-  label: response.label,
-  text: response.text,
-  activityId: response.activity_id,
-  occurredAt: response.occurred_at
-})
+function appResponse(response: z.infer<typeof ResponseSchema>): BulkRichRcsResponse {
+  return {
+    nodeId: response.node_id,
+    postback: response.postback,
+    label: response.label,
+    text: response.text,
+    activityId: response.activity_id,
+    occurredAt: response.occurred_at
+  }
+}
 
-const storedPayload = (payload: BulkJobPayload): StoredPayload => {
+function storedPayload(payload: BulkJobPayload): StoredPayload {
   if (payload.kind === 'fallback') {
     return {
       kind: 'fallback',
@@ -261,7 +286,7 @@ const storedPayload = (payload: BulkJobPayload): StoredPayload => {
   }
 }
 
-const appPayload = (payload: StoredPayload): BulkJobPayload => {
+function appPayload(payload: StoredPayload): BulkJobPayload {
   if (payload.kind === 'fallback') {
     return {
       kind: 'fallback',
@@ -285,13 +310,15 @@ const appPayload = (payload: StoredPayload): BulkJobPayload => {
   }
 }
 
-export const parseStoredPayload = (raw: unknown): BulkJobPayload =>
-  appPayload(PayloadSchema.parse(raw))
+export function parseStoredPayload(raw: unknown): BulkJobPayload {
+  return appPayload(PayloadSchema.parse(raw))
+}
 
-export const stringifyStoredPayload = (payload: BulkJobPayload): string =>
-  JSON.stringify(PayloadSchema.parse(storedPayload(payload)))
+export function stringifyStoredPayload(payload: BulkJobPayload): string {
+  return JSON.stringify(PayloadSchema.parse(storedPayload(payload)))
+}
 
-export const storedOutcome = (outcome: BulkOutcome): StoredOutcome => {
+export function storedOutcome(outcome: BulkOutcome): StoredOutcome {
   if (outcome.code === 'all_delivery_attempts_failed') {
     return StoredOutcomeSchema.parse({
       code: outcome.code,
@@ -332,7 +359,10 @@ export const storedOutcome = (outcome: BulkOutcome): StoredOutcome => {
     )
   }
   if (outcome.code === 'delivery_timeout' || outcome.code === 'reply_timeout') {
-    return StoredOutcomeSchema.parse({ code: outcome.code, node_id: outcome.nodeId })
+    return StoredOutcomeSchema.parse({
+      code: outcome.code,
+      node_id: outcome.nodeId
+    })
   }
   if (outcome.code === 'applied') {
     return StoredOutcomeSchema.parse({
@@ -351,7 +381,7 @@ export const storedOutcome = (outcome: BulkOutcome): StoredOutcome => {
   throw new Error(`Unsupported bulk outcome: ${JSON.stringify(outcome)}`)
 }
 
-export const parseStoredOutcome = (raw: unknown): BulkOutcome => {
+export function parseStoredOutcome(raw: unknown): BulkOutcome {
   const outcome = StoredOutcomeSchema.parse(raw)
   if (outcome.code === 'all_delivery_attempts_failed') {
     return {

@@ -13,14 +13,14 @@ import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 const app = new Hono()
 app.put('/setup/:path{.+}', putAdminSetup)
 
-const id = 'cadre_astreinte'
+const CHATBOT_ID = 'cadre_astreinte'
 
-const chatbot = (community_knowledge: boolean) =>
-  new TextEncoder().encode(
+function chatbot(communityKnowledge: boolean) {
+  return new TextEncoder().encode(
     JSON.stringify({
-      id,
+      id: CHATBOT_ID,
       display: 'Cadre astreinte',
-      community_knowledge,
+      community_knowledge: communityKnowledge,
       trace: 'none',
       attachments: false,
       greetings: ['Bonjour'],
@@ -28,6 +28,7 @@ const chatbot = (community_knowledge: boolean) =>
       disclaimer: 'Vérifier.'
     })
   )
+}
 
 const paths = withTestDatastore('chatbot-knowledge', {
   scope: 'each',
@@ -39,22 +40,28 @@ const paths = withTestDatastore('chatbot-knowledge', {
 
 describe('setup profile knowledge sync', () => {
   it('builds sqlite when a chatbot becomes complete, rebuilds on flag change, and skips consigne-only edits', async () => {
-    await writeSetup(`chatbots/${id}`, chatbot(false))
+    await writeSetup(`chatbots/${CHATBOT_ID}`, chatbot(false))
     await syncKnowledgeProfiles()
-    expect(await Bun.file(join(paths.knowledge, id, 'db.sqlite')).exists()).toBe(false)
+    expect(await Bun.file(join(paths.knowledge, CHATBOT_ID, 'db.sqlite')).exists()).toBe(false)
 
-    await writeSetup(`chatbots/${id}/AGENTS.md`, new TextEncoder().encode('Consigne astreinte.'))
+    await writeSetup(
+      `chatbots/${CHATBOT_ID}/AGENTS.md`,
+      new TextEncoder().encode('Consigne astreinte.')
+    )
     await syncKnowledgeProfiles()
-    expect(await Bun.file(join(paths.knowledge, id, 'db.sqlite')).exists()).toBe(true)
-    expect(await Bun.file(join(paths.knowledge, id, 'AGENTS.md')).exists()).toBe(false)
+    expect(await Bun.file(join(paths.knowledge, CHATBOT_ID, 'db.sqlite')).exists()).toBe(true)
+    expect(await Bun.file(join(paths.knowledge, CHATBOT_ID, 'AGENTS.md')).exists()).toBe(false)
     const builds = listKnowledgeBuilds().length
 
-    await writeSetup(`chatbots/${id}/AGENTS.md`, new TextEncoder().encode('Consigne mise à jour.'))
+    await writeSetup(
+      `chatbots/${CHATBOT_ID}/AGENTS.md`,
+      new TextEncoder().encode('Consigne mise à jour.')
+    )
     await syncKnowledgeProfiles()
     expect(listKnowledgeBuilds()).toHaveLength(builds)
-    expect(await Bun.file(join(paths.knowledge, id, 'AGENTS.md')).exists()).toBe(false)
+    expect(await Bun.file(join(paths.knowledge, CHATBOT_ID, 'AGENTS.md')).exists()).toBe(false)
 
-    await writeSetup(`chatbots/${id}`, chatbot(true))
+    await writeSetup(`chatbots/${CHATBOT_ID}`, chatbot(true))
     await syncKnowledgeProfiles()
     expect(listKnowledgeBuilds()).toHaveLength(builds + 1)
   }, 60_000)

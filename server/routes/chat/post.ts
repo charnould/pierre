@@ -1,4 +1,4 @@
-import { AIContext } from '../../utils/_schema'
+import { type AiContext, AiContextSchema } from '../../utils/_schema'
 import {
   assertAttachmentLimits,
   assertCanonicalConversationId,
@@ -21,7 +21,7 @@ import { tryReserveConversation, vmOwnerEmail } from '../../utils/vm-registry'
 type PostAiDependencies = {
   processAttachments: typeof processUploadedAttachments
   workspacesPath: typeof getWorkspacesPath
-  parseContext: (value: unknown) => Promise<AIContext>
+  parseContext: (value: unknown) => Promise<AiContext>
   loadConfig: (configName: string) => Promise<unknown>
   findOwner: typeof findConversationOwner
   streamRequest: typeof streamChatRequest
@@ -31,7 +31,7 @@ type PostAiDependencies = {
 const defaultDependencies: PostAiDependencies = {
   processAttachments: processUploadedAttachments,
   workspacesPath: getWorkspacesPath,
-  parseContext: (value) => AIContext.parseAsync(value),
+  parseContext: (value) => AiContextSchema.parseAsync(value),
   loadConfig: loadChatbotConfig,
   findOwner: findConversationOwner,
   streamRequest: streamChatRequest,
@@ -41,9 +41,8 @@ const defaultDependencies: PostAiDependencies = {
 /**
  * POST /chat — chat stream with optional multipart file attachments.
  */
-export const createPostAiController =
-  (dependencies: Partial<PostAiDependencies> = {}) =>
-  async (c: AppContext) => {
+export function createPostAiController(dependencies: Partial<PostAiDependencies> = {}) {
+  return async (c: AppContext) => {
     const deps = { ...defaultDependencies, ...dependencies }
     let processed: ProcessedPiAttachments | undefined
     let releaseReservation: (() => void) | undefined
@@ -143,5 +142,6 @@ export const createPostAiController =
       return deps.streamError(c, e)
     }
   }
+}
 
 export const postChat = createPostAiController()

@@ -104,7 +104,10 @@ describe('bulk report controllers', () => {
         ]
       }
     }
-    const bulk = createBulkOperation('alice', { name: 'Réclamations', definition })
+    const bulk = createBulkOperation('alice', {
+      name: 'Réclamations',
+      definition
+    })
     const preview = await app.request('/bulk/preview/query', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

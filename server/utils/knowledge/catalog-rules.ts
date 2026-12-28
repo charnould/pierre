@@ -15,17 +15,18 @@ import {
 
 const PROFILE_BUILD_EPOCH = `${version}:direct-import-5`
 
-const knowledgeOutputName = (
+function knowledgeOutputName(
   source: Pick<KnowledgeSource, 'fileType' | 'originalName' | 'title'>
-): string =>
-  source.fileType === 'intake'
+): string {
+  return source.fileType === 'intake'
     ? (intakeTableNameFromOriginalName(source.originalName) ?? normalizeKnowledgeName(source.title))
     : normalizeKnowledgeName(source.title)
+}
 
-export const assertNoOutputCollisions = (
+export function assertNoOutputCollisions(
   sources: readonly KnowledgeSource[],
   validProfileIds?: ReadonlySet<string>
-): void => {
+): void {
   const outputs = new Map<string, string>()
   const sourceKeys = new Set<string>()
   for (const source of sources) {
@@ -60,16 +61,19 @@ export const assertNoOutputCollisions = (
   }
 }
 
-const isCoreDataSource = (source: Pick<KnowledgeSource, 'originalName'>): boolean =>
-  coreDataContractForFilename(source.originalName) !== null
+function isCoreDataSource(source: Pick<KnowledgeSource, 'originalName'>): boolean {
+  return coreDataContractForFilename(source.originalName) !== null
+}
 
-const isPublishableSource = (source: KnowledgeSource): boolean =>
-  isKnowledgeSourceConfigured(source) && isKnowledgeSourceAssigned(source)
+function isPublishableSource(source: KnowledgeSource): boolean {
+  return isKnowledgeSourceConfigured(source) && isKnowledgeSourceAssigned(source)
+}
 
-const isFingerprintSource = (source: KnowledgeSource): boolean =>
-  isPublishableSource(source) || isCoreDataSource(source)
+function isFingerprintSource(source: KnowledgeSource): boolean {
+  return isPublishableSource(source) || isCoreDataSource(source)
+}
 
-export const catalogFingerprint = (sources: readonly KnowledgeSource[]): string => {
+export function catalogFingerprint(sources: readonly KnowledgeSource[]): string {
   const inputs = sources
     .filter(isFingerprintSource)
     .map((source) => ({
@@ -81,9 +85,9 @@ export const catalogFingerprint = (sources: readonly KnowledgeSource[]): string 
       sheetName: source.sheetName,
       headerRow: source.headerRow,
       headerHash: source.headerHash,
-      profileIds: [...source.profileIds].sort()
+      profileIds: [...source.profileIds].toSorted()
     }))
-    .sort((left, right) => {
+    .toSorted((left, right) => {
       const leftValue = JSON.stringify(left)
       const rightValue = JSON.stringify(right)
       return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0
@@ -91,10 +95,11 @@ export const catalogFingerprint = (sources: readonly KnowledgeSource[]): string 
   return String(Bun.hash(JSON.stringify(inputs)))
 }
 
-export const assignedKnowledgeItemKeys = (snapshot: KnowledgeCatalogSnapshot): string[] =>
-  snapshot.sources.filter(isPublishableSource).map((source) => source.id)
+export function assignedKnowledgeItemKeys(snapshot: KnowledgeCatalogSnapshot): string[] {
+  return snapshot.sources.filter(isPublishableSource).map((source) => source.id)
+}
 
-export const coreDataFingerprint = (sources: readonly KnowledgeSource[]): string => {
+export function coreDataFingerprint(sources: readonly KnowledgeSource[]): string {
   const inputs = sources
     .flatMap((source) => {
       const contract = coreDataContractForFilename(source.originalName)
@@ -107,14 +112,14 @@ export const coreDataFingerprint = (sources: readonly KnowledgeSource[]): string
         }
       ]
     })
-    .sort((left, right) => left.table.localeCompare(right.table, 'fr'))
+    .toSorted((left, right) => left.table.localeCompare(right.table, 'fr'))
   return String(Bun.hash(JSON.stringify(inputs)))
 }
 
-export const knowledgeProjections = (
+export function knowledgeProjections(
   snapshot: KnowledgeCatalogSnapshot,
   knownIds: Iterable<string> = []
-): KnowledgeProjection[] => {
+): KnowledgeProjection[] {
   const known = new Set(knownIds)
   return snapshot.sources.flatMap((source) => {
     if (!isKnowledgeSourceConfigured(source)) return []
@@ -122,7 +127,7 @@ export const knowledgeProjections = (
     const outputName = knowledgeOutputName(source)
     return source.profileIds
       .filter((id) => known.has(id))
-      .sort()
+      .toSorted()
       .map((access) => ({
         sourceId: source.id,
         outputName,
@@ -138,11 +143,11 @@ export const knowledgeProjections = (
   })
 }
 
-export const profileBuildFingerprint = (
+export function profileBuildFingerprint(
   profile: { id: string; communityKnowledge: boolean },
   projections: readonly KnowledgeProjection[],
   qualifications: Record<string, string> = {}
-): string => {
+): string {
   const sources = projections
     .map((projection) => ({
       sourceId: projection.sourceId,
@@ -153,7 +158,7 @@ export const profileBuildFingerprint = (
       headerRow: projection.headerRow,
       headerHash: projection.headerHash
     }))
-    .sort((left, right) => {
+    .toSorted((left, right) => {
       const leftValue = JSON.stringify(left)
       const rightValue = JSON.stringify(right)
       return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0

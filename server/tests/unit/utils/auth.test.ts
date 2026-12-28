@@ -15,9 +15,9 @@ import {
 import { getUser, saveUserAsAdministrator } from '../../../utils/handle-user'
 import { datastorePaths } from '../../../utils/paths'
 import { createTestUser } from '../../test-user'
-import { use_identity_test_env } from './identity-test-env'
+import { setupIdentityTestEnv } from './identity-test-env'
 
-use_identity_test_env('_test_native_auth')
+setupIdentityTestEnv('_test_native_auth')
 
 const ORIGINAL_NODE_ENV = Bun.env['NODE_ENV']
 const ORIGINAL_HOST = Bun.env['HOST']
@@ -59,7 +59,12 @@ describe('native auth', () => {
   it('does not recreate a demoted bootstrap admin if another admin exists', async () => {
     await bootstrapAdmin('initial-admin-pass')
     await createTestUser(
-      { email: 'second@pierre-ia.org', isAdministrator: true, moduleIds: [], chatbotIds: [] },
+      {
+        email: 'second@pierre-ia.org',
+        isAdministrator: true,
+        moduleIds: [],
+        chatbotIds: []
+      },
       'second-admin-pass'
     )
     await saveUserAsAdministrator('second@pierre-ia.org', BOOTSTRAP_ADMIN_EMAIL, {
@@ -71,13 +76,21 @@ describe('native auth', () => {
 
   it('rotates session token on re-login (anti-fixation) and revokes sessions on password change', async () => {
     await createTestUser(
-      { email: 'alice@example.org', isAdministrator: true, moduleIds: [], chatbotIds: [] },
+      {
+        email: 'alice@example.org',
+        isAdministrator: true,
+        moduleIds: [],
+        chatbotIds: []
+      },
       'first-secret-pw'
     )
     const login1 = await authApp.request('/auth/sign-in/email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'alice@example.org', password: 'first-secret-pw' })
+      body: JSON.stringify({
+        email: 'alice@example.org',
+        password: 'first-secret-pw'
+      })
     })
     const cookie1 = login1.headers
       .getSetCookie()
@@ -87,7 +100,10 @@ describe('native auth', () => {
     const login2 = await authApp.request('/auth/sign-in/email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie1 },
-      body: JSON.stringify({ email: 'alice@example.org', password: 'first-secret-pw' })
+      body: JSON.stringify({
+        email: 'alice@example.org',
+        password: 'first-secret-pw'
+      })
     })
     const cookie2 = login2.headers
       .getSetCookie()
@@ -108,7 +124,12 @@ describe('native auth', () => {
 
   it('enforces __Host- cookie prefix, Origin CSRF and rate limiting in production', async () => {
     await createTestUser(
-      { email: 'prod@example.org', isAdministrator: false, moduleIds: [], chatbotIds: [] },
+      {
+        email: 'prod@example.org',
+        isAdministrator: false,
+        moduleIds: [],
+        chatbotIds: []
+      },
       'prod-secret-pw'
     )
     Bun.env['NODE_ENV'] = 'production'
@@ -118,15 +139,24 @@ describe('native auth', () => {
     const noOrigin = await authApp.request('/auth/sign-in/email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'prod@example.org', password: 'prod-secret-pw' })
+      body: JSON.stringify({
+        email: 'prod@example.org',
+        password: 'prod-secret-pw'
+      })
     })
     expect(noOrigin.status).toBe(403)
 
     // Wrong Origin -> 403
     const badOrigin = await authApp.request('/auth/sign-in/email', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
-      body: JSON.stringify({ email: 'prod@example.org', password: 'prod-secret-pw' })
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://evil.example'
+      },
+      body: JSON.stringify({
+        email: 'prod@example.org',
+        password: 'prod-secret-pw'
+      })
     })
     expect(badOrigin.status).toBe(403)
 
@@ -138,7 +168,10 @@ describe('native auth', () => {
         Origin: 'https://ia.example.org',
         'x-forwarded-for': '203.0.113.10'
       },
-      body: JSON.stringify({ email: 'prod@example.org', password: 'prod-secret-pw' })
+      body: JSON.stringify({
+        email: 'prod@example.org',
+        password: 'prod-secret-pw'
+      })
     })
     expect(ok.status).toBe(200)
     const setCookie = ok.headers.getSetCookie().find((c) => c.startsWith('__Host-pierre.session='))
@@ -156,7 +189,10 @@ describe('native auth', () => {
           Origin: 'https://ia.example.org',
           'x-forwarded-for': '203.0.113.11'
         },
-        body: JSON.stringify({ email: 'prod@example.org', password: 'wrong-password' })
+        body: JSON.stringify({
+          email: 'prod@example.org',
+          password: 'wrong-password'
+        })
       })
       expect(fail.status).toBe(401)
     }
@@ -167,7 +203,10 @@ describe('native auth', () => {
         Origin: 'https://ia.example.org',
         'x-forwarded-for': '203.0.113.11'
       },
-      body: JSON.stringify({ email: 'prod@example.org', password: 'prod-secret-pw' })
+      body: JSON.stringify({
+        email: 'prod@example.org',
+        password: 'prod-secret-pw'
+      })
     })
     expect(throttled.status).toBe(429)
     expect(Number(throttled.headers.get('retry-after'))).toBeGreaterThan(0)
@@ -175,13 +214,21 @@ describe('native auth', () => {
 
   it('purges expired sessions from SQLite', async () => {
     await createTestUser(
-      { email: 'expire@example.org', isAdministrator: false, moduleIds: [], chatbotIds: [] },
+      {
+        email: 'expire@example.org',
+        isAdministrator: false,
+        moduleIds: [],
+        chatbotIds: []
+      },
       'expire-secret-pw'
     )
     const login = await authApp.request('/auth/sign-in/email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'expire@example.org', password: 'expire-secret-pw' })
+      body: JSON.stringify({
+        email: 'expire@example.org',
+        password: 'expire-secret-pw'
+      })
     })
     expect(login.status).toBe(200)
 

@@ -77,7 +77,10 @@ async function executeClaimed(
     }
   }, 30_000)
   try {
-    const result = await executor(automation, { runToken, signal: abort.signal })
+    const result = await executor(automation, {
+      runToken,
+      signal: abort.signal
+    })
     if (abort.signal.aborted || !renewAutomationLease(id, runToken)) {
       throw new Error('Automation lease lost')
     }

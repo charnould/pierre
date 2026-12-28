@@ -2,7 +2,7 @@ import { html, raw } from 'hono/html'
 
 import type { ChatbotConfig } from '../utils/_schema'
 import { buildChatBoot } from '../utils/chat-boot'
-import { chatJs, widgetAssets } from './assets'
+import { CHAT_JS, widgetAssets } from './assets'
 import { htmlPage } from './document'
 
 export function chatPage(params: {
@@ -25,7 +25,7 @@ export function chatPage(params: {
           : html``
       }
       <link rel="manifest" href="/branding/manifest.webmanifest" />
-      <script type="module" src="${chatJs}"></script>
+      <script type="module" src="${CHAT_JS}"></script>
       ${embed ? html`<script src="${widgetAssets.embedJs}"></script>` : html``}`,
     body: html`<script type="application/json" id="pierre-data">
         ${raw(bootData)}

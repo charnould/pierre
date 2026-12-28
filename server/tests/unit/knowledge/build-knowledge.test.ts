@@ -24,32 +24,40 @@ const KNOWLEDGE_ROOT = paths.knowledge
 const SOURCE_DIR = `${KNOWLEDGE_ROOT}/${CONFIG_ID}`
 const DB_PATH = `${SOURCE_DIR}/db.sqlite`
 
-const enc = (text: string) => new TextEncoder().encode(text)
+function enc(text: string) {
+  return new TextEncoder().encode(text)
+}
 
-const write_json = (filename: string, rows: object[]) => {
+function writeJson(filename: string, rows: object[]) {
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))]
   return Bun.write(`${SOURCE_DIR}/${filename}`, JSON.stringify({ columns, rows }))
 }
 
-const parse_readme = (content: string) =>
-  JSON.parse(content.replace(/^```json\n/, '').replace(/\n```$/, ''))
-
-const write_md = async (rel_path: string, content: string) => {
-  const full_path = `${SOURCE_DIR}/${rel_path}`
-  const dir = full_path.split('/').slice(0, -1).join('/')
-  mkdirSync(dir, { recursive: true })
-  await Bun.write(full_path, content)
+function parseReadme(content: string) {
+  return JSON.parse(content.replace(/^```json\n/, '').replace(/\n```$/, ''))
 }
 
-const open_db = () => new Database(DB_PATH)
+async function writeMd(relPath: string, content: string) {
+  const fullPath = `${SOURCE_DIR}/${relPath}`
+  const dir = fullPath.split('/').slice(0, -1).join('/')
+  mkdirSync(dir, { recursive: true })
+  await Bun.write(fullPath, content)
+}
 
-const build_profile_from_dir = async () => {
+function openDb() {
+  return new Database(DB_PATH)
+}
+
+async function buildProfileFromDir() {
   mkdirSync(paths.root, { recursive: true })
   await migrateDatastore(paths.database)
   await rm(DB_PATH, { force: true })
   const db = new Database(paths.database)
   const sqlTables: Array<{ source: string; target: string }> = []
-  for await (const path of new Bun.Glob('**/*.json').scan({ cwd: SOURCE_DIR, onlyFiles: true })) {
+  for await (const path of new Bun.Glob('**/*.json').scan({
+    cwd: SOURCE_DIR,
+    onlyFiles: true
+  })) {
     const payload = JSON.parse(await Bun.file(join(SOURCE_DIR, path)).text()) as {
       columns?: unknown
       rows?: unknown
@@ -65,7 +73,10 @@ const build_profile_from_dir = async () => {
   db.close()
 
   const documents = []
-  for await (const path of new Bun.Glob('**/*.md').scan({ cwd: SOURCE_DIR, onlyFiles: true })) {
+  for await (const path of new Bun.Glob('**/*.md').scan({
+    cwd: SOURCE_DIR,
+    onlyFiles: true
+  })) {
     documents.push({
       filename: normalizeKnowledgeName(basename(path, '.md')),
       ...documentParts(await Bun.file(join(SOURCE_DIR, path)).text())
@@ -81,10 +92,7 @@ const build_profile_from_dir = async () => {
   })
 }
 
-const seedCoreSnapshot = async (
-  extra: Record<string, string> = {},
-  stamp = '2026-12-02T06:00:00'
-) => {
+async function seedCoreSnapshot(extra: Record<string, string> = {}, stamp = '2026-12-02T06:00:00') {
   await migrateDatastore(paths.database)
   const files: Record<string, string> = {
     'core.patrimoine.csv':
@@ -105,7 +113,10 @@ const seedCoreSnapshot = async (
     extractions
   })
   await importCoreDataSnapshot({
-    delivered: Object.entries(files).map(([name, text]) => ({ name, bytes: enc(text) })),
+    delivered: Object.entries(files).map(([name, text]) => ({
+      name,
+      bytes: enc(text)
+    })),
     expectedCoreFilenames: new Set(Object.keys(files)),
     manifestBytes: enc(meta),
     validProfileIds: new Set(['default']),
@@ -115,21 +126,39 @@ const seedCoreSnapshot = async (
 
 describe('profile database projection & _readme', () => {
   it('creates SQLite tables with exact types (INTEGER, REAL, TEXT) and sanitized names', async () => {
-    await write_json('stats.json', [
-      { 'Nom complet': 'Paris', population: 2161000, score: 9.5, __empty1: 'ignored' },
-      { 'Nom complet': 'Lyon', population: 515695, score: 8.1, __empty1: 'ignored' }
+    await writeJson('stats.json', [
+      {
+        'Nom complet': 'Paris',
+        population: 2161000,
+        score: 9.5,
+        __empty1: 'ignored'
+      },
+      {
+        'Nom complet': 'Lyon',
+        population: 515695,
+        score: 8.1,
+        __empty1: 'ignored'
+      }
     ])
 
-    await build_profile_from_dir()
+    await buildProfileFromDir()
 
-    const db = open_db()
+    const db = openDb()
     const colInfo = db.query<{ name: string; type: string }, []>('PRAGMA table_info("stats")').all()
     const rows = db.query<Record<string, unknown>, []>('SELECT * FROM stats').all()
     db.close()
 
     const typeOf = Object.fromEntries(colInfo.map((r) => [r.name, r.type]))
-    expect(typeOf).toEqual({ nom_complet: 'TEXT', population: 'INTEGER', score: 'REAL' })
-    expect(rows[0]).toEqual({ nom_complet: 'Paris', population: 2161000, score: 9.5 })
+    expect(typeOf).toEqual({
+      nom_complet: 'TEXT',
+      population: 'INTEGER',
+      score: 'REAL'
+    })
+    expect(rows[0]).toEqual({
+      nom_complet: 'Paris',
+      population: 2161000,
+      score: 9.5
+    })
   })
 
   it('projects Core Data directly from datastore.sqlite via ATTACH: strips PII, includes communes with patrimoine, keeps operational indexes out of cold DB', async () => {
@@ -179,7 +208,7 @@ describe('profile database projection & _readme', () => {
     expect(dupSourceTables).toEqual([])
     datastoreDb.close()
 
-    using knowledgeDb = open_db()
+    using knowledgeDb = openDb()
     const bauxCols = knowledgeDb
       .query<{ name: string }, []>('PRAGMA table_info("baux")')
       .all()
@@ -237,24 +266,27 @@ describe('profile database projection & _readme', () => {
   })
 
   it('generates _readme with hierarchy conventions, discrete/numeric/date stats, and FTS5 documents', async () => {
-    await write_json('reclamations_custom.json', [
-      { qualification_hierarchie: 'technique > plomberie > fuite_de_lavabo', status: 'actif' },
+    await writeJson('reclamations_custom.json', [
+      {
+        qualification_hierarchie: 'technique > plomberie > fuite_de_lavabo',
+        status: 'actif'
+      },
       { qualification_hierarchie: 'technique > plomberie', status: 'inactif' }
     ])
-    await write_json(
+    await writeJson(
       'measures.json',
       Array.from({ length: 25 }, (_, i) => ({
         score: i + 1,
         date_signature: new Date(Date.UTC(2020, 0, i + 1)).toISOString().slice(0, 10)
       }))
     )
-    await write_md('guide.md', '---\nurl: https://example.com/guide.pdf\n---\n\n# Guide\nContenu.')
+    await writeMd('guide.md', '---\nurl: https://example.com/guide.pdf\n---\n\n# Guide\nContenu.')
 
-    await build_profile_from_dir()
+    await buildProfileFromDir()
 
-    using db = open_db()
+    using db = openDb()
     const row = db.query<{ content: string }, []>('SELECT content FROM _readme').get()
-    const schema = parse_readme(row!.content)
+    const schema = parseReadme(row!.content)
     expect(schema.conventions.hierarchy).toEqual(HIERARCHY_CONVENTION)
 
     const measures = schema.tables.find((t: { name: string }) => t.name === 'measures')

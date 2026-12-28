@@ -157,7 +157,12 @@ async function defaultCreateMachine(
 async function defaultWarmPi(name: string): Promise<WarmPiResult> {
   const fp = providerFingerprint()
   if (fp === null) {
-    return { piProcess: null, piClient: null, providerFingerprint: null, thinkingLevel: null }
+    return {
+      piProcess: null,
+      piClient: null,
+      providerFingerprint: null,
+      thinkingLevel: null
+    }
   }
   const { piProcess, thinkingLevel } = spawnPiProcess(name, false)
   const piClient = new PiRpcClient(piProcess)
@@ -182,7 +187,10 @@ function defaultEmptySlot(slotKnowledgePath: string, slotWorkPath: string): void
 
 function defaultRemoveSlotDir(slotsRoot: string, name: string): void {
   try {
-    rmSync(resolvePathWithin(slotsRoot, name), { recursive: true, force: true })
+    rmSync(resolvePathWithin(slotsRoot, name), {
+      recursive: true,
+      force: true
+    })
   } catch {
     // Best-effort slot directory cleanup.
   }
@@ -350,7 +358,7 @@ export function createVmPool(deps: VmPoolDependencies = defaultVmPoolDependencie
     const fp = deps.fingerprint()
     const valid = existing
       .filter((m) => m.labels['pierre-role'] === 'pool' && m.labels['pierre-pool-fp'] === fp)
-      .sort((a, b) => parsePoolIndex(a.name) - parsePoolIndex(b.name))
+      .toSorted((a, b) => parsePoolIndex(a.name) - parsePoolIndex(b.name))
     const kept = valid.slice(0, size)
     const keptNames = new Set(kept.map((m) => m.name))
     const stale = existing.filter((m) => !keptNames.has(m.name))

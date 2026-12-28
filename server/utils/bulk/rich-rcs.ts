@@ -4,11 +4,11 @@ import type { Activity } from '../../../shared/activities'
 import type { BulkRichRcsNode, BulkRichRcsResponse } from '../../../shared/bulk-operations'
 import { openDatastore } from '../datastore-db'
 import type { DeliveryStatus } from './jobs'
-import { type BulkItemPayload, loadBulkRunContextWithDb } from './jobs'
+import { type BulkItemPayload, loadBulkRunContextWithDb, wakeBulkScheduler } from './jobs'
 import { finalizeBulkItemWithDb } from './reports'
 import { parseStoredPayload, stringifyStoredPayload } from './stored-job'
 
-const stringAt = (value: unknown, ...path: string[]): string | null => {
+function stringAt(value: unknown, ...path: string[]): string | null {
   let current = value
   for (const key of path) {
     if (!current || typeof current !== 'object' || Array.isArray(current)) return null
@@ -24,12 +24,12 @@ type JobRow = {
   payload: string
 }
 
-export const handleRichRcsStatusWithDb = (
+export function handleRichRcsStatusWithDb(
   db: Database,
   activity: Activity,
   status: DeliveryStatus,
   occurredAt: string
-): boolean => {
+): boolean {
   const item = db
     .query<JobRow, [number]>(
       `SELECT id, bulk_operation_id, execution_id, payload FROM bulk_jobs
@@ -82,14 +82,15 @@ export const handleRichRcsStatusWithDb = (
   return true
 }
 
-const nodeFor = (nodes: readonly BulkRichRcsNode[], nodeId: string): BulkRichRcsNode | null =>
-  nodes.find((node) => node.id === nodeId) ?? null
+function nodeFor(nodes: readonly BulkRichRcsNode[], nodeId: string): BulkRichRcsNode | null {
+  return nodes.find((node) => node.id === nodeId) ?? null
+}
 
-export const handleRichRcsReply = (
+export function handleRichRcsReply(
   source: Activity,
   inbound: Activity,
   rawPayload: Record<string, unknown>
-): boolean => {
+): boolean {
   const db = openDatastore()
   let advanced = false
   try {
@@ -184,9 +185,7 @@ export const handleRichRcsReply = (
     db.close()
   }
   if (advanced) {
-    queueMicrotask(() => {
-      void import('./scheduler/queue').then(({ armBulkScheduler }) => armBulkScheduler())
-    })
+    queueMicrotask(wakeBulkScheduler)
   }
   return true
 }

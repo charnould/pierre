@@ -9,22 +9,23 @@ import { readProviders } from '../../utils/providers'
 
 const MAX_BYTES = 32_000_000
 
-const asString = (value: unknown): string =>
-  typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
+function asString(value: unknown): string {
+  return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
+}
 
-const emailOf = (value: string): string => {
+function emailOf(value: string): string {
   const wrapped = value.match(/<([^>]+)>/)
   return (wrapped?.[1] ?? value).trim()
 }
 
-const domainOf = (value: string): string => {
+function domainOf(value: string): string {
   const email = emailOf(value).toLowerCase()
   const at = email.lastIndexOf('@')
   return at === -1 ? '' : email.slice(at + 1)
 }
 
-const textOfHtml = (html: string): string =>
-  html
+function textOfHtml(html: string): string {
+  return html
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replaceAll('&nbsp;', ' ')
@@ -32,11 +33,12 @@ const textOfHtml = (html: string): string =>
     .replaceAll('&lt;', '<')
     .replaceAll('&gt;', '>')
     .trim()
+}
 
-const statusOf = (
+function statusOf(
   type: string,
   bounceType: string
-): 'sent' | 'delivered' | 'opened' | 'failed' | null => {
+): 'sent' | 'delivered' | 'opened' | 'failed' | null {
   if (type === 'sent') return 'sent'
   if (type === 'delivered') return 'delivered'
   if (type === 'opened') return 'opened'
@@ -45,7 +47,7 @@ const statusOf = (
   return null
 }
 
-const reasonOf = (data: Record<string, unknown>, type: string): string => {
+function reasonOf(data: Record<string, unknown>, type: string): string {
   const bounce = data['bounce']
   if (bounce != null && typeof bounce === 'object' && !Array.isArray(bounce)) {
     const message = asString((bounce as Record<string, unknown>)['message'])
@@ -69,7 +71,7 @@ const reasonOf = (data: Record<string, unknown>, type: string): string => {
   return type
 }
 
-const headerValue = (body: Record<string, unknown>, name: string): string => {
+function headerValue(body: Record<string, unknown>, name: string): string {
   if (!Array.isArray(body['headers'])) return ''
   for (const header of body['headers']) {
     if (!header || typeof header !== 'object' || Array.isArray(header)) continue
@@ -81,7 +83,7 @@ const headerValue = (body: Record<string, unknown>, name: string): string => {
   return ''
 }
 
-const messageReferencesIn = (value: string): string[] => {
+function messageReferencesIn(value: string): string[] {
   const trimmed = value.trim()
   if (!trimmed) return []
   const bracketed = [...trimmed.matchAll(/<([^>]+)>/g)].map((match) => match[1]!.trim())
@@ -94,12 +96,12 @@ const messageReferencesIn = (value: string): string[] => {
   return [...new Set([...bracketed, bare, ...uuids].filter(Boolean))]
 }
 
-const receive = (
+function receive(
   body: Record<string, unknown>,
   occurredAt: string,
   idempotencyKey: string,
   messageId: string
-): boolean => {
+): boolean {
   const domain = readProviders().emailDomain
   if (!domain) return false
   const recipient = asString(body['originalRecipient']) || asString(body['to'])
@@ -155,7 +157,7 @@ const receive = (
   return true
 }
 
-const track = (body: Record<string, unknown>, occurredAt: string) => {
+function track(body: Record<string, unknown>, occurredAt: string) {
   const data =
     body['data'] != null && typeof body['data'] === 'object' && !Array.isArray(body['data'])
       ? (body['data'] as Record<string, unknown>)
@@ -185,7 +187,7 @@ const track = (body: Record<string, unknown>, occurredAt: string) => {
   })
 }
 
-export const receiveEmailWebhook = async (c: Context) => {
+export async function receiveEmailWebhook(c: Context) {
   const declared = Number(c.req.header('content-length') ?? '0')
   if (Number.isFinite(declared) && declared > MAX_BYTES) return c.body(null, 406)
   const raw = new Uint8Array(await c.req.arrayBuffer())
@@ -194,7 +196,12 @@ export const receiveEmailWebhook = async (c: Context) => {
   const timestamp = c.req.header('svix-timestamp') ?? ''
   const signature = c.req.header('svix-signature') ?? ''
   if (!(await cmSignatureValid(id, timestamp, signature, raw))) {
-    return c.json({ error: { code: 'unauthorized', message: 'Signature webhook invalide' } }, 401)
+    return c.json(
+      {
+        error: { code: 'unauthorized', message: 'Signature webhook invalide' }
+      },
+      401
+    )
   }
   let parsed: unknown
   try {
@@ -214,7 +221,12 @@ export const receiveEmailWebhook = async (c: Context) => {
     const messageId =
       asString(c.req.header('cm-message-id')) || asString(body['messageId']).replace(/^<|>$/g, '')
     if (!receive(body, occurredAt, `cm:inbound:${id}`, messageId)) {
-      return c.json({ error: { code: 'not_configured', message: 'Domaine email manquant' } }, 503)
+      return c.json(
+        {
+          error: { code: 'not_configured', message: 'Domaine email manquant' }
+        },
+        503
+      )
     }
   } else {
     track(body, occurredAt)

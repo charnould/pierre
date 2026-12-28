@@ -72,13 +72,13 @@ export type ActivityFacets = {
   id_client: string | null
 }
 
-export const parseTechnique = (raw: string | null | undefined): TechniquePayload => {
+export function parseTechnique(raw: string | null | undefined): TechniquePayload {
   if (!raw) return {}
   const parsed = JSON.parse(raw) as unknown
   return TechniquePayloadSchema.parse(parsed)
 }
 
-export const serializeTechnique = (technique: TechniquePayload): string | null => {
+export function serializeTechnique(technique: TechniquePayload): string | null {
   const cleaned: TechniquePayload = {}
   if (technique.interactions && Object.keys(technique.interactions).length > 0) {
     cleaned.interactions = technique.interactions
@@ -102,7 +102,7 @@ export const serializeTechnique = (technique: TechniquePayload): string | null =
   return Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned) : null
 }
 
-const mentionsFromInteractions = (interactions: TeamInteractions | undefined): Mention[] => {
+function mentionsFromInteractions(interactions: TeamInteractions | undefined): Mention[] {
   if (!interactions) return []
   const result: Mention[] = []
   for (const [actor, state] of Object.entries(interactions)) {
@@ -111,17 +111,17 @@ const mentionsFromInteractions = (interactions: TeamInteractions | undefined): M
   return result
 }
 
-export const parseDetails = <T extends ActivityType>(
+export function parseDetails<T extends ActivityType>(
   type: T,
   raw: string | null
-): ReturnType<(typeof ACTIVITY_DETAILS_SCHEMAS)[T]['parse']> => {
+): ReturnType<(typeof ACTIVITY_DETAILS_SCHEMAS)[T]['parse']> {
   const value = raw === null ? null : (JSON.parse(raw) as unknown)
   return ACTIVITY_DETAILS_SCHEMAS[type].parse(value) as ReturnType<
     (typeof ACTIVITY_DETAILS_SCHEMAS)[T]['parse']
   >
 }
 
-export const normalizeOccurredAt = (raw: string): string => {
+export function normalizeOccurredAt(raw: string): string {
   const trimmed = raw.trim()
   if (isCivilDate(trimmed)) return `${trimmed}T00:00:00Z`
   const date = new Date(trimmed)
@@ -129,13 +129,13 @@ export const normalizeOccurredAt = (raw: string): string => {
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
-export const appendStatusHistory = (
+export function appendStatusHistory(
   existing: readonly StatusHistoryEntry[] | undefined,
   initialStatus: string,
   initialDate: string,
   nextStatus: string,
   nextDate: string
-): StatusHistoryEntry[] => {
+): StatusHistoryEntry[] {
   const base =
     existing && existing.length > 0
       ? [...existing]
@@ -143,7 +143,7 @@ export const appendStatusHistory = (
   return [...base, { statut: nextStatus, date_heure: nextDate }]
 }
 
-export const rowToActivity = (row: ActiviteDbRow, parsedTechnique?: TechniquePayload): Activity => {
+export function rowToActivity(row: ActiviteDbRow, parsedTechnique?: TechniquePayload): Activity {
   if (!isActivityType(row.type)) throw new Error(`Unknown activity type: ${row.type}`)
   if (!isActivityModule(row.module)) throw new Error(`Unknown activity module: ${row.module}`)
   const channel = row.canal
@@ -332,7 +332,7 @@ const CHANNEL_TELEMETRY_EVENT: Record<CommunicationChannel, TelemetryEvent> = {
   erp: 'canal.erp'
 }
 
-const telemetryEventForActivity = (values: InsertActiviteValues): TelemetryEvent | null => {
+function telemetryEventForActivity(values: InsertActiviteValues): TelemetryEvent | null {
   switch (values.type) {
     case 'note':
       return values.auteur === DESKTOP_AGENT_ACTOR ? null : 'activite.note'
@@ -348,7 +348,7 @@ const telemetryEventForActivity = (values: InsertActiviteValues): TelemetryEvent
   }
 }
 
-export const insertActiviteRow = (db: Database, values: InsertActiviteValues): ActiviteDbRow => {
+export function insertActiviteRow(db: Database, values: InsertActiviteValues): ActiviteDbRow {
   if (!isValidActor(values.auteur)) {
     throw new ActivitiesError(`Invalid author: ${values.auteur}`)
   }
@@ -394,22 +394,25 @@ export const insertActiviteRow = (db: Database, values: InsertActiviteValues): A
   return row
 }
 
-export const getActiviteRowWithDb = (db: Database, id: number): ActiviteDbRow | null =>
-  db
-    .query<ActiviteDbRow, [number]>('SELECT * FROM activites WHERE id_activite = ? LIMIT 1')
-    .get(id) ?? null
+export function getActiviteRowWithDb(db: Database, id: number): ActiviteDbRow | null {
+  return (
+    db
+      .query<ActiviteDbRow, [number]>('SELECT * FROM activites WHERE id_activite = ? LIMIT 1')
+      .get(id) ?? null
+  )
+}
 
-export const getActivityWithDb = (db: Database, id: number): Activity | null => {
+export function getActivityWithDb(db: Database, id: number): Activity | null {
   const row = getActiviteRowWithDb(db, id)
   return row ? rowToActivity(row) : null
 }
 
-export const getActivity = (id: number): Activity | null => {
+export function getActivity(id: number): Activity | null {
   const { db } = readDatastore()
   return getActivityWithDb(db, id)
 }
 
-export const getActivityByIdempotencyKey = (key: string): Activity | null => {
+export function getActivityByIdempotencyKey(key: string): Activity | null {
   const { db } = readDatastore()
   const row = db
     .query<ActiviteDbRow, [string]>('SELECT * FROM activites WHERE cle_idempotence = ? LIMIT 1')
@@ -421,7 +424,7 @@ export const getActivityByIdempotencyKey = (key: string): Activity | null => {
 // Facettes Core Data HLM & état courant des dossiers (sans table cases)
 // ---------------------------------------------------------------------------
 
-const resolveClientFromLot = (db: Database, lotId: string | null): string | null => {
+function resolveClientFromLot(db: Database, lotId: string | null): string | null {
   if (!lotId) return null
   const patrimoine = tableColumns(db, 'patrimoine')
   const baux = tableColumns(db, 'baux')
@@ -445,7 +448,7 @@ const resolveClientFromLot = (db: Database, lotId: string | null): string | null
   return row?.id_client || null
 }
 
-const resolveClientFromBail = (db: Database, bailId: string | null): string | null => {
+function resolveClientFromBail(db: Database, bailId: string | null): string | null {
   if (!bailId) return null
   const baux = tableColumns(db, 'baux')
   if (!baux.has('id_bail') || !baux.has('id_client')) return null
@@ -457,30 +460,45 @@ const resolveClientFromBail = (db: Database, bailId: string | null): string | nu
   return row?.id_client || null
 }
 
-export const resolveActivityFacets = (
+export function resolveActivityFacets(
   db: Database,
   module: ActivityModule,
   targetRef: string
-): ActivityFacets => {
+): ActivityFacets {
   if (
     module === 'automatisations' ||
     module === 'collectes' ||
     module === 'campagnes' ||
     module === 'a_qualifier'
   ) {
-    return { id_bail: null, id_lot: null, id_reclamation: null, id_client: null }
+    return {
+      id_bail: null,
+      id_lot: null,
+      id_reclamation: null,
+      id_client: null
+    }
   }
 
   if (module === 'reclamations') {
     const columns = tableColumns(db, 'reclamations')
     if (!columns.has('id_reclamation')) {
-      return { id_bail: null, id_lot: null, id_reclamation: targetRef, id_client: null }
+      return {
+        id_bail: null,
+        id_lot: null,
+        id_reclamation: targetRef,
+        id_client: null
+      }
     }
     const selected = ['id_bail', 'id_lot', 'id_client_declarant'].filter((column) =>
       columns.has(column)
     )
     if (selected.length === 0) {
-      return { id_bail: null, id_lot: null, id_reclamation: targetRef, id_client: null }
+      return {
+        id_bail: null,
+        id_lot: null,
+        id_reclamation: targetRef,
+        id_client: null
+      }
     }
     const row = db
       .query<Record<string, string | null>, [string]>(
@@ -514,7 +532,12 @@ export const resolveActivityFacets = (
   // impayes, bail, assurances -> targetRef is id_bail
   const columns = tableColumns(db, 'baux')
   if (!columns.has('id_bail')) {
-    return { id_bail: targetRef, id_lot: null, id_reclamation: null, id_client: null }
+    return {
+      id_bail: targetRef,
+      id_lot: null,
+      id_reclamation: null,
+      id_client: null
+    }
   }
   const selected = ['id_lot_principal', 'id_client'].filter((column) => columns.has(column))
   const row =
@@ -536,13 +559,13 @@ export const resolveActivityFacets = (
 
 export type CaseField = ActivityChangeField
 
-export const currentCaseFieldValue = (
+export function currentCaseFieldValue(
   db: Database,
   module: ActivityModule,
   targetRef: string,
   field: CaseField,
   beforeDate?: string
-): string | string[] | null => {
+): string | string[] | null {
   const row = beforeDate
     ? db
         .query<{ details: string | null }, [string, string, string, string]>(
@@ -566,21 +589,22 @@ export const currentCaseFieldValue = (
   return parsed.apres
 }
 
-export const currentCaseReferents = (
+export function currentCaseReferents(
   db: Database,
   module: ActivityModule,
   targetRef: string
-): string[] => {
+): string[] {
   const value = currentCaseFieldValue(db, module, targetRef, 'referents')
   return Array.isArray(value) ? value : []
 }
 
 /** CTE SQL réutilisable reconstruisant l’état courant `(id_dossier, etape, referents, etiquettes)` depuis `idx_activites_changements`. */
-export const caseStatesCte = (
+export function caseStatesCte(
   module: ActivityModule,
   cteName = 'case_states',
   dossierPlaceholders?: string
-): string => `
+): string {
+  return `
 ${cteName} AS (
   SELECT
     id_dossier,
@@ -604,16 +628,20 @@ ${cteName} AS (
   WHERE rn = 1
   GROUP BY id_dossier
 )`
+}
 
 // ---------------------------------------------------------------------------
 // Résolution des jetons collaborateurs (@<login> & @agent)
 // ---------------------------------------------------------------------------
 
-type OrgLoginIndex = { byLogin: Map<string, string>; byEmail: Map<string, string> }
+type OrgLoginIndex = {
+  byLogin: Map<string, string>
+  byEmail: Map<string, string>
+}
 let orgLoginCache: { version: string; index: OrgLoginIndex } | null = null
 
-export const orgLoginIndex = (db: Database): OrgLoginIndex => {
-  const load = (source: Database): OrgLoginIndex => {
+export function orgLoginIndex(db: Database): OrgLoginIndex {
+  function load(source: Database): OrgLoginIndex {
     const byLogin = new Map<string, string>()
     const byEmail = new Map<string, string>()
     if (tableColumns(source, 'users').has('email')) {
@@ -640,7 +668,7 @@ export const orgLoginIndex = (db: Database): OrgLoginIndex => {
   return load(db)
 }
 
-export const resolveActorHandle = (raw: string, index: OrgLoginIndex): string | null => {
+export function resolveActorHandle(raw: string, index: OrgLoginIndex): string | null {
   const trimmed = raw.trim().toLowerCase()
   if (!trimmed) return null
   const agentHandle = desktopAgentMentionHandle(name())
@@ -659,18 +687,19 @@ export const resolveActorHandle = (raw: string, index: OrgLoginIndex): string | 
   return index.byLogin.get(trimmed) ?? null
 }
 
-const extractTextMentions = (text: string): string[] =>
-  [...text.matchAll(MENTION_HANDLE_RE)]
+function extractTextMentions(text: string): string[] {
+  return [...text.matchAll(MENTION_HANDLE_RE)]
     .map((match) => match[1])
     .filter((token): token is string => Boolean(token))
+}
 
-export const buildInteractions = (
+export function buildInteractions(
   db: Database,
   text: string,
   explicit: readonly string[] = [],
   assignees: readonly string[] = [],
   existing?: TeamInteractions
-): TeamInteractions => {
+): TeamInteractions {
   const index = orgLoginIndex(db)
   const next: TeamInteractions = {}
 

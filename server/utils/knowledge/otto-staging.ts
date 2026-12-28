@@ -29,25 +29,41 @@ export type OttoCommitResult = {
   build_id: string | null
 }
 
-const ottoStagingRoot = (): string => join(datastorePaths().knowledge, '.otto')
+function ottoStagingRoot(): string {
+  return join(datastorePaths().knowledge, '.otto')
+}
 
-const isSafeSegment = (value: string): boolean =>
-  Boolean(value) &&
-  value === basename(value) &&
-  !value.includes('/') &&
-  !value.includes('\\') &&
-  value !== '.' &&
-  value !== '..'
+function isSafeSegment(value: string): boolean {
+  return (
+    Boolean(value) &&
+    value === basename(value) &&
+    !value.includes('/') &&
+    !value.includes('\\') &&
+    value !== '.' &&
+    value !== '..'
+  )
+}
 
-export const isValidOttoSessionId = (id: string): boolean => SESSION_ID_RE.test(id)
+export function isValidOttoSessionId(id: string): boolean {
+  return SESSION_ID_RE.test(id)
+}
 
-export const isSafeOttoFilename = (filename: string): boolean => isSafeSegment(filename)
+export function isSafeOttoFilename(filename: string): boolean {
+  return isSafeSegment(filename)
+}
 
-const sessionDir = (id: string): string => join(ottoStagingRoot(), id)
-const planFilePath = (id: string): string => join(sessionDir(id), 'plan.json')
-const stagedFilePath = (id: string, filename: string): string =>
-  join(sessionDir(id), 'files', filename)
-const committedMarkerPath = (id: string): string => join(ottoStagingRoot(), `${id}.committed.json`)
+function sessionDir(id: string): string {
+  return join(ottoStagingRoot(), id)
+}
+function planFilePath(id: string): string {
+  return join(sessionDir(id), 'plan.json')
+}
+function stagedFilePath(id: string, filename: string): string {
+  return join(sessionDir(id), 'files', filename)
+}
+function committedMarkerPath(id: string): string {
+  return join(ottoStagingRoot(), `${id}.committed.json`)
+}
 
 async function ensurePrivateDir(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true, mode: 0o700 })
@@ -59,7 +75,7 @@ async function writePrivateFile(path: string, data: string | Uint8Array): Promis
   await chmod(path, 0o600)
 }
 
-export const pruneExpiredOttoSessions = async (now = Date.now()): Promise<void> => {
+export async function pruneExpiredOttoSessions(now = Date.now()): Promise<void> {
   const root = ottoStagingRoot()
   const entries = await readdir(root, { withFileTypes: true }).catch(
     (error: NodeJS.ErrnoException) => {
@@ -77,9 +93,9 @@ export const pruneExpiredOttoSessions = async (now = Date.now()): Promise<void> 
   )
 }
 
-export const createOttoSession = async (
+export async function createOttoSession(
   plan: Omit<OttoSessionPlan, 'id' | 'createdAt'>
-): Promise<OttoSessionPlan> => {
+): Promise<OttoSessionPlan> {
   await pruneExpiredOttoSessions()
   const id = randomToken(32)
   const record: OttoSessionPlan = { id, createdAt: Date.now(), ...plan }
@@ -90,7 +106,7 @@ export const createOttoSession = async (
   return record
 }
 
-export const readOttoSession = async (id: string): Promise<OttoSessionPlan | null> => {
+export async function readOttoSession(id: string): Promise<OttoSessionPlan | null> {
   if (!isValidOttoSessionId(id)) return null
   const file = Bun.file(planFilePath(id))
   if (!(await file.exists())) return null
@@ -101,32 +117,26 @@ export const readOttoSession = async (id: string): Promise<OttoSessionPlan | nul
   }
 }
 
-export const writeOttoStagedFile = async (
+export async function writeOttoStagedFile(
   id: string,
   filename: string,
   bytes: Uint8Array
-): Promise<void> => {
+): Promise<void> {
   await writePrivateFile(stagedFilePath(id, filename), bytes)
 }
 
-export const getOttoStagedFilePath = async (
-  id: string,
-  filename: string
-): Promise<string | null> => {
+export async function getOttoStagedFilePath(id: string, filename: string): Promise<string | null> {
   const path = stagedFilePath(id, filename)
   return (await Bun.file(path).exists()) ? path : null
 }
 
-export const readOttoStagedFile = async (
-  id: string,
-  filename: string
-): Promise<Uint8Array | null> => {
+export async function readOttoStagedFile(id: string, filename: string): Promise<Uint8Array | null> {
   const file = Bun.file(stagedFilePath(id, filename))
   if (!(await file.exists())) return null
   return new Uint8Array(await file.arrayBuffer())
 }
 
-export const readOttoCommitMarker = async (id: string): Promise<OttoCommitResult | null> => {
+export async function readOttoCommitMarker(id: string): Promise<OttoCommitResult | null> {
   if (!isValidOttoSessionId(id)) return null
   const file = Bun.file(committedMarkerPath(id))
   if (!(await file.exists())) return null
@@ -137,10 +147,10 @@ export const readOttoCommitMarker = async (id: string): Promise<OttoCommitResult
   }
 }
 
-export const markOttoSessionCommitted = async (
+export async function markOttoSessionCommitted(
   id: string,
   result: OttoCommitResult
-): Promise<void> => {
+): Promise<void> {
   await ensurePrivateDir(ottoStagingRoot())
   await writePrivateFile(committedMarkerPath(id), JSON.stringify(result))
   await rm(sessionDir(id), { recursive: true, force: true })

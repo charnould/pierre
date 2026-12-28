@@ -44,12 +44,13 @@ export class KnowledgeCatalogChangedError extends Error {
 }
 
 export class KnowledgePipelineError extends Error {
-  constructor(
-    message: string,
-    readonly diagnostics: KnowledgeDiagnostic[],
-    readonly itemKeys: string[]
-  ) {
+  readonly diagnostics: KnowledgeDiagnostic[]
+  readonly itemKeys: string[]
+
+  constructor(message: string, diagnostics: KnowledgeDiagnostic[], itemKeys: string[]) {
     super(message)
+    this.diagnostics = diagnostics
+    this.itemKeys = itemKeys
     this.name = 'KnowledgePipelineError'
   }
 }
@@ -61,12 +62,12 @@ export type KnowledgePipelineResult = {
   itemKeys: string[]
 }
 
-const publishDatabases = async (
+async function publishDatabases(
   databases: ReadonlyArray<{ profileId: string; path: string }>,
   knowledgeRoot: string
-): Promise<{ commit: () => Promise<void>; rollback: () => Promise<void> }> => {
+): Promise<{ commit: () => Promise<void>; rollback: () => Promise<void> }> {
   const published: Array<{ livePath: string; backupPath: string | null }> = []
-  const rollback = async () => {
+  async function rollback() {
     for (const publication of published.toReversed()) {
       if (publication.backupPath) await rename(publication.backupPath, publication.livePath)
       else await rm(publication.livePath, { force: true })
@@ -99,11 +100,11 @@ const publishDatabases = async (
   }
 }
 
-const documentsFor = (
+function documentsFor(
   projections: readonly KnowledgeProjection[],
   community: readonly ProfileDocument[],
   sourcesById: ReadonlyMap<string, ReturnType<typeof listKnowledgeSourceContents>[number]>
-): ProfileDocument[] => {
+): ProfileDocument[] {
   const documents = projections.flatMap((projection) => {
     if (projection.fileType !== 'md' && projection.fileType !== 'docx') return []
     const source = sourcesById.get(projection.sourceId)
@@ -117,16 +118,16 @@ const documentsFor = (
   return [...documents, ...community]
 }
 
-const pruneKnowledgeDirectories = async (
+async function pruneKnowledgeDirectories(
   knowledgeRoot: string,
   activeProfileIds: ReadonlySet<string>
-): Promise<void> => {
-  const liveEntries = await readdir(knowledgeRoot, { withFileTypes: true }).catch(
-    (error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return []
-      throw error
-    }
-  )
+): Promise<void> {
+  const liveEntries = await readdir(knowledgeRoot, {
+    withFileTypes: true
+  }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return []
+    throw error
+  })
   await Promise.all(
     liveEntries
       .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
@@ -146,7 +147,7 @@ const pruneKnowledgeDirectories = async (
   )
 }
 
-const resolveProfileTimeZone = (): string => {
+function resolveProfileTimeZone(): string {
   const db = openDatastore({ readonly: true })
   try {
     const raw = readOttoCoreMetaBytesInDb(db)
@@ -162,10 +163,10 @@ const resolveProfileTimeZone = (): string => {
   return timezone()
 }
 
-const activitesModulesForProfile = (
+function activitesModulesForProfile(
   profileId: string,
   assigned: readonly KnowledgeProjection[]
-): ActivityModule[] => {
+): ActivityModule[] {
   if (profileId === 'default') return []
   const coreTables = new Set(assigned.map((p) => p.coreDataTable).filter(Boolean))
   if (
@@ -187,7 +188,7 @@ const activitesModulesForProfile = (
   return modules
 }
 
-const readQualificationFingerprints = (): Map<string, string> => {
+function readQualificationFingerprints(): Map<string, string> {
   const db = openDatastore({ readonly: true })
   try {
     return qualificationFingerprints(db)
@@ -196,7 +197,7 @@ const readQualificationFingerprints = (): Map<string, string> => {
   }
 }
 
-export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePipelineResult> => {
+export async function runKnowledgePipeline(buildId: string): Promise<KnowledgePipelineResult> {
   const paths = datastorePaths()
   const stagingRoot = join(paths.knowledge, '.staging', buildId)
   const diagnostics: KnowledgeDiagnostic[] = []
@@ -289,7 +290,12 @@ export const runKnowledgePipeline = async (buildId: string): Promise<KnowledgePi
         fingerprint,
         tableDescriptions: profileDescriptions,
         ...(activitesModules.length > 0
-          ? { activites: { allowedModules: activitesModules, timeZone: profileTimeZone } }
+          ? {
+              activites: {
+                allowedModules: activitesModules,
+                timeZone: profileTimeZone
+              }
+            }
           : {})
       })
       assertProfileDatabase(candidate)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import { ListActivitiesQuery as Query } from '../../../../../routes/activities'
+import { ListActivitiesQuerySchema as Query } from '../../../../../routes/activities'
 
 describe('GET /activities query', () => {
   it('accepte plus de 50 auteurs suivis', () => {

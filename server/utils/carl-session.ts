@@ -32,7 +32,9 @@ async function loadEngine(): Promise<Engine> {
   const ort = await import('onnxruntime-node')
   const [labels, tokenizerConfig, tokenizerJson] = await Promise.all([
     Bun.file(`${CARL_DIR}/labels.json`).json() as Promise<CarlLabels>,
-    Bun.file(`${CARL_DIR}/tokenizer_config.json`).json() as Promise<{ pad_token?: string }>,
+    Bun.file(`${CARL_DIR}/tokenizer_config.json`).json() as Promise<{
+      pad_token?: string
+    }>,
     Bun.file(`${CARL_DIR}/tokenizer.json`).json() as Promise<object>
   ])
   const tokenizer = new Tokenizer(tokenizerJson, tokenizerConfig)

@@ -31,7 +31,7 @@ withTestDatastore('knowledge_coordinator', {
   }
 })
 
-const waitForBuild = async (id: string) => {
+async function waitForBuild(id: string) {
   const deadline = Date.now() + 15_000
   while (Date.now() < deadline) {
     const build = getKnowledgeBuild(id)

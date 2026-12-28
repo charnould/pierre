@@ -51,13 +51,13 @@ import {
 } from './vm-registry'
 import { injectWorkflowPayload, type WorkflowPayload } from './workflow-payload'
 
-const configuredGenerationTimeout = Number(Bun.env['LLM_GENERATION_TIMEOUT_MS'] ?? 600_000)
-const LLM_GENERATION_TIMEOUT_MS = Number.isFinite(configuredGenerationTimeout)
-  ? Math.min(30 * 60 * 1000, Math.max(30_000, configuredGenerationTimeout))
+const CONFIGURED_GENERATION_TIMEOUT = Number(Bun.env['LLM_GENERATION_TIMEOUT_MS'] ?? 600_000)
+const LLM_GENERATION_TIMEOUT_MS = Number.isFinite(CONFIGURED_GENERATION_TIMEOUT)
+  ? Math.min(30 * 60 * 1000, Math.max(30_000, CONFIGURED_GENERATION_TIMEOUT))
   : 600_000
 
 // Stable project root anchored to this file's location (utils/ → ../)
-const knowledgePathOnHost = (configId: string): string => {
+function knowledgePathOnHost(configId: string): string {
   const p = join(datastorePaths().knowledge, configId)
   if (!existsSync(p)) {
     throw new Error(`[AGENT] Knowledge directory not found: ${p}`)
@@ -114,14 +114,16 @@ export function insertAutomationPrompt(markdown: string, prompt: string | undefi
   return markdown.replace(AUTOMATION_PROMPT_SLOT, () => prompt)
 }
 
-const pad2 = (n: number): string => (n < 10 ? `0${n}` : String(n))
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n)
+}
 
-const localIsoNow = (now: Date, tz: string): string => {
+function localIsoNow(now: Date, tz: string): string {
   const p = zonedDateParts(now, tz)
   return `${String(p.year).padStart(4, '0')}-${pad2(p.month)}-${pad2(p.day)}T${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}`
 }
 
-const profileTableNames = (dbPath: string): Set<string> => {
+function profileTableNames(dbPath: string): Set<string> {
   if (!existsSync(dbPath)) return new Set()
   try {
     using db = new Database(dbPath, { readonly: true })
@@ -531,7 +533,7 @@ export async function* streamCopilot(
   let hasProviderCost = false
   let retryCount = 0
   const toolStarts = new Map<string, { name: string; args: unknown; at: number }>()
-  const settle = (status: LlmRunStatus, error?: unknown) => {
+  function settle(status: LlmRunStatus, error?: unknown) {
     if (settled) return
     settled = true
     runStatus = status
@@ -620,7 +622,7 @@ export async function* streamCopilot(
     let timeoutId: ReturnType<typeof setTimeout> | null = null
     let generationTimedOut = false
 
-    const armGenerationTimeout = () => {
+    function armGenerationTimeout() {
       timeoutStartedAt = Date.now()
       timeoutId = setTimeout(() => {
         timeoutId = null
@@ -634,18 +636,20 @@ export async function* streamCopilot(
         }
       }, timeoutRemainingMs)
     }
-    const pauseGenerationTimeout = () => {
+    function pauseGenerationTimeout() {
       if (!timeoutId) return
       clearTimeout(timeoutId)
       timeoutId = null
       timeoutRemainingMs = Math.max(0, timeoutRemainingMs - (Date.now() - timeoutStartedAt))
     }
-    const resumeGenerationTimeout = () => {
+    function resumeGenerationTimeout() {
       if (timeoutId || streamDone || generationTimedOut) return
       armGenerationTimeout()
     }
 
-    const s = () => `+${((Date.now() - t0) / 1000).toFixed(1)}s`
+    function s() {
+      return `+${((Date.now() - t0) / 1000).toFixed(1)}s`
+    }
 
     const unsubscribe = client.onEvent((event) => {
       const type = event['type'] as string
@@ -713,7 +717,11 @@ export async function* streamCopilot(
           const toolCallId = event['toolCallId'] as string | undefined
           const args = event['args'] as Record<string, unknown> | undefined
           if (toolCallId)
-            toolStarts.set(toolCallId, { name: toolName, args: args ?? null, at: Date.now() })
+            toolStarts.set(toolCallId, {
+              name: toolName,
+              args: args ?? null,
+              at: Date.now()
+            })
           if (toolName === 'ask_user' && toolCallId && isAskUserQuestions(args?.['questions'])) {
             askUserQuestions.set(toolCallId, args['questions'])
           }
@@ -896,7 +904,7 @@ export async function* streamCopilot(
 
     // Wire abort signal
     let abortTimeoutId: ReturnType<typeof setTimeout> | null = null
-    const abortHandler = () => {
+    function abortHandler() {
       console.log('[AGENT] ⚠ Abort signal received — aborting Pi session')
       cancelPendingUiRequest(convId)
       client.sendRaw({ type: 'abort' })

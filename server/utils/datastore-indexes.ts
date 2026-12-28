@@ -38,7 +38,7 @@ const SECONDARY_INDEXES: Readonly<Record<DatastoreTable, readonly IndexSpec[]>> 
 
 const CORE_TABLE_SET = new Set<string>(DATASTORE_TABLES)
 
-const ensureTableIndexes = (db: Database, table: DatastoreTable): void => {
+function ensureTableIndexes(db: Database, table: DatastoreTable): void {
   const columns = new Set(
     db
       .query<{ name: string }, []>(`PRAGMA table_info("${table}")`)
@@ -55,7 +55,7 @@ const ensureTableIndexes = (db: Database, table: DatastoreTable): void => {
 }
 
 /** Operational secondary indexes on Core Data HLM tables in `datastore.sqlite`. */
-export const ensureDatastoreIndexes = (db: Database, table?: string): void => {
+export function ensureDatastoreIndexes(db: Database, table?: string): void {
   if (table !== undefined) {
     if (!CORE_TABLE_SET.has(table)) return
     ensureTableIndexes(db, table as DatastoreTable)

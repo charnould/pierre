@@ -25,7 +25,7 @@ const interne: ChatbotConfig = {
   attachments: false
 }
 
-const load = async (id: string): Promise<ChatbotConfig> => {
+async function load(id: string): Promise<ChatbotConfig> {
   if (id === 'default') return publicOn
   if (id === 'interne') return interne
   throw new Error('missing')
@@ -72,7 +72,7 @@ describe('GET /chat/config', () => {
     }
     expect(boot.dataParam).toBe('')
     expect(boot.configId).toBe('interne')
-    expect(boot.displayableConfigs.map(({ id }) => id).sort()).toEqual(['default', 'interne'])
+    expect(boot.displayableConfigs.map(({ id }) => id).toSorted()).toEqual(['default', 'interne'])
   })
 
   it('rejects authenticated users with no public chatbot and no assigned profile', async () => {
@@ -98,7 +98,10 @@ describe('GET /chat/config', () => {
     const response = await app.request('/chat/config')
     expect(response.status).toBe(403)
     expect(await response.json()).toEqual({
-      error: { code: 'forbidden', message: 'Chatbot configuration access denied' }
+      error: {
+        code: 'forbidden',
+        message: 'Chatbot configuration access denied'
+      }
     })
   })
 })

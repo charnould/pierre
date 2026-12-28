@@ -21,34 +21,41 @@ import {
 } from './rows'
 import { ActivitiesError } from './schema'
 
-const hasBauxTable = (db: Database): boolean =>
-  db
-    .query<{ name: string }, [string]>(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
-    )
-    .get('baux') != null
+function hasBauxTable(db: Database): boolean {
+  return (
+    db
+      .query<{ name: string }, [string]>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
+      )
+      .get('baux') != null
+  )
+}
 
-const requireCaseFileIdentity = (caseFile: RepaymentCaseFile, targetRef: string): void => {
-  const { id_client, id_bail } = caseFile.donnees_communes.identification
-  if (!id_client?.trim() || !id_bail?.trim()) {
+function requireCaseFileIdentity(caseFile: RepaymentCaseFile, targetRef: string): void {
+  const { id_client: clientId, id_bail: leaseId } = caseFile.donnees_communes.identification
+  if (!clientId?.trim() || !leaseId?.trim()) {
     throw new ActivitiesError('Les identifiants client et bail sont requis')
   }
-  if (id_bail.trim() !== targetRef) {
+  if (leaseId.trim() !== targetRef) {
     throw new ActivitiesError('L’identifiant bail ne correspond pas au dossier')
   }
 }
 
-const caseFileFacets = (
+function caseFileFacets(
   db: Database,
   facets: ActivityFacets,
   caseFile: RepaymentCaseFile
-): ActivityFacets => {
-  const { id_client, id_bail, id_lot } = caseFile.donnees_communes.identification
+): ActivityFacets {
+  const {
+    id_client: clientId,
+    id_bail: leaseId,
+    id_lot: lotId
+  } = caseFile.donnees_communes.identification
   const fromForm: ActivityFacets = {
-    id_bail: id_bail?.trim() || facets.id_bail,
-    id_lot: id_lot?.trim() || null,
+    id_bail: leaseId?.trim() || facets.id_bail,
+    id_lot: lotId?.trim() || null,
     id_reclamation: null,
-    id_client: id_client?.trim() || null
+    id_client: clientId?.trim() || null
   }
   if (!hasBauxTable(db)) return fromForm
   return {
@@ -59,15 +66,15 @@ const caseFileFacets = (
   }
 }
 
-const recordHistoricalStages = (
+function recordHistoricalStages(
   db: Database,
   targetRef: string,
   author: string,
   facets: ActivityFacets,
   stages: readonly HistoricalStageChange[] | undefined
-): void => {
+): void {
   if (!stages || stages.length === 0) return
-  const sorted = [...stages].sort((a, b) => a.date.localeCompare(b.date))
+  const sorted = [...stages].toSorted((a, b) => a.date.localeCompare(b.date))
   for (const stage of sorted) {
     const occurredAt = `${stage.date}T00:00:00Z`
     const before = currentCaseFieldValue(db, 'impayes', targetRef, 'etape', occurredAt)
@@ -85,7 +92,7 @@ const recordHistoricalStages = (
   }
 }
 
-export const createRepaymentCaseFile = (
+export function createRepaymentCaseFile(
   db: Database,
   values: {
     createdAt: string
@@ -97,7 +104,7 @@ export const createRepaymentCaseFile = (
     historicalStages?: HistoricalStageChange[]
     idempotencyKey?: string | null
   }
-): Activity => {
+): Activity {
   requireCaseFileIdentity(values.caseFile, values.targetRef)
   const facets = caseFileFacets(db, values.facets, values.caseFile)
   const { details, contenu, formulaire } = splitRepaymentCaseFile(values.caseFile)
@@ -137,7 +144,7 @@ export const createRepaymentCaseFile = (
   return rowToActivity(created)
 }
 
-export const saveRepaymentCaseFile = (
+export function saveRepaymentCaseFile(
   db: Database,
   input: {
     row: ActiviteDbRow
@@ -145,7 +152,7 @@ export const saveRepaymentCaseFile = (
     caseFile: RepaymentCaseFile
     historicalStages?: HistoricalStageChange[]
   }
-): Activity => {
+): Activity {
   if (input.row.statut !== 'brouillon') {
     throw new ActivitiesError('Seul un dossier impayés en brouillon peut être modifié', 'conflict')
   }
@@ -198,14 +205,14 @@ export const saveRepaymentCaseFile = (
   return rowToActivity(updated)
 }
 
-export const transitionRepaymentCaseFile = (
+export function transitionRepaymentCaseFile(
   db: Database,
   input: {
     row: ActiviteDbRow
     actorHandle: string
     status: Extract<CaseFileStatus, 'finalise' | 'cloture'>
   }
-): Activity => {
+): Activity {
   const currentStatus = input.row.statut as CaseFileStatus
   if (currentStatus === 'cloture') {
     throw new ActivitiesError('Un dossier impayés clôturé est immuable', 'conflict')

@@ -12,9 +12,9 @@ import {
   verifyOttoToken
 } from '../../../utils/otto-tokens'
 import { datastorePaths } from '../../../utils/paths'
-import { use_identity_test_env } from './identity-test-env'
+import { setupIdentityTestEnv } from './identity-test-env'
 
-use_identity_test_env('_test_otto_tokens')
+setupIdentityTestEnv('_test_otto_tokens')
 
 const ADMIN: User = {
   email: 'admin@example.org',
@@ -90,7 +90,10 @@ describe('OTTO revocable SQLite tokens', () => {
     })
     expect(createRes.status).toBe(201)
     const created = (await createRes.json()) as {
-      data: { token: string; summary: { id: string; name: string; prefix: string } }
+      data: {
+        token: string
+        summary: { id: string; name: string; prefix: string }
+      }
     }
     expect(created.data.token.startsWith('otto_')).toBe(true)
     expect(created.data.summary.name).toBe('Scripts annexes')

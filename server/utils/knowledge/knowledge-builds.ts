@@ -13,12 +13,12 @@ import {
 } from './catalog-store'
 import { stringifyStoredBuildDocument } from './stored'
 
-export const createKnowledgeBuild = (
+export function createKnowledgeBuild(
   trigger: KnowledgeBuildTrigger,
   requestedBy: string | null,
   ownerId = 'local',
   items: KnowledgeBuildDocument['items'] = []
-): KnowledgeBuild => {
+): KnowledgeBuild {
   const now = new Date().toISOString()
   const document = KnowledgeBuildDocumentSchema.parse({
     status: 'queued',
@@ -43,14 +43,15 @@ export const createKnowledgeBuild = (
   })
 }
 
-export const getKnowledgeBuild = (id: string): KnowledgeBuild | null =>
-  withKnowledgeDb((db) => {
+export function getKnowledgeBuild(id: string): KnowledgeBuild | null {
+  return withKnowledgeDb((db) => {
     const row = getRecord(db, id, 'build')
     return row ? parseBuildRow(row) : null
   })
+}
 
-export const getActiveKnowledgeBuild = (): KnowledgeBuild | null =>
-  withKnowledgeDb((db) => {
+export function getActiveKnowledgeBuild(): KnowledgeBuild | null {
+  return withKnowledgeDb((db) => {
     const row = db
       .query<KnowledgeRecordRow, []>(
         `SELECT id, kind, payload, created_at, updated_at
@@ -62,12 +63,13 @@ export const getActiveKnowledgeBuild = (): KnowledgeBuild | null =>
       .get()
     return row ? parseBuildRow(row) : null
   })
+}
 
-export const updateKnowledgeBuild = (
+export function updateKnowledgeBuild(
   id: string,
   update: Partial<KnowledgeBuildDocument>
-): KnowledgeBuild | null =>
-  withKnowledgeDb((db) =>
+): KnowledgeBuild | null {
+  return withKnowledgeDb((db) =>
     db
       .transaction(() => {
         const row = getRecord(db, id, 'build')
@@ -76,15 +78,16 @@ export const updateKnowledgeBuild = (
       })
       .immediate()
   )
+}
 
-export const completeKnowledgeBuild = (
+export function completeKnowledgeBuild(
   id: string,
   update: Pick<
     KnowledgeBuildDocument,
     'catalogFingerprint' | 'diagnostics' | 'items' | 'coreFingerprint'
   >
-): KnowledgeBuild | null =>
-  withKnowledgeDb((db) =>
+): KnowledgeBuild | null {
+  return withKnowledgeDb((db) =>
     db
       .transaction(() => {
         const row = getRecord(db, id, 'build')
@@ -99,9 +102,10 @@ export const completeKnowledgeBuild = (
       })
       .immediate()
   )
+}
 
-export const listKnowledgeBuilds = (): KnowledgeBuild[] =>
-  withKnowledgeDb((db) =>
+export function listKnowledgeBuilds(): KnowledgeBuild[] {
+  return withKnowledgeDb((db) =>
     db
       .query<KnowledgeRecordRow, []>(
         "SELECT id, kind, payload, created_at, updated_at FROM knowledge_records WHERE kind = 'build' ORDER BY created_at DESC"
@@ -109,8 +113,9 @@ export const listKnowledgeBuilds = (): KnowledgeBuild[] =>
       .all()
       .map(parseBuildRow)
   )
+}
 
-export const purgeOldKnowledgeBuilds = (now = new Date()): number => {
+export function purgeOldKnowledgeBuilds(now = new Date()): number {
   const cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString()
   return withKnowledgeDb((db) => {
     return db.run(
@@ -123,9 +128,9 @@ export const purgeOldKnowledgeBuilds = (now = new Date()): number => {
   })
 }
 
-export const failInterruptedKnowledgeBuilds = (
+export function failInterruptedKnowledgeBuilds(
   staleBefore = new Date(Date.now() - 5 * 60 * 1000)
-): number => {
+): number {
   const now = new Date().toISOString()
   const cutoff = staleBefore.toISOString()
   return withKnowledgeDb((db) => {

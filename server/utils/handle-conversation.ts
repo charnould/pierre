@@ -14,7 +14,7 @@ import {
   type ReviewStatus,
   type SaveConversationReview
 } from '../../shared/admin-conversations'
-import type { AIContext } from './_schema'
+import type { AiContext } from './_schema'
 import { openDatastore, readDatastore } from './datastore-db'
 import { datastorePaths } from './paths'
 
@@ -40,17 +40,19 @@ type SummaryRow = {
   review_score: number | null
 }
 
-const reviewStatus = (value: string | null): ReviewStatus | null =>
-  REVIEW_STATUSES.find((status) => status === value) ?? null
+function reviewStatus(value: string | null): ReviewStatus | null {
+  return REVIEW_STATUSES.find((status) => status === value) ?? null
+}
 
-const categories = (value: unknown): ReviewCategory[] =>
-  Array.isArray(value)
+function categories(value: unknown): ReviewCategory[] {
+  return Array.isArray(value)
     ? value.filter((item): item is ReviewCategory =>
         REVIEW_CATEGORIES.some((category) => category === item)
       )
     : []
+}
 
-const parseReview = (value: string | null): ConversationReview | null => {
+function parseReview(value: string | null): ConversationReview | null {
   if (!value) return null
   const parsed = JSON.parse(value) as Partial<ConversationReview>
   const status = reviewStatus(parsed.status ?? null)
@@ -65,22 +67,24 @@ const parseReview = (value: string | null): ConversationReview | null => {
   }
 }
 
-const parseMessages = (value: string): ConversationMessage[] => {
+function parseMessages(value: string): ConversationMessage[] {
   const parsed = JSON.parse(value) as ConversationMessage[]
   return Array.isArray(parsed) ? parsed : []
 }
 
-const detail = (row: ConversationRow): ConversationDetail => ({
-  convId: row.id,
-  configId: row.config_id,
-  userEmail: row.user_email,
-  startedAt: row.started_at,
-  updatedAt: row.updated_at,
-  messages: parseMessages(row.messages),
-  review: parseReview(row.review)
-})
+function detail(row: ConversationRow): ConversationDetail {
+  return {
+    convId: row.id,
+    configId: row.config_id,
+    userEmail: row.user_email,
+    startedAt: row.started_at,
+    updatedAt: row.updated_at,
+    messages: parseMessages(row.messages),
+    review: parseReview(row.review)
+  }
+}
 
-export const findConversationOwner = (convId: string): string | null | undefined => {
+export function findConversationOwner(convId: string): string | null | undefined {
   if (!existsSync(datastorePaths().database)) return undefined
   const { db } = readDatastore()
   const row = db
@@ -91,8 +95,8 @@ export const findConversationOwner = (convId: string): string | null | undefined
   return row ? row.user_email : undefined
 }
 
-export const saveReply = (context: AIContext): Promise<void> =>
-  Promise.try(() => {
+export function saveReply(context: AiContext): Promise<void> {
+  return Promise.try(() => {
     if (typeof context.config === 'string') return
     const now = new Date().toISOString()
     const message = JSON.stringify({
@@ -123,12 +127,13 @@ export const saveReply = (context: AIContext): Promise<void> =>
       ]
     )
   })
+}
 
-export const initMentionConversation = (input: {
+export function initMentionConversation(input: {
   convId: string
   userEmail: string
   userMessage: string
-}): void => {
+}): void {
   const now = new Date().toISOString()
   const message = JSON.stringify({
     id: Bun.randomUUIDv7(),
@@ -146,7 +151,7 @@ export const initMentionConversation = (input: {
   )
 }
 
-export const appendMentionReply = (input: { convId: string; assistantMessage: string }): void => {
+export function appendMentionReply(input: { convId: string; assistantMessage: string }): void {
   const now = new Date().toISOString()
   const message = JSON.stringify({
     id: Bun.randomUUIDv7(),
@@ -164,12 +169,12 @@ export const appendMentionReply = (input: { convId: string; assistantMessage: st
   )
 }
 
-export const flagConversationActionRequired = (
+export function flagConversationActionRequired(
   db: Database,
   convId: string,
   actorHandle: string,
   reason?: string
-): void => {
+): void {
   const row = db
     .query<{ review: string | null }, [string]>('SELECT review FROM conversations WHERE id = ?')
     .get(convId)
@@ -195,7 +200,7 @@ export const flagConversationActionRequired = (
   db.run('UPDATE conversations SET review = ? WHERE id = ?', [JSON.stringify(review), convId])
 }
 
-const filters = (query: ConversationListQuery) => {
+function filters(query: ConversationListQuery) {
   const where: string[] = []
   const values: Array<string | number> = []
   const search = query.q?.trim()
@@ -224,9 +229,11 @@ const filters = (query: ConversationListQuery) => {
   return { clause: where.length ? `WHERE ${where.join(' AND ')}` : '', values }
 }
 
-export const listConversations = (
-  query: ConversationListQuery
-): { conversations: ConversationSummary[]; total: number; chatbots: string[] } => {
+export function listConversations(query: ConversationListQuery): {
+  conversations: ConversationSummary[]
+  total: number
+  chatbots: string[]
+} {
   const { db } = readDatastore()
   const { clause, values } = filters(query)
   const offset = Math.max(0, query.offset ?? 0)
@@ -276,7 +283,7 @@ export const listConversations = (
   }
 }
 
-export const getConversation = (convId: string): ConversationDetail | null => {
+export function getConversation(convId: string): ConversationDetail | null {
   const { db } = readDatastore()
   const row = db
     .query<ConversationRow, [string]>(
@@ -287,11 +294,11 @@ export const getConversation = (convId: string): ConversationDetail | null => {
   return row ? detail(row) : null
 }
 
-export const saveConversationReview = (
+export function saveConversationReview(
   convId: string,
   author: string,
   input: SaveConversationReview
-): 'missing' | 'conflict' | ConversationDetail => {
+): 'missing' | 'conflict' | ConversationDetail {
   using db = openDatastore()
   const existing = db
     .query<ConversationRow, [string]>(

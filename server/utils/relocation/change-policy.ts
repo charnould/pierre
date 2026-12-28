@@ -21,12 +21,14 @@ const RELOCATION_DATE_SCOPE: Record<RelocationDateColumn, 'outgoing' | 'incoming
   etat_des_lieux_entree_realise_le: 'incoming'
 }
 
-export const isRelocationOnlyChangeField = (field: ActivityChangeField): boolean =>
-  field === 'disponibilite_du_logement_le' || isRelocationDateColumn(field)
+export function isRelocationOnlyChangeField(field: ActivityChangeField): boolean {
+  return field === 'disponibilite_du_logement_le' || isRelocationDateColumn(field)
+}
 
-export const validateRelocationTargetRef = (
-  targetRef: string
-): { id_lot: string; suffix: string } => {
+export function validateRelocationTargetRef(targetRef: string): {
+  id_lot: string
+  suffix: string
+} {
   const parsed = parseRelocationTargetRef(targetRef)
   if (!parsed) {
     throw new ActivitiesError(
@@ -36,15 +38,16 @@ export const validateRelocationTargetRef = (
   return parsed
 }
 
-export const currentCivilDate = (timeZone: string): string =>
-  new Intl.DateTimeFormat('en-CA', {
+export function currentCivilDate(timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit'
   }).format(new Date())
+}
 
-const resolveClientFromBail = (db: Database, idBail: string): string | null => {
+function resolveClientFromBail(db: Database, idBail: string): string | null {
   const cols = tableColumns(db, 'baux')
   if (!cols.has('id_bail') || !cols.has('id_client')) return null
   const row = db
@@ -55,11 +58,11 @@ const resolveClientFromBail = (db: Database, idBail: string): string | null => {
   return row?.id_client || null
 }
 
-const resolveIncomingLeaseFacet = (
+function resolveIncomingLeaseFacet(
   db: Database,
   idLot: string,
   today: string
-): { id_bail: string | null; id_client: string | null } => {
+): { id_bail: string | null; id_client: string | null } {
   const bauxCols = tableColumns(db, 'baux')
   if (
     !bauxCols.has('id_bail') ||
@@ -77,10 +80,7 @@ const resolveIncomingLeaseFacet = (
   }
 }
 
-const normalizeNullableCivilDate = (
-  value: string | string[] | null,
-  label: string
-): string | null => {
+function normalizeNullableCivilDate(value: string | string[] | null, label: string): string | null {
   if (Array.isArray(value)) {
     throw new ActivitiesError(`${label} doit être une date YYYY-MM-DD ou null`)
   }
@@ -98,7 +98,7 @@ export type RelocationChangeResolution = {
   facetOverride?: { id_bail: string | null; id_client: string | null }
 }
 
-export const resolveRelocationChange = (
+export function resolveRelocationChange(
   db: Database,
   input: {
     targetRef: string
@@ -107,8 +107,8 @@ export const resolveRelocationChange = (
     config: RelocationConfig
     today: string
   }
-): RelocationChangeResolution => {
-  const { id_lot, suffix } = validateRelocationTargetRef(input.targetRef)
+): RelocationChangeResolution {
+  const { id_lot: lotId, suffix } = validateRelocationTargetRef(input.targetRef)
   const { field, after, config, today } = input
 
   if (field === 'etape') {
@@ -147,7 +147,7 @@ export const resolveRelocationChange = (
         ? suffix === 'initial'
           ? { id_bail: null, id_client: null }
           : { id_bail: suffix, id_client: resolveClientFromBail(db, suffix) }
-        : resolveIncomingLeaseFacet(db, id_lot, today)
+        : resolveIncomingLeaseFacet(db, lotId, today)
     return { normalizedAfter, facetOverride }
   }
 

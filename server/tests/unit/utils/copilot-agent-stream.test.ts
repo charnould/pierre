@@ -12,7 +12,7 @@ function makeFakePiClient(
   const closeListeners = new Set<() => void>()
   const sentRaw: Array<Record<string, unknown>> = []
 
-  const emit = (event: Record<string, unknown>) => {
+  function emit(event: Record<string, unknown>) {
     for (const listener of eventListeners) listener(event)
   }
 
@@ -36,7 +36,13 @@ function makeFakePiClient(
       if (cmd['type'] === 'get_session_stats') {
         return {
           data: {
-            tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, total: 15 },
+            tokens: {
+              input: 10,
+              output: 5,
+              cacheRead: 0,
+              cacheWrite: 0,
+              total: 15
+            },
             cost: 0.01
           }
         }
@@ -98,7 +104,12 @@ describe('streamCopilot execution', () => {
           releaseVm: () => {
             released += 1
           },
-          readAi: () => ({ type: 'anthropic', model: 'claude-sonnet', effort: 'medium' }) as never,
+          readAi: () =>
+            ({
+              type: 'anthropic',
+              model: 'claude-sonnet',
+              effort: 'medium'
+            }) as never,
           recordLlmRun: (run) => {
             recordedRuns.push(run)
           }
@@ -123,7 +134,7 @@ describe('streamCopilot execution', () => {
     })
 
     let released = 0
-    const run = async () => {
+    async function run() {
       for await (const _chunk of streamCopilot(
         'conv-fail-prompt',
         'default',
@@ -141,7 +152,11 @@ describe('streamCopilot execution', () => {
               released += 1
             },
             readAi: () =>
-              ({ type: 'anthropic', model: 'claude-sonnet', effort: 'medium' }) as never,
+              ({
+                type: 'anthropic',
+                model: 'claude-sonnet',
+                effort: 'medium'
+              }) as never,
             recordLlmRun: () => {}
           }
         }
@@ -172,7 +187,7 @@ describe('streamCopilot execution', () => {
       })
     })
 
-    const run = async () => {
+    async function run() {
       for await (const _chunk of streamCopilot(
         'conv-length',
         'default',
@@ -188,7 +203,11 @@ describe('streamCopilot execution', () => {
             acquireVm: async () => ({ piClient: fake.client, thinkingLevel: 'medium' }) as never,
             releaseVm: () => {},
             readAi: () =>
-              ({ type: 'anthropic', model: 'claude-sonnet', effort: 'medium' }) as never,
+              ({
+                type: 'anthropic',
+                model: 'claude-sonnet',
+                effort: 'medium'
+              }) as never,
             recordLlmRun: () => {}
           }
         }

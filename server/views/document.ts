@@ -1,6 +1,6 @@
 import { html } from 'hono/html'
 
-import { chatCss } from './assets'
+import { CHAT_CSS } from './assets'
 
 const VIEWPORT =
   'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover'
@@ -19,7 +19,7 @@ export function htmlPage(params: {
         <meta name="viewport" content="${VIEWPORT}" />
         <link rel="icon" href="/branding/icons/icon.svg" type="image/svg+xml" />
         <link rel="apple-touch-icon" href="/branding/icons/apple-touch-icon.png" />
-        <link rel="stylesheet" href="${params.stylesheet ?? chatCss}" />
+        <link rel="stylesheet" href="${params.stylesheet ?? CHAT_CSS}" />
         ${params.head ?? html``}
         <title>${params.title}</title>
       </head>

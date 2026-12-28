@@ -16,14 +16,18 @@ export const JEAN = 'jean.dupont@exemple.fr'
 export const ADMIN = 'admin@exemple.fr'
 export const CDUBOIS = 'cdubois@example.org'
 
-export const user = (email: string) => actorToken(email)
+export function user(email: string) {
+  return actorToken(email)
+}
 
-export const mention = (email: string, role: 'mention' | 'assignation' = 'mention') => ({
-  actor: user(email),
-  role
-})
+export function mention(email: string, role: 'mention' | 'assignation' = 'mention') {
+  return {
+    actor: user(email),
+    role
+  }
+}
 
-export const seed_users = async (...emails: string[]): Promise<void> => {
+export async function seedUsers(...emails: string[]): Promise<void> {
   for (const email of emails) {
     await createTestUser({
       email,
@@ -34,22 +38,27 @@ export const seed_users = async (...emails: string[]): Promise<void> => {
   }
 }
 
-export const insert_repayment_change = (
+export function insertRepaymentChange(
   field: 'etape' | 'referents' | 'etiquettes',
-  id_bail: string,
-  occurred_at: string,
+  leaseId: string,
+  occurredAt: string,
   before: string | string[] | null,
   after: string | string[] | null,
   content: string | null = null
-) => {
+) {
   const db = new Database(datastorePaths().database)
   try {
     insertActiviteRow(db, {
       module: 'impayes',
       type: 'changement',
-      id_dossier: id_bail,
-      facets: { id_client: null, id_bail, id_lot: null, id_reclamation: null },
-      date_heure: occurred_at,
+      id_dossier: leaseId,
+      facets: {
+        id_client: null,
+        id_bail: leaseId,
+        id_lot: null,
+        id_reclamation: null
+      },
+      date_heure: occurredAt,
       auteur: user(ALICE),
       objet: field,
       contenu: content,
@@ -60,6 +69,6 @@ export const insert_repayment_change = (
   }
 }
 
-export function use_activities_test_env(label = 'activites') {
+export function setupActivitiesTestEnv(label = 'activites') {
   return withTestDatastore(label, { scope: 'each' })
 }

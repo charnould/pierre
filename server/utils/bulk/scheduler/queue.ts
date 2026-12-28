@@ -1,4 +1,5 @@
 import { readDatastore } from '../../datastore-db'
+import { registerBulkSchedulerWake } from '../jobs'
 import {
   bulkClockOverridden,
   bulkNow,
@@ -11,11 +12,7 @@ import {
 const RETRY_MS = 60_000
 const BULK_CONCURRENCY = 6
 
-const runPool = async <T>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T) => Promise<void>
-) => {
+async function runPool<T>(items: readonly T[], limit: number, worker: (item: T) => Promise<void>) {
   let cursor = 0
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (cursor < items.length) {
@@ -30,16 +27,16 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let drainPromise: Promise<void> | null = null
 let stopped = false
 
-export const setBulkClockForTests = (override: Clock | null): void => {
+export function setBulkClockForTests(override: Clock | null): void {
   if (timer) clearTimeout(timer)
   timer = null
   if (override) stopped = false
   setTransportClockForTests(override)
 }
 
-export const drainBulkJobs = async (now?: Date): Promise<void> => {
+export async function drainBulkJobs(now?: Date): Promise<void> {
   if (drainPromise) return drainPromise
-  const run = async (): Promise<void> => {
+  async function run(): Promise<void> {
     while (true) {
       let jobs: Job[]
       try {
@@ -73,7 +70,7 @@ export const drainBulkJobs = async (now?: Date): Promise<void> => {
   }
 }
 
-export const armBulkScheduler = (): void => {
+export function armBulkScheduler(): void {
   if (timer) clearTimeout(timer)
   timer = null
   if (stopped || bulkClockOverridden()) return
@@ -105,13 +102,15 @@ export const armBulkScheduler = (): void => {
   }
 }
 
-export const startBulkScheduler = (): void => {
+export function startBulkScheduler(): void {
   stopped = false
   void drainBulkJobs()
 }
 
-export const stopBulkScheduler = (): void => {
+export function stopBulkScheduler(): void {
   stopped = true
   if (timer) clearTimeout(timer)
   timer = null
 }
+
+registerBulkSchedulerWake(armBulkScheduler)

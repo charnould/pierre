@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { constantTimeStringEqual } from '../../shared/crypto'
 import { INTAKE_DEFAULT_SESSION_MINUTES } from '../../shared/intakes'
 import { clientAddress } from '../utils/client-address'
+import { readJsonBody } from '../utils/http-body'
 import { IntakesError } from '../utils/intakes/errors'
 import {
   checkIntakePasswordLimit,
@@ -149,7 +150,15 @@ publicIntake.post(
   bodyLimit({
     maxSize: UNLOCK_BODY_LIMIT,
     onError: (c) =>
-      c.json({ error: { code: 'body_too_large', message: 'Requête trop volumineuse.' } }, 413)
+      c.json(
+        {
+          error: {
+            code: 'body_too_large',
+            message: 'Requête trop volumineuse.'
+          }
+        },
+        413
+      )
   }),
   async (c) => {
     const token = c.req.param('token')
@@ -158,12 +167,9 @@ publicIntake.post(
       return c.json({ error: { code: 'not_found', message: 'Collecte introuvable.' } }, 404)
     }
 
-    let body: { password?: unknown }
-    try {
-      body = await c.req.json<{ password?: unknown }>()
-    } catch {
-      return c.json({ error: { code: 'invalid_body', message: 'JSON invalide.' } }, 400)
-    }
+    const parsedBody = await readJsonBody(c, 'JSON invalide.')
+    if (!parsedBody.ok) return parsedBody.response
+    const body = parsedBody.data as { password?: unknown } | null
 
     const password = typeof body?.password === 'string' ? body.password : ''
     const denied = verifyPublicPassword(c, clientAddress(c.req.raw), token, intake, password)
@@ -218,7 +224,12 @@ publicIntake.post(
       formData = await c.req.formData()
     } catch {
       return c.json(
-        { error: { code: 'invalid_body', message: 'Formulaire multipart invalide.' } },
+        {
+          error: {
+            code: 'invalid_body',
+            message: 'Formulaire multipart invalide.'
+          }
+        },
         400
       )
     }

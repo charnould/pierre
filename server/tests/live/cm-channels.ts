@@ -14,38 +14,38 @@
  */
 import { normalizeTelephone } from '../../utils/contacts'
 
-const enabled = Bun.env['PIERRE_LIVE_CM'] === '1'
-if (!enabled) {
+const ENABLED = Bun.env['PIERRE_LIVE_CM'] === '1'
+if (!ENABLED) {
   console.log('PIERRE_LIVE_CM=1 requis. Aucun message envoyé.')
   process.exit(0)
 }
 
-const host = Bun.env['HOST']
-const password = Bun.env['AUTH_PASSWORD']
-const emailAddress = Bun.env['CM_TEST_EMAIL']
-const rawPhone = Bun.env['CM_TEST_PHONE']
-const webhookSecret = Bun.env['CM_RCS_WEBHOOK_SECRET']
-const loginEmail = Bun.env['AUTH_EMAIL'] ?? 'admin@pierre-ia.org'
-const timeoutMs = Number(Bun.env['CM_TEST_TIMEOUT_MS'] ?? 300_000)
-if (!host || !password || !emailAddress || !rawPhone || !webhookSecret) {
+const HOST = Bun.env['HOST']
+const PASSWORD = Bun.env['AUTH_PASSWORD']
+const EMAIL_ADDRESS = Bun.env['CM_TEST_EMAIL']
+const RAW_PHONE = Bun.env['CM_TEST_PHONE']
+const WEBHOOK_SECRET = Bun.env['CM_RCS_WEBHOOK_SECRET']
+const LOGIN_EMAIL = Bun.env['AUTH_EMAIL'] ?? 'admin@pierre-ia.org'
+const TIMEOUT_MS = Number(Bun.env['CM_TEST_TIMEOUT_MS'] ?? 300_000)
+if (!HOST || !PASSWORD || !EMAIL_ADDRESS || !RAW_PHONE || !WEBHOOK_SECRET) {
   throw new Error(
     'HOST, AUTH_PASSWORD, CM_TEST_EMAIL, CM_TEST_PHONE et CM_RCS_WEBHOOK_SECRET requis'
   )
 }
 
-const phone = normalizeTelephone(rawPhone)
+const phone = normalizeTelephone(RAW_PHONE)
 if (phone.status === 'invalid') throw new Error('CM_TEST_PHONE doit être un numéro mobile valide')
 
-const origin = `https://${host}`
-const ref = `E2E-CM-${crypto.randomUUID()}`
+const ORIGIN = `https://${HOST}`
+const REF = `E2E-CM-${crypto.randomUUID()}`
 
-const login = await fetch(`${origin}/auth/sign-in/email`, {
+const login = await fetch(`${ORIGIN}/auth/sign-in/email`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ email: loginEmail, password })
+  body: JSON.stringify({ email: LOGIN_EMAIL, password: PASSWORD })
 })
 if (!login.ok) throw new Error(`Connexion refusée (${login.status})`)
-const cookie = login.headers.get('set-cookie') ?? ''
+const COOKIE = login.headers.get('set-cookie') ?? ''
 
 type SendResult = {
   data: {
@@ -57,12 +57,12 @@ type SendResult = {
   }
 }
 
-const send = async (path: string, body: unknown, idempotencyKey: string): Promise<SendResult> => {
-  const response = await fetch(`${origin}${path}`, {
+async function send(path: string, body: unknown, idempotencyKey: string): Promise<SendResult> {
+  const response = await fetch(`${ORIGIN}${path}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      cookie,
+      cookie: COOKIE,
       'idempotency-key': idempotencyKey
     },
     body: JSON.stringify(body)
@@ -83,26 +83,25 @@ type Activity = {
   externalId: string | null
 }
 
-const thread_of = (row: { id: number; threadId: number | null }): number => row.threadId ?? row.id
+function threadOf(row: { id: number; threadId: number | null }): number {
+  return row.threadId ?? row.id
+}
 
 const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
   if (!condition) throw new Error(message)
 }
 
-const activities = async (): Promise<Activity[]> => {
+async function activities(): Promise<Activity[]> {
   const response = await fetch(
-    `${origin}/activities?module=reclamations&targetRef=${encodeURIComponent(ref)}&limit=500`,
-    { headers: { cookie } }
+    `${ORIGIN}/activities?module=reclamations&targetRef=${encodeURIComponent(REF)}&limit=500`,
+    { headers: { cookie: COOKIE } }
   )
   if (!response.ok) throw new Error(`Lecture des activités refusée (${response.status})`)
   return ((await response.json()) as { data: Activity[] }).data
 }
 
-const waitFor = async (
-  label: string,
-  check: (rows: Activity[]) => boolean
-): Promise<Activity[]> => {
-  const deadline = Date.now() + timeoutMs
+async function waitFor(label: string, check: (rows: Activity[]) => boolean): Promise<Activity[]> {
+  const deadline = Date.now() + TIMEOUT_MS
   while (Date.now() < deadline) {
     const rows = await activities()
     if (check(rows)) {
@@ -116,41 +115,41 @@ const waitFor = async (
 
 const rcsBody = {
   module: 'reclamations',
-  targetRef: ref,
+  targetRef: REF,
   recipient: phone.value,
   content: {
-    body: `Test RCS PIERRE ${ref}. Choisissez une réponse.`,
-    sms_fallback: `Test SMS PIERRE ${ref}.`,
+    body: `Test RCS PIERRE ${REF}. Choisissez une réponse.`,
+    sms_fallback: `Test SMS PIERRE ${REF}.`,
     choices: [{ type: 'reply', label: 'Bien reçu' }]
   }
 }
-const rcsKey = crypto.randomUUID()
-const rcs = await send('/communications/rcs', rcsBody, rcsKey)
+const RCS_KEY = crypto.randomUUID()
+const rcs = await send('/communications/rcs', rcsBody, RCS_KEY)
 assert(
   rcs.data.channel === 'rcs',
   'Le contact distant doit être réinitialisé en rcs_compatible avant le test'
 )
-const rcsRetry = await send('/communications/rcs', rcsBody, rcsKey)
+const rcsRetry = await send('/communications/rcs', rcsBody, RCS_KEY)
 assert(rcsRetry.data.id === rcs.data.id, 'Le rejeu RCS doit retourner la même activité')
-console.log(`RCS envoyé. Fil ${thread_of(rcs.data)}. Appuyez sur « Bien reçu ».`)
+console.log(`RCS envoyé. Fil ${threadOf(rcs.data)}. Appuyez sur « Bien reçu ».`)
 
 const emailBody = {
   module: 'reclamations',
-  targetRef: ref,
-  recipient: emailAddress,
+  targetRef: REF,
+  recipient: EMAIL_ADDRESS,
   content: {
-    subject: `Test PIERRE ${ref}`,
-    body: `Ouvrez cet email puis répondez. Référence : ${ref}`
+    subject: `Test PIERRE ${REF}`,
+    body: `Ouvrez cet email puis répondez. Référence : ${REF}`
   }
 }
-const emailKey = crypto.randomUUID()
-const email = await send('/communications/email', emailBody, emailKey)
-const emailRetry = await send('/communications/email', emailBody, emailKey)
+const EMAIL_KEY = crypto.randomUUID()
+const email = await send('/communications/email', emailBody, EMAIL_KEY)
+const emailRetry = await send('/communications/email', emailBody, EMAIL_KEY)
 assert(emailRetry.data.id === email.data.id, 'Le rejeu email doit retourner la même activité')
-console.log(`Email envoyé. Fil ${thread_of(email.data)}. Ouvrez-le puis répondez.`)
+console.log(`Email envoyé. Fil ${threadOf(email.data)}. Ouvrez-le puis répondez.`)
 
 assert(
-  thread_of(email.data) !== thread_of(rcs.data),
+  threadOf(email.data) !== threadOf(rcs.data),
   'Un email indépendant et un RCS ne doivent pas partager un fil'
 )
 
@@ -178,38 +177,41 @@ await Promise.all([
 
 const fallbackBody = {
   module: 'reclamations',
-  targetRef: ref,
+  targetRef: REF,
   recipient: phone.value,
   content: {
-    body: `Test repli RCS PIERRE ${ref}.`,
-    sms_fallback: `Test repli SMS PIERRE ${ref}.`
+    body: `Test repli RCS PIERRE ${REF}.`,
+    sms_fallback: `Test repli SMS PIERRE ${REF}.`
   }
 }
-const fallbackKey = crypto.randomUUID()
-const fallback = await send('/communications/rcs', fallbackBody, fallbackKey)
+const FALLBACK_KEY = crypto.randomUUID()
+const fallback = await send('/communications/rcs', fallbackBody, FALLBACK_KEY)
 assert(fallback.data.channel === 'rcs', 'Le fallback doit commencer par un RCS')
-const fallbackRetry = await send('/communications/rcs', fallbackBody, fallbackKey)
+const fallbackRetry = await send('/communications/rcs', fallbackBody, FALLBACK_KEY)
 assert(
   fallbackRetry.data.id === fallback.data.id,
   'Le rejeu du RCS de fallback doit retourner la même activité'
 )
 
-const fallbackEvent = JSON.stringify({
+const FALLBACK_EVENT = JSON.stringify({
   reference: String(fallback.data.id),
   status: { code: 3 },
   received: new Date().toISOString()
 })
 for (let replay = 0; replay < 2; replay += 1) {
-  const response = await fetch(`${origin}/webhooks/rcs`, {
+  const response = await fetch(`${ORIGIN}/webhooks/rcs`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'Webhook-Secret': webhookSecret },
-    body: fallbackEvent
+    headers: {
+      'content-type': 'application/json',
+      'Webhook-Secret': WEBHOOK_SECRET
+    },
+    body: FALLBACK_EVENT
   })
   assert(response.ok, `Déclenchement du repli refusé (${response.status})`)
 }
 
 const fallbackRows = await waitFor('RCS échoué et SMS de repli envoyé dans le même fil', (rows) => {
-  const thread = rows.filter((row) => thread_of(row) === thread_of(fallback.data))
+  const thread = rows.filter((row) => threadOf(row) === threadOf(fallback.data))
   const sms = thread.filter((row) => row.channel === 'sms' && row.type === 'message_sortant')
   return (
     thread.some(
@@ -222,7 +224,7 @@ const fallbackRows = await waitFor('RCS échoué et SMS de repli envoyé dans le
 assert(
   fallbackRows.filter(
     (row) =>
-      thread_of(row) === thread_of(fallback.data) &&
+      threadOf(row) === threadOf(fallback.data) &&
       row.channel === 'sms' &&
       row.type === 'message_sortant'
   ).length === 1,
@@ -231,17 +233,17 @@ assert(
 
 const smsBody = {
   module: 'reclamations',
-  targetRef: ref,
+  targetRef: REF,
   recipient: phone.value,
-  content: { body: `Test routage SMS direct PIERRE ${ref}.` }
+  content: { body: `Test routage SMS direct PIERRE ${REF}.` }
 }
-const smsKey = crypto.randomUUID()
-const sms = await send('/communications/rcs', smsBody, smsKey)
+const SMS_KEY = crypto.randomUUID()
+const sms = await send('/communications/rcs', smsBody, SMS_KEY)
 assert(sms.data.channel === 'sms', 'Le contact sms_compatible doit contourner le RCS')
-const smsRetry = await send('/communications/rcs', smsBody, smsKey)
+const smsRetry = await send('/communications/rcs', smsBody, SMS_KEY)
 assert(smsRetry.data.id === sms.data.id, 'Le rejeu SMS doit retourner la même activité')
 await waitFor('envoi ultérieur routé directement en SMS', (rows) => {
-  const thread = rows.filter((row) => thread_of(row) === thread_of(sms.data))
+  const thread = rows.filter((row) => threadOf(row) === threadOf(sms.data))
   return (
     thread.filter((row) => row.channel === 'sms' && row.type === 'message_sortant').length === 1 &&
     thread.some(
@@ -267,7 +269,7 @@ await Promise.all([
   waitFor('réponse email dans le fil email', (rows) =>
     rows.some(
       (row) =>
-        thread_of(row) === thread_of(email.data) &&
+        threadOf(row) === threadOf(email.data) &&
         row.channel === 'email' &&
         row.type === 'message_entrant'
     )
@@ -275,11 +277,11 @@ await Promise.all([
   waitFor('réponse RCS dans le fil RCS', (rows) =>
     rows.some(
       (row) =>
-        thread_of(row) === thread_of(rcs.data) &&
+        threadOf(row) === threadOf(rcs.data) &&
         row.channel === 'rcs' &&
         row.type === 'message_entrant'
     )
   )
 ])
 
-console.log(`Test terminé. Cible : reclamations:${ref}`)
+console.log(`Test terminé. Cible : reclamations:${REF}`)

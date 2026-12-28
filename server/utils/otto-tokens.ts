@@ -22,13 +22,15 @@ onDatastoreRootChange(() => {
   lastUsedTouchById.clear()
 })
 
-const toSummary = (row: OttoTokenRow): OttoTokenSummary => ({
-  id: row.id,
-  name: row.name,
-  prefix: row.prefix,
-  createdAt: row.created_at,
-  lastUsedAt: row.last_used_at
-})
+function toSummary(row: OttoTokenRow): OttoTokenSummary {
+  return {
+    id: row.id,
+    name: row.name,
+    prefix: row.prefix,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at
+  }
+}
 
 export function createOttoToken(rawName: string): CreateOttoTokenResponse {
   const name = rawName.trim()

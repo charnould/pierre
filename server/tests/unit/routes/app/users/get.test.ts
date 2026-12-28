@@ -7,23 +7,24 @@ import { setUserPreferences } from '../../../../../utils/automations/store'
 import { encodeUserAvatar } from '../../../../../utils/avatar-image'
 import { setUserAvatar } from '../../../../../utils/user-avatars'
 import { createTestUser } from '../../../../test-user'
-import { use_identity_test_env } from '../../../utils/identity-test-env'
+import { setupIdentityTestEnv } from '../../../utils/identity-test-env'
 
 const app = new Hono()
 app.get('/users', get_app_users)
 
-const fetch_users = (): Promise<Response> =>
-  Promise.resolve(app.fetch(new Request('http://localhost/users')))
+function fetchUsers(): Promise<Response> {
+  return Promise.resolve(app.fetch(new Request('http://localhost/users')))
+}
 
-const PNG_1x1 = Uint8Array.fromBase64(
+const PNG_1X1 = Uint8Array.fromBase64(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 )
 
-use_identity_test_env('_test_app_users')
+setupIdentityTestEnv('_test_app_users')
 
 describe('GET /users', () => {
   it('returns only public identity and avatar metadata', async () => {
-    expect(await (await fetch_users()).json()).toEqual({ data: [] })
+    expect(await (await fetchUsers()).json()).toEqual({ data: [] })
 
     await createTestUser({
       email: 'Alice.Martin@exemple.fr',
@@ -42,11 +43,11 @@ describe('GET /users', () => {
       displayName: null,
       preferredName: null
     })
-    const encoded = await encodeUserAvatar(PNG_1x1)
+    const encoded = await encodeUserAvatar(PNG_1X1)
     if ('error' in encoded) throw new Error(encoded.error)
     setUserAvatar('bob.leroy@exemple.fr', encoded)
 
-    const res = await fetch_users()
+    const res = await fetchUsers()
     expect(res.status).toBe(200)
 
     const body = (await res.json()) as {

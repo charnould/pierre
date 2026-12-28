@@ -17,8 +17,8 @@ import {
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 
-const convId = '0198f1a0-7b6c-7000-8000-000000000001'
-const originalBunPort = Bun.env['BUN_PORT']
+const CONV_ID = '0198f1a0-7b6c-7000-8000-000000000001'
+const ORIGINAL_BUN_PORT = Bun.env['BUN_PORT']
 
 const paths = withTestDatastore('pi_system_prompt', {
   scope: 'each',
@@ -27,8 +27,8 @@ const paths = withTestDatastore('pi_system_prompt', {
     await mkdir(join(p.knowledge, 'default'), { recursive: true })
   },
   beforeCleanup: () => {
-    if (originalBunPort === undefined) delete Bun.env['BUN_PORT']
-    else Bun.env['BUN_PORT'] = originalBunPort
+    if (ORIGINAL_BUN_PORT === undefined) delete Bun.env['BUN_PORT']
+    else Bun.env['BUN_PORT'] = ORIGINAL_BUN_PORT
   }
 })
 
@@ -146,17 +146,20 @@ describe('Pi native system prompt and launch args', () => {
     expect(providerFingerprint({ ...base, llmModel: 'claude-opus-5-5' })).not.toBe(fp)
     expect(providerFingerprint({ ...base, llmEffort: 'high' })).not.toBe(fp)
     expect(providerFingerprint({ ...base, llmApiKey: 'other-key' })).not.toBe(fp)
-    expect(providerFingerprint({ ...base, llmBaseUrl: 'https://proxy.example.org/v1' })).not.toBe(
-      fp
-    )
+    expect(
+      providerFingerprint({
+        ...base,
+        llmBaseUrl: 'https://proxy.example.org/v1'
+      })
+    ).not.toBe(fp)
     expect(providerFingerprint({ ...base, llmType: 'openai' })).not.toBe(fp)
   })
 
   it('keeps the conversation AGENTS file limited to dynamic context', async () => {
-    await buildConversationAgentsFile(convId, 'default')
+    await buildConversationAgentsFile(CONV_ID, 'default')
 
     const agents = await Bun.file(
-      join(getConversationWorkspacePath('default', convId), 'AGENTS.md')
+      join(getConversationWorkspacePath('default', CONV_ID), 'AGENTS.md')
     ).text()
     expect(agents).toContain('<session>')
     expect(agents).not.toContain('<environment>')
@@ -167,10 +170,10 @@ describe('Pi native system prompt and launch args', () => {
 
   it('injects the built-in report prompt, automation prompt, and HTML/ECharts reference for report runs only', async () => {
     await mkdir(join(paths.knowledge, 'report'), { recursive: true })
-    await buildConversationAgentsFile(convId, 'report', undefined, 'Analyser les impayés.')
+    await buildConversationAgentsFile(CONV_ID, 'report', undefined, 'Analyser les impayés.')
 
     const agents = await Bun.file(
-      join(getConversationWorkspacePath('report', convId), 'AGENTS.md')
+      join(getConversationWorkspacePath('report', CONV_ID), 'AGENTS.md')
     ).text()
     expect(agents).toContain('Analyser les impayés.')
     expect(agents).toContain('/knowledge/db.sqlite')

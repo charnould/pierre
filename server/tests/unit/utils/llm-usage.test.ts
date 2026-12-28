@@ -10,17 +10,29 @@ import {
 } from '../../../../shared/llm-usage'
 import { deltaSessionCounters, parseSessionCounters } from '../../../utils/llm-runs'
 
-const zone = 'Europe/Paris'
+const ZONE = 'Europe/Paris'
 const now = new Date('2024-03-15T12:00:00.000Z')
 
 describe('session counters', () => {
   it('keeps only the consumption since the previous snapshot', () => {
     const before = parseSessionCounters({
-      tokens: { input: 100, output: 20, cacheRead: 40, cacheWrite: 5, total: 165 },
+      tokens: {
+        input: 100,
+        output: 20,
+        cacheRead: 40,
+        cacheWrite: 5,
+        total: 165
+      },
       cost: 0.2
     })
     const after = parseSessionCounters({
-      tokens: { input: 130, output: 35, cacheRead: 40, cacheWrite: 8, total: 213 },
+      tokens: {
+        input: 130,
+        output: 35,
+        cacheRead: 40,
+        cacheWrite: 8,
+        total: 213
+      },
       cost: 0.45,
       contextUsage: { tokens: 90, contextWindow: 200_000, percent: 0.045 }
     })
@@ -49,7 +61,7 @@ describe('usage projections & euro costs', () => {
   })
 
   it('generates inclusive calendar day keys across DST transitions', () => {
-    const days = periodDays(new Date('2024-04-02T12:00:00.000Z'), '7d', zone)
+    const days = periodDays(new Date('2024-04-02T12:00:00.000Z'), '7d', ZONE)
     expect(days).toEqual([
       '2024-03-27',
       '2024-03-28',
@@ -88,14 +100,14 @@ describe('usage projections & euro costs', () => {
         costEur: null
       }
     ]
-    const month = projectTokens(now, zone, runs, 'month')
-    const year = projectTokens(now, zone, runs, 'year')
+    const month = projectTokens(now, ZONE, runs, 'month')
+    const year = projectTokens(now, ZONE, runs, 'year')
     expect(month.observedFrom).toBe('2024-03-10T10:00:00.000Z')
     expect(month.tokens).toBeGreaterThan(1500)
     expect(year.observedFrom).toBe('2024-02-01T10:00:00.000Z')
     expect(year.tokens).toBeGreaterThan(10500)
 
-    const summary = summarizeUsage(now, zone, '7d', runs)
+    const summary = summarizeUsage(now, ZONE, '7d', runs)
     expect(summary.monthTokens).toBe(1500)
     expect(summary.monthCostEur).toBeCloseTo(0.03, 6)
     expect(summary.monthCostProjectionEur).toBeGreaterThan(0.03)
@@ -104,8 +116,11 @@ describe('usage projections & euro costs', () => {
   })
 
   it('returns an unavailable projection when nothing was measured', () => {
-    expect(projectTokens(now, zone, [], 'month')).toEqual({ tokens: null, observedFrom: null })
-    const summary = summarizeUsage(now, zone, '7d', [
+    expect(projectTokens(now, ZONE, [], 'month')).toEqual({
+      tokens: null,
+      observedFrom: null
+    })
+    const summary = summarizeUsage(now, ZONE, '7d', [
       {
         startedAt: '2024-03-14T10:00:00.000Z',
         operation: 'chat',
@@ -124,7 +139,7 @@ describe('usage projections & euro costs', () => {
   })
 
   it('keeps a real zero when the selected period has no treatment', () => {
-    const summary = summarizeUsage(now, zone, '7d', [])
+    const summary = summarizeUsage(now, ZONE, '7d', [])
     expect(summary.monthTokens).toBe(0)
     expect(summary.monthCostEur).toBe(0)
     expect(summary.costPerMillionTokensEur).toBeNull()

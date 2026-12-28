@@ -4,7 +4,7 @@ API de référence : <https://bun.com/docs>. Les prendre avant toute API Node fa
 
 ## Conventions
 
-- **100 % `kebab-case` filenames** and **100 % English `camelCase` TypeScript functions and variables** across `server/` and `shared/` (SQLite table/column names remain English `snake_case`; Core Data HLM / `activites` wire JSON keys remain French `snake_case`). Enforced by `config/checks/repo-conventions.test.ts`.
+- **100 % `kebab-case` filenames** and **strict canonical English TypeScript naming** across `server/` and `shared/` (`function` declarations, `UPPER_CASE` module constants, `StrictPascalCase` + `Schema` for Zod schemas, `strictCamelCase` variables/parameters; SQLite table/column names remain English `snake_case`; Core Data HLM / `activites` wire JSON keys remain French `snake_case`). Enforced natively by `bun lint` in `bunfig.toml`.
 - **Shared HTTP helpers**: validate JSON request bodies with `parseJsonBody(c, schema)` and map domain error codes with `domainErrorStatus` / `jsonDomainError` from `server/utils/http-body.ts`.
 - **Rate limiting**: compose `createSlidingWindow` or `createFixedWindow` from `server/utils/rate-limit.ts`.
 

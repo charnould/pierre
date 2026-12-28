@@ -31,12 +31,13 @@ app.use('*', async (context, next) => {
 })
 app.post('/repayment/documents', authorizeModule('repayment'), exportRepaymentDocument)
 
-const request = (body: unknown, email = 'ada@example.org') =>
-  app.request('/repayment/documents', {
+function request(body: unknown, email = 'ada@example.org') {
+  return app.request('/repayment/documents', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-user': email },
     body: JSON.stringify(body)
   })
+}
 
 describe('POST /repayment/documents', () => {
   it('refuse un dossier illisible ou un module absent', async () => {

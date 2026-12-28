@@ -16,7 +16,7 @@ import { resetIntakeRateLimits } from '../../../utils/intakes/rate-limit'
 import { createIntakeSessionCookie } from '../../../utils/intakes/session'
 import { findKnowledgeSourcesByFilename } from '../../../utils/knowledge/knowledge-sources'
 import { setSpeechWorkerForTests } from '../../../utils/speech-session'
-import { intakeCss, intakeJs } from '../../../views/assets'
+import { INTAKE_CSS, INTAKE_JS } from '../../../views/assets'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 import { createTestUser } from '../../test-user'
@@ -24,26 +24,28 @@ import { makeTestPng } from '../utils/intakes/png-fixture'
 
 const app = createApp()
 
-const sampleBody = (overrides: Partial<CreateIntakeBody> = {}): CreateIntakeBody => ({
-  name: 'Signalement incident',
-  description: 'Formulaire public',
-  tableName: 'signalements_route',
-  publishToKnowledge: true,
-  mentions: ['bob@example.org'],
-  config: {
-    form: {
-      title: 'Signalement incident',
-      description: 'Décrivez votre demande.',
-      fields: [
-        { type: 'short_text', label: 'Objet', required: true },
-        { type: 'long_text', label: 'Details', required: false }
-      ]
+function sampleBody(overrides: Partial<CreateIntakeBody> = {}): CreateIntakeBody {
+  return {
+    name: 'Signalement incident',
+    description: 'Formulaire public',
+    tableName: 'signalements_route',
+    publishToKnowledge: true,
+    mentions: ['bob@example.org'],
+    config: {
+      form: {
+        title: 'Signalement incident',
+        description: 'Décrivez votre demande.',
+        fields: [
+          { type: 'short_text', label: 'Objet', required: true },
+          { type: 'long_text', label: 'Details', required: false }
+        ]
+      },
+      access: { passwords: ['secret-2026'] },
+      notifications: { frequency: 'none' }
     },
-    access: { passwords: ['secret-2026'] },
-    notifications: { frequency: 'none' }
-  },
-  ...overrides
-})
+    ...overrides
+  }
+}
 
 async function signInCookie(email: string): Promise<string> {
   const res = await app.request('/auth/sign-in/email', {
@@ -58,11 +60,13 @@ async function signInCookie(email: string): Promise<string> {
   return cookie
 }
 
-const jsonReq = (method: string, cookie: string, body?: unknown) => ({
-  method,
-  headers: { 'Content-Type': 'application/json', Cookie: cookie },
-  ...(body === undefined ? {} : { body: JSON.stringify(body) })
-})
+function jsonReq(method: string, cookie: string, body?: unknown) {
+  return {
+    method,
+    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  }
+}
 
 let aliceCookie = ''
 let bobCookie = ''
@@ -142,8 +146,8 @@ describe('intakes authenticated and public routes', () => {
     expect(pageRes.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
     expect(pageRes.headers.get('Content-Security-Policy')).toContain("script-src 'self'")
     const html = await pageRes.text()
-    expect(html).toContain(`href="${intakeCss}"`)
-    expect(html).toContain(`src="${intakeJs}"`)
+    expect(html).toContain(`href="${INTAKE_CSS}"`)
+    expect(html).toContain(`src="${INTAKE_JS}"`)
     expect(html).toContain('id="intake-data"')
     expect(html).toContain('"locked":true')
     expect(html).not.toContain('Décrivez votre demande.')
@@ -231,7 +235,9 @@ describe('intakes authenticated and public routes', () => {
       })
     )
     expect(renameRes.status).toBe(400)
-    const renameBody = (await renameRes.json()) as { error: { code: string; message: string } }
+    const renameBody = (await renameRes.json()) as {
+      error: { code: string; message: string }
+    }
     expect(renameBody.error.message).toContain('collecte')
 
     const deleteKsRes = await app.request(`/knowledge/sources/${ks!.id}`, {
@@ -337,13 +343,18 @@ describe('intakes authenticated and public routes', () => {
 
     const speechRes = await app.request(`/repondre/${published.token}/speech`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream', Cookie: sessionCookie },
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        Cookie: sessionCookie
+      },
       body: new Uint8Array(16_000)
     })
     expect([200, 503]).toContain(speechRes.status)
     if (speechRes.status === 200) {
       expect(speechRes.headers.get('set-cookie')).toContain('pierre_intake_session=')
-      expect(await speechRes.json()).toEqual({ data: { text: 'Fuite dans la cuisine.' } })
+      expect(await speechRes.json()).toEqual({
+        data: { text: 'Fuite dans la cuisine.' }
+      })
     }
   })
 
@@ -417,14 +428,20 @@ describe('intakes authenticated and public routes', () => {
     for (let i = 0; i < 10; i += 1) {
       const badUnlock = await app.request(`/repondre/${token}/unlock`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.55' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-forwarded-for': '203.0.113.55'
+        },
         body: JSON.stringify({ password: 'nope' })
       })
       expect(badUnlock.status).toBe(422)
     }
     const limitedUnlock = await app.request(`/repondre/${token}/unlock`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.55' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-for': '203.0.113.55'
+      },
       body: JSON.stringify({ password: 'secret-2026' })
     })
     expect(limitedUnlock.status).toBe(429)
@@ -432,7 +449,10 @@ describe('intakes authenticated and public routes', () => {
     // Valid unlock from fresh IP sets HttpOnly cookie and returns form
     const okUnlock = await app.request(`/repondre/${token}/unlock`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.56' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-for': '203.0.113.56'
+      },
       body: JSON.stringify({ password: 'secret-2026' })
     })
     expect(okUnlock.status).toBe(200)
@@ -517,7 +537,10 @@ describe('intakes authenticated and public routes', () => {
     // Revoking link invalidates token + session cookie
     const newUnlock = await app.request(`/repondre/${token}/unlock`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.57' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-for': '203.0.113.57'
+      },
       body: JSON.stringify({ password: 'secret-2027' })
     })
     const cookieForOldToken = (newUnlock.headers.get('set-cookie') ?? '').split(';')[0]!

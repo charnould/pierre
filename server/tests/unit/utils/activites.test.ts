@@ -6,7 +6,7 @@ import { DESKTOP_AGENT_ACTOR } from '../../../../shared/agent-identity'
 import { listActivities } from '../../../utils/activities/query'
 import { latestRepaymentStates } from '../../../utils/activities/repayment'
 import { getActivity } from '../../../utils/activities/rows'
-import { ActivitiesError, CreateActivityInput } from '../../../utils/activities/schema'
+import { ActivitiesError, CreateActivityInputSchema } from '../../../utils/activities/schema'
 import {
   createActivity,
   createTrustedActivity,
@@ -21,19 +21,19 @@ import {
   CDUBOIS,
   CLAIRE,
   DATASTORE_PATH,
-  insert_repayment_change,
+  insertRepaymentChange,
   JEAN,
   mention,
-  seed_users,
-  use_activities_test_env,
+  seedUsers,
+  setupActivitiesTestEnv,
   user
 } from './activities-test-env'
 
-use_activities_test_env()
+setupActivitiesTestEnv()
 
 describe('create_activity', () => {
   it('facette une réclamation et résout @login + destinataires vers @login', async () => {
-    await seed_users(ALICE, JEAN, BOB, CLAIRE)
+    await seedUsers(ALICE, JEAN, BOB, CLAIRE)
     const db = new Database(DATASTORE_PATH)
     db.run('CREATE TABLE reclamations (id_reclamation TEXT, id_bail TEXT, id_lot TEXT)')
     db.run('CREATE TABLE patrimoine (id_lot TEXT, id_bail_occupant TEXT)')
@@ -67,7 +67,10 @@ describe('create_activity', () => {
     expect(listActivities(JEAN, { inbox: true })).toHaveLength(1)
     expect(listActivities('jean@exemple.fr', { inbox: true })).toHaveLength(0)
 
-    patchActivity(JEAN, created.id, { operation: 'setMentionRead', read: true })
+    patchActivity(JEAN, created.id, {
+      operation: 'setMentionRead',
+      read: true
+    })
     const after = listActivities(JEAN, { inbox: true })[0]!
     expect(after.my).toEqual(mention(JEAN))
     expect(after.read).toBe(true)
@@ -86,7 +89,7 @@ describe('create_activity', () => {
   })
 
   it('ignore un @login inconnu et résout @pierre vers @agent', async () => {
-    await seed_users(ALICE, BOB, 'pierre@exemple.fr')
+    await seedUsers(ALICE, BOB, 'pierre@exemple.fr')
     const created = createActivity(ALICE, {
       module: 'reclamations',
       targetRef: 'REQ-AGENT',
@@ -103,7 +106,7 @@ describe('create_activity', () => {
   })
 
   it('conserve l’auto-mention et rejette un type non autorisé', async () => {
-    await seed_users(ADMIN)
+    await seedUsers(ADMIN)
     const created = createActivity(ADMIN, {
       module: 'impayes',
       targetRef: 'LOC-2',
@@ -114,7 +117,7 @@ describe('create_activity', () => {
     expect(listActivities(ADMIN, { inbox: true })[0]?.id).toBe(created.id)
 
     expect(
-      CreateActivityInput.safeParse({
+      CreateActivityInputSchema.safeParse({
         module: 'automatisations',
         targetRef: 'auto-1',
         type: 'automatisation',
@@ -125,7 +128,7 @@ describe('create_activity', () => {
 
   it('valide les types fermés et les auteurs fiables', () => {
     expect(
-      CreateActivityInput.safeParse({
+      CreateActivityInputSchema.safeParse({
         module: 'reclamations',
         targetRef: 'REQ-1',
         type: 'note.published',
@@ -154,9 +157,9 @@ describe('create_activity', () => {
 
 describe('latest_repayment_states', () => {
   it('projette l’étape, la dernière tâche réalisée et le référent', async () => {
-    await seed_users(ALICE, CDUBOIS)
-    insert_repayment_change('etape', 'LOC-1', '2026-06-10T10:00:00Z', 'non_traites', 'amiable')
-    insert_repayment_change('referents', 'LOC-1', '2026-06-10T11:00:00Z', [], [user(CDUBOIS)])
+    await seedUsers(ALICE, CDUBOIS)
+    insertRepaymentChange('etape', 'LOC-1', '2026-06-10T10:00:00Z', 'non_traites', 'amiable')
+    insertRepaymentChange('referents', 'LOC-1', '2026-06-10T11:00:00Z', [], [user(CDUBOIS)])
     const created = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-1',
@@ -182,13 +185,13 @@ describe('latest_repayment_states', () => {
   })
 
   it('gère la désassignation, le vidage des étiquettes et les événements antidatés', () => {
-    insert_repayment_change('etape', 'LOC-2', '2026-06-10T10:00:00Z', null, 'amiable')
+    insertRepaymentChange('etape', 'LOC-2', '2026-06-10T10:00:00Z', null, 'amiable')
     // Antidated phase change must NOT overwrite newer phase
-    insert_repayment_change('etape', 'LOC-2', '2026-01-01T10:00:00Z', null, 'contentieux')
-    insert_repayment_change('referents', 'LOC-2', '2026-06-10T11:00:00Z', [], [user(CDUBOIS)])
-    insert_repayment_change('referents', 'LOC-2', '2026-06-10T12:00:00Z', [user(CDUBOIS)], [])
-    insert_repayment_change('etiquettes', 'LOC-2', '2026-06-10T11:00:00Z', [], ['Urgent'])
-    insert_repayment_change('etiquettes', 'LOC-2', '2026-06-10T12:00:00Z', ['Urgent'], [])
+    insertRepaymentChange('etape', 'LOC-2', '2026-01-01T10:00:00Z', null, 'contentieux')
+    insertRepaymentChange('referents', 'LOC-2', '2026-06-10T11:00:00Z', [], [user(CDUBOIS)])
+    insertRepaymentChange('referents', 'LOC-2', '2026-06-10T12:00:00Z', [user(CDUBOIS)], [])
+    insertRepaymentChange('etiquettes', 'LOC-2', '2026-06-10T11:00:00Z', [], ['Urgent'])
+    insertRepaymentChange('etiquettes', 'LOC-2', '2026-06-10T12:00:00Z', ['Urgent'], [])
 
     const db = new Database(DATASTORE_PATH)
     const state = latestRepaymentStates(db, ['LOC-2']).get('LOC-2')
@@ -202,8 +205,8 @@ describe('latest_repayment_states', () => {
   })
 
   it('ignore les autres modules et notifie le référent sur un entrant', async () => {
-    await seed_users(CDUBOIS)
-    insert_repayment_change('referents', 'LOC-5', '2026-06-10T10:00:00Z', [], [user(CDUBOIS)])
+    await seedUsers(CDUBOIS)
+    insertRepaymentChange('referents', 'LOC-5', '2026-06-10T10:00:00Z', [], [user(CDUBOIS)])
     createTrustedActivity({
       module: 'reclamations',
       targetRef: 'REQ-5',
@@ -228,7 +231,7 @@ describe('latest_repayment_states', () => {
 
 describe('in-place item mutations, boosts & deletes', () => {
   it('édite une note in-place et met à jour updatedAt / updatedBy', async () => {
-    await seed_users(ALICE, BOB)
+    await seedUsers(ALICE, BOB)
     const created = createActivity(ALICE, {
       module: 'reclamations',
       targetRef: 'REQ-EDIT',
@@ -251,7 +254,7 @@ describe('in-place item mutations, boosts & deletes', () => {
   })
 
   it('projette lecture, réaction multi-acteurs et inbox boost avec setBoostRead', async () => {
-    await seed_users(ALICE, BOB, CLAIRE)
+    await seedUsers(ALICE, BOB, CLAIRE)
     const created = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-REACTION',
@@ -278,7 +281,9 @@ describe('in-place item mutations, boosts & deletes', () => {
     const aliceInbox = listActivities(ALICE, { inbox: true, unreadOnly: true })
     expect(aliceInbox).toHaveLength(2)
     expect(
-      aliceInbox.map((row) => row.boost?.emoji ?? '').sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      aliceInbox
+        .map((row) => row.boost?.emoji ?? '')
+        .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     ).toEqual(['🎉', '👍'])
 
     patchActivity(ALICE, created.id, {
@@ -317,7 +322,10 @@ describe('in-place item mutations, boosts & deletes', () => {
       ActivitiesError
     )
     deleteActivity(ALICE, second.id)
-    const rows = listActivities(ALICE, { module: second.module, targetRef: second.targetRef })
+    const rows = listActivities(ALICE, {
+      module: second.module,
+      targetRef: second.targetRef
+    })
     expect(rows.map((row) => row.id)).toEqual([first.id])
   })
 })

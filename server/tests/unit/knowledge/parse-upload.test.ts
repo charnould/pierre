@@ -11,10 +11,11 @@ import {
   unmergeWorkbook
 } from '../../../utils/knowledge/parse-upload'
 
-const toBytes = (book: XLSX.WorkBook): Uint8Array =>
-  new Uint8Array(XLSX.write(book, { type: 'array', bookType: 'xlsx' }))
+function toBytes(book: XLSX.WorkBook): Uint8Array {
+  return new Uint8Array(XLSX.write(book, { type: 'array', bookType: 'xlsx' }))
+}
 
-const workbook = (sheets: Array<[string, unknown[][]]>) => {
+function workbook(sheets: Array<[string, unknown[][]]>) {
   const book = XLSX.utils.book_new()
   for (const [name, rows] of sheets) {
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name)

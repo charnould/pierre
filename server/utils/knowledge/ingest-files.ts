@@ -25,8 +25,8 @@ const KEEP_AS_TEXT_COLUMNS = new Set([
   'numero_demande_sne'
 ])
 
-export const isKeepAsTextColumn = (column_key: string): boolean => {
-  const normalized = normalizeKnowledgeName(column_key)
+export function isKeepAsTextColumn(columnKey: string): boolean {
+  const normalized = normalizeKnowledgeName(columnKey)
   return (
     normalized.startsWith('id_') ||
     normalized.startsWith('ids_') ||
@@ -34,7 +34,7 @@ export const isKeepAsTextColumn = (column_key: string): boolean => {
   )
 }
 
-const cellText = (value: unknown): string => {
+function cellText(value: unknown): string {
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
     return String(value)
@@ -42,13 +42,15 @@ const cellText = (value: unknown): string => {
   return ''
 }
 
-export const stringifyIdentifier = (value: unknown): string | null => {
+export function stringifyIdentifier(value: unknown): string | null {
   if (value === null || value === undefined) return null
   const identifier = cellText(value).trim()
   return identifier === '' ? null : identifier
 }
 
-const normalizeSheetKey = (key: string): string => normalizeKnowledgeName(key)
+function normalizeSheetKey(key: string): string {
+  return normalizeKnowledgeName(key)
+}
 
 /**
  * Minimal Excel/JS cell bridge for non-core UI spreadsheets:
@@ -57,8 +59,8 @@ const normalizeSheetKey = (key: string): string => normalizeKnowledgeName(key)
  * - Blank strings become `null`
  * - All other values pass through verbatim.
  */
-export const normalizeSheetValue = (value: unknown, column_key?: string): unknown => {
-  if (column_key && isKeepAsTextColumn(column_key)) {
+export function normalizeSheetValue(value: unknown, columnKey?: string): unknown {
+  if (columnKey && isKeepAsTextColumn(columnKey)) {
     return stringifyIdentifier(value)
   }
   if (value instanceof Date) {
@@ -72,8 +74,15 @@ export const normalizeSheetValue = (value: unknown, column_key?: string): unknow
 }
 
 export class KnowledgeCsvError extends Error {
+  readonly code:
+    | 'invalid_csv_separator'
+    | 'invalid_csv_header'
+    | 'duplicate_csv_header'
+    | 'missing_csv_header'
+    | 'invalid_csv'
+
   constructor(
-    readonly code:
+    code:
       | 'invalid_csv_separator'
       | 'invalid_csv_header'
       | 'duplicate_csv_header'
@@ -82,13 +91,14 @@ export class KnowledgeCsvError extends Error {
     message: string
   ) {
     super(message)
+    this.code = code
     this.name = 'KnowledgeCsvError'
   }
 }
 
 export type ParsedTable = { columns: string[]; rows: DataRow[] }
 
-export const parseKnowledgeCsv = (text: string): ParsedTable => {
+export function parseKnowledgeCsv(text: string): ParsedTable {
   if (text.startsWith('\uFEFF')) text = text.slice(1)
 
   let workbook: XLSX.WorkBook

@@ -22,7 +22,12 @@ chat.post(
     maxSize: MAX_MULTIPART_REQUEST_BYTES,
     onError: (c) =>
       c.json(
-        { error: { code: 'attachments_too_large', message: 'Multipart request is too large' } },
+        {
+          error: {
+            code: 'attachments_too_large',
+            message: 'Multipart request is too large'
+          }
+        },
         413
       )
   }),
@@ -35,7 +40,15 @@ chat.post(
   bodyLimit({
     maxSize: MAX_UI_RESPONSE_BODY_BYTES,
     onError: (c) =>
-      c.json({ error: { code: 'ui_response_too_large', message: 'UI response is too large' } }, 413)
+      c.json(
+        {
+          error: {
+            code: 'ui_response_too_large',
+            message: 'UI response is too large'
+          }
+        },
+        413
+      )
   }),
   postChatResponse
 )

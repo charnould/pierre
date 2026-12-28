@@ -43,7 +43,7 @@ const UniqueWeekdaysSchema = z
   .refine((values) => new Set(values).size === values.length, {
     message: 'Les jours doivent être uniques'
   })
-  .transform((values): Weekday[] => [...values].sort((a, b) => a - b))
+  .transform((values): Weekday[] => [...values].toSorted((a, b) => a - b))
 
 const UniqueMonthsSchema = z
   .array(MonthSchema)
@@ -51,7 +51,7 @@ const UniqueMonthsSchema = z
   .refine((values) => new Set(values).size === values.length, {
     message: 'Les mois doivent être uniques'
   })
-  .transform((values): Month[] => [...values].sort((a, b) => a - b))
+  .transform((values): Month[] => [...values].toSorted((a, b) => a - b))
 
 const HourlyScheduleSchema = z
   .object({
@@ -137,7 +137,9 @@ function resolveLocalWallClock(
   timeZone: string
 ): number[] {
   const utcWall = Date.UTC(year, month - 1, day, hour, minute)
-  const offsetAt = (ts: number) => wallMs(zonedDateParts(new Date(ts), timeZone)) - ts
+  function offsetAt(ts: number) {
+    return wallMs(zonedDateParts(new Date(ts), timeZone)) - ts
+  }
   const t1 = utcWall - offsetAt(utcWall - PROBE_MS)
   const t2 = utcWall - offsetAt(utcWall + PROBE_MS)
   const candidates = t1 === t2 ? [t1] : [t1, t2]
@@ -156,7 +158,7 @@ function resolveLocalWallClock(
       resolved.push(ts)
     }
   }
-  return resolved.sort((a, b) => a - b)
+  return resolved.toSorted((a, b) => a - b)
 }
 
 function firstAtOrAfter(instants: readonly number[], afterMs: number): string | null {

@@ -65,9 +65,13 @@ type Row = { key: string; value: Uint8Array }
 const textDecoder = new TextDecoder()
 const textEncoder = new TextEncoder()
 
-const textOf = (content: Uint8Array): string => textDecoder.decode(content)
+function textOf(content: Uint8Array): string {
+  return textDecoder.decode(content)
+}
 
-const bytesOf = (text: string): Uint8Array => textEncoder.encode(text)
+function bytesOf(text: string): Uint8Array {
+  return textEncoder.encode(text)
+}
 
 type TicketsSetup = Record<string, unknown> & {
   actions: ModuleActions
@@ -101,7 +105,10 @@ type SetupCache = {
 
 let setupCache: SetupCache | null = null
 
-function currentCache(): { db: ReturnType<typeof readDatastore>['db']; cache: SetupCache } {
+function currentCache(): {
+  db: ReturnType<typeof readDatastore>['db']
+  cache: SetupCache
+} {
   const { db, version } = readDatastore()
   if (!setupCache || setupCache.version !== version) {
     setupCache = {
@@ -175,7 +182,9 @@ function listIds(prefix: string): string[] {
   return ids
 }
 
-const formatJson = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
+function formatJson(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`
+}
 
 function objectOf(text: string): Record<string, unknown> {
   let value: unknown
@@ -273,7 +282,12 @@ function chatbotFields(root: Record<string, unknown>, id: string): ChatbotSetup 
   if ('instructions' in root || 'prompt' in root)
     throw new SetupError('prompt système hors du JSON.')
   const { reasoning_effort: _, ...clean } = root
-  return { ...clean, id, display, community_knowledge: root['community_knowledge'] }
+  return {
+    ...clean,
+    id,
+    display,
+    community_knowledge: root['community_knowledge']
+  }
 }
 
 function optionalEmail(root: Record<string, unknown>, label: string) {
@@ -414,7 +428,10 @@ function parseSchedule(value: unknown): void {
   }
 }
 
-function parseGlobal(root: Record<string, unknown>): { name: string; timezone: string } {
+function parseGlobal(root: Record<string, unknown>): {
+  name: string
+  timezone: string
+} {
   const agentName = requireString(root['name'], 'name')
   const tz = requireString(root['timezone'], 'timezone')
   if (!isIana(tz)) throw new SetupError('fuseau IANA requis.')
@@ -705,7 +722,7 @@ function listChatbots(): Array<{ id: string; display: string }> {
       const display = config?.['display']
       return typeof display === 'string' ? [{ id, display }] : []
     })
-    .sort((a, b) => a.display.localeCompare(b.display, 'fr'))
+    .toSorted((a, b) => a.display.localeCompare(b.display, 'fr'))
 }
 
 export function listInternalChatbots(): Array<{ id: string; display: string }> {
@@ -761,7 +778,12 @@ async function writePhoneIcons(svg: string): Promise<void> {
   for (const [id, size] of PHONE_ICONS) {
     const proc = Bun.spawn(
       [bin, '-background', 'none', 'svg:-', '-resize', `${size}x${size}`, 'png:-'],
-      { stdin: new Blob([svg]), stdout: 'pipe', stderr: 'pipe', env: minimalChildEnv() }
+      {
+        stdin: new Blob([svg]),
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env: minimalChildEnv()
+      }
     )
     const timer = setTimeout(() => proc.kill(), 10_000)
     try {

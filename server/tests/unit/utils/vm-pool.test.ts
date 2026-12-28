@@ -23,8 +23,8 @@ import {
   type VmPoolDependencies
 } from '../../../utils/vm-pool'
 
-const originalCpus = Bun.env['SMOLVM_CPUS']
-const originalMemory = Bun.env['SMOLVM_MEMORY_MIB']
+const ORIGINAL_CPUS = Bun.env['SMOLVM_CPUS']
+const ORIGINAL_MEMORY = Bun.env['SMOLVM_MEMORY_MIB']
 const tempDirs: string[] = []
 
 function makeTempDir(prefix: string): string {
@@ -34,10 +34,10 @@ function makeTempDir(prefix: string): string {
 }
 
 afterEach(() => {
-  if (originalCpus === undefined) delete Bun.env['SMOLVM_CPUS']
-  else Bun.env['SMOLVM_CPUS'] = originalCpus
-  if (originalMemory === undefined) delete Bun.env['SMOLVM_MEMORY_MIB']
-  else Bun.env['SMOLVM_MEMORY_MIB'] = originalMemory
+  if (ORIGINAL_CPUS === undefined) delete Bun.env['SMOLVM_CPUS']
+  else Bun.env['SMOLVM_CPUS'] = ORIGINAL_CPUS
+  if (ORIGINAL_MEMORY === undefined) delete Bun.env['SMOLVM_MEMORY_MIB']
+  else Bun.env['SMOLVM_MEMORY_MIB'] = ORIGINAL_MEMORY
   while (tempDirs.length > 0) {
     rmSync(tempDirs.pop()!, { recursive: true, force: true })
   }
@@ -63,14 +63,15 @@ describe('vmResources and withVmCreationSlot', () => {
       releaseFirst = resolve
     })
 
-    const track = (label: string, priority: 'high' | 'low', gate?: Promise<void>) =>
-      withVmCreationSlot(async () => {
+    function track(label: string, priority: 'high' | 'low', gate?: Promise<void>) {
+      return withVmCreationSlot(async () => {
         active += 1
         peak = Math.max(peak, active)
         order.push(label)
         if (gate) await gate
         active -= 1
       }, priority)
+    }
 
     const t1 = track('low-running', 'low', firstGate)
     const t2 = track('low-1', 'low')

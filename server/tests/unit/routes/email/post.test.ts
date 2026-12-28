@@ -19,17 +19,18 @@ import { repaymentSchedule } from '../../../seed-setup'
 const SECRET = 'email-webhook-secret'
 const encoder = new TextEncoder()
 
-const emailProviders = (domain = 'dribble.football') =>
-  writeProviders({
+function emailProviders(domain = 'dribble.football') {
+  return writeProviders({
     ...emptyProviders(),
     emailDomain: domain,
     emailToken: '00000000-0000-0000-0000-000000000001',
     emailAccount: '00000000-0000-0000-0000-000000000002',
     emailSecret: SECRET
   })
+}
 
 let messageSeq = 0
-const sentMessage = () => {
+function sentMessage() {
   messageSeq += 1
   return Response.json({
     status: 202,
@@ -76,7 +77,7 @@ member.use('*', async (c, next) => {
 })
 member.post('/admin/providers/email/test', authorizeAdministrator, postEmailTest)
 
-const sign = async (id: string, timestamp: string, body: string): Promise<string> => {
+async function sign(id: string, timestamp: string, body: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     'raw',
     encoder.encode(SECRET),
@@ -92,7 +93,7 @@ const sign = async (id: string, timestamp: string, body: string): Promise<string
   return new Uint8Array(await crypto.subtle.sign('HMAC', key, data)).toBase64()
 }
 
-const postWebhook = async (payload: unknown, id: string) => {
+async function postWebhook(payload: unknown, id: string) {
   const body = JSON.stringify(payload)
   const timestamp = String(Date.now())
   return app.request('/webhooks/email', {
@@ -107,23 +108,27 @@ const postWebhook = async (payload: unknown, id: string) => {
   })
 }
 
-const event = (
+function event(
   type: string,
   eventId: string,
   reference: string,
   extra: Record<string, unknown> = {},
   messageId?: string
-) => ({
-  type,
-  createdAt: new Date().toISOString(),
-  ...(messageId ? { messageId } : {}),
-  data: { id: eventId, customerReference: reference, ...extra }
-})
+) {
+  return {
+    type,
+    createdAt: new Date().toISOString(),
+    ...(messageId ? { messageId } : {}),
+    data: { id: eventId, customerReference: reference, ...extra }
+  }
+}
 
 const paths = withTestDatastore('email_post', {
   scope: 'each',
   afterInit: async () => {
-    const text = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+    function text(value: unknown) {
+      return new TextEncoder().encode(JSON.stringify(value))
+    }
     await writeSetup('global', text({ name: 'PIERRE', timezone: 'Europe/Paris' }))
     await writeSetup('email/html', new TextEncoder().encode('{{ logo_inline_cid }} {{ message }}'))
     await writeSetup('email/logo.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]))
@@ -156,7 +161,10 @@ describe('email transactionnel', () => {
     )
     const response = await app.request('/communications/email', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': Bun.randomUUIDv7() },
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': Bun.randomUUIDv7()
+      },
       body: JSON.stringify({
         module: 'impayes',
         targetRef: 'LOC-1',
@@ -173,7 +181,10 @@ describe('email transactionnel', () => {
     try {
       const response = await app.request('/communications/email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': Bun.randomUUIDv7() },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': Bun.randomUUIDv7()
+        },
         body: JSON.stringify({
           module: 'impayes',
           targetRef: 'LOC-1',
@@ -182,7 +193,9 @@ describe('email transactionnel', () => {
         })
       })
       expect(response.status).toBe(201)
-      const sent = (await response.json()) as { data: { id: number; threadId: number | null } }
+      const sent = (await response.json()) as {
+        data: { id: number; threadId: number | null }
+      }
       const call = fetchSpy.mock.calls.find(
         (entry) =>
           (typeof entry[0] === 'string'
@@ -204,7 +217,10 @@ describe('email transactionnel', () => {
         references?: string
         attachments: Array<{ contentId: string; content: string }>
       }
-      expect(payload.from).toEqual({ email: 'loyer@dribble.football', name: 'PIERRE' })
+      expect(payload.from).toEqual({
+        email: 'loyer@dribble.football',
+        name: 'PIERRE'
+      })
       expect(payload.replyTo).toBeUndefined()
       expect(payload.customerReference).toBe(String(sent.data.id))
       expect(payload.references).toBeUndefined()
@@ -284,7 +300,10 @@ describe('email transactionnel', () => {
     try {
       const response = await app.request('/communications/email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey
+        },
         body: JSON.stringify({
           module: 'impayes',
           targetRef: 'LOC-PENDING',
@@ -310,7 +329,10 @@ describe('email transactionnel', () => {
     try {
       const response = await app.request('/communications/email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': Bun.randomUUIDv7() },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': Bun.randomUUIDv7()
+        },
         body: JSON.stringify({
           module: 'impayes',
           targetRef: 'LOC-2',
@@ -383,7 +405,10 @@ describe('email transactionnel', () => {
     try {
       const response = await app.request('/communications/email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': Bun.randomUUIDv7() },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': Bun.randomUUIDv7()
+        },
         body: JSON.stringify({
           module: 'impayes',
           targetRef: 'LOC-3',
@@ -469,7 +494,10 @@ describe('email transactionnel', () => {
     try {
       const response = await app.request('/communications/email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': Bun.randomUUIDv7() },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': Bun.randomUUIDv7()
+        },
         body: JSON.stringify({
           module: 'impayes',
           targetRef: 'LOC-4',
@@ -518,7 +546,10 @@ describe('email transactionnel', () => {
     try {
       const response = await app.request('/communications/email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': Bun.randomUUIDv7() },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': Bun.randomUUIDv7()
+        },
         body: JSON.stringify({
           module: 'impayes',
           targetRef: 'LOC-5',
@@ -572,7 +603,10 @@ describe('email transactionnel', () => {
         html: string
       }
       expect(payload.to).toEqual([{ email: 'alice@example.org' }])
-      expect(payload.from).toEqual({ email: 'loyer@dribble.football', name: 'PIERRE' })
+      expect(payload.from).toEqual({
+        email: 'loyer@dribble.football',
+        name: 'PIERRE'
+      })
       expect(payload.subject).toBe('Email de test')
       expect(payload.text).toBe('Ceci est un email de test.')
       expect(payload.customerReference).toBeUndefined()
@@ -619,7 +653,9 @@ describe('email transactionnel', () => {
       'svix-no-domain'
     )
     expect(response.status).toBe(503)
-    expect(await response.json()).toMatchObject({ error: { code: 'not_configured' } })
+    expect(await response.json()).toMatchObject({
+      error: { code: 'not_configured' }
+    })
   })
 
   it('rejoue un succès CM ambigu sans terminaliser la communication', async () => {
@@ -631,10 +667,13 @@ describe('email transactionnel', () => {
     }) as typeof fetch)
     try {
       const idempotencyKey = Bun.randomUUIDv7()
-      const request = () =>
-        app.request('/communications/email', {
+      function request() {
+        return app.request('/communications/email', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+          headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': idempotencyKey
+          },
           body: JSON.stringify({
             module: 'impayes',
             targetRef: 'LOC-NO-ID',
@@ -642,11 +681,15 @@ describe('email transactionnel', () => {
             content: { subject: 'Loyer', body: 'Bonjour' }
           })
         })
+      }
       const response = await request()
       expect(response.status).toBe(503)
       expect(response.headers.get('retry-after')).toBe('30')
       expect(await response.json()).toMatchObject({
-        error: { code: 'cm_invalid_response', message: 'Réponse CM.com invalide' },
+        error: {
+          code: 'cm_invalid_response',
+          message: 'Réponse CM.com invalide'
+        },
         data: { type: 'message_sortant', status: 'soumis' }
       })
       let rows = listActivities('alice@example.org', {
@@ -685,7 +728,10 @@ describe('email transactionnel', () => {
       const idempotencyKey = Bun.randomUUIDv7()
       const response = await app.request('/communications/email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey
+        },
         body: JSON.stringify({
           module: 'impayes',
           targetRef: 'LOC-REJECTED',

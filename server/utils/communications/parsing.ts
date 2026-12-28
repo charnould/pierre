@@ -10,7 +10,7 @@ import {
 import { openDatastore } from '../datastore-db'
 import { readProviders } from '../providers'
 
-export const communicationFromReference = (reference: string): Activity | null => {
+export function communicationFromReference(reference: string): Activity | null {
   const value = reference.trim()
   if (!value) return null
   if (/^[1-9]\d*$/.test(value)) {
@@ -36,17 +36,19 @@ export const communicationFromReference = (reference: string): Activity | null =
   }
 }
 
-export const communicationReference = (activityId: number): string => String(activityId)
+export function communicationReference(activityId: number): string {
+  return String(activityId)
+}
 
-export const nextStatusTimestamp = (
+export function nextStatusTimestamp(
   activity: { occurredAt: string },
   now: Date = new Date()
-): string => {
+): string {
   const current = new Date(activity.occurredAt).getTime()
   return activityTimestamp(new Date(Math.max(now.getTime(), current)))
 }
 
-export const findRecentThread = (
+export function findRecentThread(
   type: 'rcs' | 'sms' | 'email' | 'mobile',
   sender: string,
   now: Date = new Date()
@@ -55,7 +57,7 @@ export const findRecentThread = (
   targetRef: string
   threadId: number
   id_bail: string | null
-} | null => {
+} | null {
   const cutoff = activityTimestamp(new Date(now.getTime() - 72 * 60 * 60 * 1000))
   const channels = type === 'mobile' ? (['rcs', 'sms'] as const) : ([type] as const)
   const db = openDatastore({ readonly: true })
@@ -91,7 +93,7 @@ export const findRecentThread = (
 }
 
 /** Header CM.com `Webhook-Secret` — obligatoire (secret vide ou mismatch → rejet). */
-export const cmWebhookAuthorized = (header: string | undefined): boolean => {
+export function cmWebhookAuthorized(header: string | undefined): boolean {
   const expected = readProviders().rcsSecret
   return Boolean(expected && header && constantTimeStringEqual(header, expected))
 }

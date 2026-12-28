@@ -12,8 +12,12 @@ export type PreparedFffdTable = {
 
 export function prepareFffdTable(raw: FffdTableRaw): PreparedFffdTable {
   const regles = [...raw.regles]
-    .sort((a, b) => b.de.length - a.de.length)
-    .map((regle) => ({ de: regle.de, dePlie: foldCase(regle.de), vers: regle.vers }))
+    .toSorted((a, b) => b.de.length - a.de.length)
+    .map((regle) => ({
+      de: regle.de,
+      dePlie: foldCase(regle.de),
+      vers: regle.vers
+    }))
   const mots = new Map(raw.mots.map((entry) => [entry.de, entry.vers]))
   return { regles, mots }
 }
@@ -38,7 +42,12 @@ const S1: Record<string, string> = {
   '\u202f': ' '
 }
 const DASHES: Record<string, string> = { '—': '-', '–': '-', '−': '-' }
-const APOSTROPHES: Record<string, string> = { '’': "'", '‘': "'", '‛': "'", '´': "'" }
+const APOSTROPHES: Record<string, string> = {
+  '’': "'",
+  '‘': "'",
+  '‛': "'",
+  '´': "'"
+}
 const PREFIXES = ['lorsqu', 'jusqu', 'qu', 'c', 'd', 'j', 'l', 'm', 'n', 's', 't']
 const UNITS = ['For', 'ENS', 'ML', 'M2', 'M3', 'U', 'H']
 const HONORIFICS = ['Monsieur', 'Madame', 'Mlle', 'Mme', 'Mr', 'M.']

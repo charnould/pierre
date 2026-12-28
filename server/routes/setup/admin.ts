@@ -65,8 +65,8 @@ function binaries(): string[] {
     .filter((id) => setupFileContentType(id) !== null)
 }
 
-export const getAdminSetup = (c: AuthContext) =>
-  c.json({
+export function getAdminSetup(c: AuthContext) {
+  return c.json({
     texts: texts(),
     binaries: binaries(),
     ready: {
@@ -80,6 +80,7 @@ export const getAdminSetup = (c: AuthContext) =>
       'report/AGENTS.md': true
     }
   })
+}
 
 function affectsKnowledgeProfiles(id: string): boolean {
   return (
@@ -97,7 +98,7 @@ function affectsKnowledgeProfiles(id: string): boolean {
   )
 }
 
-export const putAdminSetup = async (c: AuthContext) => {
+export async function putAdminSetup(c: AuthContext) {
   const id = c.req.param('path') ?? ''
   if (!id || id.includes('..')) {
     return c.json({ error: { code: 'invalid', message: 'Pièce inconnue.' } }, 400)
@@ -110,12 +111,20 @@ export const putAdminSetup = async (c: AuthContext) => {
       return c.json({ error: { code: 'invalid', message: error.message } }, 400)
     }
     console.error('[setup.put]', error)
-    return c.json({ error: { code: 'internal_error', message: 'Enregistrement impossible.' } }, 500)
+    return c.json(
+      {
+        error: {
+          code: 'internal_error',
+          message: 'Enregistrement impossible.'
+        }
+      },
+      500
+    )
   }
   return c.json({ data: { id } })
 }
 
-export const deleteAdminChatbot = async (c: AuthContext) => {
+export async function deleteAdminChatbot(c: AuthContext) {
   const id = c.req.param('id') ?? ''
   try {
     deleteInternalChatbot(id)
@@ -127,7 +136,7 @@ export const deleteAdminChatbot = async (c: AuthContext) => {
   return c.json({ data: { id } })
 }
 
-export const getSetupFile = (c: AuthContext) => {
+export function getSetupFile(c: AuthContext) {
   const id = c.req.param('path') ?? ''
   const type = setupFileContentType(id)
   if (!type) return c.json({ error: { code: 'not_found', message: 'Pièce absente.' } }, 404)

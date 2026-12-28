@@ -13,11 +13,18 @@ export type KnowledgeProfile = {
   communityKnowledge: boolean
 }
 
-export const listKnowledgeProfiles = (): Promise<KnowledgeProfile[]> =>
-  Promise.try(() => {
+export function listKnowledgeProfiles(): Promise<KnowledgeProfile[]> {
+  return Promise.try(() => {
     const profiles: KnowledgeProfile[] = PROMPTS.flatMap((prompt) =>
       skillPrompt(prompt.id)
-        ? [{ id: prompt.id, label: prompt.label, kind: 'skill' as const, communityKnowledge: true }]
+        ? [
+            {
+              id: prompt.id,
+              label: prompt.label,
+              kind: 'skill' as const,
+              communityKnowledge: true
+            }
+          ]
         : []
     )
     const publicChatbot = defaultChatbotReady()
@@ -37,5 +44,6 @@ export const listKnowledgeProfiles = (): Promise<KnowledgeProfile[]> =>
         communityKnowledge: internalChatbot(chatbot.id)?.community_knowledge === true
       })
     }
-    return profiles.sort((a, b) => a.label.localeCompare(b.label, 'fr'))
+    return profiles.toSorted((a, b) => a.label.localeCompare(b.label, 'fr'))
   })
+}

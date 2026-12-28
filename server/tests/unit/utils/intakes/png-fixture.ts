@@ -4,7 +4,7 @@ export function makeTestPng(
   dimensions: { width?: number; height?: number } = {}
 ): Uint8Array {
   const signature = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-  const chunk = (type: string, data: Uint8Array) => {
+  function chunk(type: string, data: Uint8Array) {
     const out = new Uint8Array(12 + data.length)
     new DataView(out.buffer).setUint32(0, data.length, false)
     for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i)

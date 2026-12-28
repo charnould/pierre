@@ -38,14 +38,14 @@ function ticketBuckets(): { ids: Set<string>; sql: string } {
   }
 }
 
-export const TicketsPaginationQuery = z.object({
+export const TicketsPaginationQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(1000).default(50),
   offset: z.coerce.number().int().min(0).default(0),
   sort: z.string().trim().min(1).optional(),
   bucket: z.string().trim().min(1).optional()
 })
 
-export type TicketsPaginationQuery = z.infer<typeof TicketsPaginationQuery>
+type TicketsPaginationQuery = z.infer<typeof TicketsPaginationQuerySchema>
 
 export type TicketsListInput = TicketsPaginationQuery & {
   filters: Record<string, string[]>
@@ -94,7 +94,7 @@ export class TicketsSchemaError extends Error {
   }
 }
 
-const parseTicketTags = (value: unknown): string[] => {
+function parseTicketTags(value: unknown): string[] {
   if (Array.isArray(value)) return value.filter((tag): tag is string => typeof tag === 'string')
   if (typeof value !== 'string' || value.trim() === '') return []
   try {
@@ -107,23 +107,28 @@ const parseTicketTags = (value: unknown): string[] => {
   }
 }
 
-const emptyMeta = (
+function emptyMeta(
   limit: number,
   offset: number,
   columns: TicketsColumnMeta[] = []
-): TicketsListResult['meta'] => ({
-  total: 0,
-  limit,
-  offset,
-  columns,
-  defaultSort: DEFAULT_TICKETS_SORT
-})
+): TicketsListResult['meta'] {
+  return {
+    total: 0,
+    limit,
+    offset,
+    columns,
+    defaultSort: DEFAULT_TICKETS_SORT
+  }
+}
 
-const tableExists = (db: Database): boolean => sqliteTableExists(db, 'reclamations')
+function tableExists(db: Database): boolean {
+  return sqliteTableExists(db, 'reclamations')
+}
 
-const getTableColumns = (
-  db: Database
-): { columns: TicketsColumnMeta[]; joinedCarlFields: Set<string> } => {
+function getTableColumns(db: Database): {
+  columns: TicketsColumnMeta[]
+  joinedCarlFields: Set<string>
+} {
   const base = db
     .query<{ name: string; type: string }, []>('PRAGMA table_info("reclamations")')
     .all()
@@ -131,7 +136,10 @@ const getTableColumns = (
   const baseNames = new Set(base.map((c) => c.name))
   const hasQualTable = sqliteTableExists(db, 'model_qualifications')
   const carlKeys = hasQualTable
-    ? qualificationOutputKeys(db, 'carl', { knownOrder: CARL_FIELDS, fallback: CARL_FIELDS })
+    ? qualificationOutputKeys(db, 'carl', {
+        knownOrder: CARL_FIELDS,
+        fallback: CARL_FIELDS
+      })
     : []
   const missingCarl = carlKeys.filter((field) => !baseNames.has(field))
   if (missingCarl.length === 0) {
@@ -143,20 +151,21 @@ const getTableColumns = (
   }
 }
 
-const qualifyTicketColumn = (column: string, joinedCarlFields: ReadonlySet<string>): string =>
-  joinedCarlFields.has(column)
+function qualifyTicketColumn(column: string, joinedCarlFields: ReadonlySet<string>): string {
+  return joinedCarlFields.has(column)
     ? `json_extract(q.output, '$.${column}')`
     : `reclamations."${column}"`
+}
 
 /**
  * Hydrates 3NF ticket context in one indexed pass:
  * - `patrimoine.adresse_voie` + `communes.nom_commune` (with `batiment` fallback for common areas)
  * - primary lease holder email/phone from `baux` (`emails_titulaires` / `telephones_titulaires` line 1).
  */
-const hydrateTicketContext = (
+function hydrateTicketContext(
   db: Database,
   rows: Record<string, unknown>[]
-): Record<string, unknown>[] => {
+): Record<string, unknown>[] {
   if (rows.length === 0) return rows
 
   const hasPatrimoine = sqliteTableExists(db, 'patrimoine')
@@ -309,7 +318,7 @@ const hydrateTicketContext = (
   })
 }
 
-const assertCoreColumns = (columns: TicketsColumnMeta[]): void => {
+function assertCoreColumns(columns: TicketsColumnMeta[]): void {
   const names = new Set(columns.map((c) => c.name))
   for (const core of CORE_RECLAMATION_COLUMNS) {
     if (!names.has(core)) {
@@ -318,17 +327,21 @@ const assertCoreColumns = (columns: TicketsColumnMeta[]): void => {
   }
 }
 
-const columnNames = (columns: TicketsColumnMeta[]): Set<string> =>
-  new Set(columns.map((c) => c.name))
+function columnNames(columns: TicketsColumnMeta[]): Set<string> {
+  return new Set(columns.map((c) => c.name))
+}
 
-const parseSort = (sort: string): { column: string; direction: 'ASC' | 'DESC' } => {
+function parseSort(sort: string): {
+  column: string
+  direction: 'ASC' | 'DESC'
+} {
   const desc = sort.startsWith('-')
   const column = desc ? sort.slice(1) : sort
   if (!column) throw new TicketsQueryError('invalid sort column')
   return { column, direction: desc ? 'DESC' : 'ASC' }
 }
 
-const resolveSort = (sort: string | undefined, names: Set<string>): string => {
+function resolveSort(sort: string | undefined, names: Set<string>): string {
   const resolved = sort ?? DEFAULT_TICKETS_SORT
   const { column } = parseSort(resolved)
   if (!names.has(column)) {
@@ -337,7 +350,7 @@ const resolveSort = (sort: string | undefined, names: Set<string>): string => {
   return resolved
 }
 
-const validateFilters = (filters: Record<string, string[]>, names: Set<string>): void => {
+function validateFilters(filters: Record<string, string[]>, names: Set<string>): void {
   for (const key of Object.keys(filters)) {
     if (!names.has(key)) {
       throw new TicketsQueryError('invalid filter column')
@@ -348,10 +361,10 @@ const validateFilters = (filters: Record<string, string[]>, names: Set<string>):
   }
 }
 
-const buildFilters = (
+function buildFilters(
   filters: Record<string, string[]>,
   joinedCarlFields: ReadonlySet<string>
-): { where: string; params: string[] } => {
+): { where: string; params: string[] } {
   const conditions: string[] = []
   const params: string[] = []
 
@@ -372,10 +385,10 @@ const buildFilters = (
   }
 }
 
-const mergeConditions = (
+function mergeConditions(
   columnFilters: { where: string; params: string[] },
   rules: { where: string; params: string[] }
-): { conditions: string[]; params: string[] } => {
+): { conditions: string[]; params: string[] } {
   const filtersCond = columnFilters.where.replace(/^WHERE\s+/i, '')
   const rulesCond = rules.where.replace(/^WHERE\s+/i, '')
   const conditions = [filtersCond, rulesCond].filter((c) => c.length > 0)
@@ -385,7 +398,7 @@ const mergeConditions = (
   }
 }
 
-const normalizeFacetValue = (value: unknown): string => {
+function normalizeFacetValue(value: unknown): string {
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
     return String(value)
@@ -394,10 +407,10 @@ const normalizeFacetValue = (value: unknown): string => {
 }
 
 /** Parse repeated query params into multi-value filters. */
-export const parseTicketsFilters = (
+export function parseTicketsFilters(
   params: URLSearchParams,
   reserved = new Set<string>(RESERVED_TICKETS_QUERY_PARAMS)
-): Record<string, string[]> => {
+): Record<string, string[]> {
   const filters: Record<string, string[]> = {}
   for (const [key, value] of params.entries()) {
     if (reserved.has(key)) continue
@@ -417,14 +430,14 @@ type TicketsCache = {
 
 let ticketsCache: TicketsCache | null = null
 
-const currentTicketsCache = (version: string): TicketsCache => {
+function currentTicketsCache(version: string): TicketsCache {
   if (!ticketsCache || ticketsCache.version !== version) {
     ticketsCache = { version, lists: new Map(), facets: new Map() }
   }
   return ticketsCache
 }
 
-const setBoundedTickets = <V>(map: Map<string, V>, key: string, value: V): void => {
+function setBoundedTickets<V>(map: Map<string, V>, key: string, value: V): void {
   if (map.size >= 32) {
     const oldest = map.keys().next().value
     if (oldest !== undefined) map.delete(oldest)
@@ -432,11 +445,11 @@ const setBoundedTickets = <V>(map: Map<string, V>, key: string, value: V): void 
   map.set(key, value)
 }
 
-const projectTicketRows = (
+function projectTicketRows(
   paged: Record<string, unknown>[],
   validBuckets: ReadonlySet<string>
-): Record<string, unknown>[] =>
-  paged.map((row) => {
+): Record<string, unknown>[] {
+  return paged.map((row) => {
     const { _total: _ignored, _case_bucket: rawBucket, _case_tags: rawTags, ...rest } = row
     const bucket =
       typeof rawBucket === 'string' && validBuckets.has(rawBucket)
@@ -448,15 +461,16 @@ const projectTicketRows = (
       pierre_tags: parseTicketTags(rawTags)
     }
   })
+}
 
-const computeBucketCounts = (
+function computeBucketCounts(
   db: Database,
   buckets: { ids: Set<string>; sql: string },
   hasCases: boolean,
   carlJoin: string,
   baseConditions: readonly string[],
   baseParams: readonly (string | number)[]
-): Record<string, number> => {
+): Record<string, number> {
   const counts: Record<string, number> = {}
   for (const id of buckets.ids) counts[id] = 0
   if (!(DEFAULT_TICKET_BUCKET in counts)) counts[DEFAULT_TICKET_BUCKET] = 0
@@ -498,7 +512,7 @@ const computeBucketCounts = (
 /**
  * Lists tickets from `datastore.sqlite` with optional filters, CARL join, and pagination.
  */
-export const listTickets = (input: TicketsListInput): TicketsListResult => {
+export function listTickets(input: TicketsListInput): TicketsListResult {
   const { db, version } = readDatastore()
   const cache = currentTicketsCache(version)
   const cacheKey = JSON.stringify(input)
@@ -557,7 +571,10 @@ export const listTickets = (input: TicketsListInput): TicketsListResult => {
     if (!hasCases) {
       const empty: TicketsListResult = {
         data: [],
-        meta: { ...emptyMeta(input.limit, input.offset, columns), bucket_counts: bucketCounts }
+        meta: {
+          ...emptyMeta(input.limit, input.offset, columns),
+          bucket_counts: bucketCounts
+        }
       }
       setBoundedTickets(cache.lists, cacheKey, empty)
       return empty
@@ -622,7 +639,7 @@ export const listTickets = (input: TicketsListInput): TicketsListResult => {
 /**
  * Returns distinct values for a tickets column (full table, not paginated).
  */
-export const getTicketColumnFacets = (input: TicketsFacetsInput): TicketsFacetsResult => {
+export function getTicketColumnFacets(input: TicketsFacetsInput): TicketsFacetsResult {
   const { db, version } = readDatastore()
   const cache = currentTicketsCache(version)
   const cacheKey = JSON.stringify(input)
@@ -682,7 +699,12 @@ export const getTicketColumnFacets = (input: TicketsFacetsInput): TicketsFacetsR
     .all(...params)
 
   const values = rows.map(({ value }) => normalizeFacetValue(value))
-  const result: TicketsFacetsResult = { column: input.column, values, total, filterable }
+  const result: TicketsFacetsResult = {
+    column: input.column,
+    values,
+    total,
+    filterable
+  }
   setBoundedTickets(cache.facets, cacheKey, result)
   return result
 }

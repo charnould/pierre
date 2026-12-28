@@ -48,7 +48,7 @@ const dossierChains = new Map<string, Promise<void>>()
 let activeSlots = 0
 const slotWaiters: Array<() => void> = []
 
-const acquireSlot = async (): Promise<void> => {
+async function acquireSlot(): Promise<void> {
   if (activeSlots < MAX_CONCURRENT_MENTIONS) {
     activeSlots += 1
     return
@@ -58,7 +58,7 @@ const acquireSlot = async (): Promise<void> => {
   })
 }
 
-const releaseSlot = (): void => {
+function releaseSlot(): void {
   const next = slotWaiters.shift()
   if (next) {
     next()
@@ -67,15 +67,19 @@ const releaseSlot = (): void => {
   activeSlots = Math.max(0, activeSlots - 1)
 }
 
-const dossierKey = (module: ActivityModule, targetRef: string): string => `${module}:${targetRef}`
+function dossierKey(module: ActivityModule, targetRef: string): string {
+  return `${module}:${targetRef}`
+}
 
-export const hasAgentMention = (activity: Activity): boolean =>
-  activity.mentions.some((mention) => mention.actor === DESKTOP_AGENT_ACTOR)
+export function hasAgentMention(activity: Activity): boolean {
+  return activity.mentions.some((mention) => mention.actor === DESKTOP_AGENT_ACTOR)
+}
 
-export const isMentionRunning = (module: ActivityModule, targetRef: string): boolean =>
-  (runningByDossier.get(dossierKey(module, targetRef)) ?? 0) > 0
+export function isMentionRunning(module: ActivityModule, targetRef: string): boolean {
+  return (runningByDossier.get(dossierKey(module, targetRef)) ?? 0) > 0
+}
 
-const buildTimelineGrant = (user: User, activity: Activity): TimelineGrantSpec | undefined => {
+function buildTimelineGrant(user: User, activity: Activity): TimelineGrantSpec | undefined {
   const allowedLeaseIds = new Set<string>()
   const allowedReclamationIds = new Set<string>()
   const allowedLotIds = new Set<string>()
@@ -99,7 +103,7 @@ const buildTimelineGrant = (user: User, activity: Activity): TimelineGrantSpec |
   }
 }
 
-const recentDossierActivitiesExcerpt = (module: ActivityModule, targetRef: string): string => {
+function recentDossierActivitiesExcerpt(module: ActivityModule, targetRef: string): string {
   const { db } = readDatastore()
   const rows = db
     .query<
@@ -142,7 +146,7 @@ const recentDossierActivitiesExcerpt = (module: ActivityModule, targetRef: strin
     .join('\n')
 }
 
-const timelineCommandsFor = (activity: Activity, grant: TimelineGrantSpec): string[] => {
+function timelineCommandsFor(activity: Activity, grant: TimelineGrantSpec): string[] {
   const commands: string[] = []
   if (activity.module === 'relocation' && activity.id_lot) {
     commands.push(`timeline lot ${activity.id_lot}`)
@@ -163,12 +167,12 @@ const timelineCommandsFor = (activity: Activity, grant: TimelineGrantSpec): stri
   return commands
 }
 
-const buildMentionUserPrompt = (input: {
+function buildMentionUserPrompt(input: {
   activity: Activity
   invoker: string
   timelineGrant: TimelineGrantSpec | undefined
   allowedTaskActions: readonly string[]
-}): string => {
+}): string {
   const { activity, invoker, timelineGrant, allowedTaskActions } = input
   const triggerBody = [
     activity.subject ? `Objet : ${activity.subject}` : null,
@@ -209,11 +213,11 @@ const buildMentionUserPrompt = (input: {
   ].join('\n')
 }
 
-const countMentionOutputs = (
+function countMentionOutputs(
   module: ActivityModule,
   targetRef: string,
   convId: string
-): { notes: number; tasks: number } => {
+): { notes: number; tasks: number } {
   const { db } = readDatastore()
   const rows = db
     .query<{ type: string; technique: string | null }, [string, string]>(
@@ -238,18 +242,18 @@ const countMentionOutputs = (
   return { notes, tasks }
 }
 
-const ensureInvokerMention = (text: string, invoker: string): string => {
+function ensureInvokerMention(text: string, invoker: string): string {
   const trimmed = text.trim()
   if (trimmed.toLowerCase().includes(invoker.toLowerCase())) return trimmed
   return `${invoker} ${trimmed}`
 }
 
-const publishFallbackNote = (
+function publishFallbackNote(
   activity: Activity,
   invoker: string,
   convId: string,
   text: string
-): void => {
+): void {
   try {
     createActivity(
       DESKTOP_AGENT_ACTOR,
@@ -268,9 +272,10 @@ const publishFallbackNote = (
   }
 }
 
-const resolveMentionBrain = (
-  module: ActivityModule
-): { knowledgeProfileId: string; moduleInstructions: string | null } => {
+function resolveMentionBrain(module: ActivityModule): {
+  knowledgeProfileId: string
+  moduleInstructions: string | null
+} {
   const preferredProfile =
     module === 'reclamations'
       ? 'replies'
@@ -293,11 +298,11 @@ const resolveMentionBrain = (
   }
 }
 
-export const enqueueMentionReply = (
+export function enqueueMentionReply(
   user: User,
   activity: Activity,
   deps: Partial<MentionRunnerDeps> = {}
-): Promise<void> => {
+): Promise<void> {
   const resolvedDeps: MentionRunnerDeps = { ...defaultDeps, ...deps }
 
   if (activity.author === DESKTOP_AGENT_ACTOR) return Promise.resolve()

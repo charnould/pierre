@@ -2,10 +2,11 @@ const DEFAULT_TIMEOUT = 60_000
 const POLL_INTERVAL = 25
 const initializedViews = new WeakSet<Bun.WebView>()
 
-export const e2eUrl = (path = '/'): string =>
-  new URL(path, Bun.env['E2E_BASE_URL'] ?? 'http://127.0.0.1:3000').toString()
+export function e2eUrl(path = '/'): string {
+  return new URL(path, Bun.env['E2E_BASE_URL'] ?? 'http://127.0.0.1:3000').toString()
+}
 
-export function createE2EView(
+export function createE2eView(
   dimensions: { width: number; height: number } = { width: 1080, height: 1024 }
 ): Bun.WebView {
   return new Bun.WebView({

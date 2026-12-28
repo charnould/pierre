@@ -1,12 +1,17 @@
 import { mailevaApi, mailevaHosts, type MailevaTarget } from './endpoints'
 
 export class MailevaError extends Error {
+  readonly code: 'not_configured' | 'unavailable' | 'rejected' | 'invalid_response'
+  readonly retryable: boolean
+
   constructor(
     message: string,
-    readonly code: 'not_configured' | 'unavailable' | 'rejected' | 'invalid_response',
-    readonly retryable: boolean
+    code: 'not_configured' | 'unavailable' | 'rejected' | 'invalid_response',
+    retryable: boolean
   ) {
     super(message)
+    this.code = code
+    this.retryable = retryable
     this.name = 'MailevaError'
   }
 }
@@ -25,12 +30,12 @@ type MailevaTransport = (input: string | URL | Request, init?: RequestInit) => P
 const tokens = new Map<string, Token>()
 let transport: MailevaTransport = globalThis.fetch
 
-export const setMailevaTransportForTests = (next: MailevaTransport | null): void => {
+export function setMailevaTransportForTests(next: MailevaTransport | null): void {
   transport = next ?? globalThis.fetch
   tokens.clear()
 }
 
-export const clearMailevaSessionsForTests = (): void => {
+export function clearMailevaSessionsForTests(): void {
   tokens.clear()
 }
 

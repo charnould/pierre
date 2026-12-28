@@ -21,13 +21,13 @@ export const RESERVED_LEDGER_QUERY_PARAMS = ['limit', 'offset', 'sort', 'column'
 
 export type LedgerColumnMeta = { name: string; type: string }
 
-export const LedgerPaginationQuery = z.object({
+export const LedgerPaginationQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(10_000).default(50),
   offset: z.coerce.number().int().min(0).default(0),
   sort: z.string().trim().min(1).optional()
 })
 
-export type LedgerPaginationQuery = z.infer<typeof LedgerPaginationQuery>
+type LedgerPaginationQuery = z.infer<typeof LedgerPaginationQuerySchema>
 
 export type LedgerListInput = LedgerPaginationQuery & {
   filters: Record<string, string[]>
@@ -82,15 +82,15 @@ export const COMPUTED_LEDGER_COLUMNS = new Set([
 /**
  * API column manifest: computed fields + non-overlapping columns from `baux` and `patrimoine`.
  */
-export const buildLedgerOutputColumnMeta = (
-  baux_column_list: LedgerColumnMeta[] = [],
-  patrimoine_column_list: LedgerColumnMeta[] = []
-): LedgerColumnMeta[] => {
-  const id_bail: LedgerColumnMeta = { name: 'id_bail', type: 'TEXT' }
+export function buildLedgerOutputColumnMeta(
+  bauxColumnList: LedgerColumnMeta[] = [],
+  patrimoineColumnList: LedgerColumnMeta[] = []
+): LedgerColumnMeta[] {
+  const leaseIdColumn: LedgerColumnMeta = { name: 'id_bail', type: 'TEXT' }
 
   const seen = new Set<string>(['id_bail', ...COMPUTED_LEDGER_COLUMNS])
   const extra: LedgerColumnMeta[] = []
-  for (const list of [baux_column_list, patrimoine_column_list]) {
+  for (const list of [bauxColumnList, patrimoineColumnList]) {
     for (const column of list) {
       if (seen.has(column.name)) continue
       seen.add(column.name)
@@ -99,7 +99,7 @@ export const buildLedgerOutputColumnMeta = (
   }
 
   return [
-    id_bail,
+    leaseIdColumn,
     { name: 'solde_locataire', type: 'REAL' },
     { name: 'statut', type: 'TEXT' },
     { name: 'ratio_dette_loyer', type: 'REAL' },

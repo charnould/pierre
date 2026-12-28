@@ -150,7 +150,7 @@ export const LEDGER_EVENT_FIELDS = [
   'id_bon_travaux'
 ] as const
 
-export const asText = (value: unknown): string | undefined => {
+export function asText(value: unknown): string | undefined {
   if (typeof value === 'string') {
     const trimmed = value.trim()
     return trimmed.length > 0 ? trimmed : undefined
@@ -159,7 +159,7 @@ export const asText = (value: unknown): string | undefined => {
   return undefined
 }
 
-export const asNumber = (value: unknown): number | undefined => {
+export function asNumber(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return value
   if (typeof value === 'string') {
     const trimmed = value.trim()
@@ -170,7 +170,7 @@ export const asNumber = (value: unknown): number | undefined => {
   return undefined
 }
 
-const asBoolean = (value: unknown): boolean | undefined => {
+function asBoolean(value: unknown): boolean | undefined {
   if (typeof value === 'boolean') return value
   if (typeof value === 'number') return value !== 0
   if (typeof value === 'string') {
@@ -181,7 +181,7 @@ const asBoolean = (value: unknown): boolean | undefined => {
   return undefined
 }
 
-const splitMultilineList = (value: unknown): string[] | undefined => {
+function splitMultilineList(value: unknown): string[] | undefined {
   if (Array.isArray(value)) {
     const items = value.map(asText).filter((item): item is string => item !== undefined)
     return items.length > 0 ? items : undefined
@@ -194,12 +194,12 @@ const splitMultilineList = (value: unknown): string[] | undefined => {
   return items.length > 0 ? items : undefined
 }
 
-export const centsToEur = (cents: number): number => {
+export function centsToEur(cents: number): number {
   const eur = Math.round(cents) / 100
   return eur === 0 ? 0 : eur
 }
 
-export const addDays = (civilDate: string, days: number): string => {
+export function addDays(civilDate: string, days: number): string {
   const year = Number(civilDate.slice(0, 4))
   const month = Number(civilDate.slice(5, 7))
   const day = Number(civilDate.slice(8, 10))
@@ -207,19 +207,19 @@ export const addDays = (civilDate: string, days: number): string => {
   return utc.toISOString().slice(0, 10)
 }
 
-export const subtractDaysTimestamp = (utcTimestamp: string, days: number): string => {
+export function subtractDaysTimestamp(utcTimestamp: string, days: number): string {
   const ms = Date.parse(utcTimestamp)
   if (Number.isNaN(ms)) return `${addDays(utcTimestamp.slice(0, 10), -days)}T00:00:00Z`
   return new Date(ms - days * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
-export const truncateText = (text: string, maxLength: number): string => {
+export function truncateText(text: string, maxLength: number): string {
   const normalized = text.trim()
   if (normalized.length <= maxLength) return normalized
   return `${normalized.slice(0, maxLength - 1).trimEnd()}…`
 }
 
-const parseJsonStringArray = (raw: unknown): string[] | undefined => {
+function parseJsonStringArray(raw: unknown): string[] | undefined {
   if (Array.isArray(raw)) {
     const items = raw.map(asText).filter((item): item is string => item !== undefined)
     return items.length > 0 ? items : undefined
@@ -235,7 +235,7 @@ const parseJsonStringArray = (raw: unknown): string[] | undefined => {
   }
 }
 
-export const pickErpFields = (row: SqlRow, fields: readonly string[]): Record<string, unknown> => {
+export function pickErpFields(row: SqlRow, fields: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const field of fields) {
     if (isPiiColumn(field)) continue
@@ -269,10 +269,10 @@ export const pickErpFields = (row: SqlRow, fields: readonly string[]): Record<st
   return out
 }
 
-export const selectExistingColumns = (
+export function selectExistingColumns(
   available: ReadonlySet<string>,
   requested: Iterable<string>
-): string[] => {
+): string[] {
   const seen = new Set<string>()
   const columns: string[] = []
   for (const col of requested) {
@@ -283,23 +283,25 @@ export const selectExistingColumns = (
   return columns
 }
 
-export const tableColumns = (db: Database, table: string): Set<string> =>
-  new Set(
+export function tableColumns(db: Database, table: string): Set<string> {
+  return new Set(
     db
       .query<{ name: string }, []>(`PRAGMA table_info(${quoteIdentifier(table)})`)
       .all()
       .map((row) => row.name)
   )
+}
 
-export const existingTables = (db: Database): Set<string> =>
-  new Set(
+export function existingTables(db: Database): Set<string> {
+  return new Set(
     db
       .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")
       .all()
       .map((row) => row.name)
   )
+}
 
-export const parseJsonObject = (raw: string | null): Record<string, unknown> => {
+export function parseJsonObject(raw: string | null): Record<string, unknown> {
   if (!raw) return {}
   try {
     const parsed: unknown = JSON.parse(raw)
@@ -309,7 +311,7 @@ export const parseJsonObject = (raw: string | null): Record<string, unknown> => 
   }
 }
 
-export const compactObject = (input: Record<string, unknown>): Record<string, unknown> => {
+export function compactObject(input: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(input)) {
     if (value === null || value === undefined || value === '') continue
@@ -334,10 +336,10 @@ export const compactObject = (input: Record<string, unknown>): Record<string, un
 
 export const EMPTY_MASK_SET: ReadonlySet<string> = new Set()
 
-export const readManualRelocationDateSet = (
+export function readManualRelocationDateSet(
   db: Database,
   presentTables: ReadonlySet<string>
-): Set<string> => {
+): Set<string> {
   const set = new Set<string>()
   if (!presentTables.has('settings')) return set
   const row = db
@@ -355,7 +357,7 @@ export const readManualRelocationDateSet = (
   return set
 }
 
-export const leasePriority = (status: LeaseStatus): number => {
+export function leasePriority(status: LeaseStatus): number {
   if (status === 'actif' || status === 'en_preavis' || status === 'occupant_sans_droit_ni_titre') {
     return 0
   }
@@ -363,11 +365,11 @@ export const leasePriority = (status: LeaseStatus): number => {
   return 2
 }
 
-export const findOccupantLeaseIds = (
+export function findOccupantLeaseIds(
   db: Database,
   patrimoineCols: ReadonlySet<string>,
   leaseIds: readonly string[]
-): Set<string> => {
+): Set<string> {
   const occupied = new Set<string>()
   if (leaseIds.length === 0 || !patrimoineCols.has('id_bail_occupant')) return occupied
   const placeholders = leaseIds.map(() => '?').join(', ')
@@ -382,12 +384,12 @@ export const findOccupantLeaseIds = (
   return occupied
 }
 
-export const queryLotContext = (
+export function queryLotContext(
   db: Database,
   patrimoineCols: ReadonlySet<string>,
   communesCols: ReadonlySet<string>,
   idLot: string
-): TimelineLot | null => {
+): TimelineLot | null {
   if (!patrimoineCols.has('id_lot')) return null
   const selectCols = selectExistingColumns(patrimoineCols, PATRIMOINE_LOT_FIELDS)
   const row = db

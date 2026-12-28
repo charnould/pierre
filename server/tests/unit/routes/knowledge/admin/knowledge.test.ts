@@ -33,7 +33,11 @@ const ADMIN: User = {
   moduleIds: [],
   chatbotIds: []
 }
-const USER: User = { ...ADMIN, email: 'user@example.org', isAdministrator: false }
+const USER: User = {
+  ...ADMIN,
+  email: 'user@example.org',
+  isAdministrator: false
+}
 
 const BASE_CORE_FILES: Record<string, string> = {
   'core.patrimoine.csv':
@@ -44,10 +48,10 @@ const BASE_CORE_FILES: Record<string, string> = {
     'code_commune_insee,nom_commune,code_departement,nom_departement,nom_region\n21231,Dijon,21,Côte-d’Or,Bourgogne-Franche-Comté\n'
 }
 
-const buildCoreZip = async (
+async function buildCoreZip(
   extra: Record<string, string>,
   options: { includeSocle?: boolean; stamp?: string } = {}
-) => {
+) {
   const files = options.includeSocle === false ? { ...extra } : { ...BASE_CORE_FILES, ...extra }
   const stamp = options.stamp ?? '2026-12-02T06:00:00'
   const entries: Record<string, string> = { ...files }
@@ -62,7 +66,7 @@ const buildCoreZip = async (
   return new File([bytes], 'core-data-hlm.zip')
 }
 
-const buildWorkbookBytes = (sheets: Array<[string, unknown[][]]>) => {
+function buildWorkbookBytes(sheets: Array<[string, unknown[][]]>) {
   const book = XLSX.utils.book_new()
   for (const [name, rows] of sheets) {
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name)
@@ -84,11 +88,7 @@ app.patch('/knowledge/sources/:id', authorizeAdministrator, patchKnowledgeSource
 app.delete('/knowledge/sources/:id', authorizeAdministrator, deleteKnowledgeSourceController)
 app.put('/knowledge/profiles/:profileId', authorizeAdministrator, putKnowledgeProfileSources)
 
-const request = (
-  path: string,
-  init: RequestInit = {},
-  actor: 'admin' | 'user' | null = 'admin'
-) => {
+function request(path: string, init: RequestInit = {}, actor: 'admin' | 'user' | null = 'admin') {
   const headers = new Headers(init.headers)
   if (actor && !headers.has('x-test-user')) headers.set('x-test-user', actor)
   return app.request(path, { ...init, headers })
@@ -242,7 +242,11 @@ describe('administrator knowledge API', () => {
       })
       expect(assigned.status).toBe(200)
       expect(await assigned.json()).toEqual({
-        data: { profileId: 'default', sourceIds: [source.id], buildTriggered: true }
+        data: {
+          profileId: 'default',
+          sourceIds: [source.id],
+          buildTriggered: true
+        }
       })
       expect(requestBuild).toHaveBeenCalledTimes(1)
     } finally {
@@ -271,9 +275,14 @@ describe('administrator knowledge API', () => {
       'files[]',
       new File(['id_bon_travaux,bon_emis_le\nTRV-1,2026-11-01\n'], 'core.bons_travaux.csv')
     )
-    const bareRes = await request('/knowledge/sources', { method: 'POST', body: bareForm })
+    const bareRes = await request('/knowledge/sources', {
+      method: 'POST',
+      body: bareForm
+    })
     expect(bareRes.status).toBe(400)
-    expect(await bareRes.json()).toMatchObject({ error: { code: 'core_zip_required' } })
+    expect(await bareRes.json()).toMatchObject({
+      error: { code: 'core_zip_required' }
+    })
 
     const zipForm = new FormData()
     zipForm.set(
@@ -304,7 +313,10 @@ describe('administrator knowledge API', () => {
           'id_reclamation,date_heure_creation,message_initial\nREQ-1,2026-12-01T08:00:00,Fuite\n'
       })
     )
-    const zipRes = await request('/knowledge/sources', { method: 'POST', body: zipForm })
+    const zipRes = await request('/knowledge/sources', {
+      method: 'POST',
+      body: zipForm
+    })
     expect(zipRes.status).toBe(201)
     const zipBody = (await zipRes.json()) as {
       data: {
@@ -330,7 +342,10 @@ describe('administrator knowledge API', () => {
 
     const ordinaryForm = new FormData()
     ordinaryForm.set('files[]', new File(['nom;valeur\nalpha;1'], 'indicateurs.csv'))
-    const ordinaryRes = await request('/knowledge/sources', { method: 'POST', body: ordinaryForm })
+    const ordinaryRes = await request('/knowledge/sources', {
+      method: 'POST',
+      body: ordinaryForm
+    })
     expect(ordinaryRes.status).toBe(201)
     const ordinaryBody = (await ordinaryRes.json()) as typeof zipBody
     expect(ordinaryBody.data.sources[0]?.source).toMatchObject({
@@ -360,7 +375,9 @@ describe('administrator knowledge API', () => {
     const created = (await (
       await request('/knowledge/sources', { method: 'POST', body: valid })
     ).json()) as {
-      data: { sources: Array<{ source: { contentHash: string; title: string } }> }
+      data: {
+        sources: Array<{ source: { contentHash: string; title: string } }>
+      }
     }
     const createdRec = created.data.sources.find((s) => s.source.title === 'reclamations')!.source
     expect(createdRec.title).toBe('reclamations')
@@ -373,7 +390,12 @@ describe('administrator knowledge API', () => {
       })
     )
     expect(
-      (await request('/knowledge/sources', { method: 'POST', body: replacement })).status
+      (
+        await request('/knowledge/sources', {
+          method: 'POST',
+          body: replacement
+        })
+      ).status
     ).toBe(201)
 
     const listed = (await (await request('/knowledge')).json()) as {
@@ -402,7 +424,12 @@ describe('administrator knowledge API', () => {
     const invalidEncoding = new FormData()
     invalidEncoding.set('files[]', new File([new Uint8Array([0xff, 0xfe, 0xfd])], 'encoding.csv'))
     expect(
-      (await request('/knowledge/sources', { method: 'POST', body: invalidEncoding })).status
+      (
+        await request('/knowledge/sources', {
+          method: 'POST',
+          body: invalidEncoding
+        })
+      ).status
     ).toBe(400)
 
     const comma = new FormData()
@@ -414,7 +441,9 @@ describe('administrator knowledge API', () => {
     const form = new FormData()
     form.set(
       'files[]',
-      await buildCoreZip({ 'core.bons_travaux.csv': 'id_bon_travaux,bon_emis_le\n' })
+      await buildCoreZip({
+        'core.bons_travaux.csv': 'id_bon_travaux,bon_emis_le\n'
+      })
     )
     expect((await request('/knowledge/sources', { method: 'POST', body: form })).status).toBe(201)
   })
@@ -425,7 +454,11 @@ describe('administrator knowledge API', () => {
     const uploaded = (await (
       await request('/knowledge/sources', { method: 'POST', body: form })
     ).json()) as {
-      data: { sources: Array<{ source: { id: string; updatedAt: string; title: string } }> }
+      data: {
+        sources: Array<{
+          source: { id: string; updatedAt: string; title: string }
+        }>
+      }
     }
     const source = uploaded.data.sources[0]!.source
     expect(source.title).toBe('Indicateurs 2024')
@@ -458,7 +491,11 @@ describe('administrator knowledge API', () => {
     const listed = await request('/knowledge')
     const body = (await listed.json()) as {
       data: {
-        sources: Array<{ originalName: string; title: string; sheetName: string | null }>
+        sources: Array<{
+          originalName: string
+          title: string
+          sheetName: string | null
+        }>
         profiles: Array<{ kind: string }>
         coreDataTables: Array<{ table: string }>
       }
@@ -495,7 +532,10 @@ describe('administrator knowledge API', () => {
     ])
     const uploadForm = new FormData()
     uploadForm.set('files[]', new File([v1], 'Carnet.xlsx'))
-    const uploadedRes = await request('/knowledge/sources', { method: 'POST', body: uploadForm })
+    const uploadedRes = await request('/knowledge/sources', {
+      method: 'POST',
+      body: uploadForm
+    })
     expect(uploadedRes.status).toBe(201)
 
     type SheetUploadBody = {
@@ -541,7 +581,9 @@ describe('administrator knowledge API', () => {
       body: JSON.stringify({ sourceIds: [brouillonV1.id] })
     })
     expect(badAssign.status).toBe(400)
-    expect(await badAssign.json()).toMatchObject({ error: { code: 'sheet_not_configured' } })
+    expect(await badAssign.json()).toMatchObject({
+      error: { code: 'sheet_not_configured' }
+    })
 
     // Configure Patrimoine title via PATCH and assign to 'default' via PUT /knowledge/profiles/default
     expect(
@@ -589,7 +631,10 @@ describe('administrator knowledge API', () => {
     ])
     const reupload = new FormData()
     reupload.set('files[]', new File([v2], 'Carnet.xlsx'))
-    const reuploaded = await request('/knowledge/sources', { method: 'POST', body: reupload })
+    const reuploaded = await request('/knowledge/sources', {
+      method: 'POST',
+      body: reupload
+    })
     expect(reuploaded.status).toBe(201)
     const reuploadBody = (await reuploaded.json()) as SheetUploadBody
     expect(reuploadBody.data.sources.find((i) => i.source.id === patrimoineV1.id)).toMatchObject({
@@ -622,7 +667,10 @@ describe('administrator knowledge API', () => {
     ])
     const shifted = new FormData()
     shifted.set('files[]', new File([v3], 'Carnet.xlsx'))
-    const shiftedRes = await request('/knowledge/sources', { method: 'POST', body: shifted })
+    const shiftedRes = await request('/knowledge/sources', {
+      method: 'POST',
+      body: shifted
+    })
     expect(shiftedRes.status).toBe(201)
     const shiftedPat = ((await shiftedRes.json()) as SheetUploadBody).data.sources.find(
       (i) => i.source.id === patrimoineV1.id
@@ -760,10 +808,17 @@ describe('administrator knowledge API', () => {
   it('rejects unknown profile and forbids assigning Core Data to public chatbot default', async () => {
     const form = new FormData()
     form.set('files[]', await buildCoreZip({}))
-    const uploaded = await request('/knowledge/sources', { method: 'POST', body: form })
+    const uploaded = await request('/knowledge/sources', {
+      method: 'POST',
+      body: form
+    })
     expect(uploaded.status).toBe(201)
     const uploadBody = (await uploaded.json()) as {
-      data: { sources: Array<{ source: { id: string; title: string; profileIds: string[] } }> }
+      data: {
+        sources: Array<{
+          source: { id: string; title: string; profileIds: string[] }
+        }>
+      }
     }
     const baux = uploadBody.data.sources.find((s) => s.source.title === 'baux')!.source
     expect(baux.profileIds).toEqual(['replies', 'repayment', 'relocation', 'about', 'report'])
@@ -792,7 +847,12 @@ describe('administrator knowledge API', () => {
     const corruptDocx = new FormData()
     corruptDocx.set('files[]', new File(['not a docx'], 'Corrompu.docx'))
     expect(
-      (await request('/knowledge/sources', { method: 'POST', body: corruptDocx })).status
+      (
+        await request('/knowledge/sources', {
+          method: 'POST',
+          body: corruptDocx
+        })
+      ).status
     ).toBe(400)
 
     const formatSpy = spyOn(markdownFormatter, 'formatMarkdown').mockRejectedValue(

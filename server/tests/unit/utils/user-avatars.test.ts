@@ -9,13 +9,13 @@ import {
   userHasAvatar
 } from '../../../utils/user-avatars'
 import { createTestUser } from '../../test-user'
-import { use_identity_test_env } from './identity-test-env'
+import { setupIdentityTestEnv } from './identity-test-env'
 
-const PNG_1x1 = Uint8Array.fromBase64(
+const PNG_1X1 = Uint8Array.fromBase64(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 )
 
-use_identity_test_env('_test_user_avatars')
+setupIdentityTestEnv('_test_user_avatars')
 
 describe('user-avatars store', () => {
   test('upsert, list meta without blob, clear', async () => {
@@ -30,7 +30,7 @@ describe('user-avatars store', () => {
     expect(getUserAvatar('alice.martin@exemple.fr')).toBeNull()
     expect(listAvatarMeta().size).toBe(0)
 
-    const encoded = await encodeUserAvatar(PNG_1x1)
+    const encoded = await encodeUserAvatar(PNG_1X1)
     if ('error' in encoded) throw new Error(encoded.error)
     setUserAvatar('alice.martin@exemple.fr', encoded)
 

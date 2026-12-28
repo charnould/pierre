@@ -38,10 +38,11 @@ export type SessionCounters = {
   contextUsage: LlmContextUsage | null
 }
 
-const number = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null
+function number(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
 
-export const parseSessionCounters = (data: unknown): SessionCounters | null => {
+export function parseSessionCounters(data: unknown): SessionCounters | null {
   if (!data || typeof data !== 'object') return null
   const record = data as Record<string, unknown>
   const tokens = record['tokens']
@@ -74,28 +75,32 @@ export const parseSessionCounters = (data: unknown): SessionCounters | null => {
   }
 }
 
-const clamp = (after: number, before: number) => Math.max(0, after - before)
+function clamp(after: number, before: number) {
+  return Math.max(0, after - before)
+}
 
-export const deltaSessionCounters = (
+export function deltaSessionCounters(
   before: SessionCounters,
   after: SessionCounters
-): SessionCounters => ({
-  input: clamp(after.input, before.input),
-  output: clamp(after.output, before.output),
-  cacheRead: clamp(after.cacheRead, before.cacheRead),
-  cacheWrite: clamp(after.cacheWrite, before.cacheWrite),
-  total: clamp(after.total, before.total),
-  cost: before.cost != null && after.cost != null ? clamp(after.cost, before.cost) : null,
-  contextUsage: after.contextUsage
-})
+): SessionCounters {
+  return {
+    input: clamp(after.input, before.input),
+    output: clamp(after.output, before.output),
+    cacheRead: clamp(after.cacheRead, before.cacheRead),
+    cacheWrite: clamp(after.cacheWrite, before.cacheWrite),
+    total: clamp(after.total, before.total),
+    cost: before.cost != null && after.cost != null ? clamp(after.cost, before.cost) : null,
+    contextUsage: after.contextUsage
+  }
+}
 
-export const neutralError = (error: unknown): string | null => {
+export function neutralError(error: unknown): string | null {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
   const clean = message.replace(/\s+/g, ' ').trim()
   return clean ? clean.slice(0, 300) : null
 }
 
-const jsonSafe = (value: unknown): unknown => {
+function jsonSafe(value: unknown): unknown {
   try {
     return JSON.parse(JSON.stringify(value ?? null)) as unknown
   } catch {
@@ -105,7 +110,7 @@ const jsonSafe = (value: unknown): unknown => {
 
 const MAX_TOOL_PAYLOAD_CHARS = 4_000
 
-const boundedJsonSafe = (value: unknown): unknown => {
+function boundedJsonSafe(value: unknown): unknown {
   const safe = jsonSafe(value)
   if (safe === undefined || safe === null) return safe
   const serialized = typeof safe === 'string' ? safe : JSON.stringify(safe)
@@ -137,7 +142,7 @@ export type NewLlmRun = {
   compactions: LlmCompactionRecord[]
 }
 
-export const recordLlmRun = (input: NewLlmRun): void => {
+export function recordLlmRun(input: NewLlmRun): void {
   const delta = input.before && input.after ? deltaSessionCounters(input.before, input.after) : null
   const details: LlmRunDetails = {
     convId: input.convId,
@@ -202,35 +207,39 @@ type SummaryRow = {
   tool_count: number | null
 }
 
-const operation = (value: string): LlmOperation =>
-  LLM_OPERATIONS.find((item) => item === value) ?? 'chat'
+function operation(value: string): LlmOperation {
+  return LLM_OPERATIONS.find((item) => item === value) ?? 'chat'
+}
 
-const status = (value: string): LlmRunStatus =>
-  LLM_RUN_STATUSES.find((item) => item === value) ?? 'error'
+function status(value: string): LlmRunStatus {
+  return LLM_RUN_STATUSES.find((item) => item === value) ?? 'error'
+}
 
-const summary = (row: SummaryRow): LlmRunSummary => ({
-  id: row.id,
-  startedAt: row.started_at,
-  operation: operation(row.operation),
-  status: status(row.status),
-  durationMs: row.duration_ms,
-  tokensTotal: row.tokens_total,
-  costEur: usdToEur(number(row.cost_usd)),
-  model: row.model ?? '',
-  reasoningEffort: row.reasoning_effort ?? '',
-  toolCount: row.tool_count ?? 0
-})
+function summary(row: SummaryRow): LlmRunSummary {
+  return {
+    id: row.id,
+    startedAt: row.started_at,
+    operation: operation(row.operation),
+    status: status(row.status),
+    durationMs: row.duration_ms,
+    tokensTotal: row.tokens_total,
+    costEur: usdToEur(number(row.cost_usd)),
+    model: row.model ?? '',
+    reasoningEffort: row.reasoning_effort ?? '',
+    toolCount: row.tool_count ?? 0
+  }
+}
 
-const bounds = (period: UsagePeriod, now: Date) => {
+function bounds(period: UsagePeriod, now: Date) {
   const range = periodRange(now, period, timezone())
   return { start: range.start.toISOString(), end: range.end.toISOString() }
 }
 
-export const listLlmRuns = (
+export function listLlmRuns(
   period: UsagePeriod,
   offset: number,
   now = new Date()
-): { runs: LlmRunSummary[]; total: number } => {
+): { runs: LlmRunSummary[]; total: number } {
   const range = bounds(period, now)
   const { db } = readDatastore()
   const total =
@@ -255,7 +264,7 @@ export const listLlmRuns = (
   return { total, runs: rows.map(summary) }
 }
 
-export const getLlmRun = (id: string): LlmRun | null => {
+export function getLlmRun(id: string): LlmRun | null {
   const { db } = readDatastore()
   const row = db
     .query<SummaryRow & { payload: string }, [string]>(
@@ -271,7 +280,7 @@ export const getLlmRun = (id: string): LlmRun | null => {
   return { ...summary(row), details: JSON.parse(row.payload) as LlmRunDetails }
 }
 
-export const llmUsage = (period: UsagePeriod, now = new Date()) => {
+export function llmUsage(period: UsagePeriod, now = new Date()) {
   const zone = timezone()
   const start = periodRange(now, 'year', zone).start.toISOString()
   const { db } = readDatastore()

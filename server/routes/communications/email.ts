@@ -18,7 +18,7 @@ import {
   respondDispatchFailure
 } from './shared'
 
-const Body = z
+const EmailBodySchema = z
   .object({
     module: z.enum(OUTBOUND_COMMUNICATION_MODULES),
     targetRef: z.string().trim().min(1),
@@ -35,10 +35,10 @@ const Body = z
   })
   .strict()
 
-export const postEmail = async (c: AuthContext) => {
+export async function postEmail(c: AuthContext) {
   const idempotencyKey = requireIdempotencyKey(c)
   if (idempotencyKey instanceof Response) return idempotencyKey
-  const data = await parseValidatedBody(c, Body)
+  const data = await parseValidatedBody(c, EmailBodySchema)
   if (data instanceof Response) return data
   const denied = assertModuleAccess(c, data.module)
   if (denied) return denied
@@ -57,7 +57,10 @@ export const postEmail = async (c: AuthContext) => {
   if (!from) {
     return c.json(
       {
-        error: { code: 'not_configured', message: 'adresse d’expédition manquante pour ce module' }
+        error: {
+          code: 'not_configured',
+          message: 'adresse d’expédition manquante pour ce module'
+        }
       },
       503
     )

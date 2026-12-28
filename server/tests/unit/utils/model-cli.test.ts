@@ -15,24 +15,28 @@ let handler: MockHandler = () => new Response('not configured', { status: 500 })
 let server: ReturnType<typeof Bun.serve>
 let workDir: string
 
-const sampleCarl = (motif: string) => ({
-  domaine: 'technique',
-  sous_domaine: 'menuiserie',
-  motif,
-  integrite_physique: 'intacte',
-  lieu: 'logement',
-  obligation_reglementaire: 'bailleur',
-  ton: 'neutre'
-})
+function sampleCarl(motif: string) {
+  return {
+    domaine: 'technique',
+    sous_domaine: 'menuiserie',
+    motif,
+    integrite_physique: 'intacte',
+    lieu: 'logement',
+    obligation_reglementaire: 'bailleur',
+    ton: 'neutre'
+  }
+}
 
-const sampleMario = (corps: string) => ({
-  corps_etat: [corps],
-  acte: ['intervention'],
-  lieu: ['logement'],
-  espaces: ['salle_de_bain'],
-  signaux: [],
-  sous_domaines_carl: [corps]
-})
+function sampleMario(corps: string) {
+  return {
+    corps_etat: [corps],
+    acte: ['intervention'],
+    lieu: ['logement'],
+    espaces: ['salle_de_bain'],
+    signaux: [],
+    sous_domaines_carl: [corps]
+  }
+}
 
 async function runCli(model: ModelKey, args: string[], stdin?: string) {
   const proc = Bun.spawn(['node', SCRIPTS[model], ...args], {
@@ -105,7 +109,11 @@ describe('guest model CLIs (carl & mario)', () => {
     handler = (_model, texte) => {
       received.push(texte)
       return Response.json({
-        data: { input: texte, milliseconds: 9, output: sampleMario('peinture') }
+        data: {
+          input: texte,
+          milliseconds: 9,
+          output: sampleMario('peinture')
+        }
       })
     }
 
@@ -156,7 +164,11 @@ describe('guest model CLIs (carl & mario)', () => {
         )
       }
       return Response.json({
-        data: { input: texte, milliseconds: 4, output: sampleMario('plomberie') }
+        data: {
+          input: texte,
+          milliseconds: 4,
+          output: sampleMario('plomberie')
+        }
       })
     }
 
@@ -179,7 +191,12 @@ describe('guest model CLIs (carl & mario)', () => {
     handler = (_model, texte) => {
       received.push(texte)
       return Response.json(
-        { error: { code: 'missing', message: "Le modèle Mario n'est pas installé." } },
+        {
+          error: {
+            code: 'missing',
+            message: "Le modèle Mario n'est pas installé."
+          }
+        },
         { status: 503 }
       )
     }
@@ -192,7 +209,11 @@ describe('guest model CLIs (carl & mario)', () => {
   })
 
   it('includes the underlying network error code when the server is unreachable', async () => {
-    const closed = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() })
+    const closed = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: () => new Response()
+    })
     const closedOrigin = closed.url.origin
     await closed.stop(true)
 

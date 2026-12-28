@@ -73,7 +73,10 @@ describe('intake logos', () => {
     const opaqueRgbPng = makeTestPng(2)
     const truncatedRgbaPng = rgbaPng.slice(0, 33)
     const badColorTypePng = makeTestPng(99, [{ type: 'tRNS', data: new Uint8Array([0]) }])
-    const hugeDimensionPng = makeTestPng(6, [], { width: PNG_MAX_DIMENSION + 1, height: 1 })
+    const hugeDimensionPng = makeTestPng(6, [], {
+      width: PNG_MAX_DIMENSION + 1,
+      height: 1
+    })
     const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])
     const oversizedPng = new Uint8Array(INTAKE_MAX_LOGO_BYTES + 1)
     oversizedPng.set(rgbaPng)
@@ -122,14 +125,18 @@ describe('intake logos', () => {
     expect(unauthorizedErr).toBeInstanceOf(IntakesError)
     expect((unauthorizedErr as IntakesError).code).toBe('not_found')
 
-    const untouched = updateIntake(created.id, alice, { name: 'Logo conservé' })
+    const untouched = updateIntake(created.id, alice, {
+      name: 'Logo conservé'
+    })
     expect(untouched.logoVersion).toBe(created.logoVersion)
 
     expect(() => updateIntake(created.id, alice, { logo: opaqueRgbPng.toBase64() })).toThrow(
       IntakesError
     )
 
-    const replaced = updateIntake(created.id, alice, { logo: gaPng.toBase64() })
+    const replaced = updateIntake(created.id, alice, {
+      logo: gaPng.toBase64()
+    })
     expect(replaced.logoVersion).toMatch(/^[0-9a-f]{12}$/)
     expect(replaced.logoVersion).not.toBe(created.logoVersion)
 

@@ -45,7 +45,11 @@ describe('POST /telemetry', () => {
           host: 'https://IA.Bailleur.FR',
           events: [
             { event: 'ia.discussion', createdAt: '2026-12-20T10:00:00Z' },
-            { event: 'donnees.otto_sortant', createdAt: '2026-12-20T10:00:05Z', extra: true }
+            {
+              event: 'donnees.otto_sortant',
+              createdAt: '2026-12-20T10:00:05Z',
+              extra: true
+            }
           ]
         })
       })
@@ -62,8 +66,16 @@ describe('POST /telemetry', () => {
       .all()
 
     expect(rows).toEqual([
-      { created_at: '2026-12-20T10:00:00Z', host: 'ia.bailleur.fr', event: 'ia.discussion' },
-      { created_at: '2026-12-20T10:00:05Z', host: 'ia.bailleur.fr', event: 'donnees.otto_sortant' }
+      {
+        created_at: '2026-12-20T10:00:00Z',
+        host: 'ia.bailleur.fr',
+        event: 'ia.discussion'
+      },
+      {
+        created_at: '2026-12-20T10:00:05Z',
+        host: 'ia.bailleur.fr',
+        event: 'donnees.otto_sortant'
+      }
     ])
   })
 

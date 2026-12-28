@@ -7,8 +7,8 @@ const encoder = new TextEncoder()
 
 export const CM_EMAIL_URL = 'https://api.cm.com/email/gateway/v1/transactional?priority=low'
 
-export const cmEmail = ():
-  { ok: true; token: string; domain: string } | { ok: false; message: string } => {
+export function cmEmail():
+  { ok: true; token: string; domain: string } | { ok: false; message: string } {
   const providers = readProviders()
   const token = providers.emailToken
   const domain = providers.emailDomain

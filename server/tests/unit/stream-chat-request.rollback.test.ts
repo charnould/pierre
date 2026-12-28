@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 
 import { Hono } from 'hono'
 
-import type { AIContext } from '../../utils/_schema'
+import type { AiContext } from '../../utils/_schema'
 import { streamChatRequest } from '../../utils/stream-chat-request'
 
 function lifecycle() {
@@ -28,7 +28,7 @@ describe('streamChatRequest attachment ownership', () => {
     const app = new Hono()
     app.onError(() => new Response('failed', { status: 500 }))
     app.post('/chat', (c) =>
-      streamChatRequest(c, {} as AIContext, [], transaction.value, {
+      streamChatRequest(c, {} as AiContext, [], transaction.value, {
         saveReply: async () => {
           throw new Error('database unavailable')
         },
@@ -46,7 +46,7 @@ describe('streamChatRequest attachment ownership', () => {
     const failed = lifecycle()
     const failingApp = new Hono()
     failingApp.post('/chat', (c) =>
-      streamChatRequest(c, {} as AIContext, [], failed.value, {
+      streamChatRequest(c, {} as AiContext, [], failed.value, {
         saveReply: async () => {},
         streamAnswer: () => ({
           textStream: (async function* () {
@@ -57,14 +57,16 @@ describe('streamChatRequest attachment ownership', () => {
       })
     )
 
-    const failedResponse = await failingApp.request('/chat', { method: 'POST' })
+    const failedResponse = await failingApp.request('/chat', {
+      method: 'POST'
+    })
     expect(await failedResponse.text()).toContain('{"type":"error"}')
     expect(failed.rollbacks()).toBe(1)
 
     const claimed = lifecycle()
     const successfulApp = new Hono()
     successfulApp.post('/chat', (c) =>
-      streamChatRequest(c, {} as AIContext, [], claimed.value, {
+      streamChatRequest(c, {} as AiContext, [], claimed.value, {
         saveReply: async () => {},
         streamAnswer: () => {
           claimed.value.claim()

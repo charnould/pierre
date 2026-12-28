@@ -3,7 +3,7 @@ import { normalizeEmail } from '../../utils/contacts'
 import { EmailSendError, sendTransactionalEmail } from '../../utils/email/send'
 import { moduleEmailFrom } from '../../utils/setup-store'
 
-export const sendTestEmail = async (c: AuthContext) => {
+export async function sendTestEmail(c: AuthContext) {
   const user = c.get('user')
   const destinataire = normalizeEmail(user.email)
   if (destinataire.status === 'invalid') {
@@ -12,7 +12,12 @@ export const sendTestEmail = async (c: AuthContext) => {
   const from = moduleEmailFrom('tickets') ?? moduleEmailFrom('repayment')
   if (!from) {
     return c.json(
-      { error: { code: 'not_configured', message: 'adresse d’expédition manquante' } },
+      {
+        error: {
+          code: 'not_configured',
+          message: 'adresse d’expédition manquante'
+        }
+      },
       503
     )
   }

@@ -19,21 +19,21 @@ import { stringifyStoredPayload } from './stored-job'
 export type ExecuteResult = BulkOperationExecuteResult
 
 export class BulkExecutionError extends Error {
-  constructor(
-    message: string,
-    readonly code: 'not_found' | 'not_implemented' | 'invalid'
-  ) {
+  readonly code: 'not_found' | 'not_implemented' | 'invalid'
+
+  constructor(message: string, code: 'not_found' | 'not_implemented' | 'invalid') {
     super(message)
+    this.code = code
     this.name = 'BulkExecutionError'
   }
 }
 
-export const executeBulkOperation = (
+export function executeBulkOperation(
   actor: string,
   bulkOperationId: string,
   options: { mode: 'send' | 'apply_without_send'; clientCommandId: string }
-): Promise<ExecuteResult> =>
-  Promise.try(() => {
+): Promise<ExecuteResult> {
+  return Promise.try(() => {
     const db = openDatastore()
     const executionId = Bun.randomUUIDv7()
     const runKey = `bulk:${bulkOperationId}:command:${options.clientCommandId}`
@@ -105,7 +105,12 @@ export const executeBulkOperation = (
           module: 'campagnes',
           type: 'campagne',
           id_dossier: bulkOperation.id,
-          facets: { id_bail: null, id_lot: null, id_reclamation: null, id_client: null },
+          facets: {
+            id_bail: null,
+            id_lot: null,
+            id_reclamation: null,
+            id_client: null
+          },
           date_heure: now,
           auteur: actor.startsWith('@') ? actor : actorToken(actor),
           statut: 'en_cours',
@@ -216,3 +221,4 @@ export const executeBulkOperation = (
     if (queued) queueMicrotask(armBulkScheduler)
     return result!
   })
+}

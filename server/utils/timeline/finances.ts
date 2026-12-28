@@ -11,7 +11,7 @@ import { centsToEur } from './helpers'
 // 3. Ledger 1-pass SQL aggregates (`ecritures_locataires`)
 // ---------------------------------------------------------------------------
 
-const lastSixMonths = (asOfDate: string): [string, string, string, string, string, string] => {
+function lastSixMonths(asOfDate: string): [string, string, string, string, string, string] {
   const year = Number(asOfDate.slice(0, 4))
   const month = Number(asOfDate.slice(5, 7))
   const months: string[] = []
@@ -38,7 +38,7 @@ type LeaseLedgerAggregateRow = {
   [key: string]: number | string | null
 }
 
-const parsePaymentMarker = (raw: string | null): TimelinePaymentMarker | null => {
+function parsePaymentMarker(raw: string | null): TimelinePaymentMarker | null {
   if (!raw) return null
   const sep = raw.indexOf('|')
   if (sep <= 0) return null
@@ -48,13 +48,13 @@ const parsePaymentMarker = (raw: string | null): TimelinePaymentMarker | null =>
   return { date, variation_dette_en_euros: centsToEur(cents) }
 }
 
-export const queryLeaseFinances = (
+export function queryLeaseFinances(
   db: Database,
   ecrituresCols: ReadonlySet<string>,
   idBail: string,
   asOfDate: string,
   monthlyRentCc: number | null
-): TimelineFinances | null => {
+): TimelineFinances | null {
   const months = lastSixMonths(asOfDate)
   const starts = months.map((m) => `${m}-01`) as [string, string, string, string, string, string]
   const hasCategoryCol = ecrituresCols.has('categorie_ecriture')
@@ -124,7 +124,7 @@ export const queryLeaseFinances = (
 
   const hasCategories = (row.has_categories ?? 0) > 0
   let runningCents = row.prior_cents ?? 0
-  const evolution_mensuelle: TimelineMonthlyEvolution[] = months.map((mois, index) => {
+  const monthlyEvolution: TimelineMonthlyEvolution[] = months.map((mois, index) => {
     const deb = Number(row[`m${index}_deb`] ?? 0)
     const cred = Number(row[`m${index}_cred`] ?? 0)
     const net = Number(row[`m${index}_net`] ?? 0)
@@ -162,15 +162,15 @@ export const queryLeaseFinances = (
           dernier_versement_apl: parsePaymentMarker(row.last_apl_payment)
         }
       : {}),
-    evolution_mensuelle
+    evolution_mensuelle: monthlyEvolution
   }
 }
 
-export const queryRelatedBalances = (
+export function queryRelatedBalances(
   db: Database,
   relatedIds: readonly string[],
   asOfDate: string
-): Map<string, number | null> => {
+): Map<string, number | null> {
   const balances = new Map<string, number | null>()
   for (const id of relatedIds) balances.set(id, null)
   if (relatedIds.length === 0) return balances

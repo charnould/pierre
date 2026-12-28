@@ -10,7 +10,12 @@ export function toCmNumber(phone: string): string {
 
 type CmSuggestion =
   | { action: 'Reply'; label: string; postbackdata: string }
-  | { action: 'Dial'; label: string; postbackdata: string; dial: { PhoneNumber: string } }
+  | {
+      action: 'Dial'
+      label: string
+      postbackdata: string
+      dial: { PhoneNumber: string }
+    }
   | { action: 'Openurl'; label: string; postbackdata: string; url: string }
 
 export function toCmSuggestions(choices: readonly RcsChoice[]): CmSuggestion[] {
@@ -27,7 +32,12 @@ export function toCmSuggestions(choices: readonly RcsChoice[]): CmSuggestion[] {
           dial: { PhoneNumber: choice.phone.replace(/[^\d+*#]/g, '') }
         }
       case 'url':
-        return { action: 'Openurl', label, postbackdata: label, url: choice.url }
+        return {
+          action: 'Openurl',
+          label,
+          postbackdata: label,
+          url: choice.url
+        }
     }
   })
 }

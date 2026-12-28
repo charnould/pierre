@@ -19,9 +19,9 @@ import {
 } from '../../../utils/handle-user'
 import { datastorePaths } from '../../../utils/paths'
 import { createTestUser } from '../../test-user'
-import { use_identity_test_env } from './identity-test-env'
+import { setupIdentityTestEnv } from './identity-test-env'
 
-const storedAccessColumns = (email: string) => {
+function storedAccessColumns(email: string) {
   using db = new Database(datastorePaths().database)
   return db
     .query<{ module_ids: string; chatbot_ids: string }, [string]>(
@@ -30,13 +30,13 @@ const storedAccessColumns = (email: string) => {
     .get(email.trim().toLowerCase())
 }
 
-use_identity_test_env('_test_handle_user')
+setupIdentityTestEnv('_test_handle_user')
 
 const authApp = new Hono()
 authApp.post('/auth/sign-in/email', postSignInEmail)
 
 let requestIp = 1
-const canSignIn = async (email: string, password: string): Promise<boolean> => {
+async function canSignIn(email: string, password: string): Promise<boolean> {
   requestIp += 1
   return (
     await authApp.request('/auth/sign-in/email', {

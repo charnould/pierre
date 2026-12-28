@@ -41,12 +41,15 @@ import { SERVER_ROOT } from './utils/paths'
 import { name, readSetupBytes } from './utils/setup-store'
 import { emptyPage } from './views/empty'
 
-const wantsDocument = (c: Context) =>
-  c.req.header('sec-fetch-dest') === 'document' ||
-  (c.req.header('accept') ?? '').includes('text/html')
+function wantsDocument(c: Context) {
+  return (
+    c.req.header('sec-fetch-dest') === 'document' ||
+    (c.req.header('accept') ?? '').includes('text/html')
+  )
+}
 
-const jsonError = (c: Context, status: 404 | 500, code: 'not_found' | 'internal_error') =>
-  c.json(
+function jsonError(c: Context, status: 404 | 500, code: 'not_found' | 'internal_error') {
+  return c.json(
     {
       error: {
         code,
@@ -55,8 +58,9 @@ const jsonError = (c: Context, status: 404 | 500, code: 'not_found' | 'internal_
     },
     status
   )
+}
 
-export const handleError = (err: Error, c: Context) => {
+export function handleError(err: Error, c: Context) {
   if (err instanceof HTTPException) return err.getResponse()
   console.error(err)
   if (c.req.path.startsWith('/assets/') || wantsDocument(c)) {
@@ -68,12 +72,17 @@ export const handleError = (err: Error, c: Context) => {
 const smallJsonLimit = bodyLimit({
   maxSize: 64 * 1024,
   onError: (c) =>
-    c.json({ error: { code: 'body_too_large', message: 'Request body is too large' } }, 413)
+    c.json(
+      {
+        error: { code: 'body_too_large', message: 'Request body is too large' }
+      },
+      413
+    )
 })
 
 const GZIP_MIN_BYTES = 4096
 
-const compressLargeJson = async (c: Context, next: () => Promise<void>) => {
+async function compressLargeJson(c: Context, next: () => Promise<void>) {
   await next()
   if (c.req.method === 'HEAD') return
   const accept = c.req.header('accept-encoding')
@@ -110,7 +119,7 @@ const compressLargeJson = async (c: Context, next: () => Promise<void>) => {
   c.res = new Response(compressed, { status: res.status, headers })
 }
 
-export const createApp = () => {
+export function createApp() {
   const app = new Hono()
 
   app.use('*', compressLargeJson)
@@ -214,10 +223,19 @@ export const createApp = () => {
       start_url: '/',
       display: 'standalone',
       icons: [
-        { src: 'icons/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+        {
+          src: 'icons/icon.svg',
+          sizes: 'any',
+          type: 'image/svg+xml',
+          purpose: 'any'
+        },
         { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
         { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-        { src: 'icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }
+        {
+          src: 'icons/apple-touch-icon.png',
+          sizes: '180x180',
+          type: 'image/png'
+        }
       ]
     })
   )

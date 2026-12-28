@@ -30,13 +30,19 @@ function isAnswer(value: unknown): value is AskUserAnswer {
  * One-shot capability bridge from client questionnaires to Pi's native
  * extension_ui_response RPC input. It deliberately does not require a cookie.
  */
-export const createPostUiResponseController =
-  (respond: typeof respondToPendingUiRequest = respondToPendingUiRequest) =>
-  async (c: Context) => {
+export function createPostUiResponseController(
+  respond: typeof respondToPendingUiRequest = respondToPendingUiRequest
+) {
+  return async (c: Context) => {
     const rawBody = await c.req.text()
     if (new TextEncoder().encode(rawBody).byteLength > MAX_UI_RESPONSE_BODY_BYTES) {
       return c.json(
-        { error: { code: 'ui_response_too_large', message: 'UI response is too large' } },
+        {
+          error: {
+            code: 'ui_response_too_large',
+            message: 'UI response is too large'
+          }
+        },
         413
       )
     }
@@ -75,7 +81,15 @@ export const createPostUiResponseController =
       body.answers.length > MAX_UI_RESPONSE_ANSWERS ||
       !body.answers.every(isAnswer)
     ) {
-      return c.json({ error: { code: 'invalid_ui_response', message: 'Invalid UI response' } }, 400)
+      return c.json(
+        {
+          error: {
+            code: 'invalid_ui_response',
+            message: 'Invalid UI response'
+          }
+        },
+        400
+      )
     }
 
     const accepted = respond(
@@ -97,6 +111,7 @@ export const createPostUiResponseController =
           404
         )
   }
+}
 
 function isCanonicalConversationId(value: string): boolean {
   try {

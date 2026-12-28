@@ -8,10 +8,13 @@ type SchemaCacheEntry = {
 
 const schemaCache = new WeakMap<Database, SchemaCacheEntry>()
 
-const currentSchemaVersion = (db: Database): number =>
-  db.query<{ schema_version: number }, []>('PRAGMA schema_version').get()?.schema_version ?? 0
+function currentSchemaVersion(db: Database): number {
+  return (
+    db.query<{ schema_version: number }, []>('PRAGMA schema_version').get()?.schema_version ?? 0
+  )
+}
 
-const getCacheEntry = (db: Database): SchemaCacheEntry => {
+function getCacheEntry(db: Database): SchemaCacheEntry {
   const version = currentSchemaVersion(db)
   const cached = schemaCache.get(db)
   if (cached && cached.version === version) return cached
@@ -26,14 +29,19 @@ const getCacheEntry = (db: Database): SchemaCacheEntry => {
   return entry
 }
 
-export const quoteSqlId = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
+export function quoteSqlId(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`
+}
 
-export const existingTables = (db: Database): ReadonlySet<string> => getCacheEntry(db).tables
+export function existingTables(db: Database): ReadonlySet<string> {
+  return getCacheEntry(db).tables
+}
 
-export const tableExists = (db: Database, table: string): boolean =>
-  getCacheEntry(db).tables.has(table)
+export function tableExists(db: Database, table: string): boolean {
+  return getCacheEntry(db).tables.has(table)
+}
 
-export const tableColumns = (db: Database, table: string): ReadonlySet<string> => {
+export function tableColumns(db: Database, table: string): ReadonlySet<string> {
   const entry = getCacheEntry(db)
   const cached = entry.columns.get(table)
   if (cached) return cached

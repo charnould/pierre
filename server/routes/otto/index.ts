@@ -15,7 +15,12 @@ const planBodyLimit = bodyLimit({
   maxSize: 512 * 1024,
   onError: (c) =>
     c.json(
-      { error: { code: 'body_too_large', message: 'Le manifeste PLAN est trop volumineux.' } },
+      {
+        error: {
+          code: 'body_too_large',
+          message: 'Le manifeste PLAN est trop volumineux.'
+        }
+      },
       413
     )
 })
@@ -24,7 +29,12 @@ const putBodyLimit = bodyLimit({
   maxSize: MAX_OTTO_PUT_BYTES,
   onError: (c) =>
     c.json(
-      { error: { code: 'file_too_large', message: 'Le fichier compressé dépasse 256 Mo.' } },
+      {
+        error: {
+          code: 'file_too_large',
+          message: 'Le fichier compressé dépasse 256 Mo.'
+        }
+      },
       413
     )
 })

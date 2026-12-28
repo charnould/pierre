@@ -52,7 +52,14 @@ describe('PiRpcClient', () => {
     const sent = JSON.parse(fake.written[0]!) as { id: string; type: string }
     expect(sent.type).toBe('get_session_stats')
 
-    fake.emit(JSON.stringify({ id: sent.id, type: 'response', command: sent.type, success: true }))
+    fake.emit(
+      JSON.stringify({
+        id: sent.id,
+        type: 'response',
+        command: sent.type,
+        success: true
+      })
+    )
     await expect(ready).resolves.toBeUndefined()
     client.dispose()
   })

@@ -4,51 +4,57 @@ import { type BusinessModuleId, isBusinessModuleId } from '../../../../shared/mo
 import { listChatbotSummaries } from '../../../utils/chatbot-config'
 
 const BusinessModuleIdSchema = z.custom<BusinessModuleId>(isBusinessModuleId)
-const Password = z.string().min(8).max(128)
-const AccessFields = {
+const PasswordSchema = z.string().min(8).max(128)
+const ACCESS_FIELDS = {
   isAdministrator: z.boolean(),
   moduleIds: z.array(BusinessModuleIdSchema),
   chatbotIds: z.array(z.string().trim().min(1))
 }
 
-const ProfileId = z.string().trim().min(1).nullable()
+const ProfileIdSchema = z.string().trim().min(1).nullable()
 
-export const CreateUserBody = z.object({
+export const CreateUserBodySchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
-  ...AccessFields,
-  profileId: ProfileId.optional(),
-  password: Password
+  ...ACCESS_FIELDS,
+  profileId: ProfileIdSchema.optional(),
+  password: PasswordSchema
 })
 
-export const PatchUserBody = z
+export const PatchUserBodySchema = z
   .object({
-    isAdministrator: AccessFields.isAdministrator.optional(),
-    moduleIds: AccessFields.moduleIds.optional(),
-    chatbotIds: AccessFields.chatbotIds.optional(),
-    profileId: ProfileId.optional(),
-    password: Password.optional()
+    isAdministrator: ACCESS_FIELDS.isAdministrator.optional(),
+    moduleIds: ACCESS_FIELDS.moduleIds.optional(),
+    chatbotIds: ACCESS_FIELDS.chatbotIds.optional(),
+    profileId: ProfileIdSchema.optional(),
+    password: PasswordSchema.optional()
   })
   .superRefine((value, context) => {
     if (Object.keys(value).length === 0) {
-      context.addIssue({ code: 'custom', message: 'At least one field is required' })
+      context.addIssue({
+        code: 'custom',
+        message: 'At least one field is required'
+      })
     }
   })
 
-export const ProfileBody = z.object({
+export const ProfileBodySchema = z.object({
   name: z.string().trim().min(1).max(80),
-  moduleIds: AccessFields.moduleIds,
-  chatbotIds: AccessFields.chatbotIds
+  moduleIds: ACCESS_FIELDS.moduleIds,
+  chatbotIds: ACCESS_FIELDS.chatbotIds
 })
 
-export const PatchProfileBody = z
+export const PatchProfileBodySchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
-    moduleIds: AccessFields.moduleIds.optional(),
-    chatbotIds: AccessFields.chatbotIds.optional()
+    moduleIds: ACCESS_FIELDS.moduleIds.optional(),
+    chatbotIds: ACCESS_FIELDS.chatbotIds.optional()
   })
   .superRefine((value, context) => {
     if (Object.keys(value).length === 0) {
-      context.addIssue({ code: 'custom', message: 'At least one field is required' })
+      context.addIssue({
+        code: 'custom',
+        message: 'At least one field is required'
+      })
     }
   })
 

@@ -13,7 +13,7 @@ import {
 } from '../../utils/handle-conversation'
 import { parseJsonBody } from '../../utils/http-body'
 
-const ListQuery = z.object({
+const ListQuerySchema = z.object({
   q: z.string().optional(),
   reviewStatus: z.enum(['unreviewed', ...REVIEW_STATUSES]).optional(),
   audience: z.enum(['public', 'collaborator']).optional(),
@@ -21,7 +21,7 @@ const ListQuery = z.object({
   offset: z.coerce.number().int().min(0).optional()
 })
 
-const ReviewBody = z.object({
+const ReviewBodySchema = z.object({
   expectedUpdatedAt: z.string().nullable(),
   status: z.enum(REVIEW_STATUSES),
   score: z.number().int().min(1).max(5).nullable(),
@@ -29,8 +29,8 @@ const ReviewBody = z.object({
   comment: z.string().max(4000).optional()
 })
 
-export const listConversations = (c: AuthContext) => {
-  const parsed = ListQuery.safeParse({
+export function listConversations(c: AuthContext) {
+  const parsed = ListQuerySchema.safeParse({
     q: c.req.query('q'),
     reviewStatus: c.req.query('reviewStatus'),
     audience: c.req.query('audience'),
@@ -43,7 +43,7 @@ export const listConversations = (c: AuthContext) => {
   return c.json({ data: queryConversations(parsed.data) })
 }
 
-export const getConversation = (c: AuthContext) => {
+export function getConversation(c: AuthContext) {
   const conversation = readConversation(c.req.param('convId') ?? '')
   if (!conversation) {
     return c.json({ error: { code: 'not_found', message: 'Conversation introuvable.' } }, 404)
@@ -51,8 +51,8 @@ export const getConversation = (c: AuthContext) => {
   return c.json({ data: conversation })
 }
 
-export const putConversationReview = async (c: AuthContext) => {
-  const body = await parseJsonBody(c, ReviewBody, {
+export async function putConversationReview(c: AuthContext) {
+  const body = await parseJsonBody(c, ReviewBodySchema, {
     invalidJsonMessage: 'Revue invalide.',
     validationMessage: 'Revue invalide.'
   })

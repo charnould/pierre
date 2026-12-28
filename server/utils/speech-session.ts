@@ -57,14 +57,21 @@ function workerCommand(): string[] {
 }
 
 function spawnProcess(): Worker {
-  const proc = Bun.spawn(workerCommand(), { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' })
+  const proc = Bun.spawn(workerCommand(), {
+    stdin: 'pipe',
+    stdout: 'pipe',
+    stderr: 'ignore'
+  })
   const reader = proc.stdout.getReader()
   const decoder = new TextDecoder()
   let pending = ''
   let closed = false
   const lines: string[] = []
-  let waiter: { resolve: (line: string) => void; reject: (error: Error) => void } | null = null
-  const pushLine = (line: string) => {
+  let waiter: {
+    resolve: (line: string) => void
+    reject: (error: Error) => void
+  } | null = null
+  function pushLine(line: string) {
     if (!waiter) {
       lines.push(line)
       return
@@ -73,7 +80,7 @@ function spawnProcess(): Worker {
     waiter = null
     current.resolve(line)
   }
-  const pull = async () => {
+  async function pull() {
     try {
       while (true) {
         const chunk = await reader.read()

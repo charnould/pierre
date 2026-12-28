@@ -9,9 +9,9 @@ import {
 import type { User } from '../../../../../../utils/_schema'
 import { userHasAvatar } from '../../../../../../utils/user-avatars'
 import { createTestUser } from '../../../../../test-user'
-import { use_identity_test_env } from '../../../../utils/identity-test-env'
+import { setupIdentityTestEnv } from '../../../../utils/identity-test-env'
 
-const PNG_1x1 = Uint8Array.fromBase64(
+const PNG_1X1 = Uint8Array.fromBase64(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 )
 
@@ -43,7 +43,7 @@ app.get(
   get_app_avatars
 )
 
-use_identity_test_env('_test_me_avatar')
+setupIdentityTestEnv('_test_me_avatar')
 
 beforeEach(async () => {
   await createTestUser({
@@ -57,7 +57,7 @@ beforeEach(async () => {
 describe('POST /me/avatar + GET /avatars/:email', () => {
   it('stores a WebP blob and serves it', async () => {
     const form = new FormData()
-    form.set('avatar', new File([PNG_1x1], 'face.png', { type: 'image/png' }))
+    form.set('avatar', new File([PNG_1X1], 'face.png', { type: 'image/png' }))
 
     const post = await app.fetch(
       new Request('http://localhost/me/avatar', { method: 'POST', body: form })
@@ -84,7 +84,10 @@ describe('POST /me/avatar + GET /avatars/:email', () => {
 
   it('rejects missing file and unknown login', async () => {
     const missing = await app.fetch(
-      new Request('http://localhost/me/avatar', { method: 'POST', body: new FormData() })
+      new Request('http://localhost/me/avatar', {
+        method: 'POST',
+        body: new FormData()
+      })
     )
     expect(missing.status).toBe(400)
 

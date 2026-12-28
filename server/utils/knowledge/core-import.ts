@@ -43,22 +43,25 @@ const DEFAULT_CORE_DATA_PROFILES: Record<DatastoreTable, readonly string[]> = {
   candidatures: ['relocation', 'about', 'report']
 }
 
-const defaultCoreDataProfiles = (
+function defaultCoreDataProfiles(
   table: DatastoreTable,
   validProfileIds: ReadonlySet<string>
-): string[] => DEFAULT_CORE_DATA_PROFILES[table].filter((id) => validProfileIds.has(id))
+): string[] {
+  return DEFAULT_CORE_DATA_PROFILES[table].filter((id) => validProfileIds.has(id))
+}
 
 export type CoreCsvInput =
   | { name: string; path: string; sha256: string; bytes: number }
   | { name: string; bytes: Uint8Array; sha256?: string }
 
 export class CoreImportError extends Error {
-  constructor(
-    readonly status: 400 | 409,
-    readonly code: string,
-    message: string
-  ) {
+  readonly status: 400 | 409
+  readonly code: string
+
+  constructor(status: 400 | 409, code: string, message: string) {
     super(message)
+    this.status = status
+    this.code = code
     this.name = 'CoreImportError'
   }
 }
@@ -73,27 +76,34 @@ const HISTORIZED_RECLAMATION_FIELDS = [
   'date_heure_cloture'
 ] as const
 
-const quote = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
+function quote(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`
+}
 
-const hashBytes = (bytes: Uint8Array): string =>
-  new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+function hashBytes(bytes: Uint8Array): string {
+  return new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+}
 
-const tableExists = (db: Database, table: string): boolean =>
-  db
-    .query<{ n: number }, [string]>(
-      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?"
-    )
-    .get(table)?.n === 1
+function tableExists(db: Database, table: string): boolean {
+  return (
+    db
+      .query<{ n: number }, [string]>(
+        "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?"
+      )
+      .get(table)?.n === 1
+  )
+}
 
-const tableColumns = (db: Database, table: string): Set<string> =>
-  new Set(
+function tableColumns(db: Database, table: string): Set<string> {
+  return new Set(
     db
       .query<{ name: string }, []>(`PRAGMA table_info(${quote(table)})`)
       .all()
       .map((row) => row.name)
   )
+}
 
-const collectListLines = (raw: string, target: Set<string>): void => {
+function collectListLines(raw: string, target: Set<string>): void {
   if (!raw) return
   if (!raw.includes('\n')) {
     const trimmed = raw.trim()
@@ -106,11 +116,7 @@ const collectListLines = (raw: string, target: Set<string>): void => {
   }
 }
 
-const emitReclamationDiff = (
-  db: Database,
-  stagingRef: string,
-  newCols: ReadonlySet<string>
-): void => {
+function emitReclamationDiff(db: Database, stagingRef: string, newCols: ReadonlySet<string>): void {
   if (!tableExists(db, 'reclamations') || !tableExists(db, 'activites')) return
   const oldCols = tableColumns(db, 'reclamations')
   if (!oldCols.has('id_reclamation') || !newCols.has('id_reclamation')) return
@@ -173,7 +179,7 @@ const emitReclamationDiff = (
 }
 
 /** Comble automatiquement les facettes NULL sur `activites` lorsque l’ERP livre tardivement des liens. */
-const backfillActiviteFacets = (db: Database, table: 'reclamations' | 'baux'): void => {
+function backfillActiviteFacets(db: Database, table: 'reclamations' | 'baux'): void {
   if (!tableExists(db, 'activites')) return
   const cols = tableColumns(db, table)
   if (table === 'reclamations' && cols.has('id_reclamation')) {
@@ -216,7 +222,7 @@ const backfillActiviteFacets = (db: Database, table: 'reclamations' | 'baux'): v
   }
 }
 
-const rebuildLeaseBalances = (db: Database, dateRef: string | null): void => {
+function rebuildLeaseBalances(db: Database, dateRef: string | null): void {
   if (!tableExists(db, 'lease_balances')) return
   db.run('DELETE FROM lease_balances')
   if (!tableExists(db, 'ecritures_locataires')) return
@@ -249,7 +255,7 @@ type StagedCoreCsv = {
   phones: Set<string>
 }
 
-const stageCoreCsvToDb = async (
+async function stageCoreCsvToDb(
   stageDb: Database,
   contract: CoreDataContract,
   source: AsyncIterable<Uint8Array> | Uint8Array
@@ -259,7 +265,7 @@ const stageCoreCsvToDb = async (
   columns: Set<string>
   emails: Set<string>
   phones: Set<string>
-}> => {
+}> {
   const staging = `${contract.table}__import_${Bun.randomUUIDv7().replaceAll('-', '')}`
   const quotedStaging = quote(staging)
   const emails = new Set<string>()
@@ -271,7 +277,7 @@ const stageCoreCsvToDb = async (
   let colKinds = new Uint8Array(0)
   let values: Array<string | number | null> = []
   let insertStmt: ReturnType<Database['prepare']> | null = null
-  const finalizeInsert = () => {
+  function finalizeInsert() {
     insertStmt?.finalize()
   }
   let emailIdx = -1
@@ -379,10 +385,16 @@ const stageCoreCsvToDb = async (
     throw new KnowledgeCsvError('missing_csv_header', `${contract.filename} est vide.`)
   }
 
-  return { stagingTable: staging, colDefsSql, columns: new Set(columns), emails, phones }
+  return {
+    stagingTable: staging,
+    colDefsSql,
+    columns: new Set(columns),
+    emails,
+    phones
+  }
 }
 
-const ecrituresDateRef = (meta: CoreMeta | null): string | null => {
+function ecrituresDateRef(meta: CoreMeta | null): string | null {
   const stamp = meta?.extractions['core.ecritures_locataires.csv']
   return stamp ? stamp.slice(0, 10) : null
 }
@@ -392,7 +404,7 @@ const ecrituresDateRef = (meta: CoreMeta | null): string | null => {
  * and Admin UI `.zip` uploads (`POST /knowledge/sources`).
  * Stores each Core Data table ONCE in `datastore.sqlite` (zero `knowledge_source_*` copy).
  */
-export const importCoreDataSnapshot = async (options: {
+export async function importCoreDataSnapshot(options: {
   delivered: readonly CoreCsvInput[]
   expectedCoreFilenames: ReadonlySet<string>
   manifestBytes: Uint8Array | null
@@ -402,7 +414,7 @@ export const importCoreDataSnapshot = async (options: {
   sources: Array<{ source: KnowledgeSource; changed: boolean }>
   shouldBuild: boolean
   removedCount: number
-}> => {
+}> {
   for (const required of REQUIRED_CORE_FILENAMES) {
     if (!options.expectedCoreFilenames.has(required)) {
       throw new CoreImportError(

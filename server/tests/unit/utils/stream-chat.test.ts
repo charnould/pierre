@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import type { AIContext } from '../../../utils/_schema'
+import type { AiContext } from '../../../utils/_schema'
 import { streamChatAnswer } from '../../../utils/stream-chat'
 
 const context = {
@@ -19,7 +19,7 @@ const context = {
   chunks: { community: [], proprietary: [] },
   custom_data: { raw: [''], transformed: '' },
   conversation: []
-} as AIContext
+} as AiContext
 
 async function collect(answer: ReturnType<typeof streamChatAnswer>) {
   const lines: string[] = []

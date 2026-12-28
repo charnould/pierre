@@ -15,7 +15,7 @@ import {
 import { createOutboundWithDb } from '../communications/storage'
 import { resolveStoredRepaymentPhase } from '../setup-store'
 
-export const bulkMediumToChannel = (medium: SimpleDeliveryStep['medium']): CommunicationChannel => {
+export function bulkMediumToChannel(medium: SimpleDeliveryStep['medium']): CommunicationChannel {
   switch (medium) {
     case 'rcs':
     case 'sms':
@@ -30,9 +30,11 @@ export const bulkMediumToChannel = (medium: SimpleDeliveryStep['medium']): Commu
   }
 }
 
-const toActor = (actor: string): string => (actor.startsWith('@') ? actor : actorToken(actor))
+function toActor(actor: string): string {
+  return actor.startsWith('@') ? actor : actorToken(actor)
+}
 
-export const recordBulkNoRoute = (
+export function recordBulkNoRoute(
   db: Database,
   input: {
     actor: string
@@ -43,7 +45,7 @@ export const recordBulkNoRoute = (
     notifyManager: boolean
     idempotencyKey: string
   }
-): number | null => {
+): number | null {
   try {
     const { activity } = createOutboundWithDb(db, {
       actor: toActor(input.actor),
@@ -74,7 +76,7 @@ export const recordBulkNoRoute = (
   }
 }
 
-export const applyBucketEffect = (
+export function applyBucketEffect(
   db: Database,
   input: {
     actor: string
@@ -83,7 +85,7 @@ export const applyBucketEffect = (
     bucketId: string
     notifyManager: boolean
   }
-): boolean => {
+): boolean {
   const prevRaw = currentCaseFieldValue(db, 'impayes', input.row.id_bail, 'etape')
   const previous = resolveStoredRepaymentPhase(typeof prevRaw === 'string' ? prevRaw : null)
   const referents = input.notifyManager

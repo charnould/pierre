@@ -34,7 +34,10 @@ describe('shared/activities helpers', () => {
       })
     ).toEqual({ avant: ['décès'], apres: ['+65 ans'] })
     expect(() =>
-      ACTIVITY_DETAILS_SCHEMAS.changement.parse({ before: null, after: 'amiable' })
+      ACTIVITY_DETAILS_SCHEMAS.changement.parse({
+        before: null,
+        after: 'amiable'
+      })
     ).toThrow()
   })
 

@@ -12,7 +12,15 @@ const SHORTEST = 9_600
 export const speechBodyLimit = bodyLimit({
   maxSize: 4 * 1024 * 1024,
   onError: (c) =>
-    c.json({ error: { code: 'body_too_large', message: 'La dictée est trop longue.' } }, 413)
+    c.json(
+      {
+        error: {
+          code: 'body_too_large',
+          message: 'La dictée est trop longue.'
+        }
+      },
+      413
+    )
 })
 
 function speechAudioProblem(byteLength: number): string | null {
@@ -21,10 +29,15 @@ function speechAudioProblem(byteLength: number): string | null {
   return null
 }
 
-export const getSpeech = (c: Context) => {
+export function getSpeech(c: Context) {
   if (!speechReady()) {
     return c.json(
-      { error: { code: 'missing', message: "La dictée vocale n'est pas installée." } },
+      {
+        error: {
+          code: 'missing',
+          message: "La dictée vocale n'est pas installée."
+        }
+      },
       503
     )
   }
@@ -37,7 +50,12 @@ export async function transcribeSpeechRequest(
 ) {
   if (!speechReady()) {
     return c.json(
-      { error: { code: 'missing', message: "La dictée vocale n'est pas installée." } },
+      {
+        error: {
+          code: 'missing',
+          message: "La dictée vocale n'est pas installée."
+        }
+      },
       503
     )
   }
@@ -63,5 +81,6 @@ export async function transcribeSpeechRequest(
   }
 }
 
-export const postSpeech = (c: AuthContext) =>
-  transcribeSpeechRequest(c, { includeMilliseconds: true })
+export function postSpeech(c: AuthContext) {
+  return transcribeSpeechRequest(c, { includeMilliseconds: true })
+}

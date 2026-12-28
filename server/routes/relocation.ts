@@ -12,7 +12,12 @@ relocation.get('/', authenticate, authorizeModule('relocation'), (c) => {
   } catch (error) {
     console.error('[relocation] Error:', error)
     return c.json(
-      { error: { code: 'internal_error', message: 'Erreur lors de la lecture de la relocation.' } },
+      {
+        error: {
+          code: 'internal_error',
+          message: 'Erreur lors de la lecture de la relocation.'
+        }
+      },
       500
     )
   }

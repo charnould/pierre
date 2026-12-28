@@ -31,7 +31,12 @@ async function runIntake(
   } catch (error) {
     if (error instanceof IntakesError) return jsonDomainError(c, error)
     console.error(`[intakes.${context}]`, error)
-    return c.json({ error: { code: 'internal_error', message: 'Erreur interne Collectes' } }, 500)
+    return c.json(
+      {
+        error: { code: 'internal_error', message: 'Erreur interne Collectes' }
+      },
+      500
+    )
   }
 }
 
@@ -57,7 +62,12 @@ const INTAKE_JSON_BODY_LIMIT = 1024 * 1024
 const intakeBodyLimit = bodyLimit({
   maxSize: INTAKE_JSON_BODY_LIMIT,
   onError: (c) =>
-    c.json({ error: { code: 'body_too_large', message: 'Requête trop volumineuse' } }, 413)
+    c.json(
+      {
+        error: { code: 'body_too_large', message: 'Requête trop volumineuse' }
+      },
+      413
+    )
 })
 
 export const intakes = new Hono<AuthEnv>()
@@ -78,7 +88,9 @@ intakes.patch('/:id', intakeBodyLimit, (c) =>
   runIntake(c, 'patch', async () => {
     const parsed = await parseJsonBody(c, PatchIntakeBodySchema)
     if (!parsed.ok) return parsed.response
-    return c.json({ data: updateIntake(c.req.param('id'), c.get('user'), parsed.data) })
+    return c.json({
+      data: updateIntake(c.req.param('id'), c.get('user'), parsed.data)
+    })
   })
 )
 

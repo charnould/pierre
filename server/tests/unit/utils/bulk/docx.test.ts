@@ -4,7 +4,7 @@ import PizZip from 'pizzip'
 
 import { BulkDocxError, convertBulkDocxToPdf, renderBulkDocx } from '../../../../utils/bulk/docx'
 
-const source_docx = (): string => {
+function sourceDocx(): string {
   const zip = new PizZip()
   zip.file(
     '[Content_Types].xml',
@@ -27,7 +27,7 @@ const source_docx = (): string => {
 
 describe('bulk DOCX rendering', () => {
   it('renders double-brace placeholders and converts to a bounded PDF', async () => {
-    const rendered = renderBulkDocx(source_docx(), { nom: 'Ada' })
+    const rendered = renderBulkDocx(sourceDocx(), { nom: 'Ada' })
     const xml = new PizZip(rendered).file('word/document.xml')!.asText()
     expect(xml).toContain('Bonjour Ada')
     expect(xml).not.toContain('{{nom}}')

@@ -1,4 +1,9 @@
-import { ChatbotConfig, isDefaultChatbotConfig, type User } from './_schema'
+import {
+  type ChatbotConfig,
+  ChatbotConfigSchema,
+  isDefaultChatbotConfig,
+  type User
+} from './_schema'
 import {
   chatbotAgents,
   defaultChatbotReady,
@@ -9,12 +14,13 @@ import {
 const CONFIG_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/
 
 export class ChatbotConfigError extends Error {
-  constructor(
-    readonly code: 'invalid_config' | 'config_not_found',
-    message: string,
-    readonly status: 400 | 404
-  ) {
+  readonly code: 'invalid_config' | 'config_not_found'
+  readonly status: 400 | 404
+
+  constructor(code: 'invalid_config' | 'config_not_found', message: string, status: 400 | 404) {
     super(message)
+    this.code = code
+    this.status = status
     this.name = 'ChatbotConfigError'
   }
 }
@@ -38,7 +44,7 @@ export function loadChatbotConfig(requestedId: string): Promise<ChatbotConfig> {
     const root = id === 'default' ? defaultChatbotReady() : internalChatbot(id)
     if (!root)
       throw new ChatbotConfigError('config_not_found', 'Chatbot configuration not found', 404)
-    const parsed = ChatbotConfig.safeParse(withoutInstructions(root))
+    const parsed = ChatbotConfigSchema.safeParse(withoutInstructions(root))
     if (!parsed.success || parsed.data.id !== id) {
       throw new ChatbotConfigError('invalid_config', 'Invalid chatbot configuration', 400)
     }
@@ -48,7 +54,10 @@ export function loadChatbotConfig(requestedId: string): Promise<ChatbotConfig> {
 
 export function listChatbotSummaries(): Promise<Array<{ id: string; label: string }>> {
   return Promise.resolve(
-    listInternalChatbots().map((config) => ({ id: config.id, label: config.display }))
+    listInternalChatbots().map((config) => ({
+      id: config.id,
+      label: config.display
+    }))
   )
 }
 
@@ -78,5 +87,5 @@ export async function listAccessibleChatbots(
     }
   }
 
-  return configs.sort((a, b) => a.display.localeCompare(b.display, 'fr'))
+  return configs.toSorted((a, b) => a.display.localeCompare(b.display, 'fr'))
 }

@@ -33,12 +33,13 @@ async function runAutomationRoute(
   }
 }
 
-export const listAutomations = (c: AuthContext) =>
-  runAutomationRoute(c, 'list', 'Failed to list automations', () =>
+export function listAutomations(c: AuthContext) {
+  return runAutomationRoute(c, 'list', 'Failed to list automations', () =>
     c.json({ data: queryAutomations(c.get('user')) })
   )
+}
 
-export const createAutomation = async (c: AuthContext) => {
+export async function createAutomation(c: AuthContext) {
   const parsed = await parseJsonBody(c, CreateAutomationBodySchema, 'Invalid JSON body')
   if (!parsed.ok) return parsed.response
   return runAutomationRoute(c, 'create', 'Failed to create automation', async () =>
@@ -46,7 +47,7 @@ export const createAutomation = async (c: AuthContext) => {
   )
 }
 
-export const patchAutomation = async (c: AuthContext) => {
+export async function patchAutomation(c: AuthContext) {
   const id = c.req.param('id')
   if (!id) return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
   const parsed = await parseJsonBody(c, PatchAutomationBodySchema, 'Invalid JSON body')
@@ -56,7 +57,7 @@ export const patchAutomation = async (c: AuthContext) => {
   )
 }
 
-export const deleteAutomation = (c: AuthContext) => {
+export function deleteAutomation(c: AuthContext) {
   const id = c.req.param('id')
   if (!id) return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
   return runAutomationRoute(c, 'delete', 'Failed to delete automation', () => {
@@ -66,7 +67,7 @@ export const deleteAutomation = (c: AuthContext) => {
   })
 }
 
-export const runAutomation = (c: AuthContext) => {
+export function runAutomation(c: AuthContext) {
   const id = c.req.param('id')
   if (!id) return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
   return runAutomationRoute(c, 'run', 'Failed to run automation', async () =>
@@ -74,7 +75,7 @@ export const runAutomation = (c: AuthContext) => {
   )
 }
 
-export const stopAutomationRun = (c: AuthContext) => {
+export function stopAutomationRun(c: AuthContext) {
   const id = c.req.param('id')
   if (!id) return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
   return runAutomationRoute(c, 'stopRun', 'Failed to stop automation', () =>
@@ -82,7 +83,7 @@ export const stopAutomationRun = (c: AuthContext) => {
   )
 }
 
-const toggleAutomationPin = (c: AuthContext, pinned: boolean) => {
+function toggleAutomationPin(c: AuthContext, pinned: boolean) {
   const id = c.req.param('id')
   if (!id) return c.json({ error: { code: 'invalid_body', message: 'Missing id' } }, 400)
   return runAutomationRoute(
@@ -93,8 +94,12 @@ const toggleAutomationPin = (c: AuthContext, pinned: boolean) => {
   )
 }
 
-export const pinAutomation = (c: AuthContext) => toggleAutomationPin(c, true)
-export const unpinAutomation = (c: AuthContext) => toggleAutomationPin(c, false)
+export function pinAutomation(c: AuthContext) {
+  return toggleAutomationPin(c, true)
+}
+export function unpinAutomation(c: AuthContext) {
+  return toggleAutomationPin(c, false)
+}
 
 export const automations = new Hono<AuthEnv>()
 

@@ -71,20 +71,28 @@ type ModalElements = {
   close: HTMLButtonElement
 }
 
-const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-const waitAnimation = (animation: Animation) => animation.finished.catch(() => undefined)
-const afterLayout = () =>
-  new Promise<void>((resolve) =>
+function prefersReducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+function waitAnimation(animation: Animation) {
+  return animation.finished.catch(() => undefined)
+}
+function afterLayout() {
+  return new Promise<void>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
   )
+}
 
-const overshootFor = (dist: number) => (dist > 400 ? 1.016 : 1.022)
-const shellTransform = (tx: number, ty: number, scale: number) =>
-  `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`
+function overshootFor(dist: number) {
+  return dist > 400 ? 1.016 : 1.022
+}
+function shellTransform(tx: number, ty: number, scale: number) {
+  return `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`
+}
 
 type RectBox = { left: number; top: number; width: number; height: number }
 
-const measureDockFlipFromRect = (rect: RectBox, container: RectBox): DockMetrics => {
+function measureDockFlipFromRect(rect: RectBox, container: RectBox): DockMetrics {
   const btnCx = rect.left + rect.width / 2
   const btnCy = rect.top + rect.height / 2
   const boxCx = container.left + container.width / 2
@@ -99,7 +107,7 @@ const measureDockFlipFromRect = (rect: RectBox, container: RectBox): DockMetrics
   }
 }
 
-const buildShellKeyframes = (metrics: DockMetrics, direction: 'in' | 'out') => {
+function buildShellKeyframes(metrics: DockMetrics, direction: 'in' | 'out') {
   const { tx, ty, scale, dist } = metrics
   if (direction === 'in') {
     const peak = overshootFor(dist)
@@ -112,12 +120,12 @@ const buildShellKeyframes = (metrics: DockMetrics, direction: 'in' | 'out') => {
   return [{ transform: shellTransform(0, 0, 1) }, { transform: shellTransform(tx, ty, scale) }]
 }
 
-const animateScrim = (
+function animateScrim(
   wrapper: HTMLElement,
   direction: 'in' | 'out',
   duration: number,
   delay: number
-): Animation => {
+): Animation {
   const easing = direction === 'in' ? EASING_OPEN : EASING_CLOSE
   return wrapper.animate(
     direction === 'in' ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }],
@@ -130,13 +138,13 @@ const animateScrim = (
   )
 }
 
-const animateShell = (
+function animateShell(
   container: HTMLElement,
   metrics: DockMetrics,
   direction: 'in' | 'out',
   duration: number,
   delay: number
-): Animation => {
+): Animation {
   const easing = direction === 'in' ? EASING_OPEN : EASING_CLOSE
   container.style.transformOrigin = 'center center'
   container.style.willChange = 'transform'
@@ -154,12 +162,12 @@ const animateShell = (
   })
 }
 
-const animateContent = (
+function animateContent(
   content: HTMLElement,
   direction: 'in' | 'out',
   duration: number,
   delay: number
-): Animation => {
+): Animation {
   const easing = direction === 'in' ? EASING_OPEN : EASING_CLOSE
   if (prefersReducedMotion()) {
     return content.animate(
@@ -181,12 +189,12 @@ const animateContent = (
   )
 }
 
-const animateCloseButton = (
+function animateCloseButton(
   close: HTMLButtonElement,
   direction: 'in' | 'out',
   duration: number,
   delay: number
-): Animation => {
+): Animation {
   const easing = direction === 'in' ? EASING_OPEN : EASING_CLOSE
   if (prefersReducedMotion()) {
     return close.animate(
@@ -208,7 +216,7 @@ const animateCloseButton = (
   )
 }
 
-const animateTimeline = async (elements: TimelineElements, direction: 'in' | 'out') => {
+async function animateTimeline(elements: TimelineElements, direction: 'in' | 'out') {
   const timing = direction === 'in' ? TIMING.open : TIMING.close
   await Promise.all([
     waitAnimation(animateScrim(elements.wrapper, direction, timing.scrim, 0)),
@@ -220,7 +228,7 @@ const animateTimeline = async (elements: TimelineElements, direction: 'in' | 'ou
   ])
 }
 
-const getModalElements = (): ModalElements | null => {
+function getModalElements(): ModalElements | null {
   const wrapper = document.getElementById(MODAL_ID)
   const container = document.getElementById(MODAL_SHELL_ID)
   const content = document.getElementById(MODAL_BODY_ID)
@@ -236,13 +244,13 @@ const getModalElements = (): ModalElements | null => {
   return { wrapper, container, content, close }
 }
 
-const cancelModalAnimations = (elements: ModalElements) => {
+function cancelModalAnimations(elements: ModalElements) {
   for (const node of [elements.wrapper, elements.container, elements.content, elements.close]) {
     for (const animation of node.getAnimations()) animation.cancel()
   }
 }
 
-const resetModalInlineStyles = (elements: ModalElements) => {
+function resetModalInlineStyles(elements: ModalElements) {
   elements.container.style.transform = ''
   elements.container.style.opacity = ''
   elements.container.style.borderRadius = ''
@@ -255,19 +263,20 @@ const resetModalInlineStyles = (elements: ModalElements) => {
   elements.close.style.transform = ''
 }
 
-const hideModal = (elements: ModalElements) => {
+function hideModal(elements: ModalElements) {
   cancelModalAnimations(elements)
   resetModalInlineStyles(elements)
   elements.wrapper.hidden = true
   elements.wrapper.setAttribute('aria-hidden', 'true')
 }
 
-const getFocusables = (wrapper: HTMLElement): HTMLElement[] =>
-  [...wrapper.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
+function getFocusables(wrapper: HTMLElement): HTMLElement[] {
+  return [...wrapper.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
     (node) => !node.hasAttribute('disabled') && node.getAttribute('aria-hidden') !== 'true'
   )
+}
 
-const trapFocus = (wrapper: HTMLElement) => {
+function trapFocus(wrapper: HTMLElement) {
   focusTrapHandler = (event: KeyboardEvent) => {
     if (event.key !== 'Tab') return
 
@@ -288,14 +297,14 @@ const trapFocus = (wrapper: HTMLElement) => {
   wrapper.addEventListener('keydown', focusTrapHandler)
 }
 
-const releaseFocusTrap = (wrapper: HTMLElement) => {
+function releaseFocusTrap(wrapper: HTMLElement) {
   if (focusTrapHandler) {
     wrapper.removeEventListener('keydown', focusTrapHandler)
     focusTrapHandler = null
   }
 }
 
-const parseHostOrigin = (): string => {
+function parseHostOrigin(): string {
   const raw = new URLSearchParams(window.location.search).get('host') ?? ''
   if (!raw) return ''
   try {
@@ -307,7 +316,7 @@ const parseHostOrigin = (): string => {
   }
 }
 
-const isValidHostRect = (rect: unknown): rect is HostRect => {
+function isValidHostRect(rect: unknown): rect is HostRect {
   if (!rect || typeof rect !== 'object') return false
   const candidate = rect as Record<string, unknown>
   return ['top', 'left', 'width', 'height', 'bottom', 'right'].every(
@@ -315,14 +324,14 @@ const isValidHostRect = (rect: unknown): rect is HostRect => {
   )
 }
 
-const postToHost = (message: object) => {
+function postToHost(message: object) {
   if (window.parent === window || !hostOrigin) return
   window.parent.postMessage(message, hostOrigin)
 }
 
 type HostInboundMessage = { type: string; rect?: unknown }
 
-const readTrustedHostMessage = (event: MessageEvent): HostInboundMessage | null => {
+function readTrustedHostMessage(event: MessageEvent): HostInboundMessage | null {
   const data =
     event.data && typeof event.data === 'object' ? (event.data as Record<string, unknown>) : null
   const type = data?.['type']
@@ -338,11 +347,17 @@ const readTrustedHostMessage = (event: MessageEvent): HostInboundMessage | null 
   return { type, rect: data?.['rect'] }
 }
 
-const notifyHostClosed = () => postToHost({ type: 'pierre:closed' })
-const notifyHostClosing = () => postToHost({ type: 'pierre:closing' })
-const notifyHostOpenCancelled = () => postToHost({ type: 'pierre:open-cancelled' })
+function notifyHostClosed() {
+  return postToHost({ type: 'pierre:closed' })
+}
+function notifyHostClosing() {
+  return postToHost({ type: 'pierre:closing' })
+}
+function notifyHostOpenCancelled() {
+  return postToHost({ type: 'pierre:open-cancelled' })
+}
 
-const openModal = async (hostRect: HostRect) => {
+async function openModal(hostRect: HostRect) {
   if (pierreIsOpen || pierreIsAnimating) return
 
   const elements = getModalElements()
@@ -373,7 +388,7 @@ const openModal = async (hostRect: HostRect) => {
   }
 }
 
-const closeModal = async () => {
+async function closeModal() {
   if (!pierreIsOpen || pierreIsAnimating || !activeHostRect) return
 
   const elements = getModalElements()

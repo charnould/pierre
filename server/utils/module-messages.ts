@@ -93,13 +93,33 @@ function parseRcs(raw: string, module: MessageModule): ModuleMessage {
         : typeof rawTo === 'string' && RELOCATION_RCS_TO.has(rawTo.trim() as RelocationRcsRecipient)
           ? (rawTo.trim() as RelocationRcsRecipient)
           : fail('to', 'candidat, sortant ou entrant requis.')
-    return { kind: 'rcs', to, group, action, label, body, sms_fallback: smsFallback, choices }
+    return {
+      kind: 'rcs',
+      to,
+      group,
+      action,
+      label,
+      body,
+      sms_fallback: smsFallback,
+      choices
+    }
   }
 
-  return { kind: 'rcs', group, action, label, body, sms_fallback: smsFallback, choices }
+  return {
+    kind: 'rcs',
+    group,
+    action,
+    label,
+    body,
+    sms_fallback: smsFallback,
+    choices
+  }
 }
 
-function frontmatter(raw: string): { fields: Map<string, string>; body: string } {
+function frontmatter(raw: string): {
+  fields: Map<string, string>
+  body: string
+} {
   const match = raw.match(FRONTMATTER)
   if (!match) fail('', 'frontmatter requis.')
   const fields = new Map<string, string>()
@@ -235,7 +255,7 @@ export function parseModuleMessages(
 }
 
 export function sortModuleMessages<T extends ModuleMessage>(messages: readonly T[]): T[] {
-  return [...messages].sort((a, b) => {
+  return [...messages].toSorted((a, b) => {
     const group = a.group.localeCompare(b.group, 'fr')
     return group || a.label.localeCompare(b.label, 'fr')
   })

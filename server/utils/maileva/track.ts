@@ -30,8 +30,8 @@ export async function reconcileMaileva(): Promise<void> {
     const account = mailevaAccount(providers.mailevaClientId, providers.mailevaUsername)
     const cutoff = activityTimestamp(new Date(Date.now() - 60 * 24 * 60 * 60 * 1000))
     const { db } = readDatastore()
-    const queryRows = (afterId: number) =>
-      db
+    function queryRows(afterId: number) {
+      return db
         .query<ActiviteDbRow, [string, number]>(
           `SELECT * FROM activites
            WHERE type = 'message_sortant'
@@ -42,6 +42,7 @@ export async function reconcileMaileva(): Promise<void> {
            ORDER BY id_activite ASC`
         )
         .all(cutoff, afterId)
+    }
 
     let rows = queryRows(lastReconciledId)
     if (rows.length === 0 && lastReconciledId > 0) {

@@ -13,9 +13,11 @@ import { datastorePaths } from '../../../../utils/paths'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { createTestUser } from '../../../test-user'
 
-const bearer = (token: string) => ({ Authorization: `Bearer ${token}` })
+function bearer(token: string) {
+  return { Authorization: `Bearer ${token}` }
+}
 
-const signInCookie = async (app: ReturnType<typeof createApp>, email: string): Promise<string> => {
+async function signInCookie(app: ReturnType<typeof createApp>, email: string): Promise<string> {
   const res = await app.request('/auth/sign-in/email', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -25,7 +27,7 @@ const signInCookie = async (app: ReturnType<typeof createApp>, email: string): P
   return res.headers.get('set-cookie')?.split(';')[0] ?? ''
 }
 
-const seedBaseTables = (db: Database) => {
+function seedBaseTables(db: Database) {
   db.run(`CREATE TABLE patrimoine (
     id_lot TEXT PRIMARY KEY NOT NULL,
     adresse_voie TEXT
@@ -114,7 +116,12 @@ const seedBaseTables = (db: Database) => {
     module: 'relocation',
     type: 'changement',
     id_dossier: 'LOT-1::BAIL-1',
-    facets: { id_bail: 'BAIL-1', id_lot: 'LOT-1', id_reclamation: null, id_client: 'CLI-1' },
+    facets: {
+      id_bail: 'BAIL-1',
+      id_lot: 'LOT-1',
+      id_reclamation: null,
+      id_client: 'CLI-1'
+    },
     date_heure: '2026-06-08T10:00:00Z',
     auteur: '@alice',
     objet: 'etat_des_lieux_sortie_prevu_le',
@@ -139,7 +146,10 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     const res = await app.request('/otto', { headers: bearer(token) })
     expect(res.status).toBe(200)
     const body = (await res.json()) as {
-      data: { syncedAt: string; tables: Array<{ name: string; primaryKey: string; rows: number }> }
+      data: {
+        syncedAt: string
+        tables: Array<{ name: string; primaryKey: string; rows: number }>
+      }
     }
     const names = body.data.tables.map((t) => t.name)
     expect(names).toEqual([
@@ -160,7 +170,9 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     seedBaseTables(db)
 
     // baux enriched + keyset pagination
-    const page1Res = await app.request('/otto/baux?limit=1', { headers: bearer(token) })
+    const page1Res = await app.request('/otto/baux?limit=1', {
+      headers: bearer(token)
+    })
     expect(page1Res.status).toBe(200)
     const page1 = (await page1Res.json()) as {
       data: Array<Record<string, unknown>>
@@ -189,14 +201,18 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     expect(page2.meta.nextAfter).toBeNull()
 
     // Single-row lookup on qualified reclamation
-    const recRes = await app.request('/otto/reclamations/REC-1', { headers: bearer(token) })
+    const recRes = await app.request('/otto/reclamations/REC-1', {
+      headers: bearer(token)
+    })
     expect(recRes.status).toBe(200)
     const rec = ((await recRes.json()) as { data: Record<string, unknown> }).data
     expect(rec['domaine']).toBe('plomberie')
     expect(rec['model_version']).toBe('carl-1.2.0')
 
     // CSV RFC 4180 without spreadsheet formula corruption on @alice or +33...
-    const csvRes = await app.request('/otto/activites.csv', { headers: bearer(token) })
+    const csvRes = await app.request('/otto/activites.csv', {
+      headers: bearer(token)
+    })
     expect(csvRes.status).toBe(200)
     expect(csvRes.headers.get('content-type')).toContain('text/csv')
     const csvText = await csvRes.text()
@@ -219,7 +235,11 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     seedBaseTables(db)
 
     expect(
-      (await app.request('/otto/activites?since=not-a-date', { headers: bearer(token) })).status
+      (
+        await app.request('/otto/activites?since=not-a-date', {
+          headers: bearer(token)
+        })
+      ).status
     ).toBe(400)
 
     // Pure Core Data table unchanged since 2026-06-05 -> []
@@ -282,7 +302,9 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     })
 
     const listAfter = (await (
-      await app.request('/otto/documents?since=2026-06-10T00:00:00Z', { headers: bearer(token) })
+      await app.request('/otto/documents?since=2026-06-10T00:00:00Z', {
+        headers: bearer(token)
+      })
     ).json()) as { data: Array<Record<string, unknown>> }
     expect(listAfter.data).toHaveLength(1)
     expect(listAfter.data[0]!['id_document']).toBe(pending.id_document)
@@ -364,7 +386,9 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     })
     expect(createRes.status).toBe(201)
     const created = (
-      (await createRes.json()) as { data: { id: number; status: string; channel: string } }
+      (await createRes.json()) as {
+        data: { id: number; status: string; channel: string }
+      }
     ).data
     expect(created.channel).toBe('erp')
     expect(created.status).toBe('a_envoyer')
@@ -394,7 +418,9 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     })
     expect(((await ackReplay.json()) as { data: { updated: number } }).data.updated).toBe(0)
 
-    const rowRes = await app.request(`/otto/activites/${created.id}`, { headers: bearer(token) })
+    const rowRes = await app.request(`/otto/activites/${created.id}`, {
+      headers: bearer(token)
+    })
     const row = ((await rowRes.json()) as { data: Record<string, unknown> }).data
     expect(row['statut']).toBe('envoye')
   })
@@ -420,7 +446,7 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
 
     const tmp = await mkdtemp(join(tmpdir(), 'otto-e2e-'))
     try {
-      const appFetch = async (input: string, init?: RequestInit) => {
+      async function appFetch(input: string, init?: RequestInit) {
         const url = new URL(input)
         return app.request(`${url.pathname}${url.search}`, init)
       }
@@ -435,7 +461,13 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
 
       using mirror = new Database(sqliteOut, { readonly: true })
       const bail1 = mirror
-        .query<{ etat_des_lieux_sortie_prevu_le: string; emails_hard_bounce: string }, []>(
+        .query<
+          {
+            etat_des_lieux_sortie_prevu_le: string
+            emails_hard_bounce: string
+          },
+          []
+        >(
           "SELECT etat_des_lieux_sortie_prevu_le, emails_hard_bounce FROM baux WHERE id_bail = 'BAIL-1'"
         )
         .get()

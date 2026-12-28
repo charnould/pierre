@@ -8,8 +8,12 @@ const REPO_ROOT = join(SERVER_ROOT, '..')
 const TEMPLATES_DIR = join(REPO_ROOT, 'docs/public/core-intelligence-hlm/templates')
 const PARAMETRAGES_DIR = join(REPO_ROOT, 'docs/public/core-intelligence-hlm/parametrages')
 
-const utf8 = (value: string): Uint8Array => new TextEncoder().encode(value)
-const jsonBytes = (value: unknown): Uint8Array => utf8(JSON.stringify(value, null, 2))
+function utf8(value: string): Uint8Array {
+  return new TextEncoder().encode(value)
+}
+function jsonBytes(value: unknown): Uint8Array {
+  return utf8(JSON.stringify(value, null, 2))
+}
 
 const EMAIL_HTML = `<!doctype html>
 <html lang="fr">

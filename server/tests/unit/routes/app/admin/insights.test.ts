@@ -12,7 +12,7 @@ import {
   getStatisticsRun,
   listStatisticsRuns
 } from '../../../../../routes/admin/statistics'
-import { AIContext, type ChatbotConfig, type User } from '../../../../../utils/_schema'
+import { AiContextSchema, type ChatbotConfig, type User } from '../../../../../utils/_schema'
 import { authorizeAdministrator } from '../../../../../utils/authorize-role'
 import { saveReply } from '../../../../../utils/handle-conversation'
 import { recordLlmRun } from '../../../../../utils/llm-runs'
@@ -24,7 +24,11 @@ const admin: User = {
   moduleIds: [],
   chatbotIds: []
 }
-const user: User = { ...admin, email: 'user@example.org', isAdministrator: false }
+const user: User = {
+  ...admin,
+  email: 'user@example.org',
+  isAdministrator: false
+}
 const config: ChatbotConfig = {
   id: 'default',
   display: 'PIERRE',
@@ -46,7 +50,7 @@ app.get('/admin/statistics', getStatistics)
 app.get('/admin/statistics/runs', listStatisticsRuns)
 app.get('/admin/statistics/runs/:id', getStatisticsRun)
 
-const request = (path: string, init: RequestInit = {}, actor: 'admin' | 'user' = 'admin') => {
+function request(path: string, init: RequestInit = {}, actor: 'admin' | 'user' = 'admin') {
   const headers = new Headers(init.headers)
   if (!headers.has('x-test-user')) headers.set('x-test-user', actor)
   return app.request(path, { ...init, headers })
@@ -54,7 +58,7 @@ const request = (path: string, init: RequestInit = {}, actor: 'admin' | 'user' =
 
 withTestDatastore('admin_insights', {
   afterInit: async () => {
-    const context = await AIContext.parseAsync({
+    const context = await AiContextSchema.parseAsync({
       conv_id: 'conv-1',
       config,
       role: 'user',
@@ -122,7 +126,10 @@ describe('administration insights', () => {
     const response = await request('/admin/conversations?q=préavis')
     expect(response.status).toBe(200)
     const body = (await response.json()) as {
-      data: { total: number; conversations: Array<{ preview: string; messageCount: number }> }
+      data: {
+        total: number
+        conversations: Array<{ preview: string; messageCount: number }>
+      }
     }
     expect(body.data.total).toBe(1)
     expect(body.data.conversations[0]).toMatchObject({
@@ -190,9 +197,20 @@ describe('administration insights', () => {
     const stats = (await statsRes.json()) as {
       data: {
         period: string
-        activity: { total: number; byEvent: Array<{ event: string; count: number }> }
-        llm: { monthCostEur: number | null; costPerMillionTokensEur: number | null }
-        runs: Array<{ id: string; model: string; toolCount: number; costEur: number | null }>
+        activity: {
+          total: number
+          byEvent: Array<{ event: string; count: number }>
+        }
+        llm: {
+          monthCostEur: number | null
+          costPerMillionTokensEur: number | null
+        }
+        runs: Array<{
+          id: string
+          model: string
+          toolCount: number
+          costEur: number | null
+        }>
         totalRuns: number
       }
     }
@@ -212,9 +230,20 @@ describe('administration insights', () => {
 
     const listed = await request('/admin/statistics/runs?period=year')
     const body = (await listed.json()) as {
-      data: { runs: Array<{ id: string; model: string; toolCount: number; reasoning?: string }> }
+      data: {
+        runs: Array<{
+          id: string
+          model: string
+          toolCount: number
+          reasoning?: string
+        }>
+      }
     }
-    expect(body.data.runs[0]).toMatchObject({ model: 'claude-test', toolCount: 1, tokensTotal: 30 })
+    expect(body.data.runs[0]).toMatchObject({
+      model: 'claude-test',
+      toolCount: 1,
+      tokensTotal: 30
+    })
 
     const detail = await request(`/admin/statistics/runs/${body.data.runs[0]!.id}`)
     const run = (await detail.json()) as {

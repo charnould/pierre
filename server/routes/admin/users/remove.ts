@@ -1,7 +1,7 @@
 import type { AuthContext } from '../../../utils/authenticate-user'
 import { deleteUserAsAdministrator } from '../../../utils/handle-user'
 
-export const deleteUser = async (c: AuthContext) => {
+export async function deleteUser(c: AuthContext) {
   const email = (c.req.param('email') ?? '').trim().toLowerCase()
   const actor = c.get('user')
   const deleted = await deleteUserAsAdministrator(actor.email, email)

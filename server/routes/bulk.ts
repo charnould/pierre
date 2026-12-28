@@ -41,7 +41,7 @@ const ExecuteBodySchema = z
   })
   .strict()
 
-export const previewBulkQuery = async (c: AuthContext) => {
+export async function previewBulkQuery(c: AuthContext) {
   const parsed = await parseJsonBody(c, PreviewQueryBodySchema, 'Invalid JSON body')
   if (!parsed.ok) return parsed.response
   try {
@@ -56,13 +56,18 @@ export const previewBulkQuery = async (c: AuthContext) => {
     if (error instanceof BulkQueryError) return jsonDomainError(c, error)
     console.error('[bulk.preview.query]', error)
     return c.json(
-      { error: { code: 'internal_error', message: 'Prévisualisation impossible' } },
+      {
+        error: {
+          code: 'internal_error',
+          message: 'Prévisualisation impossible'
+        }
+      },
       500
     )
   }
 }
 
-export const previewBulkMessage = async (c: AuthContext) => {
+export async function previewBulkMessage(c: AuthContext) {
   const parsed = await parseJsonBody(c, PreviewMessageBodySchema, 'Invalid JSON body')
   if (!parsed.ok) return parsed.response
   try {
@@ -81,17 +86,22 @@ export const previewBulkMessage = async (c: AuthContext) => {
     }
     console.error('[bulk.preview.message]', error)
     return c.json(
-      { error: { code: 'internal_error', message: 'Prévisualisation impossible' } },
+      {
+        error: {
+          code: 'internal_error',
+          message: 'Prévisualisation impossible'
+        }
+      },
       500
     )
   }
 }
 
-export const listBulkOperations = (c: AuthContext) => {
+export function listBulkOperations(c: AuthContext) {
   return c.json({ data: queryBulkOperations() })
 }
 
-export const createBulkOperation = async (c: AuthContext) => {
+export async function createBulkOperation(c: AuthContext) {
   const user = c.get('user')
   const parsed = await parseJsonBody(c, CreateBulkOperationBodySchema, 'Invalid JSON body')
   if (!parsed.ok) return parsed.response
@@ -104,7 +114,7 @@ export const createBulkOperation = async (c: AuthContext) => {
   }
 }
 
-export const listBulkOperationReports = (c: AuthContext) => {
+export function listBulkOperationReports(c: AuthContext) {
   const id = c.req.param('id')!
   if (!readBulkOperation(id)) {
     return c.json({ error: { code: 'not_found', message: 'Bulk operation not found' } }, 404)
@@ -112,7 +122,7 @@ export const listBulkOperationReports = (c: AuthContext) => {
   return c.json({ data: listBulkReports(id) })
 }
 
-export const getBulkOperation = (c: AuthContext) => {
+export function getBulkOperation(c: AuthContext) {
   const bulkOperation = readBulkOperation(c.req.param('id')!)
   if (!bulkOperation) {
     return c.json({ error: { code: 'not_found', message: 'Bulk operation not found' } }, 404)
@@ -120,7 +130,7 @@ export const getBulkOperation = (c: AuthContext) => {
   return c.json({ data: bulkOperation })
 }
 
-export const patchBulkOperation = async (c: AuthContext) => {
+export async function patchBulkOperation(c: AuthContext) {
   const user = c.get('user')
   const parsed = await parseJsonBody(c, PatchBulkOperationBodySchema, 'Invalid JSON body')
   if (!parsed.ok) return parsed.response
@@ -131,11 +141,16 @@ export const patchBulkOperation = async (c: AuthContext) => {
   } catch (error) {
     if (error instanceof BulkOperationsError) return jsonDomainError(c, error)
     console.error('[bulk.patch]', error)
-    return c.json({ error: { code: 'internal_error', message: 'Enregistrement impossible' } }, 500)
+    return c.json(
+      {
+        error: { code: 'internal_error', message: 'Enregistrement impossible' }
+      },
+      500
+    )
   }
 }
 
-export const deleteBulkOperation = (c: AuthContext) => {
+export function deleteBulkOperation(c: AuthContext) {
   try {
     return c.json({
       data: removeBulkOperation(c.req.param('id')!)
@@ -147,7 +162,7 @@ export const deleteBulkOperation = (c: AuthContext) => {
   }
 }
 
-export const executeBulkOperation = async (c: AuthContext) => {
+export async function executeBulkOperation(c: AuthContext) {
   const user = c.get('user')
   const parsed = await parseJsonBody(c, ExecuteBodySchema, 'Invalid JSON body')
   if (!parsed.ok) return parsed.response

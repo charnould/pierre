@@ -20,9 +20,9 @@ import { listActivities as queryActivities, queryActivityFeed } from '../utils/a
 import { getActivity } from '../utils/activities/rows'
 import {
   ActivitiesError,
-  ActivityPatchInput,
-  CreateActivityInput,
-  VmCreateActivityInput
+  ActivityPatchInputSchema,
+  CreateActivityInputSchema,
+  VmCreateActivityInputSchema
 } from '../utils/activities/schema'
 import {
   createActivity as insertActivity,
@@ -43,7 +43,7 @@ import {
   resolveVmBearerGrant
 } from '../utils/vm-registry'
 
-const AuthorHandleList = z
+const AuthorHandleListSchema = z
   .string()
   .default('')
   .transform((value) => [
@@ -56,8 +56,8 @@ const AuthorHandleList = z
   ])
   .pipe(z.array(z.string().regex(ACTOR_HANDLE_RE)))
 
-export const ActivityFeedQuery = z.object({
-  authors: AuthorHandleList,
+export const ActivityFeedQuerySchema = z.object({
+  authors: AuthorHandleListSchema,
   unreadOnly: z
     .enum(['true', 'false'])
     .default('false')
@@ -67,7 +67,7 @@ export const ActivityFeedQuery = z.object({
   tasksLimit: z.coerce.number().int().positive().max(500).default(50)
 })
 
-export const ListActivitiesQuery = z
+export const ListActivitiesQuerySchema = z
   .object({
     module: z.enum(ACTIVITY_MODULES).optional(),
     targetRef: z.string().trim().min(1).optional(),
@@ -104,8 +104,9 @@ export const ListActivitiesQuery = z
     message: 'module and targetRef must be provided together'
   })
 
-export const etagForActivityFeed = (data: ActivityFeedSyncData): string =>
-  `"activity-feed-${Bun.hash(JSON.stringify(data)).toString(36)}"`
+export function etagForActivityFeed(data: ActivityFeedSyncData): string {
+  return `"activity-feed-${Bun.hash(JSON.stringify(data)).toString(36)}"`
+}
 
 type FeedEtagCache = {
   version: string
@@ -114,18 +115,18 @@ type FeedEtagCache = {
 
 let feedEtagCache: FeedEtagCache | null = null
 
-const currentFeedEtags = (version: string): Map<string, string> => {
+function currentFeedEtags(version: string): Map<string, string> {
   if (!feedEtagCache || feedEtagCache.version !== version) {
     feedEtagCache = { version, etags: new Map() }
   }
   return feedEtagCache.etags
 }
 
-const resolveCollaboratorVisibility = (
+function resolveCollaboratorVisibility(
   db: ReturnType<typeof readDatastore>['db'],
   user: AuthContext['var']['user'],
   modules: readonly string[]
-): Partial<Record<'collectes' | 'automatisations', string[]>> | undefined => {
+): Partial<Record<'collectes' | 'automatisations', string[]>> | undefined {
   if (user.isAdministrator) return undefined
   const scoped: Partial<Record<'collectes' | 'automatisations', string[]>> = {}
   if (modules.includes('collectes')) {
@@ -137,12 +138,12 @@ const resolveCollaboratorVisibility = (
   return Object.keys(scoped).length > 0 ? scoped : undefined
 }
 
-const syncActivityFeed = (c: AuthContext) => {
+function syncActivityFeed(c: AuthContext) {
   const user = c.get('user')
   const actor = actorToken(user.email)
 
   const searchParams = new URL(c.req.url).searchParams
-  const parsed = ActivityFeedQuery.safeParse(Object.fromEntries(searchParams))
+  const parsed = ActivityFeedQuerySchema.safeParse(Object.fromEntries(searchParams))
   if (!parsed.success) {
     return c.json(
       {
@@ -186,11 +187,11 @@ const syncActivityFeed = (c: AuthContext) => {
   return c.json({ data })
 }
 
-const listActivities = (c: AuthContext) => {
+function listActivities(c: AuthContext) {
   const user = c.get('user')
   const actor = actorToken(user.email)
   const searchParams = new URL(c.req.url).searchParams
-  const parsed = ListActivitiesQuery.safeParse(Object.fromEntries(searchParams))
+  const parsed = ListActivitiesQuerySchema.safeParse(Object.fromEntries(searchParams))
   if (!parsed.success) {
     return c.json(
       {
@@ -225,7 +226,7 @@ const listActivities = (c: AuthContext) => {
   return c.json({ data, agentBusy })
 }
 
-const createVmActivity = async (c: Context) => {
+async function createVmActivity(c: Context) {
   const resolved = resolveVmBearerGrant(c)
   if (!resolved.ok) {
     return c.json({ error: { code: resolved.code, message: resolved.message } }, resolved.status)
@@ -233,11 +234,16 @@ const createVmActivity = async (c: Context) => {
   const grant = resolved.grant.activity
   if (!grant) {
     return c.json(
-      { error: { code: 'forbidden', message: 'Activity creation not authorized' } },
+      {
+        error: {
+          code: 'forbidden',
+          message: 'Activity creation not authorized'
+        }
+      },
       403
     )
   }
-  const parsed = await parseJsonBody(c, VmCreateActivityInput, 'Invalid JSON body')
+  const parsed = await parseJsonBody(c, VmCreateActivityInputSchema, 'Invalid JSON body')
   if (!parsed.ok) return parsed.response
   const body = parsed.data
   if (body.type === 'tache') {
@@ -308,10 +314,10 @@ const createVmActivity = async (c: Context) => {
   }
 }
 
-export const createActivity = async (c: AuthContext) => {
+export async function createActivity(c: AuthContext) {
   const user = c.get('user')
   const actor = actorToken(user.email)
-  const parsed = await parseJsonBody(c, CreateActivityInput, 'Invalid JSON body')
+  const parsed = await parseJsonBody(c, CreateActivityInputSchema, 'Invalid JSON body')
   if (!parsed.ok) return parsed.response
   if (!userCanWriteActivityModule(user, parsed.data.module)) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
@@ -345,7 +351,7 @@ export const createActivity = async (c: AuthContext) => {
 
 const READ_ONLY_PATCH_OPERATIONS = new Set(['setMentionRead', 'setBoost', 'setBoostRead'])
 
-export const patchActivity = async (c: AuthContext) => {
+export async function patchActivity(c: AuthContext) {
   const user = c.get('user')
   const actor = actorToken(user.email)
   const id = z.coerce.number().int().positive().safeParse(c.req.param('id'))
@@ -366,7 +372,7 @@ export const patchActivity = async (c: AuthContext) => {
   ) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
-  const parsed = await parseJsonBody(c, ActivityPatchInput, 'Invalid JSON body')
+  const parsed = await parseJsonBody(c, ActivityPatchInputSchema, 'Invalid JSON body')
   if (!parsed.ok) return parsed.response
   if (
     activity &&
@@ -398,7 +404,7 @@ export const patchActivity = async (c: AuthContext) => {
   }
 }
 
-export const deleteActivity = (c: AuthContext) => {
+export function deleteActivity(c: AuthContext) {
   const user = c.get('user')
   const actor = actorToken(user.email)
   const id = z.coerce.number().int().positive().safeParse(c.req.param('id'))

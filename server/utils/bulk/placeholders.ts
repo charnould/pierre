@@ -6,7 +6,7 @@ import type {
 
 const PLACEHOLDER_RE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g
 
-export const collectPlaceholders = (input: unknown, acc = new Set<string>()): Set<string> => {
+export function collectPlaceholders(input: unknown, acc = new Set<string>()): Set<string> {
   if (typeof input === 'string') {
     for (const match of input.matchAll(PLACEHOLDER_RE)) {
       const key = match[1]
@@ -26,7 +26,7 @@ export const collectPlaceholders = (input: unknown, acc = new Set<string>()): Se
   return acc
 }
 
-export const applyPlaceholders = (input: unknown, values: Record<string, string>): unknown => {
+export function applyPlaceholders(input: unknown, values: Record<string, string>): unknown {
   if (typeof input === 'string') {
     return input.replace(PLACEHOLDER_RE, (_, key: string) => values[key] ?? `{{${key}}}`)
   }
@@ -41,11 +41,11 @@ export const applyPlaceholders = (input: unknown, values: Record<string, string>
   return input
 }
 
-export const unresolvedPlaceholders = (rendered: unknown): string[] => [
-  ...collectPlaceholders(rendered)
-]
+export function unresolvedPlaceholders(rendered: unknown): string[] {
+  return [...collectPlaceholders(rendered)]
+}
 
-export const stringifyPlaceholderValue = (value: unknown): string => {
+export function stringifyPlaceholderValue(value: unknown): string {
   if (value === null || value === undefined) return ''
   if (typeof value === 'boolean') return value ? 'oui' : 'non'
   if (typeof value === 'string' || typeof value === 'number') return String(value).trim()
@@ -59,7 +59,7 @@ export class BulkPlaceholderError extends Error {
   }
 }
 
-export const stepPlaceholders = (step: SimpleDeliveryStep): Set<string> => {
+export function stepPlaceholders(step: SimpleDeliveryStep): Set<string> {
   if ('placeholders' in step) {
     return new Set(step.placeholders)
   }
@@ -68,7 +68,7 @@ export const stepPlaceholders = (step: SimpleDeliveryStep): Set<string> => {
   )
 }
 
-export const deliveryPlaceholders = (delivery: BulkDelivery): Set<string> => {
+export function deliveryPlaceholders(delivery: BulkDelivery): Set<string> {
   const placeholders = new Set<string>()
   if (delivery.kind === 'fallback') {
     for (const step of delivery.steps) {
@@ -82,20 +82,20 @@ export const deliveryPlaceholders = (delivery: BulkDelivery): Set<string> => {
   return placeholders
 }
 
-const today = (now: Date): string => {
+function today(now: Date): string {
   const yyyy = now.getFullYear()
   const mm = String(now.getMonth() + 1).padStart(2, '0')
   const dd = String(now.getDate()).padStart(2, '0')
   return `${dd}/${mm}/${yyyy}`
 }
 
-export const validateBindings = (
+export function validateBindings(
   placeholders: Iterable<string>,
   bindings: PlaceholderBindings,
   columns: ReadonlySet<string>
-): void => {
-  const expected = [...new Set(placeholders)].sort()
-  const actual = Object.keys(bindings).sort()
+): void {
+  const expected = [...new Set(placeholders)].toSorted()
+  const actual = Object.keys(bindings).toSorted()
   const missing = expected.filter((key) => !(key in bindings))
   const obsolete = actual.filter((key) => !expected.includes(key))
   if (missing.length || obsolete.length) {
@@ -115,22 +115,22 @@ export const validateBindings = (
   }
 }
 
-export const renderContent = (
+export function renderContent(
   content: unknown,
   bindings: PlaceholderBindings,
   rowValues: Record<string, unknown>,
   now: Date
-): unknown => {
+): unknown {
   const placeholders = collectPlaceholders(content)
   validateBindings(placeholders, bindings, new Set(Object.keys(rowValues)))
   return applyPlaceholders(content, resolveBindingValues(bindings, rowValues, now))
 }
 
-export const resolveBindingValues = (
+export function resolveBindingValues(
   bindings: PlaceholderBindings,
   rowValues: Record<string, unknown>,
   now: Date
-): Record<string, string> => {
+): Record<string, string> {
   const values: Record<string, string> = {}
   for (const [key, column] of Object.entries(bindings)) {
     values[key] =

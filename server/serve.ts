@@ -53,32 +53,32 @@ function backup(): void {
   console.log(destination)
 }
 
-const command = Bun.argv[2]
+const COMMAND = Bun.argv[2]
 
-if (command === '--version' || command === '-v') {
+if (COMMAND === '--version' || COMMAND === '-v') {
   console.log(`server-${version}`)
   process.exit(0)
 }
 
-if (command === 'speech-worker') {
+if (COMMAND === 'speech-worker') {
   const { runSpeechWorker } = await import('./utils/speech-worker')
   await runSpeechWorker()
   process.exit(0)
 }
 
-if (command === 'backup') {
+if (COMMAND === 'backup') {
   backup()
   process.exit(0)
 }
 
-if (command === 'bootstrap-admin') {
+if (COMMAND === 'bootstrap-admin') {
   await setup()
   const password = await bootstrapAdmin()
   if (password !== null) console.log(password)
   process.exit(0)
 }
 
-if (command) {
+if (COMMAND) {
   usage()
 } else {
   await setup()
@@ -139,7 +139,7 @@ if (command) {
   })
 
   let shuttingDown = false
-  const shutdown = (signal: string) => {
+  function shutdown(signal: string) {
     if (shuttingDown) return
     shuttingDown = true
     console.log(`[PIERRE] Arrêt demandé (${signal})…`)

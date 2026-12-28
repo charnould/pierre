@@ -4,12 +4,13 @@ import { loadChatbotConfig } from './chatbot-config'
 const CONFIG_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/
 
 export class ChatConfigAccessError extends Error {
-  constructor(
-    readonly code: 'invalid_config' | 'forbidden',
-    message: string,
-    readonly status: 400 | 403
-  ) {
+  readonly code: 'invalid_config' | 'forbidden'
+  readonly status: 400 | 403
+
+  constructor(code: 'invalid_config' | 'forbidden', message: string, status: 400 | 403) {
     super(message)
+    this.code = code
+    this.status = status
     this.name = 'ChatConfigAccessError'
   }
 }

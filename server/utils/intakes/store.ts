@@ -71,7 +71,10 @@ export type IntakeDbRow = {
 
 const MAX_LOGO_BASE64_LENGTH = Math.ceil((INTAKE_MAX_LOGO_BYTES * 4) / 3) + 64
 
-function decodeAndValidateLogo(raw: string): { bytes: Uint8Array; version: string } {
+function decodeAndValidateLogo(raw: string): {
+  bytes: Uint8Array
+  version: string
+} {
   const trimmed = raw.trim()
   if (trimmed.length > MAX_LOGO_BASE64_LENGTH) {
     throw new IntakesError(pngTooLargeMessage(INTAKE_MAX_LOGO_BYTES), 'invalid')
@@ -415,7 +418,10 @@ export function updateIntake(
     let nextColumnTypes = existingColumnTypes
     if (isPublished && addedFields.length > 0) {
       addIntakeColumns(db, tableName, addedFields)
-      nextColumnTypes = { ...existingColumnTypes, ...fieldsToColumnTypes(addedFields) }
+      nextColumnTypes = {
+        ...existingColumnTypes,
+        ...fieldsToColumnTypes(addedFields)
+      }
     }
 
     const nextName = patch.name !== undefined ? patch.name.trim() : existing.name

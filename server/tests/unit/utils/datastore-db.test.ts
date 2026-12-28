@@ -5,17 +5,17 @@ import { openDatastore, readDatastore } from '../../../utils/datastore-db'
 import { migrateDatastore } from '../../../utils/migrations'
 import { datastorePaths, setDatastoreRoot } from '../../../utils/paths'
 
-const root = 'datastores/_test_datastore_db'
+const ROOT = 'datastores/_test_datastore_db'
 
 afterEach(async () => {
   setDatastoreRoot(null)
-  await rm(root, { recursive: true, force: true })
+  await rm(ROOT, { recursive: true, force: true })
 })
 
 describe('openDatastore', () => {
   it('applies the same wait and foreign-key policy to every connection', async () => {
-    await mkdir(root, { recursive: true })
-    setDatastoreRoot(root)
+    await mkdir(ROOT, { recursive: true })
+    setDatastoreRoot(ROOT)
     await migrateDatastore(datastorePaths().database)
 
     using db = openDatastore()
@@ -48,8 +48,8 @@ describe('openDatastore', () => {
   })
 
   it('reuses a shared readonly handle and bumps version on commits or file recreation', async () => {
-    await mkdir(root, { recursive: true })
-    setDatastoreRoot(root)
+    await mkdir(ROOT, { recursive: true })
+    setDatastoreRoot(ROOT)
     await migrateDatastore(datastorePaths().database)
 
     const first = readDatastore()
@@ -66,8 +66,8 @@ describe('openDatastore', () => {
     expect(afterWrite.version).not.toBe(first.version)
 
     // Recreate file at the same path — shared handle must reopen cleanly on the new inode.
-    await rm(root, { recursive: true, force: true })
-    await mkdir(root, { recursive: true })
+    await rm(ROOT, { recursive: true, force: true })
+    await mkdir(ROOT, { recursive: true })
     await migrateDatastore(datastorePaths().database)
     const afterRecreate = readDatastore()
     expect(afterRecreate.db).not.toBe(first.db)

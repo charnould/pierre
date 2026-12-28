@@ -46,18 +46,19 @@ const BAIL_PREFIX = '__bail_'
 
 export const quoteId = quoteIdentifier
 
-export const tableColumns = (db: Database, table: string): Set<string> =>
-  new Set(
+export function tableColumns(db: Database, table: string): Set<string> {
+  return new Set(
     db
       .query<{ name: string }, []>(`PRAGMA table_info(${quoteIdentifier(table)})`)
       .all()
       .map((row) => row.name)
   )
+}
 
-export const queryChunked = <T>(
+export function queryChunked<T>(
   ids: readonly string[],
   runChunk: (chunk: readonly string[]) => T[]
-): T[] => {
+): T[] {
   if (ids.length === 0) return []
   const out: T[] = []
   for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
@@ -66,7 +67,7 @@ export const queryChunked = <T>(
   return out
 }
 
-const toFullLeaseRow = (row: RelocationSqlRow, prefix = ''): RelocationFullLeaseRow | null => {
+function toFullLeaseRow(row: RelocationSqlRow, prefix = ''): RelocationFullLeaseRow | null {
   const idBail = asText(row[`${prefix}id_bail`])
   const idLot = asText(row[`${prefix}id_lot_principal`])
   const debut = asText(row[`${prefix}debut_bail_le`])
@@ -95,13 +96,15 @@ const toFullLeaseRow = (row: RelocationSqlRow, prefix = ''): RelocationFullLease
   }
 }
 
-const notCancelledSql = (bauxCols: ReadonlySet<string>): string =>
-  bauxCols.has('fin_juridique_bail_le')
+function notCancelledSql(bauxCols: ReadonlySet<string>): string {
+  return bauxCols.has('fin_juridique_bail_le')
     ? `AND (NULLIF(b."fin_juridique_bail_le", '') IS NULL OR b."fin_juridique_bail_le" > b."debut_bail_le")`
     : ''
+}
 
-const availableBauxColumns = (bauxCols: ReadonlySet<string>): string[] =>
-  RELOCATION_BAUX_COLUMNS.filter((col) => bauxCols.has(col))
+function availableBauxColumns(bauxCols: ReadonlySet<string>): string[] {
+  return RELOCATION_BAUX_COLUMNS.filter((col) => bauxCols.has(col))
+}
 
 /** Requête 1 : lots vacants en exploitation (`id_bail_occupant IS NULL`). */
 export function queryVacantLots(
@@ -215,7 +218,10 @@ export function queryPreavisLots(
     )
     .all(today, today)
 
-  const out: Array<{ lotRow: RelocationSqlRow; b_out: RelocationFullLeaseRow }> = []
+  const out: Array<{
+    lotRow: RelocationSqlRow
+    b_out: RelocationFullLeaseRow
+  }> = []
   for (const row of rows) {
     const outgoingLease = toFullLeaseRow(row, BAIL_PREFIX)
     if (outgoingLease) out.push({ lotRow: row, b_out: outgoingLease })

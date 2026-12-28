@@ -63,13 +63,13 @@ export function legalize(code: string, predicted: Predicted): Mention {
       ton
     }
   }
-  const [domaine, sous_domaine, motif, extra] = code.split('.')
-  if (!domaine || !sous_domaine || !motif || extra !== undefined) {
+  const [domaine, subDomain, motif, extra] = code.split('.')
+  if (!domaine || !subDomain || !motif || extra !== undefined) {
     throw new Error(`étiquette illisible: ${code}`)
   }
   return {
     domaine,
-    sous_domaine,
+    sous_domaine: subDomain,
     motif,
     integrite_physique: predicted.integrite_physique,
     lieu: predicted.lieu,

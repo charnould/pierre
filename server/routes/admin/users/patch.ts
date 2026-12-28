@@ -1,17 +1,22 @@
 import type { AuthContext } from '../../../utils/authenticate-user'
 import { saveUserAsAdministrator } from '../../../utils/handle-user'
 import { readJsonBody } from '../../../utils/http-body'
-import { invalidBody, PatchUserBody, profileError, validateChatbotIds } from './shared'
+import { invalidBody, PatchUserBodySchema, profileError, validateChatbotIds } from './shared'
 
-export const patchUser = async (c: AuthContext) => {
+export async function patchUser(c: AuthContext) {
   const email = (c.req.param('email') ?? '').trim().toLowerCase()
   const raw = await readJsonBody(c)
-  const parsed = PatchUserBody.safeParse(raw.ok ? raw.data : null)
+  const parsed = PatchUserBodySchema.safeParse(raw.ok ? raw.data : null)
   if (!parsed.success) return c.json(invalidBody(parsed.error), 400)
   const input = parsed.data
 
   if (!input.profileId && input.chatbotIds && !(await validateChatbotIds(input.chatbotIds))) {
-    return c.json({ error: { code: 'invalid_chatbot', message: 'Un chatbot est inconnu.' } }, 400)
+    return c.json(
+      {
+        error: { code: 'invalid_chatbot', message: 'Un chatbot est inconnu.' }
+      },
+      400
+    )
   }
 
   const patch = {

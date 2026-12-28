@@ -54,8 +54,18 @@ const CANONICAL_CONVERSATION_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 export class AttachmentRequestError extends Error {
+  readonly code:
+    | 'invalid_conversation_id'
+    | 'invalid_multipart'
+    | 'too_many_files'
+    | 'file_too_large'
+    | 'attachments_too_large'
+    | 'unsupported_attachment'
+    | 'attachments_disabled'
+  readonly status: 400 | 403 | 413
+
   constructor(
-    readonly code:
+    code:
       | 'invalid_conversation_id'
       | 'invalid_multipart'
       | 'too_many_files'
@@ -64,9 +74,11 @@ export class AttachmentRequestError extends Error {
       | 'unsupported_attachment'
       | 'attachments_disabled',
     message: string,
-    readonly status: 400 | 403 | 413 = 400
+    status: 400 | 403 | 413 = 400
   ) {
     super(message)
+    this.code = code
+    this.status = status
     this.name = 'AttachmentRequestError'
   }
 }
@@ -150,7 +162,7 @@ export function bindAttachmentReservation(
   releaseReservation: () => void
 ): ProcessedPiAttachments {
   let released = false
-  const release = () => {
+  function release() {
     if (released) return
     released = true
     releaseReservation()
@@ -546,7 +558,7 @@ export async function processUploadedAttachments(
     const writtenPaths: string[] = []
     let hasStagedFiles = false
 
-    const removeWrittenFiles = () => {
+    function removeWrittenFiles() {
       for (const path of writtenPaths) {
         try {
           unlinkSync(path)

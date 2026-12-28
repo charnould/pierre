@@ -54,16 +54,18 @@ export type OttoPublicTable = DatastoreTable | 'activites' | 'documents'
 
 const CORE_TABLE_SET = new Set<string>(CORE_DATA_CONTRACT.map((c) => c.table))
 
-export const isOttoPublicTable = (name: string): name is OttoPublicTable =>
-  name === 'activites' || name === 'documents' || CORE_TABLE_SET.has(name)
+export function isOttoPublicTable(name: string): name is OttoPublicTable {
+  return name === 'activites' || name === 'documents' || CORE_TABLE_SET.has(name)
+}
 
 export class OttoQueryError extends Error {
-  constructor(
-    readonly status: 400 | 404,
-    readonly code: string,
-    message: string
-  ) {
+  readonly status: 400 | 404
+  readonly code: string
+
+  constructor(status: 400 | 404, code: string, message: string) {
     super(message)
+    this.status = status
+    this.code = code
     this.name = 'OttoQueryError'
   }
 }
@@ -90,9 +92,11 @@ export type OttoTablePage = {
   nextAfter: string | null
 }
 
-const quote = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
+function quote(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`
+}
 
-const normalizeIsoSecond = (raw: string | null | undefined): string | null => {
+function normalizeIsoSecond(raw: string | null | undefined): string | null {
   if (!raw) return null
   const date = new Date(raw)
   return Number.isNaN(date.getTime()) ? null : activityTimestamp(date)
@@ -100,9 +104,11 @@ const normalizeIsoSecond = (raw: string | null | undefined): string | null => {
 
 const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/
 
-const isValidDateString = (value: string): boolean => isCivilDate(value)
+function isValidDateString(value: string): boolean {
+  return isCivilDate(value)
+}
 
-const parseSinceIso = (raw: string): string => {
+function parseSinceIso(raw: string): string {
   const trimmed = raw.trim()
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
     if (!isValidDateString(trimmed)) {
@@ -128,26 +134,30 @@ const parseSinceIso = (raw: string): string => {
   return activityTimestamp(date)
 }
 
-const tableExists = (db: Database, name: string): boolean =>
-  db
-    .query<{ n: number }, [string]>(
-      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?"
-    )
-    .get(name)?.n === 1
+function tableExists(db: Database, name: string): boolean {
+  return (
+    db
+      .query<{ n: number }, [string]>(
+        "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?"
+      )
+      .get(name)?.n === 1
+  )
+}
 
-const tableColumns = (db: Database, name: string): string[] =>
-  db
+function tableColumns(db: Database, name: string): string[] {
+  return db
     .query<{ name: string }, []>(`PRAGMA table_info(${quote(name)})`)
     .all()
     .map((row) => row.name)
+}
 
-const primaryKeyForTable = (table: OttoPublicTable): string => {
+function primaryKeyForTable(table: OttoPublicTable): string {
   if (table === 'activites') return 'id_activite'
   if (table === 'documents') return 'id_document'
   return coreDataContractForTable(table)!.primaryKey
 }
 
-const readSourceUpdatedAtMap = (db: Database): Map<string, string> => {
+function readSourceUpdatedAtMap(db: Database): Map<string, string> {
   const map = new Map<string, string>()
   if (!tableExists(db, 'knowledge_records')) return map
   const rows = db
@@ -165,7 +175,7 @@ const readSourceUpdatedAtMap = (db: Database): Map<string, string> => {
   return map
 }
 
-const readPierreRelocationCols = (db: Database): string[] => {
+function readPierreRelocationCols(db: Database): string[] {
   if (!tableExists(db, 'settings')) return []
   const row = db
     .query<{ value: Uint8Array }, []>("SELECT value FROM settings WHERE key = 'relocation' LIMIT 1")
@@ -179,7 +189,7 @@ const readPierreRelocationCols = (db: Database): string[] => {
   }
 }
 
-const latestTimestamp = (...values: Array<string | null | undefined>): string | null => {
+function latestTimestamp(...values: Array<string | null | undefined>): string | null {
   let max: string | null = null
   for (const val of values) {
     if (val && (max === null || val > max)) max = val
@@ -187,14 +197,14 @@ const latestTimestamp = (...values: Array<string | null | undefined>): string | 
   return max
 }
 
-const readErpDateRef = (): string | null => {
+function readErpDateRef(): string | null {
   const meta = readOttoCoreMeta()
   if (!meta) return null
-  const dates = Object.values(meta.extractions).sort()
+  const dates = Object.values(meta.extractions).toSorted()
   return dates.at(-1) ?? null
 }
 
-export const getOttoManifest = (): OttoManifest => {
+export function getOttoManifest(): OttoManifest {
   const { db } = readDatastore()
   const syncedAt = activityTimestamp()
   const sourceUpdatedAt = readSourceUpdatedAtMap(db)
@@ -275,7 +285,7 @@ export const getOttoManifest = (): OttoManifest => {
   }
 }
 
-const splitLines = (value: unknown): string[] => {
+function splitLines(value: unknown): string[] {
   if (typeof value !== 'string' || !value.trim()) return []
   return value
     .split(/\r?\n/)
@@ -283,12 +293,12 @@ const splitLines = (value: unknown): string[] => {
     .filter(Boolean)
 }
 
-const enrichBauxRows = (
+function enrichBauxRows(
   db: Database,
   rows: Record<string, unknown>[],
   baseColumns: string[],
   pierreCols: readonly string[]
-): { columns: string[]; rows: Record<string, unknown>[] } => {
+): { columns: string[]; rows: Record<string, unknown>[] } {
   const columns = [...baseColumns]
   for (const col of pierreCols) {
     if (!columns.includes(col)) columns.push(col)
@@ -305,7 +315,11 @@ const enrichBauxRows = (
   // 1) Dates Relocation possédées par PIERRE
   if (pierreCols.length > 0 && bailIds.length > 0 && tableExists(db, 'activites')) {
     const colPlaceholders = pierreCols.map(() => '?').join(', ')
-    const changes: Array<{ id_bail: string; objet: string; details: string | null }> = []
+    const changes: Array<{
+      id_bail: string
+      objet: string
+      details: string | null
+    }> = []
     for (let offset = 0; offset < bailIds.length; offset += 400) {
       const chunk = bailIds.slice(offset, offset + 400)
       const idPlaceholders = chunk.map(() => '?').join(', ')
@@ -394,8 +408,9 @@ const enrichBauxRows = (
     }
   }
 
-  const joinUnique = (values: string[]): string | null =>
-    values.length > 0 ? [...new Set(values)].join('\n') : null
+  function joinUnique(values: string[]): string | null {
+    return values.length > 0 ? [...new Set(values)].join('\n') : null
+  }
 
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i]!
@@ -436,11 +451,11 @@ const enrichBauxRows = (
   return { columns, rows }
 }
 
-const findChangedBailIdsSince = (
+function findChangedBailIdsSince(
   db: Database,
   since: string,
   pierreCols: readonly string[]
-): Set<string> => {
+): Set<string> {
   const changed = new Set<string>()
   if (pierreCols.length > 0 && tableExists(db, 'activites')) {
     const colPlaceholders = pierreCols.map(() => '?').join(', ')
@@ -516,7 +531,7 @@ export type QueryOttoTableInput = {
   filters?: Record<string, string>
 }
 
-export const queryOttoTable = (input: QueryOttoTableInput): OttoTablePage => {
+export function queryOttoTable(input: QueryOttoTableInput): OttoTablePage {
   const { db } = readDatastore()
   const syncedAt = activityTimestamp()
   const pk = primaryKeyForTable(input.table)
@@ -578,7 +593,14 @@ export const queryOttoTable = (input: QueryOttoTableInput): OttoTablePage => {
     const hasMore = limit !== null && rows.length > limit
     const pageRows = hasMore ? rows.slice(0, limit) : rows
     const nextAfter = hasMore ? String(pageRows[pageRows.length - 1]![pk]) : null
-    return { table: 'activites', primaryKey: pk, columns, rows: pageRows, syncedAt, nextAfter }
+    return {
+      table: 'activites',
+      primaryKey: pk,
+      columns,
+      rows: pageRows,
+      syncedAt,
+      nextAfter
+    }
   }
 
   // 2) documents (statut = 'valide' uniquement, zéro BLOB)
@@ -630,7 +652,14 @@ export const queryOttoTable = (input: QueryOttoTableInput): OttoTablePage => {
     const hasMore = limit !== null && rows.length > limit
     const pageRows = hasMore ? rows.slice(0, limit) : rows
     const nextAfter = hasMore ? String(pageRows[pageRows.length - 1]![pk]) : null
-    return { table: 'documents', primaryKey: pk, columns, rows: pageRows, syncedAt, nextAfter }
+    return {
+      table: 'documents',
+      primaryKey: pk,
+      columns,
+      rows: pageRows,
+      syncedAt,
+      nextAfter
+    }
   }
 
   // 3) Tables Core Data HLM (avec enrichissements baux / CARL / MARIO)
@@ -704,7 +733,14 @@ export const queryOttoTable = (input: QueryOttoTableInput): OttoTablePage => {
     const hasMore = limit !== null && rows.length > limit
     const pageRows = hasMore ? rows.slice(0, limit) : rows
     const nextAfter = hasMore ? String(pageRows[pageRows.length - 1]![pk]) : null
-    return { table: input.table, primaryKey: pk, columns, rows: pageRows, syncedAt, nextAfter }
+    return {
+      table: input.table,
+      primaryKey: pk,
+      columns,
+      rows: pageRows,
+      syncedAt,
+      nextAfter
+    }
   }
 
   // baux (enrichi Relocation PIERRE + contacts)
@@ -732,7 +768,7 @@ export const queryOttoTable = (input: QueryOttoTableInput): OttoTablePage => {
           nextAfter: null
         }
       }
-      const sortedIds = [...changedIds].sort()
+      const sortedIds = [...changedIds].toSorted()
       const filteredIds =
         input.after !== undefined ? sortedIds.filter((id) => id > input.after!) : sortedIds
       if (filteredIds.length === 0) {
@@ -842,10 +878,7 @@ export const queryOttoTable = (input: QueryOttoTableInput): OttoTablePage => {
   }
 }
 
-export const getOttoRowById = (
-  table: OttoPublicTable,
-  id: string
-): Record<string, unknown> | null => {
+export function getOttoRowById(table: OttoPublicTable, id: string): Record<string, unknown> | null {
   const { db } = readDatastore()
   if (!tableExists(db, table)) {
     throw new OttoQueryError(404, 'table_not_found', `La table ${table} n’est pas importée.`)
@@ -921,7 +954,7 @@ export const getOttoRowById = (
   return row
 }
 
-export const ackOttoActivities = (sentActivityIds: readonly number[]): number => {
+export function ackOttoActivities(sentActivityIds: readonly number[]): number {
   const uniqueIds = [...new Set(sentActivityIds)]
   if (uniqueIds.length === 0) return 0
 

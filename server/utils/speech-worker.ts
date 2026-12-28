@@ -18,7 +18,10 @@ function openLibrary() {
   if (!dir) fail('Bibliothèque de transcription absente.')
   const library = dlopen(join(dir, speechLibraryName()), {
     transcribe_init_backends: { args: [FFIType.cstring], returns: FFIType.i32 },
-    transcribe_session_params_init: { args: [FFIType.ptr], returns: FFIType.void },
+    transcribe_session_params_init: {
+      args: [FFIType.ptr],
+      returns: FFIType.void
+    },
     transcribe_open: {
       args: [FFIType.cstring, FFIType.ptr, FFIType.ptr, FFIType.ptr],
       returns: FFIType.i32

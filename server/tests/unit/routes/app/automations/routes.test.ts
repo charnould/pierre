@@ -51,13 +51,15 @@ const reportBody = {
   maxReports: 3
 }
 
-const request = (method: string, body?: unknown, headers: Record<string, string> = {}) => ({
-  method,
-  headers: { 'Content-Type': 'application/json', ...headers },
-  ...(body === undefined ? {} : { body: JSON.stringify(body) })
-})
+function request(method: string, body?: unknown, headers: Record<string, string> = {}) {
+  return {
+    method,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  }
+}
 
-const seedUsers = async (): Promise<void> => {
+async function seedUsers(): Promise<void> {
   for (const email of ['alice@example.org', 'bob@example.org']) {
     await createTestUser({
       email,
@@ -68,7 +70,7 @@ const seedUsers = async (): Promise<void> => {
   }
 }
 
-const create = async (headers: Record<string, string> = {}) => {
+async function create(headers: Record<string, string> = {}) {
   const response = await app.request('/automations', request('POST', reportBody, headers))
   expect(response.status).toBe(201)
   return (await response.json()) as { data: { id: string } }
@@ -79,7 +81,10 @@ const paths = withTestDatastore('automation_routes', {
   afterInit: async () => {
     await seedInstanceSetup()
     resetAutomationExecutor()
-    setAutomationExecutor(async () => ({ kind: 'report', content: '<p>Rapport de test</p>' }))
+    setAutomationExecutor(async () => ({
+      kind: 'report',
+      content: '<p>Rapport de test</p>'
+    }))
     await seedUsers()
   }
 })
@@ -101,7 +106,9 @@ describe('automation route classes', () => {
       request('POST', undefined, { 'x-test-email': 'bob@example.org' })
     )
     expect(pinned.status).toBe(200)
-    expect((await pinned.json()) as unknown).toMatchObject({ data: { pinned: true } })
+    expect((await pinned.json()) as unknown).toMatchObject({
+      data: { pinned: true }
+    })
 
     const patched = await app.request(
       `/automations/${created.data.id}`,
@@ -123,12 +130,16 @@ describe('automation route classes', () => {
       request('DELETE', undefined, { 'x-test-email': 'bob@example.org' })
     )
     expect(unpinned.status).toBe(200)
-    expect((await unpinned.json()) as unknown).toMatchObject({ data: { pinned: false } })
+    expect((await unpinned.json()) as unknown).toMatchObject({
+      data: { pinned: false }
+    })
 
     const deleted = await app.request(`/automations/${created.data.id}`, request('DELETE'))
     expect(deleted.status).toBe(200)
     expect((await app.request('/automations')).status).toBe(200)
-    expect(await (await app.request('/automations')).json()).toEqual({ data: [] })
+    expect(await (await app.request('/automations')).json()).toEqual({
+      data: []
+    })
   })
 
   it('enforces ownership and visibility', async () => {
@@ -145,7 +156,9 @@ describe('automation route classes', () => {
         request(method, body, { 'x-test-email': 'bob@example.org' })
       )
       expect(response.status).toBe(403)
-      expect(await response.json()).toMatchObject({ error: { code: 'forbidden' } })
+      expect(await response.json()).toMatchObject({
+        error: { code: 'forbidden' }
+      })
     }
     const collidingLogin = await app.request(
       `/automations/${created.data.id}`,
@@ -162,10 +175,15 @@ describe('automation route classes', () => {
   it('returns stable errors for malformed and missing resources', async () => {
     const invalid = await app.request(
       '/automations',
-      request('POST', { ...reportBody, schedule: { frequency: 'daily', hour: 25, minute: 0 } })
+      request('POST', {
+        ...reportBody,
+        schedule: { frequency: 'daily', hour: 25, minute: 0 }
+      })
     )
     expect(invalid.status).toBe(400)
-    expect(await invalid.json()).toMatchObject({ error: { code: 'invalid_body' } })
+    expect(await invalid.json()).toMatchObject({
+      error: { code: 'invalid_body' }
+    })
 
     for (const [method, suffix] of [
       ['PATCH', ''],
@@ -180,7 +198,9 @@ describe('automation route classes', () => {
         request(method, method === 'PATCH' ? { name: 'Absent' } : undefined)
       )
       expect(response.status).toBe(404)
-      expect(await response.json()).toMatchObject({ error: { code: 'not_found' } })
+      expect(await response.json()).toMatchObject({
+        error: { code: 'not_found' }
+      })
     }
   })
 
@@ -190,7 +210,9 @@ describe('automation route classes', () => {
     db.close()
     const response = await app.request('/automations', request('POST', reportBody))
     expect(response.status).toBe(201)
-    const body = (await response.json()) as { data: { nextRunAt: string | null } }
+    const body = (await response.json()) as {
+      data: { nextRunAt: string | null }
+    }
     expect(typeof body.data.nextRunAt).toBe('string')
   })
 
@@ -199,7 +221,9 @@ describe('automation route classes', () => {
     resetAutomationExecutor()
     const response = await app.request(`/automations/${created.data.id}/run`, request('POST'))
     expect(response.status).toBe(503)
-    expect(await response.json()).toMatchObject({ error: { code: 'unavailable' } })
+    expect(await response.json()).toMatchObject({
+      error: { code: 'unavailable' }
+    })
   })
 
   it('allows deleting a running automation and aborts the in-flight run', async () => {
@@ -233,7 +257,9 @@ describe('automation route classes', () => {
 
     const runResponse = await runPromise
     expect(runResponse.status).toBe(404)
-    expect(await runResponse.json()).toMatchObject({ error: { code: 'not_found' } })
+    expect(await runResponse.json()).toMatchObject({
+      error: { code: 'not_found' }
+    })
   })
 
   it('stops an in-flight run via DELETE /automations/:id/run without deleting the automation', async () => {
@@ -263,14 +289,22 @@ describe('automation route classes', () => {
     const stopped = await app.request(`/automations/${created.data.id}/run`, request('DELETE'))
     expect(stopped.status).toBe(200)
     expect((await stopped.json()) as unknown).toMatchObject({
-      data: { id: created.data.id, status: 'scheduled', lastRunStatus: 'error' }
+      data: {
+        id: created.data.id,
+        status: 'scheduled',
+        lastRunStatus: 'error'
+      }
     })
     expect(aborted).toBe(true)
 
     const runResponse = await runPromise
     expect(runResponse.status).toBe(200)
     expect((await runResponse.json()) as unknown).toMatchObject({
-      data: { id: created.data.id, status: 'scheduled', lastRunStatus: 'error' }
+      data: {
+        id: created.data.id,
+        status: 'scheduled',
+        lastRunStatus: 'error'
+      }
     })
 
     const listed = await app.request('/automations')

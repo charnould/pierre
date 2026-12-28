@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { readdirSync } from 'node:fs'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
@@ -23,14 +25,7 @@ const STAGED_INSTRUCTION =
 const CONV_ID = '0198f1a0-7b6c-7000-8000-000000000001'
 
 async function createTempDir(prefix: string): Promise<string> {
-  const process = Bun.spawn(['mktemp', '-d', `${Bun.env['TMPDIR'] ?? '/tmp'}/${prefix}XXXXXX`], {
-    stdout: 'pipe',
-    stderr: 'pipe'
-  })
-  if ((await process.exited) !== 0) {
-    throw new Error(await new Response(process.stderr).text())
-  }
-  return (await new Response(process.stdout).text()).trim()
+  return await mkdtemp(join(tmpdir(), prefix))
 }
 
 async function removePath(path: string): Promise<void> {
@@ -41,7 +36,9 @@ describe('processUploadedAttachments', () => {
   it('inlines text files in the prompt', async () => {
     const knowledgePath = await createTempDir('pierre-knowledge-')
     try {
-      const file = new File(['ligne de test'], 'note.txt', { type: 'text/plain' })
+      const file = new File(['ligne de test'], 'note.txt', {
+        type: 'text/plain'
+      })
       const result = await processUploadedAttachments(
         [file],
         knowledgePath,
@@ -64,7 +61,9 @@ describe('processUploadedAttachments', () => {
   it('inlines json and csv in the prompt', async () => {
     const knowledgePath = await createTempDir('pierre-knowledge-')
     try {
-      const json = new File(['{"a":1}'], 'data.json', { type: 'application/json' })
+      const json = new File(['{"a":1}'], 'data.json', {
+        type: 'application/json'
+      })
       const csv = new File(['a,b\n1,2'], 'data.csv', { type: 'text/csv' })
       const result = await processUploadedAttachments([json, csv], knowledgePath, '', CONV_ID)
 
@@ -119,7 +118,9 @@ describe('processUploadedAttachments', () => {
   it('stages PDF files for document-extract with generic instruction', async () => {
     const knowledgePath = await createTempDir('pierre-knowledge-')
     try {
-      const file = new File(['%PDF-1.4 fake'], 'facture.pdf', { type: 'application/pdf' })
+      const file = new File(['%PDF-1.4 fake'], 'facture.pdf', {
+        type: 'application/pdf'
+      })
       const result = await processUploadedAttachments(
         [file],
         knowledgePath,
@@ -161,7 +162,9 @@ describe('processUploadedAttachments', () => {
   it('stages Excel files (.xls, .xlsm, .xlsb) for document-extract', async () => {
     const knowledgePath = await createTempDir('pierre-knowledge-')
     try {
-      const xls = new File(['fake xls'], 'budget.xls', { type: 'application/vnd.ms-excel' })
+      const xls = new File(['fake xls'], 'budget.xls', {
+        type: 'application/vnd.ms-excel'
+      })
       const xlsm = new File(['PK fake xlsm'], 'budget.xlsm', {
         type: 'application/vnd.ms-excel.sheet.macroEnabled.12'
       })
@@ -214,7 +217,9 @@ describe('processUploadedAttachments', () => {
   it('keeps staged files available on follow-up turns without re-upload', async () => {
     const knowledgePath = await createTempDir('pierre-knowledge-')
     try {
-      const file = new File(['%PDF-1.4 fake'], 'facture.pdf', { type: 'application/pdf' })
+      const file = new File(['%PDF-1.4 fake'], 'facture.pdf', {
+        type: 'application/pdf'
+      })
       await processUploadedAttachments([file], knowledgePath, 'Analyse ce PDF', CONV_ID)
 
       const followUp = await processUploadedAttachments(
@@ -262,7 +267,9 @@ describe('processUploadedAttachments', () => {
   it('cleanupConversationWorkspace removes the conversation staging directory', async () => {
     const knowledgePath = await createTempDir('pierre-knowledge-')
     try {
-      const file = new File(['%PDF-1.4 fake'], 'facture.pdf', { type: 'application/pdf' })
+      const file = new File(['%PDF-1.4 fake'], 'facture.pdf', {
+        type: 'application/pdf'
+      })
       await processUploadedAttachments([file], knowledgePath, 'Analyse', CONV_ID)
 
       await cleanupConversationWorkspace(knowledgePath, CONV_ID)
@@ -277,7 +284,9 @@ describe('processUploadedAttachments', () => {
     const uploadRoot = await createTempDir('pierre-uploads-')
     const outsidePath = join(uploadRoot, '..', `pierre-traversal-${Bun.randomUUIDv7()}.txt`)
     try {
-      const file = new File(['attacker data'], 'escape.txt', { type: 'text/plain' })
+      const file = new File(['attacker data'], 'escape.txt', {
+        type: 'text/plain'
+      })
 
       await expect(
         processUploadedAttachments([file], uploadRoot, 'test', '../outside')
@@ -320,7 +329,9 @@ describe('processUploadedAttachments', () => {
     const parts = Array.from(
       { length: 3 },
       (_, index) =>
-        new File([new Uint8Array(partSize)], `${index}.pdf`, { type: 'application/pdf' })
+        new File([new Uint8Array(partSize)], `${index}.pdf`, {
+          type: 'application/pdf'
+        })
     )
     expect(() => assertAttachmentLimits(parts)).toThrow(
       `Attachments must total at most ${MAX_ATTACHMENT_TOTAL_BYTES} bytes`
@@ -482,7 +493,9 @@ describe('processUploadedAttachments', () => {
       const spoofedSvg = new File(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], 'evil.jpg', {
         type: 'image/jpeg'
       })
-      const spoofedPdf = new File(['%PDF-1.4\n1 0 obj\n'], 'fake.png', { type: 'image/png' })
+      const spoofedPdf = new File(['%PDF-1.4\n1 0 obj\n'], 'fake.png', {
+        type: 'image/png'
+      })
 
       await expect(
         processUploadedAttachments([spoofedSvg], uploadRoot, 'test', CONV_ID)
@@ -523,7 +536,9 @@ describe('processUploadedAttachments', () => {
     const uploadRoot = await createTempDir('pierre-uploads-')
     try {
       const first = new File(['written'], 'first.txt', { type: 'text/plain' })
-      const second = new FailingFile(['unreadable'], 'second.txt', { type: 'text/plain' })
+      const second = new FailingFile(['unreadable'], 'second.txt', {
+        type: 'text/plain'
+      })
 
       await expect(
         processUploadedAttachments([first, second], uploadRoot, 'test', CONV_ID)

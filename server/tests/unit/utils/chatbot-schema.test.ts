@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { ChatbotConfig, chatbotSiteFields } from '../../../utils/_schema'
+import { ChatbotConfigSchema, chatbotSiteFields } from '../../../utils/_schema'
 
 const shared = {
   display: 'X',
@@ -13,9 +13,11 @@ const shared = {
 }
 
 test('chatbot schema accepts valid configs and rejects unknown fields', () => {
-  expect(ChatbotConfig.safeParse({ id: 'default', ...shared }).success).toBe(true)
-  expect(ChatbotConfig.safeParse({ id: 'interne', ...shared }).success).toBe(true)
-  expect(ChatbotConfig.safeParse({ id: 'default', ...shared, enabled: true }).success).toBe(false)
+  expect(ChatbotConfigSchema.safeParse({ id: 'default', ...shared }).success).toBe(true)
+  expect(ChatbotConfigSchema.safeParse({ id: 'interne', ...shared }).success).toBe(true)
+  expect(ChatbotConfigSchema.safeParse({ id: 'default', ...shared, enabled: true }).success).toBe(
+    false
+  )
 })
 
 test('chatbotSiteFields hides blank chrome', () => {

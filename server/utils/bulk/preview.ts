@@ -28,7 +28,7 @@ import { contactIssues, selectFallbackRoute } from './route-policy'
 const BULK_PREVIEW_LIMIT = 100
 const AUDIENCE_CHUNK = 200
 
-const textFromRow = (row: Record<string, unknown>, keys: string[]): string | null => {
+function textFromRow(row: Record<string, unknown>, keys: string[]): string | null {
   for (const key of keys) {
     if (!(key in row)) continue
     const text = stringifyPlaceholderValue(row[key])
@@ -37,18 +37,18 @@ const textFromRow = (row: Record<string, unknown>, keys: string[]): string | nul
   return null
 }
 
-const statusFromRow = (row: Record<string, unknown>, key: string): string | null => {
+function statusFromRow(row: Record<string, unknown>, key: string): string | null {
   const value = row[key]
   return typeof value === 'string' && value.trim() !== '' ? value : null
 }
 
-const inAudience = (
+function inAudience(
   id: string,
   states: ReturnType<typeof latestRepaymentStates>,
   actions: Map<string, Set<string>>,
   definition: BulkOperationDefinition,
   phases: readonly string[]
-): boolean => {
+): boolean {
   const bucket = resolveRepaymentPhase(states.get(id)?.bucket, phases)
   const history = actions.get(id) ?? new Set<string>()
   return (
@@ -57,11 +57,11 @@ const inAudience = (
   )
 }
 
-const previewRow = (
+function previewRow(
   sqlRow: Record<string, unknown>,
   states: ReturnType<typeof latestRepaymentStates>,
   definition: BulkOperationDefinition
-): PreviewRow => {
+): PreviewRow {
   const idBail = String(sqlRow['id_bail'])
   const state = states.get(idBail)
   const row: PreviewRow = {
@@ -96,7 +96,7 @@ const previewRow = (
     } catch {
       reasons.push({
         code: 'missing_placeholders',
-        placeholders: [...collectPlaceholders(definition.delivery.nodes)].sort()
+        placeholders: [...collectPlaceholders(definition.delivery.nodes)].toSorted()
       })
     }
     if (reasons.length === 0) row.route = { kind: 'rich_rcs', medium: 'rcs' }
@@ -110,7 +110,7 @@ const previewRow = (
   return row
 }
 
-const walkAudience = (
+function walkAudience(
   db: Database,
   definition: BulkOperationDefinition,
   options: {
@@ -119,7 +119,7 @@ const walkAudience = (
     onRow?: (row: PreviewRow) => void
     idBail?: string
   } = {}
-): PreviewQueryResult => {
+): PreviewQueryResult {
   const compiled = compileForDb(db, definition)
   const sql = options.idBail
     ? `SELECT * FROM (${compiled.sql}) matched WHERE id_bail = ?`
@@ -135,7 +135,7 @@ const walkAudience = (
   let index = 0
   let batch: Record<string, unknown>[] = []
 
-  const flush = () => {
+  function flush() {
     if (batch.length === 0) return
     const ids = batch.map((row) => String(row['id_bail']))
     const needsActions = definition.requiredActions.length > 0
@@ -173,17 +173,17 @@ const walkAudience = (
   return { sql: compiled.sql, rows, totals, limit, offset }
 }
 
-export const previewQuery = (input: {
+export function previewQuery(input: {
   definition: BulkOperationDefinition
   bulkOperationId?: string
   confirmedAt?: Date
   offset?: number
-}): PreviewQueryResult => {
+}): PreviewQueryResult {
   const { db } = readDatastore()
   return previewQueryWithDb(db, input)
 }
 
-export const previewQueryWithDb = (
+export function previewQueryWithDb(
   db: Database,
   input: {
     definition: BulkOperationDefinition
@@ -193,21 +193,24 @@ export const previewQueryWithDb = (
     limit?: number
     onRow?: (row: PreviewRow) => void
   }
-): PreviewQueryResult =>
-  walkAudience(db, input.definition, {
+): PreviewQueryResult {
+  return walkAudience(db, input.definition, {
     offset: input.onRow ? 0 : input.offset,
     limit: input.onRow ? 0 : input.limit,
     onRow: input.onRow
   })
+}
 
-const pdfFilename = (filename: string): string => `Aperçu - ${filename.replace(/\.docx$/i, '')}.pdf`
+function pdfFilename(filename: string): string {
+  return `Aperçu - ${filename.replace(/\.docx$/i, '')}.pdf`
+}
 
-export const previewMessage = async (input: {
+export async function previewMessage(input: {
   definition: BulkOperationDefinition
   id_bail: string
   bulkOperationId?: string
   nodeId?: string
-}): Promise<PreviewMessageResult> => {
+}): Promise<PreviewMessageResult> {
   const now = new Date()
   const { db } = readDatastore()
   const found = walkAudience(db, input.definition, {

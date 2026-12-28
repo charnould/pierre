@@ -18,10 +18,10 @@ import {
 } from '../../../shared/intakes'
 import { IntakeNotificationScheduleSchema } from '../schedule'
 
-const NonEmptyTrimmed = z.string().trim().min(1)
+const NonEmptyTrimmedSchema = z.string().trim().min(1)
 
 const UniqueOptionsSchema = z
-  .array(NonEmptyTrimmed)
+  .array(NonEmptyTrimmedSchema)
   .min(1, 'Au moins une option est requise')
   .refine((options) => new Set(options).size === options.length, {
     message: 'Les options doivent être uniques'
@@ -30,7 +30,7 @@ const UniqueOptionsSchema = z
 const SectionFieldSchema = z
   .object({
     type: z.literal('section'),
-    label: NonEmptyTrimmed,
+    label: NonEmptyTrimmedSchema,
     description: z.string().trim().optional()
   })
   .strict()
@@ -47,7 +47,7 @@ const SimpleInputFieldSchema = z
       'phone',
       'checkbox'
     ]),
-    label: NonEmptyTrimmed,
+    label: NonEmptyTrimmedSchema,
     description: z.string().trim().optional(),
     required: z.boolean().optional()
   })
@@ -56,7 +56,7 @@ const SimpleInputFieldSchema = z
 const SingleChoiceFieldSchema = z
   .object({
     type: z.literal('single_choice'),
-    label: NonEmptyTrimmed,
+    label: NonEmptyTrimmedSchema,
     description: z.string().trim().optional(),
     required: z.boolean().optional(),
     display: z.enum(['select', 'radio']).optional().default('select'),
@@ -67,7 +67,7 @@ const SingleChoiceFieldSchema = z
 const MultipleChoiceFieldSchema = z
   .object({
     type: z.literal('multiple_choice'),
-    label: NonEmptyTrimmed,
+    label: NonEmptyTrimmedSchema,
     description: z.string().trim().optional(),
     required: z.boolean().optional(),
     options: UniqueOptionsSchema
@@ -77,7 +77,7 @@ const MultipleChoiceFieldSchema = z
 const FileFieldSchema = z
   .object({
     type: z.literal('file'),
-    label: NonEmptyTrimmed,
+    label: NonEmptyTrimmedSchema,
     description: z.string().trim().optional(),
     required: z.boolean().optional(),
     accept: z
@@ -109,7 +109,7 @@ export const IntakeConfigSchema = z
   .object({
     form: z
       .object({
-        title: NonEmptyTrimmed,
+        title: NonEmptyTrimmedSchema,
         description: z.string().trim().optional(),
         notice: z.string().trim().optional(),
         fields: z.array(IntakeFieldSchema).max(INTAKE_MAX_FIELDS)
@@ -117,7 +117,7 @@ export const IntakeConfigSchema = z
       .strict(),
     access: z
       .object({
-        passwords: z.array(NonEmptyTrimmed).default([]),
+        passwords: z.array(NonEmptyTrimmedSchema).default([]),
         sessionMinutes: z
           .number()
           .int()
@@ -127,8 +127,13 @@ export const IntakeConfigSchema = z
           .default(INTAKE_DEFAULT_SESSION_MINUTES)
       })
       .strict()
-      .default({ passwords: [], sessionMinutes: INTAKE_DEFAULT_SESSION_MINUTES }),
-    notifications: IntakeNotificationScheduleSchema.default({ frequency: 'immediate' })
+      .default({
+        passwords: [],
+        sessionMinutes: INTAKE_DEFAULT_SESSION_MINUTES
+      }),
+    notifications: IntakeNotificationScheduleSchema.default({
+      frequency: 'immediate'
+    })
   })
   .strict()
   .superRefine((config, ctx) => {
@@ -166,11 +171,11 @@ export const IntakeConfigSchema = z
 
 export const CreateIntakeBodySchema = z
   .object({
-    name: NonEmptyTrimmed,
+    name: NonEmptyTrimmedSchema,
     description: z.string().trim().optional().default(''),
-    tableName: NonEmptyTrimmed,
+    tableName: NonEmptyTrimmedSchema,
     publishToKnowledge: z.boolean().optional().default(false),
-    mentions: z.array(NonEmptyTrimmed).optional().default([]),
+    mentions: z.array(NonEmptyTrimmedSchema).optional().default([]),
     config: IntakeConfigSchema,
     logo: z.string().nullable().optional()
   })
@@ -178,11 +183,11 @@ export const CreateIntakeBodySchema = z
 
 export const PatchIntakeBodySchema = z
   .object({
-    name: NonEmptyTrimmed.optional(),
+    name: NonEmptyTrimmedSchema.optional(),
     description: z.string().trim().optional(),
-    tableName: NonEmptyTrimmed.optional(),
+    tableName: NonEmptyTrimmedSchema.optional(),
     publishToKnowledge: z.boolean().optional(),
-    mentions: z.array(NonEmptyTrimmed).optional(),
+    mentions: z.array(NonEmptyTrimmedSchema).optional(),
     config: IntakeConfigSchema.optional(),
     logo: z.string().nullable().optional()
   })

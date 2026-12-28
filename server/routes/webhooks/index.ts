@@ -10,7 +10,15 @@ const EMAIL_WEBHOOK_MAX_BYTES = 32_000_000
 const rcsBodyLimit = bodyLimit({
   maxSize: RCS_WEBHOOK_MAX_BYTES,
   onError: (c) =>
-    c.json({ error: { code: 'payload_too_large', message: 'Webhook trop volumineux' } }, 413)
+    c.json(
+      {
+        error: {
+          code: 'payload_too_large',
+          message: 'Webhook trop volumineux'
+        }
+      },
+      413
+    )
 })
 
 const emailBodyLimit = bodyLimit({

@@ -196,9 +196,13 @@ describe('GET /timeline', () => {
       '?id_bail=BAIL-100&ledger=1',
       '?id_bail=BAIL-100&foo=bar'
     ]) {
-      const res = await app.request(`/timeline${qs}`, { headers: { Cookie: repaymentCookie } })
+      const res = await app.request(`/timeline${qs}`, {
+        headers: { Cookie: repaymentCookie }
+      })
       expect(res.status).toBe(400)
-      const body = (await res.json()) as { error: { code: string; message: string } }
+      const body = (await res.json()) as {
+        error: { code: string; message: string }
+      }
       expect(body.error.code).toBe('invalid_query')
     }
   })
@@ -275,7 +279,7 @@ describe('GET /timeline', () => {
 
     // 7. Desktop session attaches id_activite + supports id_client fallback
     const repNotes = repBody.evenements.filter((e) => e.type === 'note')
-    expect(repNotes.map((e) => e.module ?? '').sort((a, b) => a.localeCompare(b))).toEqual([
+    expect(repNotes.map((e) => e.module ?? '').toSorted((a, b) => a.localeCompare(b))).toEqual([
       'impayes',
       'reclamations'
     ])
@@ -340,7 +344,7 @@ function mockVmDeps(slotWorkPath: string): AcquireVmDependencies {
     createInstance: async (convId, configId) =>
       ({
         name: `test-${convId}`,
-        knowledgePath: '/tmp/knowledge',
+        knowledgePath: join(tmpdir(), 'knowledge'),
         workspacePath: slotWorkPath,
         slotWorkPath,
         fromPool: false,
@@ -355,13 +359,18 @@ function mockVmDeps(slotWorkPath: string): AcquireVmDependencies {
 describe('GET /timeline VM Bearer capability', () => {
   it('rejects unknown or empty Bearer tokens with 401 before query validation, and rejects proxy headers with 403', async () => {
     for (const auth of ['Bearer', 'Bearer ', 'Bearer unknown-token']) {
-      const res = await app.request('/timeline', { headers: { Authorization: auth } })
+      const res = await app.request('/timeline', {
+        headers: { Authorization: auth }
+      })
       expect(res.status).toBe(401)
     }
 
     for (const header of ['x-forwarded-for', 'forwarded', 'x-real-ip', 'via']) {
       const res = await app.request('/timeline?id_bail=BAIL-100', {
-        headers: { Authorization: 'Bearer any-token', [header]: '203.0.113.10' }
+        headers: {
+          Authorization: 'Bearer any-token',
+          [header]: '203.0.113.10'
+        }
       })
       expect(res.status).toBe(403)
     }
@@ -425,7 +434,10 @@ describe('GET /timeline VM Bearer capability', () => {
 
       // Proxy header even with valid token -> 403
       const proxied = await app.request('/timeline?id_bail=BAIL-100&comptes=1', {
-        headers: { Authorization: `Bearer ${token1}`, 'x-forwarded-for': '198.51.100.1' }
+        headers: {
+          Authorization: `Bearer ${token1}`,
+          'x-forwarded-for': '198.51.100.1'
+        }
       })
       expect(proxied.status).toBe(403)
 

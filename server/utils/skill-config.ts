@@ -3,12 +3,13 @@ import { isPromptId } from '../../shared/prompts'
 const CANONICAL_SKILL_ID = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/
 
 export class SkillRequestError extends Error {
-  constructor(
-    public readonly code: 'invalid_skill_id' | 'skill_not_found',
-    message: string,
-    public readonly status: 400 | 404
-  ) {
+  readonly code: 'invalid_skill_id' | 'skill_not_found'
+  readonly status: 400 | 404
+
+  constructor(code: 'invalid_skill_id' | 'skill_not_found', message: string, status: 400 | 404) {
     super(message)
+    this.code = code
+    this.status = status
     this.name = 'SkillRequestError'
   }
 }

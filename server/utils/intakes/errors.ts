@@ -1,11 +1,11 @@
 export type IntakeErrorCode = 'not_found' | 'forbidden' | 'invalid' | 'conflict'
 
 export class IntakesError extends Error {
-  constructor(
-    message: string,
-    readonly code: IntakeErrorCode = 'invalid'
-  ) {
+  readonly code: IntakeErrorCode
+
+  constructor(message: string, code: IntakeErrorCode = 'invalid') {
     super(message)
+    this.code = code
     this.name = 'IntakesError'
   }
 }

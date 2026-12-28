@@ -7,16 +7,18 @@ import { insertActiviteRow } from '../../../utils/activities/rows'
 import { createActivity, createTrustedActivity } from '../../../utils/activities/write'
 import { importCoreDataSnapshot } from '../../../utils/knowledge/core-import'
 import { listLedgerBalances, listLedgerMovements } from '../../../utils/ledger/query'
-import { LedgerPaginationQuery, LedgerQueryError } from '../../../utils/ledger/schema'
+import { LedgerPaginationQuerySchema, LedgerQueryError } from '../../../utils/ledger/schema'
 import { datastorePaths } from '../../../utils/paths'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 withTestDatastore('ledger_query', { scope: 'each' })
 
-const enc = (text: string) => new TextEncoder().encode(text)
+function enc(text: string) {
+  return new TextEncoder().encode(text)
+}
 
-const toStringRows = (rows: Record<string, unknown>[], columns: string[]) =>
-  rows.map((row) =>
+function toStringRows(rows: Record<string, unknown>[], columns: string[]) {
+  return rows.map((row) =>
     Object.fromEntries(
       columns.map((col) => {
         const val = row[col]
@@ -30,13 +32,14 @@ const toStringRows = (rows: Record<string, unknown>[], columns: string[]) =>
       })
     )
   )
+}
 
-const seed = async (
+async function seed(
   movements: Record<string, unknown>[],
   baux: Record<string, unknown>[] = [],
   patrimoine: Record<string, unknown>[] = [],
   dateRef = '2030-01-31'
-): Promise<void> => {
+): Promise<void> {
   const bauxCols = [
     ...new Set([
       'id_bail',
@@ -100,7 +103,10 @@ const seed = async (
   })
 
   await importCoreDataSnapshot({
-    delivered: Object.entries(files).map(([name, text]) => ({ name, bytes: enc(text) })),
+    delivered: Object.entries(files).map(([name, text]) => ({
+      name,
+      bytes: enc(text)
+    })),
     expectedCoreFilenames: new Set(Object.keys(files)),
     manifestBytes: enc(meta),
     validProfileIds: new Set(['default']),
@@ -108,24 +114,30 @@ const seed = async (
   })
 }
 
-const movement = (
+function movement(
   idBail: string,
   amount: unknown,
   date: string,
   extra: Record<string, unknown> = {}
-) => ({
-  id_bail: idBail,
-  variation_dette_ttc_en_euros: amount,
-  exigible_le: date,
-  ...extra
-})
+) {
+  return {
+    id_bail: idBail,
+    variation_dette_ttc_en_euros: amount,
+    exigible_le: date,
+    ...extra
+  }
+}
 
 describe('ledger SQL queries', () => {
   it('aggregates positive balances in lease_balances and enriches from baux/patrimoine/communes', async () => {
     await seed(
       [
-        movement('BAIL-1', 500, '2030-01-01', { categorie_ecriture: 'loyer_principal' }),
-        movement('BAIL-1', -100, '2030-01-12', { categorie_ecriture: 'encaissement_locataire' }),
+        movement('BAIL-1', 500, '2030-01-01', {
+          categorie_ecriture: 'loyer_principal'
+        }),
+        movement('BAIL-1', -100, '2030-01-12', {
+          categorie_ecriture: 'encaissement_locataire'
+        }),
         movement('BAIL-2', 100, '2030-01-01'),
         movement('BAIL-2', -100, '2030-01-02')
       ],
@@ -148,7 +160,7 @@ describe('ledger SQL queries', () => {
     )
 
     const result = listLedgerBalances({
-      ...LedgerPaginationQuery.parse({}),
+      ...LedgerPaginationQuerySchema.parse({}),
       filters: {}
     })
 
@@ -173,7 +185,10 @@ describe('ledger SQL queries', () => {
       movement('BAIL-1', 1000.91, '2030-01-02')
     ])
 
-    const result = listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} })
+    const result = listLedgerBalances({
+      ...LedgerPaginationQuerySchema.parse({}),
+      filters: {}
+    })
     expect(result.data[0]?.['solde_locataire']).toBe(1_200)
   })
 
@@ -189,7 +204,10 @@ describe('ledger SQL queries', () => {
       '2030-01-31'
     )
 
-    const result = listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} })
+    const result = listLedgerBalances({
+      ...LedgerPaginationQuerySchema.parse({}),
+      filters: {}
+    })
     expect(result.data).toEqual([
       expect.objectContaining({
         id_bail: 'BAIL-1',
@@ -201,8 +219,12 @@ describe('ledger SQL queries', () => {
   it('orders movements chronologically via ISO exigible_le and exposes variation_dette_ttc_en_euros', async () => {
     await seed(
       [
-        movement('BAIL-1', 10, '2030-01-15', { categorie_ecriture: 'loyer_principal' }),
-        movement('BAIL-1', 20, '2030-02-01', { categorie_ecriture: 'provisions_charges' }),
+        movement('BAIL-1', 10, '2030-01-15', {
+          categorie_ecriture: 'loyer_principal'
+        }),
+        movement('BAIL-1', 20, '2030-02-01', {
+          categorie_ecriture: 'provisions_charges'
+        }),
         {
           id_bail: 'BAIL-1',
           variation_dette_ttc_en_euros: 30,
@@ -227,8 +249,12 @@ describe('ledger SQL queries', () => {
   it('marks former occupants as ex-client using patrimoine.id_bail_occupant and computes rent CC ratio', async () => {
     await seed(
       [
-        movement('BAIL-OLD', 400, '2030-01-01', { categorie_ecriture: 'loyer_principal' }),
-        movement('BAIL-OTHER', 200, '2030-01-01', { categorie_ecriture: 'frais' })
+        movement('BAIL-OLD', 400, '2030-01-01', {
+          categorie_ecriture: 'loyer_principal'
+        }),
+        movement('BAIL-OTHER', 200, '2030-01-01', {
+          categorie_ecriture: 'frais'
+        })
       ],
       [
         {
@@ -257,10 +283,13 @@ describe('ledger SQL queries', () => {
     )
 
     const firstPage = listLedgerBalances({
-      ...LedgerPaginationQuery.parse({ limit: 1 }),
+      ...LedgerPaginationQuerySchema.parse({ limit: 1 }),
       filters: {}
     })
-    const full = listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} })
+    const full = listLedgerBalances({
+      ...LedgerPaginationQuerySchema.parse({}),
+      filters: {}
+    })
     expect(firstPage.data).toHaveLength(1)
     expect(firstPage.meta.total).toBe(2)
     expect(full.data).toHaveLength(2)
@@ -281,11 +310,16 @@ describe('ledger SQL queries', () => {
       movement('BAIL-B', 100, '2030-01-01')
     ])
 
-    const page = (offset: number) =>
-      listLedgerBalances({
-        ...LedgerPaginationQuery.parse({ limit: 1, offset, sort: '-solde_locataire' }),
+    function page(offset: number) {
+      return listLedgerBalances({
+        ...LedgerPaginationQuerySchema.parse({
+          limit: 1,
+          offset,
+          sort: '-solde_locataire'
+        }),
         filters: {}
       }).data[0]?.['id_bail']
+    }
     expect([page(0), page(1), page(2)]).toEqual(['BAIL-A', 'BAIL-B', 'BAIL-C'])
   })
 
@@ -331,7 +365,12 @@ describe('ledger SQL queries', () => {
       author: 'systeme'
     })
 
-    expect(listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} }).data[0]).toEqual(
+    expect(
+      listLedgerBalances({
+        ...LedgerPaginationQuerySchema.parse({}),
+        filters: {}
+      }).data[0]
+    ).toEqual(
       expect.objectContaining({
         bucket: 'amiable',
         gestionnaire: '@alice',
@@ -349,7 +388,12 @@ describe('ledger SQL queries', () => {
       module: 'impayes',
       id_dossier: 'BAIL-1',
       auteur: 'systeme',
-      facets: { id_client: null, id_bail: 'BAIL-1', id_lot: null, id_reclamation: null },
+      facets: {
+        id_client: null,
+        id_bail: 'BAIL-1',
+        id_lot: null,
+        id_reclamation: null
+      },
       type: 'changement',
       objet: 'etape',
       details: { avant: null, apres: 'amiable' }
@@ -359,7 +403,12 @@ describe('ledger SQL queries', () => {
       module: 'reclamations',
       id_dossier: 'TICKET-1',
       auteur: 'systeme',
-      facets: { id_client: null, id_bail: 'BAIL-1', id_lot: null, id_reclamation: 'TICKET-1' },
+      facets: {
+        id_client: null,
+        id_bail: 'BAIL-1',
+        id_lot: null,
+        id_reclamation: 'TICKET-1'
+      },
       type: 'changement',
       objet: 'etape',
       details: { avant: 'amiable', apres: 'contentieux' }
@@ -367,7 +416,10 @@ describe('ledger SQL queries', () => {
     db.close()
 
     expect(
-      listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} }).data[0]?.['bucket']
+      listLedgerBalances({
+        ...LedgerPaginationQuerySchema.parse({}),
+        filters: {}
+      }).data[0]?.['bucket']
     ).toBe('amiable')
   })
 
@@ -411,7 +463,10 @@ describe('ledger SQL queries', () => {
       author: 'systeme'
     })
 
-    const result = listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} })
+    const result = listLedgerBalances({
+      ...LedgerPaginationQuerySchema.parse({}),
+      filters: {}
+    })
     expect(result.data).toEqual([
       expect.objectContaining({
         id_bail: 'BAIL-9',
@@ -455,17 +510,24 @@ describe('ledger SQL queries', () => {
       caseFile: manual
     })
 
-    const rows = listLedgerBalances({ ...LedgerPaginationQuery.parse({}), filters: {} }).data
+    const rows = listLedgerBalances({
+      ...LedgerPaginationQuerySchema.parse({}),
+      filters: {}
+    }).data
     expect(
       rows
         .map((row) => (typeof row['id_bail'] === 'string' ? row['id_bail'] : ''))
-        .sort((a, b) => a.localeCompare(b))
+        .toSorted((a, b) => a.localeCompare(b))
     ).toEqual(['BAIL-1', 'BAIL-2'])
     expect(rows.find((row) => row['id_bail'] === 'BAIL-1')).toEqual(
       expect.objectContaining({ solde_locataire: 400, id_client: 'CLI-1' })
     )
     expect(rows.find((row) => row['id_bail'] === 'BAIL-2')).toEqual(
-      expect.objectContaining({ solde_locataire: 50, id_client: 'CLI-2', statut: 'client' })
+      expect.objectContaining({
+        solde_locataire: 50,
+        id_client: 'CLI-2',
+        statut: 'client'
+      })
     )
   })
 
@@ -479,13 +541,13 @@ describe('ledger SQL queries', () => {
     )
 
     const result = listLedgerBalances({
-      ...LedgerPaginationQuery.parse({ sort: 'solde_locataire' }),
+      ...LedgerPaginationQuerySchema.parse({ sort: 'solde_locataire' }),
       filters: { extra_agence: ['Nord'] }
     })
     expect(result.data.map((row) => row['id_bail'])).toEqual(['BAIL-A'])
     expect(() =>
       listLedgerBalances({
-        ...LedgerPaginationQuery.parse({}),
+        ...LedgerPaginationQuerySchema.parse({}),
         filters: { 'extra_agence" OR 1=1 --': ['nord'] }
       })
     ).toThrow(LedgerQueryError)

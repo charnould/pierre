@@ -66,7 +66,9 @@ describe('webhooks de communication', () => {
       return new Response(
         JSON.stringify({
           errorCode: 0,
-          messages: { msg: [{ reference, status: 'Accepted', messageErrorCode: 0 }] }
+          messages: {
+            msg: [{ reference, status: 'Accepted', messageErrorCode: 0 }]
+          }
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       )
@@ -82,16 +84,20 @@ describe('webhooks de communication', () => {
       idempotencyKey: Bun.randomUUIDv7()
     })
     const app = new Hono().post('/webhooks/rcs', rcsWebhook)
-    const request = () =>
-      app.request('/webhooks/rcs', {
+    function request() {
+      return app.request('/webhooks/rcs', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Webhook-Secret': SECRET },
+        headers: {
+          'Content-Type': 'application/json',
+          'Webhook-Secret': SECRET
+        },
         body: JSON.stringify({
           reference: `${rcs.id}`,
           status: { code: 1 },
           received: '2030-08-26T20:00:00Z'
         })
       })
+    }
 
     expect((await request()).status).toBe(500)
     expect((await request()).status).toBe(200)
@@ -100,7 +106,10 @@ describe('webhooks de communication', () => {
       (
         await app.request('/webhooks/rcs', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Webhook-Secret': SECRET },
+          headers: {
+            'Content-Type': 'application/json',
+            'Webhook-Secret': SECRET
+          },
           body: JSON.stringify({
             reference: `${rcs.id}`,
             status: { code: 2 },
@@ -157,14 +166,20 @@ describe('webhooks de communication', () => {
       idempotencyKey: Bun.randomUUIDv7()
     })
     const app = new Hono().post('/webhooks/rcs', rcsWebhook)
-    const headers = { 'Content-Type': 'application/json', 'Webhook-Secret': SECRET }
+    const headers = {
+      'Content-Type': 'application/json',
+      'Webhook-Secret': SECRET
+    }
 
     expect(
       (
         await app.request('/webhooks/rcs', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reference: `${activity.id}`, status: { code: 2 } })
+          body: JSON.stringify({
+            reference: `${activity.id}`,
+            status: { code: 2 }
+          })
         })
       ).status
     ).toBe(401)
@@ -172,8 +187,14 @@ describe('webhooks de communication', () => {
       (
         await app.request('/webhooks/rcs', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Webhook-Secret': 'wrong' },
-          body: JSON.stringify({ reference: `${activity.id}`, status: { code: 2 } })
+          headers: {
+            'Content-Type': 'application/json',
+            'Webhook-Secret': 'wrong'
+          },
+          body: JSON.stringify({
+            reference: `${activity.id}`,
+            status: { code: 2 }
+          })
         })
       ).status
     ).toBe(401)
@@ -283,7 +304,10 @@ describe('webhooks de communication', () => {
       idempotencyKey: Bun.randomUUIDv7()
     })
     const app = new Hono().post('/webhooks/rcs', rcsWebhook)
-    const headers = { 'Content-Type': 'application/json', 'Webhook-Secret': SECRET }
+    const headers = {
+      'Content-Type': 'application/json',
+      'Webhook-Secret': SECRET
+    }
     const timeUtc = new Date().toISOString().replace(/\.\d{3}Z$/, '')
     expect(
       (
@@ -479,7 +503,11 @@ describe('POST /communications/external et action', () => {
     })
     expect(response.status).toBe(201)
     const body = (await response.json()) as {
-      data: { channel: string; content: string; details: Record<string, unknown> }
+      data: {
+        channel: string
+        content: string
+        details: Record<string, unknown>
+      }
     }
     expect(body.data).toMatchObject({
       channel: 'rcs',
@@ -509,7 +537,9 @@ describe('POST /communications/external et action', () => {
         })
       })
       expect(response.status).toBe(400)
-      expect(await response.json()).toMatchObject({ error: { code: 'invalid_body' } })
+      expect(await response.json()).toMatchObject({
+        error: { code: 'invalid_body' }
+      })
     }
   })
 
@@ -605,8 +635,8 @@ describe('POST /communications/external et action', () => {
           : channel === 'email'
             ? 'locataire@example.org'
             : '1 rue du Test, 75001 Paris'
-      const request = () =>
-        app.request('/communications/external', {
+      function request() {
+        return app.request('/communications/external', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -620,6 +650,7 @@ describe('POST /communications/external et action', () => {
             content: { body: `Réponse ${channel}` }
           })
         })
+      }
 
       const first = await request()
       expect(first.status).toBe(201)
@@ -635,7 +666,12 @@ describe('POST /communications/external et action', () => {
       const replay = await request()
       expect(replay.status).toBe(200)
       expect((await replay.json()) as unknown).toMatchObject({
-        data: { id: firstBody.data.id, type: 'message_sortant', status: 'importe', channel }
+        data: {
+          id: firstBody.data.id,
+          type: 'message_sortant',
+          status: 'importe',
+          channel
+        }
       })
     }
   })

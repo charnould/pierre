@@ -22,7 +22,7 @@ import {
 } from './rows'
 import { ActivitiesError, type ActivityPatchInput } from './schema'
 
-const resolveTaskAssignees = (db: Database, rawAssignees: readonly string[]): string[] => {
+function resolveTaskAssignees(db: Database, rawAssignees: readonly string[]): string[] {
   const index = orgLoginIndex(db)
   const seen = new Set<string>()
   const resolved: string[] = []
@@ -39,7 +39,7 @@ const resolveTaskAssignees = (db: Database, rawAssignees: readonly string[]): st
   return resolved
 }
 
-export const createTaskActivity = (
+export function createTaskActivity(
   db: Database,
   input: {
     module: ActivityModule
@@ -57,7 +57,7 @@ export const createTaskActivity = (
     idempotencyKey?: string | null
     conversationId?: string
   }
-): TaskActivity => {
+): TaskActivity {
   const status = input.status ?? 'ouvert'
   const assignees =
     status === 'ouvert'
@@ -98,12 +98,12 @@ export const createTaskActivity = (
   return rowToActivity(row) as TaskActivity
 }
 
-export const patchTaskActivity = (
+export function patchTaskActivity(
   db: Database,
   actorHandle: string,
   row: ActiviteDbRow,
   patch: ActivityPatchInput
-): Activity | null => {
+): Activity | null {
   if (
     patch.operation !== 'updateTask' &&
     patch.operation !== 'completeTask' &&

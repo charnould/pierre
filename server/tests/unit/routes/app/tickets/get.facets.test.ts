@@ -24,13 +24,16 @@ const FIXTURE_ROWS = [
   }
 ]
 
-const paths = withTestDatastore('tickets_facets_api', { scope: 'each', init: 'none' })
+const paths = withTestDatastore('tickets_facets_api', {
+  scope: 'each',
+  init: 'none'
+})
 const DATASTORE_SQLITE = paths.database
 
 const app = new Hono()
 app.get('/tickets/facets', get_app_tickets_facets)
 
-const seed_tickets = async (): Promise<void> => {
+async function seedTickets(): Promise<void> {
   const db = new Database(DATASTORE_SQLITE)
   try {
     await importRows(db, 'reclamations', FIXTURE_ROWS)
@@ -41,7 +44,7 @@ const seed_tickets = async (): Promise<void> => {
 
 describe('GET /tickets/facets', () => {
   it('returns distinct values for a column', async () => {
-    await seed_tickets()
+    await seedTickets()
     const res = await app.fetch(new Request('http://localhost/tickets/facets?column=motif'))
     expect(res.status).toBe(200)
     const body = (await res.json()) as {
@@ -98,19 +101,22 @@ describe('GET /tickets/facets', () => {
 
     const res = await app.fetch(new Request('http://localhost/tickets/facets?column=motif&q=fuite'))
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { values: string[]; filterable: boolean }
+    const body = (await res.json()) as {
+      values: string[]
+      filterable: boolean
+    }
     expect(body.filterable).toBe(false)
     expect(body.values).toEqual(['fuite-unique'])
   })
 
   it('returns 400 when column is missing', async () => {
-    await seed_tickets()
+    await seedTickets()
     const res = await app.fetch(new Request('http://localhost/tickets/facets'))
     expect(res.status).toBe(400)
   })
 
   it('returns 400 for unknown column', async () => {
-    await seed_tickets()
+    await seedTickets()
     const res = await app.fetch(new Request('http://localhost/tickets/facets?column=bad'))
     expect(res.status).toBe(400)
   })

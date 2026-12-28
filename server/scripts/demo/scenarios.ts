@@ -179,7 +179,10 @@ function unreadBoost(reactor: string, emoji: string, reactedAt: string): TeamInt
   }
 }
 
-async function seedTeam(): Promise<{ adminEmail: string; adminHandle: string }> {
+async function seedTeam(): Promise<{
+  adminEmail: string
+  adminHandle: string
+}> {
   let adminEmail: string
   {
     using db = openDatastore({ readonly: true })
@@ -300,8 +303,16 @@ function buildPendingInsuranceScenario(
             libelle: 'Police incohérente sur la ligne de dates',
             statut: 'warn'
           },
-          { cle: 'nature_document', libelle: 'Attestation MRH MACIF', statut: 'pass' },
-          { cle: 'risques_locatifs', libelle: 'Risques locatifs mentionnés', statut: 'pass' }
+          {
+            cle: 'nature_document',
+            libelle: 'Attestation MRH MACIF',
+            statut: 'pass'
+          },
+          {
+            cle: 'risques_locatifs',
+            libelle: 'Risques locatifs mentionnés',
+            statut: 'pass'
+          }
         ]
       },
       technique: {
@@ -345,9 +356,21 @@ function buildPendingInsuranceScenario(
             libelle: 'Risques locatifs habitation non couverts',
             statut: 'fail'
           },
-          { cle: 'titulaire', libelle: 'Titulaire différent (SAS V3C ENERGIES)', statut: 'fail' },
-          { cle: 'adresse', libelle: 'Adresse du logement absente', statut: 'fail' },
-          { cle: 'periode_couverture', libelle: 'Période expirée (01/01/2025)', statut: 'fail' }
+          {
+            cle: 'titulaire',
+            libelle: 'Titulaire différent (SAS V3C ENERGIES)',
+            statut: 'fail'
+          },
+          {
+            cle: 'adresse',
+            libelle: 'Adresse du logement absente',
+            statut: 'fail'
+          },
+          {
+            cle: 'periode_couverture',
+            libelle: 'Période expirée (01/01/2025)',
+            statut: 'fail'
+          }
         ]
       },
       technique: {
@@ -382,19 +405,31 @@ function buildPendingInsuranceScenario(
         couverture_fin_le: nextYearEnd,
         confiance: 0.89,
         controles: [
-          { cle: 'nature_document', libelle: 'Attestation MRH locataire conforme', statut: 'pass' },
+          {
+            cle: 'nature_document',
+            libelle: 'Attestation MRH locataire conforme',
+            statut: 'pass'
+          },
           {
             cle: 'risques_locatifs',
             libelle: 'Risques locatifs couverts (art. 7 g)',
             statut: 'pass'
           },
-          { cle: 'adresse', libelle: 'Adresse du logement conforme', statut: 'pass' },
+          {
+            cle: 'adresse',
+            libelle: 'Adresse du logement conforme',
+            statut: 'pass'
+          },
           {
             cle: 'periode_couverture',
             libelle: 'Couverture annuelle 12 mois valide',
             statut: 'pass'
           },
-          { cle: 'titulaire', libelle: 'Nom d’usage abrégé par rapport à l’ERP', statut: 'warn' }
+          {
+            cle: 'titulaire',
+            libelle: 'Nom d’usage abrégé par rapport à l’ERP',
+            statut: 'warn'
+          }
         ]
       },
       technique: {
@@ -539,7 +574,7 @@ async function seedInsurance(
     )
     .slice(0, 20)
 
-  const sendRelance = (
+  function sendRelance(
     lease: SeedLeaseRow,
     step: {
       action: string
@@ -549,7 +584,7 @@ async function seedInsurance(
       date: string
       recipient: string | null
     }
-  ) => {
+  ) {
     insertActiviteRow(db, {
       module: 'assurances',
       type: 'message_sortant',
@@ -847,14 +882,22 @@ async function seedInsurance(
         couverture_fin_le: coverEnd,
         confiance: isAuto ? 0.98 : 0.96,
         controles: [
-          { cle: 'nature_document', libelle: 'Attestation MRH locataire conforme', statut: 'pass' },
+          {
+            cle: 'nature_document',
+            libelle: 'Attestation MRH locataire conforme',
+            statut: 'pass'
+          },
           {
             cle: 'risques_locatifs',
             libelle: 'Risques locatifs couverts (art. 7 g)',
             statut: 'pass'
           },
           { cle: 'titulaire', libelle: 'Titulaire concordant', statut: 'pass' },
-          { cle: 'adresse', libelle: 'Adresse du logement conforme', statut: 'pass' },
+          {
+            cle: 'adresse',
+            libelle: 'Adresse du logement conforme',
+            statut: 'pass'
+          },
           {
             cle: 'periode_couverture',
             libelle: 'Couverture annuelle 12 mois valide',
@@ -1101,7 +1144,10 @@ function seedRepayment(
         objet: null,
         contenu:
           'Bonjour, votre compte locataire Pierre Habitat présente un solde débiteur. Souhaitez-vous convenir d’un plan d’apurement amiable ?',
-        details: { destinataire: 'locataire', action: 'Envoyer un RCS de relance' },
+        details: {
+          destinataire: 'locataire',
+          action: 'Envoyer un RCS de relance'
+        },
         technique: phone ? { coordonnee_destinataire: phone } : undefined
       })
       insertActiviteRow(db, {
@@ -1172,7 +1218,10 @@ function seedRepayment(
         statut: 'distribue',
         objet: 'Mise en demeure R2 — Impayé locatif',
         contenu: 'Mise en demeure R2 avant transmission au commissaire de justice.',
-        details: { destinataire: 'locataire', action: 'Envoyer la mise en demeure R2' },
+        details: {
+          destinataire: 'locataire',
+          action: 'Envoyer la mise en demeure R2'
+        },
         technique: email ? { coordonnee_destinataire: email } : undefined
       })
       insertActiviteRow(db, {
@@ -1456,7 +1505,7 @@ function seedAdminTasks(
     insurances: string[]
   }
 ): void {
-  const addTask = (opts: {
+  function addTask(opts: {
     module: ActivityModule
     targetRef: string
     author: string
@@ -1468,7 +1517,7 @@ function seedAdminTasks(
     result?: string
     createdDaysAgo: number
     interactions?: TeamInteractions
-  }) => {
+  }) {
     const status = opts.status ?? 'ouvert'
     const facets = resolveActivityFacets(db, opts.module, opts.targetRef)
     insertActiviteRow(db, {
@@ -1689,7 +1738,9 @@ async function seedOperations(
   adminEmail: string,
   adminHandle: string
 ): Promise<void> {
-  const emailOf = (handle: string) => `${handle.slice(1)}@demo.pierre-habitat.fr`
+  function emailOf(handle: string) {
+    return `${handle.slice(1)}@demo.pierre-habitat.fr`
+  }
 
   // 3 automatisations + rapports passés (dont 1 qui mentionne l'admin)
   const auto1 = await createAutomation(adminEmail, {
@@ -1732,7 +1783,12 @@ async function seedOperations(
       module: 'automatisations',
       type: 'automatisation',
       id_dossier: auto1.id,
-      facets: { id_bail: null, id_lot: null, id_reclamation: null, id_client: null },
+      facets: {
+        id_bail: null,
+        id_lot: null,
+        id_reclamation: null,
+        id_client: null
+      },
       date_heure: run1At,
       auteur: 'automatisation',
       objet: auto1.name,
@@ -1745,7 +1801,12 @@ async function seedOperations(
       module: 'automatisations',
       type: 'automatisation',
       id_dossier: auto2.id,
-      facets: { id_bail: null, id_lot: null, id_reclamation: null, id_client: null },
+      facets: {
+        id_bail: null,
+        id_lot: null,
+        id_reclamation: null,
+        id_client: null
+      },
       date_heure: isoAt(addCivilDays(today, -3), 8, 30),
       auteur: 'automatisation',
       objet: auto2.name,
@@ -1798,7 +1859,12 @@ async function seedOperations(
       module: 'collectes',
       type: 'collecte',
       id_dossier: intake.id,
-      facets: { id_bail: null, id_lot: null, id_reclamation: null, id_client: null },
+      facets: {
+        id_bail: null,
+        id_lot: null,
+        id_reclamation: null,
+        id_client: null
+      },
       date_heure: isoAt(addCivilDays(today, -2), 16, 15),
       auteur: 'locataire',
       objet: intake.name,
@@ -1882,7 +1948,12 @@ async function seedOperations(
       module: 'campagnes',
       type: 'campagne',
       id_dossier: bulk1.id,
-      facets: { id_bail: null, id_lot: null, id_reclamation: null, id_client: null },
+      facets: {
+        id_bail: null,
+        id_lot: null,
+        id_reclamation: null,
+        id_client: null
+      },
       date_heure: isoAt(addCivilDays(today, -5), 9, 0),
       auteur: CLAIRE,
       statut: 'reussi',
@@ -1899,7 +1970,12 @@ async function seedOperations(
       module: 'campagnes',
       type: 'campagne',
       id_dossier: bulk2.id,
-      facets: { id_bail: null, id_lot: null, id_reclamation: null, id_client: null },
+      facets: {
+        id_bail: null,
+        id_lot: null,
+        id_reclamation: null,
+        id_client: null
+      },
       date_heure: isoAt(addCivilDays(today, -10), 10, 0),
       auteur: JULIEN,
       statut: 'partiel',

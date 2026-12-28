@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it, setSystemTime } from 'bun:test'
 
-import { AIContext, type ChatbotConfig } from '../../../utils/_schema'
+import { AiContextSchema, type ChatbotConfig } from '../../../utils/_schema'
 import { saveReply } from '../../../utils/handle-conversation'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
@@ -24,7 +24,7 @@ const config: ChatbotConfig = {
 describe('save_reply', () => {
   it('stores each turn on one conversation row', async () => {
     setSystemTime(new Date('2012-12-12T12:05:00.000Z'))
-    const user = await AIContext.parseAsync({
+    const user = await AiContextSchema.parseAsync({
       conv_id: 'c1',
       config,
       role: 'user',
@@ -32,7 +32,7 @@ describe('save_reply', () => {
       user_email: 'alice@example.org',
       custom_data: { raw: [] }
     })
-    const assistant = await AIContext.parseAsync({
+    const assistant = await AiContextSchema.parseAsync({
       conv_id: 'c1',
       config,
       role: 'assistant',
@@ -57,7 +57,10 @@ describe('save_reply', () => {
       config_id: 'default',
       user_email: 'alice@example.org'
     })
-    const messages = JSON.parse(row!.messages) as Array<{ role: string; content: string }>
+    const messages = JSON.parse(row!.messages) as Array<{
+      role: string
+      content: string
+    }>
     expect(messages.map(({ role, content }) => ({ role, content }))).toEqual([
       { role: 'user', content: 'Bonjour' },
       { role: 'assistant', content: 'Je suis Pierre !' },

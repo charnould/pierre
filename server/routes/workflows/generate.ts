@@ -111,9 +111,8 @@ export function resolveWorkflowTimelineGrant(
  * Multipart: conversationId (optional), skillId, payload (JSON), files (optional).
  * Streams the canonical structured NDJSON contract.
  */
-export const createPostAnswerController =
-  (dependencies: Partial<PostAnswerDependencies> = {}) =>
-  async (c: AuthContext) => {
+export function createPostAnswerController(dependencies: Partial<PostAnswerDependencies> = {}) {
+  return async (c: AuthContext) => {
     const deps = { ...defaultDependencies, ...dependencies }
     let processed: ProcessedPiAttachments | undefined
     let releaseReservation: (() => void) | undefined
@@ -146,7 +145,12 @@ export const createPostAnswerController =
       const workflowPayload = parseWorkflowPayload(payloadRaw, skill)
       if (!workflowPayload) {
         return c.json(
-          { error: { code: 'invalid_payload', message: 'Workflow payload is invalid' } },
+          {
+            error: {
+              code: 'invalid_payload',
+              message: 'Workflow payload is invalid'
+            }
+          },
           400
         )
       }
@@ -176,11 +180,11 @@ export const createPostAnswerController =
           const ac = new AbortController()
           let attachmentsReady = false
           let attachmentsReadyEmitted = false
-          const claimAttachments = () => {
+          function claimAttachments() {
             attachmentLifecycle.claim()
             attachmentsReady = true
           }
-          const emitAttachmentsReady = async () => {
+          async function emitAttachmentsReady() {
             if (!attachmentsReady || attachmentsReadyEmitted) return
             attachmentsReadyEmitted = true
             await s.write(
@@ -244,5 +248,6 @@ export const createPostAnswerController =
       return c.json({ error: { code: 'generation_failed', message: 'Generation failed' } }, 500)
     }
   }
+}
 
 export const generateWorkflow = createPostAnswerController()

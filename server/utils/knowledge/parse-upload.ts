@@ -26,8 +26,16 @@ const DEFAULT_INSPECT_MAX_ROWS = 60
 const AUTO_DETECT_MAX_ROWS = 60
 
 export class KnowledgeUploadError extends Error {
+  readonly code:
+    | 'invalid_file'
+    | 'invalid_spreadsheet'
+    | 'empty_workbook'
+    | 'missing_spreadsheet_header'
+    | 'invalid_spreadsheet_header'
+    | 'duplicate_spreadsheet_header'
+
   constructor(
-    readonly code:
+    code:
       | 'invalid_file'
       | 'invalid_spreadsheet'
       | 'empty_workbook'
@@ -37,6 +45,7 @@ export class KnowledgeUploadError extends Error {
     message: string
   ) {
     super(message)
+    this.code = code
     this.name = 'KnowledgeUploadError'
   }
 }
@@ -72,13 +81,15 @@ export type UnmergedWorkbookSheet = {
 
 type GridEntry = { value: StoredCellValue; own: boolean }
 
-const blank = (value: unknown): boolean =>
-  value == null || (typeof value === 'string' && value.trim() === '')
+function blank(value: unknown): boolean {
+  return value == null || (typeof value === 'string' && value.trim() === '')
+}
 
-const sha256Text = (value: string): string =>
-  new Bun.CryptoHasher('sha256').update(value).digest('hex')
+function sha256Text(value: string): string {
+  return new Bun.CryptoHasher('sha256').update(value).digest('hex')
+}
 
-const toStoredValue = (value: unknown): StoredCellValue | null => {
+function toStoredValue(value: unknown): StoredCellValue | null {
   if (blank(value)) return null
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
     const { year, month, day } = zonedDateParts(value, 'Europe/Paris')
@@ -88,7 +99,7 @@ const toStoredValue = (value: unknown): StoredCellValue | null => {
   return String(value)
 }
 
-const readWorkbook = (bytes: Uint8Array, filename?: string): XLSX.WorkBook => {
+function readWorkbook(bytes: Uint8Array, filename?: string): XLSX.WorkBook {
   try {
     return XLSX.read(bytes, { type: 'array', cellDates: true })
   } catch {
@@ -100,12 +111,12 @@ const readWorkbook = (bytes: Uint8Array, filename?: string): XLSX.WorkBook => {
   }
 }
 
-const setCell = (
+function setCell(
   rows: Map<number, Map<number, GridEntry>>,
   rowNumber: number,
   col: number,
   entry: GridEntry
-): void => {
+): void {
   let row = rows.get(rowNumber)
   if (!row) {
     row = new Map()
@@ -116,7 +127,7 @@ const setCell = (
 
 const MAX_UNMERGED_CELLS = 500_000
 
-const unmergeSheet = (sheet: XLSX.WorkSheet, name: string): StoredSheetGrid => {
+function unmergeSheet(sheet: XLSX.WorkSheet, name: string): StoredSheetGrid {
   const rows = new Map<number, Map<number, GridEntry>>()
   for (const key of Object.keys(sheet)) {
     if (key.startsWith('!')) continue
@@ -177,7 +188,7 @@ const unmergeSheet = (sheet: XLSX.WorkSheet, name: string): StoredSheetGrid => {
   }
 
   hashEntries.sort((left, right) => left[0] - right[0] || left[1] - right[1])
-  const excelCols = [...statsByExcelCol.keys()].sort((a, b) => a - b)
+  const excelCols = [...statsByExcelCol.keys()].toSorted((a, b) => a - b)
   const excelColToIndex = new Map(excelCols.map((excelCol, index) => [excelCol, index]))
   const columnStats: WorkbookColumnStats[] = excelCols.map((excelCol, colIndex) => {
     const stat = statsByExcelCol.get(excelCol)!
@@ -189,11 +200,11 @@ const unmergeSheet = (sheet: XLSX.WorkSheet, name: string): StoredSheetGrid => {
     }
   })
 
-  const rowNumbers = [...rows.keys()].sort((a, b) => a - b)
+  const rowNumbers = [...rows.keys()].toSorted((a, b) => a - b)
   const storedRows: StoredSheetGrid['rows'] = rowNumbers.map((rowNumber) => {
     const row = rows.get(rowNumber)!
     const entries: StoredCellEntry[] = [...row.entries()]
-      .sort((a, b) => a[0] - b[0])
+      .toSorted((a, b) => a[0] - b[0])
       .map(([excelCol, entry]) => {
         const colIndex = excelColToIndex.get(excelCol)!
         return entry.own ? [colIndex, entry.value] : [colIndex, entry.value, 0]
@@ -210,7 +221,7 @@ const unmergeSheet = (sheet: XLSX.WorkSheet, name: string): StoredSheetGrid => {
   }
 }
 
-const buildRowMap = (grid: StoredSheetGrid): Map<number, Map<number, GridEntry>> => {
+function buildRowMap(grid: StoredSheetGrid): Map<number, Map<number, GridEntry>> {
   const map = new Map<number, Map<number, GridEntry>>()
   for (const [rowNumber, entries] of grid.rows) {
     const row = new Map<number, GridEntry>()
@@ -222,19 +233,21 @@ const buildRowMap = (grid: StoredSheetGrid): Map<number, Map<number, GridEntry>>
   return map
 }
 
-const inspectRowCells = (
+function inspectRowCells(
   columnCount: number,
   row: Map<number, GridEntry> | undefined
-): WorkbookInspectCell[] =>
-  Array.from({ length: columnCount }, (_, colIndex) => {
+): WorkbookInspectCell[] {
+  return Array.from({ length: columnCount }, (_, colIndex) => {
     const entry = row?.get(colIndex)
     return entry ? { value: String(entry.value), own: entry.own } : { value: null, own: false }
   })
+}
 
-const deserializeStoredSheetGrid = (serialized: string): StoredSheetGrid =>
-  JSON.parse(serialized) as StoredSheetGrid
+function deserializeStoredSheetGrid(serialized: string): StoredSheetGrid {
+  return JSON.parse(serialized) as StoredSheetGrid
+}
 
-export const unmergeWorkbook = (bytes: Uint8Array, filename?: string): UnmergedWorkbookSheet[] => {
+export function unmergeWorkbook(bytes: Uint8Array, filename?: string): UnmergedWorkbookSheet[] {
   const workbook = readWorkbook(bytes, filename)
   const sheets: UnmergedWorkbookSheet[] = []
   for (const name of workbook.SheetNames) {
@@ -259,10 +272,10 @@ export const unmergeWorkbook = (bytes: Uint8Array, filename?: string): UnmergedW
   return sheets
 }
 
-export const previewStoredSheetGrid = (
+export function previewStoredSheetGrid(
   serialized: string,
   options: { maxRows?: number } = {}
-): WorkbookInspectSheet => {
+): WorkbookInspectSheet {
   const grid = deserializeStoredSheetGrid(serialized)
   const maxRows = Math.max(1, Math.min(options.maxRows ?? DEFAULT_INSPECT_MAX_ROWS, 500))
   const rowMap = buildRowMap(grid)
@@ -282,10 +295,10 @@ export const previewStoredSheetGrid = (
   }
 }
 
-export const detectHeaderRowFromGrid = (
+export function detectHeaderRowFromGrid(
   grid: StoredSheetGrid,
   maxScanRows = AUTO_DETECT_MAX_ROWS
-): number | null => {
+): number | null {
   const rowMap = buildRowMap(grid)
   const limit = Math.min(grid.totalRows, maxScanRows)
   for (let rowNumber = 1; rowNumber <= limit; rowNumber++) {
@@ -297,11 +310,11 @@ export const detectHeaderRowFromGrid = (
   return null
 }
 
-export const parseStoredSheetGrid = (
+export function parseStoredSheetGrid(
   source: string | StoredSheetGrid,
   headerRow: number,
   filename?: string
-): ParsedSheet => {
+): ParsedSheet {
   const grid = typeof source === 'string' ? deserializeStoredSheetGrid(source) : source
   const prefix = filename ? `${filename} · ` : ''
   if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > grid.totalRows) {
@@ -354,10 +367,10 @@ export const parseStoredSheetGrid = (
 const MAX_ZIP_ENTRIES = 200
 const MAX_ZIP_UNCOMPRESSED_BYTES = 256 * 1024 * 1024
 
-export const extractZipEntries = async (
+export async function extractZipEntries(
   bytes: Uint8Array,
   filename?: string
-): Promise<Array<{ name: string; bytes: Uint8Array }>> => {
+): Promise<Array<{ name: string; bytes: Uint8Array }>> {
   const prefix = filename ? `${filename} : ` : ''
   let files: Map<string, File>
   try {
@@ -422,7 +435,7 @@ export const extractZipEntries = async (
   })
 }
 
-const markdownDocument = async (fileType: 'md' | 'docx', bytes: Uint8Array): Promise<string> => {
+async function markdownDocument(fileType: 'md' | 'docx', bytes: Uint8Array): Promise<string> {
   if (fileType === 'md') {
     let text: string
     try {
@@ -444,10 +457,10 @@ const markdownDocument = async (fileType: 'md' | 'docx', bytes: Uint8Array): Pro
   return formatMarkdown(turndown.turndown(html))
 }
 
-export const parseKnowledgeUpload = async (
+export async function parseKnowledgeUpload(
   fileType: 'csv' | 'md' | 'docx',
   bytes: Uint8Array
-): Promise<ParsedUpload> => {
+): Promise<ParsedUpload> {
   if (fileType === 'csv') {
     let text: string
     try {
@@ -457,5 +470,8 @@ export const parseKnowledgeUpload = async (
     }
     return { kind: 'table', table: parseKnowledgeCsv(text) }
   }
-  return { kind: 'document', markdown: await markdownDocument(fileType, bytes) }
+  return {
+    kind: 'document',
+    markdown: await markdownDocument(fileType, bytes)
+  }
 }

@@ -21,7 +21,7 @@ function app(administrator: boolean) {
   return routed
 }
 
-const rcs = JSON.stringify({
+const RCS = JSON.stringify({
   group: 'RCS',
   action: 'Relancer',
   label: 'Relance',
@@ -29,7 +29,7 @@ const rcs = JSON.stringify({
   choices: []
 })
 
-const relocEmail = `---
+const RELOC_EMAIL = `---
 group: Candidats
 action: Contacter un candidat
 to: candidat
@@ -43,18 +43,22 @@ describe('module message routes', () => {
     const ok = await app(true).request('/verify', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: rcs })
+      body: JSON.stringify({ text: RCS })
     })
     expect(ok.status).toBe(200)
-    expect(await ok.json()).toMatchObject({ data: { kind: 'rcs', label: 'Relance' } })
+    expect(await ok.json()).toMatchObject({
+      data: { kind: 'rcs', label: 'Relance' }
+    })
 
     const relocOk = await app(true).request('/verify', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: relocEmail, module: 'relocation' })
+      body: JSON.stringify({ text: RELOC_EMAIL, module: 'relocation' })
     })
     expect(relocOk.status).toBe(200)
-    expect(await relocOk.json()).toMatchObject({ data: { kind: 'email', to: 'candidat' } })
+    expect(await relocOk.json()).toMatchObject({
+      data: { kind: 'email', to: 'candidat' }
+    })
 
     const invalid = await app(true).request('/verify', {
       method: 'POST',
@@ -66,7 +70,7 @@ describe('module message routes', () => {
     const refused = await app(false).request('/verify', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: rcs })
+      body: JSON.stringify({ text: RCS })
     })
     expect(refused.status).toBe(403)
   })

@@ -14,7 +14,7 @@ import {
   refreshStaleSmsContacts
 } from '../../../utils/contacts'
 
-const open_contacts_db = (): Database => {
+function openContactsDb(): Database {
   const db = new Database(':memory:')
   db.run(`
     CREATE TABLE contacts (
@@ -126,15 +126,18 @@ describe('parse_contact_row', () => {
 })
 
 describe('contacts registry insert-only', () => {
-  const read = (db: Database, value: string): { status: string; checked_at: string } | null =>
-    db
-      .query<{ status: string; checked_at: string }, [string]>(
-        'SELECT status, checked_at FROM contacts WHERE address = ?'
-      )
-      .get(value) ?? null
+  function read(db: Database, value: string): { status: string; checked_at: string } | null {
+    return (
+      db
+        .query<{ status: string; checked_at: string }, [string]>(
+          'SELECT status, checked_at FROM contacts WHERE address = ?'
+        )
+        .get(value) ?? null
+    )
+  }
 
   it('inserts mobile as rcs_compatible with checked_at', () => {
-    const db = open_contacts_db()
+    const db = openContactsDb()
     insertCoreContacts(db, ['henri@gmail.com'], ['+33611563959'])
     const phone = read(db, '+33611563959')
     const email = read(db, 'henri@gmail.com')
@@ -144,7 +147,7 @@ describe('contacts registry insert-only', () => {
   })
 
   it('does not overwrite existing status on conflict', () => {
-    const db = open_contacts_db()
+    const db = openContactsDb()
     insertContactIfAbsent(db, '+33611563959', 'sms_compatible', '2020-01-01T00:00:00')
     insertCoreContacts(db, [], ['+33611563959'])
     expect(read(db, '+33611563959')).toEqual({
@@ -154,7 +157,7 @@ describe('contacts registry insert-only', () => {
   })
 
   it('preserves API sms_compatible downgrade across re-ingest', () => {
-    const db = open_contacts_db()
+    const db = openContactsDb()
     insertCoreContacts(db, [], ['+33611563959'])
     expect(read(db, '+33611563959')?.status).toBe('rcs_compatible')
     db.run(`UPDATE contacts SET status = ?, checked_at = ? WHERE address = ?`, [
@@ -170,7 +173,7 @@ describe('contacts registry insert-only', () => {
   })
 
   it('adds a new email when the tenant changes address', () => {
-    const db = open_contacts_db()
+    const db = openContactsDb()
     insertCoreContacts(db, ['old@example.com'], [])
     insertCoreContacts(db, ['new@example.com'], [])
     expect(read(db, 'old@example.com')?.status).toBe('ok')
@@ -178,7 +181,7 @@ describe('contacts registry insert-only', () => {
   })
 
   it('stores invalid contacts in the registry', () => {
-    const db = open_contacts_db()
+    const db = openContactsDb()
     insertCoreContacts(db, ['bad'], ['06xx'])
     expect(read(db, 'bad')?.status).toBe('invalid')
     expect(read(db, '06xx')?.status).toBe('invalid')
@@ -191,27 +194,28 @@ describe('refresh_stale_sms_contacts', () => {
     new Date(Date.UTC(2026, 8 - 1 - RCS_RECHECK_MONTHS, 22, 12, 0, 0))
   )
   const fresh = activityTimestamp(new Date('2026-07-22T12:00:00.000Z'))
-  const expected_checked_at = activityTimestamp(now)
+  const expectedCheckedAt = activityTimestamp(now)
 
-  const read = (db: Database, value: string) =>
-    db
+  function read(db: Database, value: string) {
+    return db
       .query<{ status: string; checked_at: string }, [string]>(
         'SELECT status, checked_at FROM contacts WHERE address = ?'
       )
       .get(value)
+  }
 
   it('resets sms_compatible phones older than 6 months to rcs_compatible', () => {
-    const db = open_contacts_db()
+    const db = openContactsDb()
     insertContactIfAbsent(db, '+33611111111', 'sms_compatible', stale)
     expect(refreshStaleSmsContacts(db, now)).toBe(1)
     expect(read(db, '+33611111111')).toEqual({
       status: 'rcs_compatible',
-      checked_at: expected_checked_at
+      checked_at: expectedCheckedAt
     })
   })
 
   it('leaves recent sms_compatible phones untouched', () => {
-    const db = open_contacts_db()
+    const db = openContactsDb()
     insertContactIfAbsent(db, '+33622222222', 'sms_compatible', fresh)
     expect(refreshStaleSmsContacts(db, now)).toBe(0)
     expect(read(db, '+33622222222')).toEqual({
@@ -221,7 +225,7 @@ describe('refresh_stale_sms_contacts', () => {
   })
 
   it('does not touch emails, invalid phones, or already rcs_compatible rows', () => {
-    const db = open_contacts_db()
+    const db = openContactsDb()
     insertContactIfAbsent(db, 'old@example.com', 'hard_bounce', stale)
     insertContactIfAbsent(db, '+33142000000', 'invalid', stale)
     insertContactIfAbsent(db, '+33633333333', 'rcs_compatible', stale)
@@ -235,7 +239,7 @@ describe('refresh_stale_sms_contacts', () => {
   })
 
   it('resets a phone exactly at the 6-month cutoff', () => {
-    const db = open_contacts_db()
+    const db = openContactsDb()
     const cutoff = activityTimestamp(new Date('2026-02-22T12:00:00.000Z'))
     insertContactIfAbsent(db, '+33644444444', 'sms_compatible', cutoff)
     expect(refreshStaleSmsContacts(db, now)).toBe(1)

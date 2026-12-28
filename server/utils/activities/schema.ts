@@ -36,7 +36,7 @@ const OccurredAtSchema = z
     { message: 'Horodatage invalide' }
   )
 
-export const CreateActivityInput = z.discriminatedUnion('type', [
+export const CreateActivityInputSchema = z.discriminatedUnion('type', [
   z
     .object({
       module: z.enum(ACTIVITY_MODULES),
@@ -119,9 +119,9 @@ export const CreateActivityInput = z.discriminatedUnion('type', [
     .strict()
 ])
 
-export type CreateActivityInput = z.infer<typeof CreateActivityInput>
+export type CreateActivityInput = z.infer<typeof CreateActivityInputSchema>
 
-export const VmCreateActivityInput = z.discriminatedUnion('type', [
+export const VmCreateActivityInputSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('note'),
@@ -139,9 +139,7 @@ export const VmCreateActivityInput = z.discriminatedUnion('type', [
     .strict()
 ])
 
-export type VmCreateActivityInput = z.infer<typeof VmCreateActivityInput>
-
-export const ActivityPatchInput = z.discriminatedUnion('operation', [
+export const ActivityPatchInputSchema = z.discriminatedUnion('operation', [
   z
     .object({
       operation: z.literal('editNote'),
@@ -239,7 +237,7 @@ export const ActivityPatchInput = z.discriminatedUnion('operation', [
     .strict()
 ])
 
-export type ActivityPatchInput = z.infer<typeof ActivityPatchInput>
+export type ActivityPatchInput = z.infer<typeof ActivityPatchInputSchema>
 
 export const TrustedAuthorSchema = z.string().refine(isValidActor, {
   message: 'Jeton auteur invalide'
@@ -268,11 +266,14 @@ export type ListActivitiesOptions = {
 }
 
 export class ActivitiesError extends Error {
+  readonly code: 'not_found' | 'forbidden' | 'invalid_body' | 'conflict'
+
   constructor(
     message: string,
-    readonly code: 'not_found' | 'forbidden' | 'invalid_body' | 'conflict' = 'invalid_body'
+    code: 'not_found' | 'forbidden' | 'invalid_body' | 'conflict' = 'invalid_body'
   ) {
     super(message)
+    this.code = code
     this.name = 'ActivitiesError'
   }
 }

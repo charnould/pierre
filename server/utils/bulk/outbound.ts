@@ -13,18 +13,19 @@ import { renderContent, stepPlaceholders, validateBindings } from './placeholder
 import { finalizeBulkItemWithDb } from './reports'
 import { parseStoredPayload } from './stored-job'
 
-export const bulkStepDestination = (row: PreviewRow, step: SimpleDeliveryStep): string =>
-  step.medium === 'email' || step.medium === 'lre'
+export function bulkStepDestination(row: PreviewRow, step: SimpleDeliveryStep): string {
+  return step.medium === 'email' || step.medium === 'lre'
     ? (row.email ?? '')
     : step.medium === 'rcs' || step.medium === 'sms'
       ? (row.telephone ?? '')
       : (row.adresse ?? '')
+}
 
-export const renderFallbackStep = (
+export function renderFallbackStep(
   row: PreviewRow,
   confirmedAt: string,
   step: SimpleDeliveryStep
-): { rendered: unknown; subject?: string; body: string } => {
+): { rendered: unknown; subject?: string; body: string } {
   const now = new Date(confirmedAt)
   validateBindings(
     stepPlaceholders(step),
@@ -47,7 +48,7 @@ export const renderFallbackStep = (
   }
 }
 
-export const recordAppliedOutboundWithDb = (
+export function recordAppliedOutboundWithDb(
   db: Database,
   input: {
     actor: string
@@ -58,7 +59,7 @@ export const recordAppliedOutboundWithDb = (
     confirmedAt: string
     skipAggregate?: boolean
   }
-): Activity => {
+): Activity {
   const delivery = input.operation.definition.delivery
   const common = {
     actor: input.actor,

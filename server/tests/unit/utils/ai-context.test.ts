@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { AIContext, type ChatbotConfig } from '../../../utils/_schema'
+import { AiContextSchema, type ChatbotConfig } from '../../../utils/_schema'
 
 const config: ChatbotConfig = {
   id: 'default',
@@ -13,9 +13,9 @@ const config: ChatbotConfig = {
   disclaimer: 'Vérifier.'
 }
 
-test('AIContext keeps LLM fields and fills defaults', async () => {
+test('AiContextSchema keeps LLM fields and fills defaults', async () => {
   expect(
-    await AIContext.parseAsync({
+    await AiContextSchema.parseAsync({
       role: 'user',
       conv_id: '22222',
       config,

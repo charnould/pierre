@@ -26,13 +26,14 @@ import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 import { createTestUser } from '../../../test-user'
 
-const seed_user = (email: string, isAdministrator = false): Promise<void> =>
-  createTestUser({
+function seedUser(email: string, isAdministrator = false): Promise<void> {
+  return createTestUser({
     email,
     isAdministrator,
     moduleIds: [],
     chatbotIds: ['default']
   })
+}
 
 const alice = { email: 'alice@example.com', isAdministrator: false }
 const bob = { email: 'bob@example.com', isAdministrator: false }
@@ -43,11 +44,14 @@ const paths = withTestDatastore('automations', {
   scope: 'each',
   afterInit: async () => {
     await seedInstanceSetup()
-    await seed_user(alice.email)
-    await seed_user(bob.email)
-    await seed_user(admin.email, true)
+    await seedUser(alice.email)
+    await seedUser(bob.email)
+    await seedUser(admin.email, true)
     resetAutomationExecutor()
-    setAutomationExecutor(async () => ({ kind: 'report', content: '<p>Rapport de test</p>' }))
+    setAutomationExecutor(async () => ({
+      kind: 'report',
+      content: '<p>Rapport de test</p>'
+    }))
   }
 })
 
@@ -64,7 +68,12 @@ describe('automations store', () => {
     expect(auto.owner).toBe(alice.email)
     expect(auto.status).toBe('scheduled')
     expect(auto.nextRunAt).toBeTruthy()
-    expect(auto.schedule).toEqual({ frequency: 'weekly', days: [1], hour: 8, minute: 0 })
+    expect(auto.schedule).toEqual({
+      frequency: 'weekly',
+      days: [1],
+      hour: 8,
+      minute: 0
+    })
     expect(listAutomations(alice)).toHaveLength(1)
     expect(listAutomations(bob)).toHaveLength(1)
     expect(listAutomations(carol)).toHaveLength(0)
@@ -82,7 +91,9 @@ describe('automations store', () => {
     await expect(updateAutomation(auto.id, bob, { name: 'hack' })).rejects.toThrow()
     expect(() => deleteAutomation(auto.id, bob)).toThrow()
 
-    const editedByAdmin = await updateAutomation(auto.id, admin, { name: 'Admin edit' })
+    const editedByAdmin = await updateAutomation(auto.id, admin, {
+      name: 'Admin edit'
+    })
     expect(editedByAdmin.name).toBe('Admin edit')
     const ranByAdmin = await runAutomationNow(auto.id, admin)
     expect(ranByAdmin.lastRunStatus).toBe('success')
@@ -122,7 +133,9 @@ describe('automations store', () => {
     const paused = await updateAutomation(auto.id, alice, { status: 'paused' })
     expect(paused.status).toBe('paused')
     expect(paused.nextRunAt).toBeNull()
-    const resumed = await updateAutomation(auto.id, alice, { status: 'scheduled' })
+    const resumed = await updateAutomation(auto.id, alice, {
+      status: 'scheduled'
+    })
     expect(resumed.status).toBe('scheduled')
     expect(resumed.nextRunAt).toBeTruthy()
   })
@@ -168,7 +181,7 @@ describe('automations worker', () => {
       .get(auto.id)
     db.close()
     const interactions = JSON.parse(row?.technique ?? '{}').interactions ?? {}
-    expect(Object.keys(interactions).sort()).toEqual(['@alice', '@bob'])
+    expect(Object.keys(interactions).toSorted()).toEqual(['@alice', '@bob'])
   })
 
   it('claim is exclusive', async () => {

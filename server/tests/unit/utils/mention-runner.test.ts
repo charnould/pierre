@@ -107,7 +107,10 @@ describe('mention runner', () => {
     const signIn = await app.request('/auth/sign-in/email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'alice@example.org', password: 'test-password-123' })
+      body: JSON.stringify({
+        email: 'alice@example.org',
+        password: 'test-password-123'
+      })
     })
     const cookie = (signIn.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
     const form = new FormData()

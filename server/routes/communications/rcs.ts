@@ -18,7 +18,7 @@ import {
   respondDispatchFailure
 } from './shared'
 
-const Body = z
+const RcsBodySchema = z
   .object({
     module: z.enum(OUTBOUND_COMMUNICATION_MODULES),
     targetRef: z.string().trim().min(1),
@@ -28,10 +28,10 @@ const Body = z
   })
   .strict()
 
-export const postRcs = async (c: AuthContext) => {
+export async function postRcs(c: AuthContext) {
   const idempotencyKey = requireIdempotencyKey(c)
   if (idempotencyKey instanceof Response) return idempotencyKey
-  const data = await parseValidatedBody(c, Body)
+  const data = await parseValidatedBody(c, RcsBodySchema)
   if (data instanceof Response) return data
   const denied = assertModuleAccess(c, data.module)
   if (denied) return denied

@@ -54,7 +54,12 @@ const SAMPLE_CONFIG: MarioConfig = {
     signaux: 1
   },
   seuils_f1: {
-    corps_etat: { peinture: 0.5, plomberie: 0.5, enveloppe: 0.5, ascenseur: 0.5 },
+    corps_etat: {
+      peinture: 0.5,
+      plomberie: 0.5,
+      enveloppe: 0.5,
+      ascenseur: 0.5
+    },
     acte: {
       intervention: 0.5,
       diagnostic: 0.5,
@@ -62,7 +67,13 @@ const SAMPLE_CONFIG: MarioConfig = {
       mise_en_securite: 0.5,
       desamiantage: 0.5
     },
-    lieu: { logement: 0.5, annexe: 0.5, parties_communes: 0.5, toit_facade: 0.5, abords: 0.5 },
+    lieu: {
+      logement: 0.5,
+      annexe: 0.5,
+      parties_communes: 0.5,
+      toit_facade: 0.5,
+      abords: 0.5
+    },
     espaces: { cuisine: 0.5, salle_de_bain: 0.5, garage_box: 0.5 },
     signaux: {
       inexploitable: 0.5,
@@ -77,17 +88,22 @@ const SAMPLE_CONFIG: MarioConfig = {
   tau_inexp: 0.5
 }
 
-const baseLogits = () => ({
-  corps_etat: [-5, -5, -5, -5],
-  acte: [-5, -5, -5, -5, -5],
-  lieu: [-5, -5, -5, -5, -5],
-  espaces: [-5, -5, -5],
-  signaux: [-5, -5, -5, -5, -5]
-})
+function baseLogits() {
+  return {
+    corps_etat: [-5, -5, -5, -5],
+    acte: [-5, -5, -5, -5, -5],
+    lieu: [-5, -5, -5, -5, -5],
+    espaces: [-5, -5, -5],
+    signaux: [-5, -5, -5, -5, -5]
+  }
+}
 
 describe('POST /mario', () => {
   it('rejects a body that is not JSON', async () => {
-    const response = await app.request('/mario', { method: 'POST', body: 'non' })
+    const response = await app.request('/mario', {
+      method: 'POST',
+      body: 'non'
+    })
     expect(response.status).toBe(400)
     expect(await response.json()).toEqual({
       error: { code: 'invalid', message: 'Corps JSON attendu.' }

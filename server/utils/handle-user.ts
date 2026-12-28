@@ -1,15 +1,16 @@
 import { Database } from 'bun:sqlite'
 
 import { isValidUserLogin, loginFromEmail } from '../../shared/activities'
-import { type User, User as UserSchema } from './_schema'
+import { type User, UserSchema } from './_schema'
 const PASSWORD_HASH = {
   algorithm: 'argon2id',
   memoryCost: 65536,
   timeCost: 2
 } as const
 
-const hashPassword = (password: string): Promise<string> =>
-  Bun.password.hash(password, PASSWORD_HASH)
+function hashPassword(password: string): Promise<string> {
+  return Bun.password.hash(password, PASSWORD_HASH)
+}
 import { createVersionedCache, openDatastore } from './datastore-db'
 
 export type UserRow = {
@@ -54,7 +55,7 @@ const USER_SELECT = `SELECT users.id, users.email, users.role, users.profile_id,
 FROM users
 LEFT JOIN user_profiles ON users.profile_id = user_profiles.id`
 
-const normalizeAccess = (access: Pick<User, 'moduleIds' | 'chatbotIds'>) => {
+function normalizeAccess(access: Pick<User, 'moduleIds' | 'chatbotIds'>) {
   const parsed = {
     moduleIds: UserSchema.shape.moduleIds.parse(access.moduleIds),
     chatbotIds: UserSchema.shape.chatbotIds.parse(access.chatbotIds)
@@ -65,18 +66,20 @@ const normalizeAccess = (access: Pick<User, 'moduleIds' | 'chatbotIds'>) => {
   }
 }
 
-const normalizeUser = (user: User): User => {
+function normalizeUser(user: User): User {
   const parsed = UserSchema.parse(user)
   return { ...parsed, ...normalizeAccess(parsed) }
 }
 
-const normalizeProfile = (profile: UserProfile): UserProfile => ({
-  id: profile.id,
-  name: profile.name.trim(),
-  ...normalizeAccess(profile)
-})
+function normalizeProfile(profile: UserProfile): UserProfile {
+  return {
+    id: profile.id,
+    name: profile.name.trim(),
+    ...normalizeAccess(profile)
+  }
+}
 
-const accessColumns = (access: UserAccess) => {
+function accessColumns(access: UserAccess) {
   if (access.profileId !== null) {
     return { profileId: access.profileId, moduleIds: '[]', chatbotIds: '[]' }
   }
@@ -88,10 +91,12 @@ const accessColumns = (access: UserAccess) => {
   }
 }
 
-const accessFromPatch = (
+function accessFromPatch(
   existing: AdminUser,
-  patch: Partial<Pick<User, 'moduleIds' | 'chatbotIds'>> & { profileId?: string | null }
-): UserAccess => {
+  patch: Partial<Pick<User, 'moduleIds' | 'chatbotIds'>> & {
+    profileId?: string | null
+  }
+): UserAccess {
   if (patch.profileId) return { profileId: patch.profileId }
   if (patch.profileId === null || !existing.profileId) {
     return {
@@ -103,15 +108,16 @@ const accessFromPatch = (
   return { profileId: existing.profileId }
 }
 
-const deserializeProfile = (row: ProfileRow): UserProfile =>
-  normalizeProfile({
+function deserializeProfile(row: ProfileRow): UserProfile {
+  return normalizeProfile({
     id: row.id,
     name: row.name,
     moduleIds: UserSchema.shape.moduleIds.parse(JSON.parse(row.module_ids) as unknown),
     chatbotIds: UserSchema.shape.chatbotIds.parse(JSON.parse(row.chatbot_ids) as unknown)
   })
+}
 
-export const deserializeUser = (row: UserRow): StoredUser => {
+export function deserializeUser(row: UserRow): StoredUser {
   const profileId = row.profile_id
   let moduleIdsJson = row.user_module_ids
   let chatbotIdsJson = row.user_chatbot_ids
@@ -134,9 +140,13 @@ export const deserializeUser = (row: UserRow): StoredUser => {
   }
 }
 
-const toUser = ({ id: _id, profileId: _profileId, ...user }: StoredUser): User => user
+function toUser({ id: _id, profileId: _profileId, ...user }: StoredUser): User {
+  return user
+}
 
-const toAdminUser = ({ id: _id, ...user }: StoredUser): AdminUser => user
+function toAdminUser({ id: _id, ...user }: StoredUser): AdminUser {
+  return user
+}
 
 function getStoredUserFromDatabase(db: Database, email: string): StoredUser | undefined {
   const row = db
@@ -183,7 +193,11 @@ function insertUser(db: Database, user: User & { profileId: string | null }, pas
   const columns = accessColumns(
     user.profileId
       ? { profileId: user.profileId }
-      : { profileId: null, moduleIds: user.moduleIds, chatbotIds: user.chatbotIds }
+      : {
+          profileId: null,
+          moduleIds: user.moduleIds,
+          chatbotIds: user.chatbotIds
+        }
   )
   db.run(
     `INSERT INTO users
@@ -215,37 +229,40 @@ function setPassword(db: Database, userId: string, passwordHash: string): void {
 
 const storedUserCache = createVersionedCache<string, StoredUser | undefined>()
 
-export const getStoredUser = (email: string): Promise<StoredUser | undefined> =>
-  Promise.try(() => {
+export function getStoredUser(email: string): Promise<StoredUser | undefined> {
+  return Promise.try(() => {
     const normalized = email.trim().toLowerCase()
     return storedUserCache.getOrLoad(normalized, (db) => getStoredUserFromDatabase(db, email))
   })
+}
 
-export const getUser = async (email: string): Promise<User | undefined> => {
+export async function getUser(email: string): Promise<User | undefined> {
   const stored = await getStoredUser(email)
   return stored ? toUser(stored) : undefined
 }
 
-export const getUsers = (): Promise<User[]> =>
-  Promise.try(() => {
+export function getUsers(): Promise<User[]> {
+  return Promise.try(() => {
     using db = openDatastore()
     return db
       .query<UserRow, []>(`${USER_SELECT} ORDER BY users.email`)
       .all()
       .map((row) => toUser(deserializeUser(row)))
   })
+}
 
-export const getAdminUsers = (): Promise<AdminUser[]> =>
-  Promise.try(() => {
+export function getAdminUsers(): Promise<AdminUser[]> {
+  return Promise.try(() => {
     using db = openDatastore()
     return db
       .query<UserRow, []>(`${USER_SELECT} ORDER BY users.email`)
       .all()
       .map((row) => toAdminUser(deserializeUser(row)))
   })
+}
 
-export const getUserProfiles = (): Promise<UserProfile[]> =>
-  Promise.try(() => {
+export function getUserProfiles(): Promise<UserProfile[]> {
+  return Promise.try(() => {
     using db = openDatastore()
     return db
       .query<ProfileRow, []>(
@@ -254,12 +271,16 @@ export const getUserProfiles = (): Promise<UserProfile[]> =>
       .all()
       .map(deserializeProfile)
   })
+}
 
 type CreateUserResult =
   | { ok: true; user: AdminUser }
-  | { ok: false; code: 'user_exists' | 'profile_not_found' | 'invalid_login' | 'login_taken' }
+  | {
+      ok: false
+      code: 'user_exists' | 'profile_not_found' | 'invalid_login' | 'login_taken'
+    }
 
-export const createUser = async (input: UserWrite): Promise<CreateUserResult> => {
+export async function createUser(input: UserWrite): Promise<CreateUserResult> {
   const user = normalizeUser(input)
   if (!isValidUserLogin(loginFromEmail(user.email))) {
     return { ok: false, code: 'invalid_login' }
@@ -299,20 +320,25 @@ type DeleteUserResult = { ok: true; user: AdminUser } | { ok: false; code: UserG
 
 type ProfileMutationResult =
   | { ok: true; profile: UserProfile }
-  | { ok: false; code: 'profile_not_found' | 'profile_in_use' | 'profile_name_taken' }
+  | {
+      ok: false
+      code: 'profile_not_found' | 'profile_in_use' | 'profile_name_taken'
+    }
 
-const countAdministrators = (db: Database): number =>
-  db.query<{ count: number }, []>(`SELECT COUNT(*) AS count FROM users WHERE role = 'admin'`).get()!
-    .count
+function countAdministrators(db: Database): number {
+  return db
+    .query<{ count: number }, []>(`SELECT COUNT(*) AS count FROM users WHERE role = 'admin'`)
+    .get()!.count
+}
 
-export const saveUserAsAdministrator = async (
+export async function saveUserAsAdministrator(
   actorEmail: string,
   email: string,
   patch: Partial<Pick<User, 'isAdministrator' | 'moduleIds' | 'chatbotIds'>> & {
     password?: string
     profileId?: string | null
   }
-): Promise<SaveUserResult> => {
+): Promise<SaveUserResult> {
   const normalizedEmail = email.trim().toLowerCase()
   const passwordHash = patch.password === undefined ? undefined : await hashPassword(patch.password)
   using db = openDatastore()
@@ -371,11 +397,11 @@ export const saveUserAsAdministrator = async (
   return save.immediate()
 }
 
-export const deleteUserAsAdministrator = (
+export function deleteUserAsAdministrator(
   actorEmail: string,
   email: string
-): Promise<DeleteUserResult> =>
-  Promise.try(() => {
+): Promise<DeleteUserResult> {
+  return Promise.try(() => {
     const normalizedEmail = email.trim().toLowerCase()
     if (normalizedEmail === actorEmail.trim().toLowerCase()) {
       return { ok: false, code: 'cannot_delete_self' }
@@ -392,9 +418,10 @@ export const deleteUserAsAdministrator = (
     })
     return remove.immediate()
   })
+}
 
-export const createUserProfile = (input: Omit<UserProfile, 'id'>): Promise<ProfileMutationResult> =>
-  Promise.try(() => {
+export function createUserProfile(input: Omit<UserProfile, 'id'>): Promise<ProfileMutationResult> {
+  return Promise.try(() => {
     const name = input.name.trim()
     using db = openDatastore()
     const create = db.transaction((): ProfileMutationResult => {
@@ -415,12 +442,13 @@ export const createUserProfile = (input: Omit<UserProfile, 'id'>): Promise<Profi
     })
     return create.immediate()
   })
+}
 
-export const saveUserProfile = (
+export function saveUserProfile(
   id: string,
   patch: Partial<Omit<UserProfile, 'id'>>
-): Promise<ProfileMutationResult> =>
-  Promise.try(() => {
+): Promise<ProfileMutationResult> {
+  return Promise.try(() => {
     using db = openDatastore()
     const save = db.transaction((): ProfileMutationResult => {
       const existing = getProfileFromDatabase(db, id)
@@ -444,9 +472,10 @@ export const saveUserProfile = (
     })
     return save.immediate()
   })
+}
 
-export const deleteUserProfile = (id: string): Promise<ProfileMutationResult> =>
-  Promise.try(() => {
+export function deleteUserProfile(id: string): Promise<ProfileMutationResult> {
+  return Promise.try(() => {
     using db = openDatastore()
     const remove = db.transaction((): ProfileMutationResult => {
       const existing = getProfileFromDatabase(db, id)
@@ -462,10 +491,11 @@ export const deleteUserProfile = (id: string): Promise<ProfileMutationResult> =>
     })
     return remove.immediate()
   })
+}
 
-export const importUserPasswords = async (
+export async function importUserPasswords(
   users: ReadonlyArray<{ email: string; password: string }>
-): Promise<{ created: number; updated: number }> => {
+): Promise<{ created: number; updated: number }> {
   const prepared: Array<{ email: string; passwordHash: string }> = []
   for (const user of users) {
     prepared.push({
@@ -502,8 +532,8 @@ export const importUserPasswords = async (
   return importUsers.immediate()
 }
 
-export const deleteAllUsers = (): Promise<void> =>
-  Promise.try(() => {
+export function deleteAllUsers(): Promise<void> {
+  return Promise.try(() => {
     using db = openDatastore()
     const remove = db.transaction(() => {
       db.run('DELETE FROM sessions')
@@ -512,3 +542,4 @@ export const deleteAllUsers = (): Promise<void> =>
     })
     remove.immediate()
   })
+}

@@ -38,21 +38,21 @@ type ItemRow = {
   payload: string
 }
 
-const campaignToReportStatus = (status: string | null): BulkRunReportStatus => {
+function campaignToReportStatus(status: string | null): BulkRunReportStatus {
   if (status === 'reussi') return 'ok'
   if (status === 'partiel') return 'partial'
   if (status === 'echoue') return 'ko'
   return 'in_progress'
 }
 
-const reportToCampaignStatus = (status: BulkRunReportStatus): CampaignStatus => {
+function reportToCampaignStatus(status: BulkRunReportStatus): CampaignStatus {
   if (status === 'ok') return 'reussi'
   if (status === 'partial') return 'partiel'
   if (status === 'ko') return 'echoue'
   return 'en_cours'
 }
 
-const parseRun = (row: ActiviteDbRow, items: BulkReportItem[] = []): BulkReportSummary => {
+function parseRun(row: ActiviteDbRow, items: BulkReportItem[] = []): BulkReportSummary {
   const details = parseDetails('campagne', row.details)
   const executionId = row.reference_fournisseur ?? ''
   const counts: BulkReportCounts = { total: 0, inProgress: 0, ok: 0, ko: 0 }
@@ -80,7 +80,7 @@ const parseRun = (row: ActiviteDbRow, items: BulkReportItem[] = []): BulkReportS
         : (items
             .map((item) => item.completedAt)
             .filter((value): value is string => value !== null)
-            .sort()
+            .toSorted()
             .at(-1) ?? row.modifie_le)
   } else if (row.statut && row.statut !== 'en_cours') {
     status = campaignToReportStatus(row.statut)
@@ -117,24 +117,26 @@ const parseRun = (row: ActiviteDbRow, items: BulkReportItem[] = []): BulkReportS
   }
 }
 
-const parseItem = (row: ItemRow): BulkReportItem => ({
-  id: row.id,
-  executionId: row.execution_id,
-  itemId: row.item_id,
-  source: row.source,
-  mode: row.mode,
-  reportStatus: row.report_status,
-  outcome: row.outcome ? parseStoredOutcome(JSON.parse(row.outcome)) : null,
-  currentActivityId: row.activity_id,
-  completedAt: row.completed_at,
-  runAt: row.run_at,
-  attempts: row.attempts,
-  lastError: row.last_error,
-  payload: parseStoredPayload(JSON.parse(row.payload))
-})
+function parseItem(row: ItemRow): BulkReportItem {
+  return {
+    id: row.id,
+    executionId: row.execution_id,
+    itemId: row.item_id,
+    source: row.source,
+    mode: row.mode,
+    reportStatus: row.report_status,
+    outcome: row.outcome ? parseStoredOutcome(JSON.parse(row.outcome)) : null,
+    currentActivityId: row.activity_id,
+    completedAt: row.completed_at,
+    runAt: row.run_at,
+    attempts: row.attempts,
+    lastError: row.last_error,
+    payload: parseStoredPayload(JSON.parse(row.payload))
+  }
+}
 
-const itemsForExecution = (db: Database, executionId: string): BulkReportItem[] =>
-  db
+function itemsForExecution(db: Database, executionId: string): BulkReportItem[] {
+  return db
     .query<ItemRow, [string]>(
       `SELECT id, execution_id, item_id, source, mode, report_status, outcome,
               activity_id, completed_at, run_at, attempts, last_error, payload
@@ -144,11 +146,12 @@ const itemsForExecution = (db: Database, executionId: string): BulkReportItem[] 
     )
     .all(executionId)
     .map(parseItem)
+}
 
-const itemsForExecutions = (
+function itemsForExecutions(
   db: Database,
   executionIds: readonly string[]
-): Map<string, BulkReportItem[]> => {
+): Map<string, BulkReportItem[]> {
   const byExecution = new Map<string, BulkReportItem[]>()
   if (executionIds.length === 0) return byExecution
   const chunkSize = 500
@@ -174,11 +177,11 @@ const itemsForExecutions = (
   return byExecution
 }
 
-const getBulkReportWithDb = (
+function getBulkReportWithDb(
   db: Database,
   bulkOperationId: string,
   executionId: string
-): BulkReportDetail | null => {
+): BulkReportDetail | null {
   const run = db
     .query<ActiviteDbRow, [string, string]>(
       `SELECT * FROM activites
@@ -191,15 +194,15 @@ const getBulkReportWithDb = (
   return { report: parseRun(run, items), items }
 }
 
-export const getBulkReport = (
+export function getBulkReport(
   bulkOperationId: string,
   executionId: string
-): BulkReportDetail | null => {
+): BulkReportDetail | null {
   const { db } = readDatastore()
   return getBulkReportWithDb(db, bulkOperationId, executionId)
 }
 
-export const listBulkReports = (bulkOperationId: string): BulkReportDetail[] => {
+export function listBulkReports(bulkOperationId: string): BulkReportDetail[] {
   const { db } = readDatastore()
   const runs = db
     .query<ActiviteDbRow, [string]>(
@@ -218,11 +221,11 @@ export const listBulkReports = (bulkOperationId: string): BulkReportDetail[] => 
   })
 }
 
-export const purgeCompletedRunsWithDb = (
+export function purgeCompletedRunsWithDb(
   db: Database,
   bulkOperationId: string,
   reportsToKeep: number
-): string[] => {
+): string[] {
   const purged = db
     .query<{ reference_fournisseur: string }, [string, number]>(
       `SELECT reference_fournisseur
@@ -243,12 +246,12 @@ export const purgeCompletedRunsWithDb = (
   return purged
 }
 
-const buildRunSummary = (
+function buildRunSummary(
   row: ActiviteDbRow,
   counts: BulkReportCounts,
   status: BulkRunReportStatus,
   maxCompletedAt: string | null
-): BulkReportSummary => {
+): BulkReportSummary {
   const details = parseDetails('campagne', row.details)
   const executionId = row.reference_fournisseur ?? ''
   const completedAt =
@@ -279,11 +282,11 @@ const buildRunSummary = (
   }
 }
 
-export const aggregateBulkRunWithDb = (
+export function aggregateBulkRunWithDb(
   db: Database,
   executionId: string,
   terminalizedAt = activityTimestamp()
-): BulkReportSummary | null => {
+): BulkReportSummary | null {
   const run = db
     .query<ActiviteDbRow, [string]>(
       `SELECT * FROM activites
@@ -295,7 +298,11 @@ export const aggregateBulkRunWithDb = (
 
   const rows = db
     .query<
-      { report_status: BulkItemReportStatus; n: number; max_completed_at: string | null },
+      {
+        report_status: BulkItemReportStatus
+        n: number
+        max_completed_at: string | null
+      },
       [string]
     >(
       `SELECT report_status, COUNT(*) AS n, MAX(completed_at) AS max_completed_at
@@ -356,7 +363,7 @@ export const aggregateBulkRunWithDb = (
   return buildRunSummary(latestRow, counts, status, maxCompletedAt)
 }
 
-export const finalizeBulkItemWithDb = (
+export function finalizeBulkItemWithDb(
   db: Database,
   input: {
     jobId: string
@@ -367,7 +374,7 @@ export const finalizeBulkItemWithDb = (
     completedAt?: string
     skipAggregate?: boolean
   }
-): BulkReportSummary | null => {
+): BulkReportSummary | null {
   const completedAt = input.completedAt
     ? activityTimestamp(new Date(input.completedAt))
     : activityTimestamp()

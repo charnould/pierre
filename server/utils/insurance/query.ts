@@ -57,7 +57,7 @@ function hasUsableContact(emails: string | null, phones: string | null): boolean
 }
 
 function extraColumnsOf(columns: ReadonlySet<string>): string[] {
-  return [...columns].filter((name) => name.startsWith('extra_')).sort()
+  return [...columns].filter((name) => name.startsWith('extra_')).toSorted()
 }
 
 function loadCaseAggregates(
@@ -333,7 +333,7 @@ export function listInsuranceCases(options: { today?: string } = {}): InsuranceR
         )
       )
     )
-    .sort(compareInsuranceCases)
+    .toSorted(compareInsuranceCases)
 
   const response: InsuranceResponse = {
     today,

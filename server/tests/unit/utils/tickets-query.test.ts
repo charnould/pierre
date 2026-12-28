@@ -8,7 +8,7 @@ import {
   DEFAULT_TICKETS_SORT,
   getTicketColumnFacets,
   listTickets,
-  TicketsPaginationQuery,
+  TicketsPaginationQuerySchema,
   TicketsQueryError,
   TicketsSchemaError
 } from '../../../utils/tickets-query'
@@ -52,7 +52,7 @@ const FIXTURE_ROWS = [
   }
 ]
 
-const seed_tickets = async (rows: Array<Record<string, string>> = FIXTURE_ROWS): Promise<void> => {
+async function seedTickets(rows: Array<Record<string, string>> = FIXTURE_ROWS): Promise<void> {
   const db = new Database(DATASTORE_SQLITE)
   try {
     await importRows(db, 'reclamations', rows)
@@ -61,7 +61,7 @@ const seed_tickets = async (rows: Array<Record<string, string>> = FIXTURE_ROWS):
   }
 }
 
-const table_columns = (): { name: string; type: string }[] => {
+function tableColumns(): { name: string; type: string }[] {
   const db = new Database(DATASTORE_SQLITE, { readonly: true })
   try {
     return db.query<{ name: string; type: string }, []>('PRAGMA table_info("reclamations")').all()
@@ -70,11 +70,7 @@ const table_columns = (): { name: string; type: string }[] => {
   }
 }
 
-const insert_ticket_bucket = (
-  idReclamation: string,
-  bucket: string,
-  dateCreation: string
-): void => {
+function insertTicketBucket(idReclamation: string, bucket: string, dateCreation: string): void {
   const db = new Database(DATASTORE_SQLITE)
   try {
     insertActiviteRow(db, {
@@ -82,7 +78,12 @@ const insert_ticket_bucket = (
       module: 'reclamations',
       id_dossier: idReclamation,
       auteur: '@test',
-      facets: { id_client: null, id_bail: null, id_lot: null, id_reclamation: idReclamation },
+      facets: {
+        id_client: null,
+        id_bail: null,
+        id_lot: null,
+        id_reclamation: idReclamation
+      },
       type: 'changement',
       objet: 'etape',
       details: { avant: null, apres: bucket }
@@ -92,7 +93,7 @@ const insert_ticket_bucket = (
   }
 }
 
-const insert_ticket_tags = (idReclamation: string, tags: string[], dateCreation: string): void => {
+function insertTicketTags(idReclamation: string, tags: string[], dateCreation: string): void {
   const db = new Database(DATASTORE_SQLITE)
   try {
     insertActiviteRow(db, {
@@ -100,7 +101,12 @@ const insert_ticket_tags = (idReclamation: string, tags: string[], dateCreation:
       module: 'reclamations',
       id_dossier: idReclamation,
       auteur: '@test',
-      facets: { id_client: null, id_bail: null, id_lot: null, id_reclamation: idReclamation },
+      facets: {
+        id_client: null,
+        id_bail: null,
+        id_lot: null,
+        id_reclamation: idReclamation
+      },
       type: 'changement',
       objet: 'etiquettes',
       details: { avant: [], apres: tags }
@@ -113,7 +119,10 @@ const insert_ticket_tags = (idReclamation: string, tags: string[], dateCreation:
 describe('list_tickets', () => {
   it('returns empty list when tickets table is missing', () => {
     new Database(DATASTORE_SQLITE).close()
-    const result = listTickets({ ...TicketsPaginationQuery.parse({}), filters: {} })
+    const result = listTickets({
+      ...TicketsPaginationQuerySchema.parse({}),
+      filters: {}
+    })
     expect(result.data).toEqual([])
     expect(result.meta).toEqual({
       total: 0,
@@ -131,7 +140,10 @@ describe('list_tickets', () => {
     )
     db.close()
 
-    const result = listTickets({ ...TicketsPaginationQuery.parse({}), filters: {} })
+    const result = listTickets({
+      ...TicketsPaginationQuerySchema.parse({}),
+      filters: {}
+    })
     expect(result.data).toEqual([])
     expect(result.meta.total).toBe(0)
     expect(result.meta.columns.map((c) => c.name)).toEqual([
@@ -151,21 +163,24 @@ describe('list_tickets', () => {
   })
 
   it('returns all rows without filters', async () => {
-    await seed_tickets()
-    const result = listTickets({ ...TicketsPaginationQuery.parse({}), filters: {} })
+    await seedTickets()
+    const result = listTickets({
+      ...TicketsPaginationQuerySchema.parse({}),
+      filters: {}
+    })
     expect(result.data).toHaveLength(4)
     expect(result.data.every((row) => row['pierre_bucket'] === 'non_traitees')).toBe(true)
     expect(result.data.every((row) => Array.isArray(row['pierre_tags']))).toBe(true)
     expect(result.meta.total).toBe(4)
-    expect(result.meta.columns.slice(0, table_columns().length)).toEqual(
-      table_columns().map(({ name, type }) => ({ name, type }))
+    expect(result.meta.columns.slice(0, tableColumns().length)).toEqual(
+      tableColumns().map(({ name, type }) => ({ name, type }))
     )
   })
 
   it('respects limit', async () => {
-    await seed_tickets()
+    await seedTickets()
     const result = listTickets({
-      ...TicketsPaginationQuery.parse({ limit: 2 }),
+      ...TicketsPaginationQuerySchema.parse({ limit: 2 }),
       filters: {}
     })
     expect(result.data).toHaveLength(2)
@@ -174,24 +189,31 @@ describe('list_tickets', () => {
   })
 
   it('respects offset', async () => {
-    await seed_tickets()
+    await seedTickets()
     const sorted = listTickets({
-      ...TicketsPaginationQuery.parse({ sort: 'id_reclamation', limit: 10 }),
+      ...TicketsPaginationQuerySchema.parse({
+        sort: 'id_reclamation',
+        limit: 10
+      }),
       filters: {}
     })
     const paged = listTickets({
-      ...TicketsPaginationQuery.parse({ sort: 'id_reclamation', limit: 2, offset: 1 }),
+      ...TicketsPaginationQuerySchema.parse({
+        sort: 'id_reclamation',
+        limit: 2,
+        offset: 1
+      }),
       filters: {}
     })
     expect(paged.data[0]?.['id_reclamation']).toBe(sorted.data[1]?.['id_reclamation'])
   })
 
   it('falls back to non_traitees for an unknown stored bucket', async () => {
-    await seed_tickets()
-    insert_ticket_bucket('REQ-1', 'ancien_panier', '2026-01-01T10:00:00Z')
+    await seedTickets()
+    insertTicketBucket('REQ-1', 'ancien_panier', '2026-01-01T10:00:00Z')
 
     const result = listTickets({
-      ...TicketsPaginationQuery.parse({ bucket: 'non_traitees' }),
+      ...TicketsPaginationQuerySchema.parse({ bucket: 'non_traitees' }),
       filters: {}
     })
 
@@ -212,30 +234,30 @@ describe('list_tickets', () => {
         })
       )
     )
-    await seed_tickets()
-    insert_ticket_bucket('REQ-1', 'en_cours', '2026-01-02T10:00:00Z')
-    insert_ticket_tags('REQ-1', ['Urgent'], '2026-01-02T11:00:00Z')
+    await seedTickets()
+    insertTicketBucket('REQ-1', 'en_cours', '2026-01-02T10:00:00Z')
+    insertTicketTags('REQ-1', ['Urgent'], '2026-01-02T11:00:00Z')
 
     const moved = listTickets({
-      ...TicketsPaginationQuery.parse({ bucket: 'en_cours' }),
+      ...TicketsPaginationQuerySchema.parse({ bucket: 'en_cours' }),
       filters: {}
     })
     expect(moved.data.map((row) => row['id_reclamation'])).toEqual(['REQ-1'])
     expect(moved.data[0]?.['pierre_tags']).toEqual(['Urgent'])
 
     const home = listTickets({
-      ...TicketsPaginationQuery.parse({ bucket: 'non_traitees' }),
+      ...TicketsPaginationQuerySchema.parse({ bucket: 'non_traitees' }),
       filters: {}
     })
     expect(home.data.map((row) => row['id_reclamation'])).not.toContain('REQ-1')
   })
 
   it('accepts an etape changement fixture', async () => {
-    await seed_tickets()
-    insert_ticket_bucket('REQ-1', 'non_traitees', '2026-01-01T10:00:00Z')
+    await seedTickets()
+    insertTicketBucket('REQ-1', 'non_traitees', '2026-01-01T10:00:00Z')
 
     const result = listTickets({
-      ...TicketsPaginationQuery.parse({ bucket: 'non_traitees' }),
+      ...TicketsPaginationQuerySchema.parse({ bucket: 'non_traitees' }),
       filters: {}
     })
 
@@ -243,19 +265,19 @@ describe('list_tickets', () => {
   })
 
   it('rejects an unknown requested ticket bucket', async () => {
-    await seed_tickets()
+    await seedTickets()
     expect(() =>
       listTickets({
-        ...TicketsPaginationQuery.parse({ bucket: 'inconnu' }),
+        ...TicketsPaginationQuerySchema.parse({ bucket: 'inconnu' }),
         filters: {}
       })
     ).toThrow(TicketsQueryError)
   })
 
   it('filters by id_reclamation', async () => {
-    await seed_tickets()
+    await seedTickets()
     const result = listTickets({
-      ...TicketsPaginationQuery.parse({}),
+      ...TicketsPaginationQuerySchema.parse({}),
       filters: { id_reclamation: ['REQ-2'] }
     })
     expect(result.data).toHaveLength(1)
@@ -263,9 +285,9 @@ describe('list_tickets', () => {
   })
 
   it('filters by schema column motif', async () => {
-    await seed_tickets()
+    await seedTickets()
     const result = listTickets({
-      ...TicketsPaginationQuery.parse({}),
+      ...TicketsPaginationQuerySchema.parse({}),
       filters: { motif: ['fuite'] }
     })
     expect(result.data).toHaveLength(2)
@@ -273,18 +295,18 @@ describe('list_tickets', () => {
   })
 
   it('filters with IN for multiple values on one column', async () => {
-    await seed_tickets()
+    await seedTickets()
     const result = listTickets({
-      ...TicketsPaginationQuery.parse({}),
+      ...TicketsPaginationQuerySchema.parse({}),
       filters: { motif: ['fuite', 'chauffage'] }
     })
     expect(result.data).toHaveLength(3)
   })
 
   it('combines filters with AND logic', async () => {
-    await seed_tickets()
+    await seedTickets()
     const result = listTickets({
-      ...TicketsPaginationQuery.parse({}),
+      ...TicketsPaginationQuerySchema.parse({}),
       filters: { id_bail: ['LOC-B'], motif: ['fuite'] }
     })
     expect(result.data).toHaveLength(1)
@@ -292,18 +314,21 @@ describe('list_tickets', () => {
   })
 
   it('rejects unknown filter column', async () => {
-    await seed_tickets()
+    await seedTickets()
     expect(() =>
       listTickets({
-        ...TicketsPaginationQuery.parse({}),
+        ...TicketsPaginationQuerySchema.parse({}),
         filters: { unknown_col: ['x'] }
       })
     ).toThrow(TicketsQueryError)
   })
 
   it('sorts descending by id_reclamation by default', async () => {
-    await seed_tickets()
-    const result = listTickets({ ...TicketsPaginationQuery.parse({}), filters: {} })
+    await seedTickets()
+    const result = listTickets({
+      ...TicketsPaginationQuerySchema.parse({}),
+      filters: {}
+    })
     expect(result.data.map((r) => r['id_reclamation'])).toEqual([
       'REQ-4',
       'REQ-3',
@@ -314,7 +339,7 @@ describe('list_tickets', () => {
   })
 
   it('attaches the lot address and tenant contacts without adding table columns', async () => {
-    await seed_tickets()
+    await seedTickets()
     const db = new Database(DATASTORE_SQLITE)
     db.run(
       `CREATE TABLE patrimoine (
@@ -345,7 +370,10 @@ describe('list_tickets', () => {
     )
     db.close()
 
-    const result = listTickets({ ...TicketsPaginationQuery.parse({}), filters: {} })
+    const result = listTickets({
+      ...TicketsPaginationQuerySchema.parse({}),
+      filters: {}
+    })
     const lot1 = result.data.find((row) => row['id_reclamation'] === 'REQ-1')
     const missing = result.data.find((row) => row['id_reclamation'] === 'REQ-4')
     expect(lot1).toMatchObject({
@@ -367,19 +395,19 @@ describe('list_tickets', () => {
   })
 
   it('sorts by schema column motif ascending', async () => {
-    await seed_tickets()
+    await seedTickets()
     const result = listTickets({
-      ...TicketsPaginationQuery.parse({ sort: 'motif' }),
+      ...TicketsPaginationQuerySchema.parse({ sort: 'motif' }),
       filters: {}
     })
     expect(result.data.map((r) => r['motif'])).toEqual(['ascenseur', 'chauffage', 'fuite', 'fuite'])
   })
 
   it('rejects sort on absent column', async () => {
-    await seed_tickets()
+    await seedTickets()
     expect(() =>
       listTickets({
-        ...TicketsPaginationQuery.parse({ sort: 'missing_col' }),
+        ...TicketsPaginationQuerySchema.parse({ sort: 'missing_col' }),
         filters: {}
       })
     ).toThrow(TicketsQueryError)
@@ -390,7 +418,7 @@ describe('list_tickets', () => {
     db.run('CREATE TABLE reclamations (motif TEXT)')
     db.close()
 
-    expect(() => listTickets({ ...TicketsPaginationQuery.parse({}), filters: {} })).toThrow(
+    expect(() => listTickets({ ...TicketsPaginationQuerySchema.parse({}), filters: {} })).toThrow(
       TicketsSchemaError
     )
   })
@@ -398,7 +426,7 @@ describe('list_tickets', () => {
 
 describe('get_ticket_column_facets', () => {
   it('returns distinct motif values from full table', async () => {
-    await seed_tickets()
+    await seedTickets()
     const result = getTicketColumnFacets({ column: 'motif' })
     expect(result.values).toEqual(['ascenseur', 'chauffage', 'fuite'])
     expect(result.total).toBe(3)
@@ -406,7 +434,7 @@ describe('get_ticket_column_facets', () => {
   })
 
   it('filters facet values with q prefix while total stays full-table distinct count', async () => {
-    await seed_tickets()
+    await seedTickets()
     const result = getTicketColumnFacets({ column: 'motif', q: 'f' })
     expect(result.values).toEqual(['fuite'])
     expect(result.total).toBe(3)
@@ -420,7 +448,7 @@ describe('get_ticket_column_facets', () => {
       id_lot: 'LOT-1',
       motif: `motif-${i + 1}`
     }))
-    await seed_tickets(rows)
+    await seedTickets(rows)
     const result = getTicketColumnFacets({ column: 'motif' })
     expect(result.total).toBe(99)
     expect(result.filterable).toBe(true)
@@ -434,7 +462,7 @@ describe('get_ticket_column_facets', () => {
       id_lot: 'LOT-1',
       motif: `motif-${i + 1}`
     }))
-    await seed_tickets(rows)
+    await seedTickets(rows)
     const result = getTicketColumnFacets({ column: 'motif' })
     expect(result.total).toBe(100)
     expect(result.filterable).toBe(false)
@@ -448,7 +476,7 @@ describe('get_ticket_column_facets', () => {
       id_lot: 'LOT-1',
       motif: i === 50 ? 'fuite-special' : `motif-${i + 1}`
     }))
-    await seed_tickets(rows)
+    await seedTickets(rows)
     const result = getTicketColumnFacets({ column: 'motif', q: 'fuite' })
     expect(result.filterable).toBe(false)
     expect(result.total).toBe(100)
@@ -468,18 +496,18 @@ describe('get_ticket_column_facets', () => {
   })
 })
 
-describe('TicketsPaginationQuery validation', () => {
+describe('TicketsPaginationQuerySchema validation', () => {
   it.each<[string, Record<string, unknown>, boolean]>([
     ['rejects limit=0', { limit: 0 }, false],
     ['rejects limit=1001', { limit: 1001 }, false],
     ['accepts limit=378', { limit: 378 }, true],
     ['rejects negative offset', { offset: -1 }, false]
   ])('%s', (_label, input, expected) => {
-    expect(TicketsPaginationQuery.safeParse(input).success).toBe(expected)
+    expect(TicketsPaginationQuerySchema.safeParse(input).success).toBe(expected)
   })
 
   it('applies pagination defaults when params are omitted', () => {
-    const parsed = TicketsPaginationQuery.parse({})
+    const parsed = TicketsPaginationQuerySchema.parse({})
     expect(parsed.limit).toBe(50)
     expect(parsed.offset).toBe(0)
     expect(parsed.sort).toBeUndefined()

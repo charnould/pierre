@@ -27,9 +27,9 @@ import { POOL_PREFIX, recyclePoolVm, refreshPoolProviders, takePoolVm } from './
 
 // How long a VM lives without any activity before being destroyed
 const INACTIVITY_TIMEOUT_MS = Number(Bun.env['VM_INACTIVITY_TIMEOUT_MS'] ?? 10 * 60 * 1000)
-const configuredUiResponseTimeout = Number(Bun.env['UI_RESPONSE_TIMEOUT_MS'] ?? 5 * 60 * 1000)
-export const UI_RESPONSE_TIMEOUT_MS = Number.isFinite(configuredUiResponseTimeout)
-  ? Math.min(10 * 60 * 1000, Math.max(1_000, configuredUiResponseTimeout))
+const CONFIGURED_UI_RESPONSE_TIMEOUT = Number(Bun.env['UI_RESPONSE_TIMEOUT_MS'] ?? 5 * 60 * 1000)
+export const UI_RESPONSE_TIMEOUT_MS = Number.isFinite(CONFIGURED_UI_RESPONSE_TIMEOUT)
+  ? Math.min(10 * 60 * 1000, Math.max(1_000, CONFIGURED_UI_RESPONSE_TIMEOUT))
   : 5 * 60 * 1000
 
 // ---------------------------------------------------------------------------
@@ -107,7 +107,7 @@ function uploadsDirSignature(uploadsDir: string): string {
           return entry.name
         }
       })
-      .sort()
+      .toSorted()
       .join('|')
   } catch {
     return ''
@@ -133,13 +133,14 @@ const deferredDestructions = new Set<string>()
 const pendingCreations = new Set<string>()
 const pendingAcquisitions = new Map<string, Promise<VmEntry>>()
 
-const maxActiveVms = (): number => {
+function maxActiveVms(): number {
   const value = Number(Bun.env['SMOLVM_MAX_ACTIVE'] ?? 96)
   return Number.isSafeInteger(value) && value > 0 ? value : 96
 }
 
-const vmCapacityUsed = (): number =>
-  new Set([...registry.keys(), ...conversationReservations.keys(), ...pendingCreations]).size
+function vmCapacityUsed(): number {
+  return new Set([...registry.keys(), ...conversationReservations.keys(), ...pendingCreations]).size
+}
 
 export type AcquireVmDependencies = {
   createInstance: typeof createPierreInstance
@@ -288,21 +289,39 @@ function findVmGrant(token: string): ActiveVmGrant | null {
   return vmGrantsByHash.get(hashVmToken(token)) ?? null
 }
 
-export function resolveVmBearerGrant(
-  c: Context
-):
+export function resolveVmBearerGrant(c: Context):
   | { ok: true; grant: ActiveVmGrant }
-  | { ok: false; status: 401 | 403; code: 'unauthorized' | 'forbidden'; message: string } {
+  | {
+      ok: false
+      status: 401 | 403
+      code: 'unauthorized' | 'forbidden'
+      message: string
+    } {
   const bearer = extractBearerToken(c.req.header('authorization'))
   if (bearer === null) {
-    return { ok: false, status: 401, code: 'unauthorized', message: 'Authentication required' }
+    return {
+      ok: false,
+      status: 401,
+      code: 'unauthorized',
+      message: 'Authentication required'
+    }
   }
   if (PROXY_HEADERS.some((header) => c.req.header(header) !== undefined)) {
-    return { ok: false, status: 403, code: 'forbidden', message: 'Direct internal access required' }
+    return {
+      ok: false,
+      status: 403,
+      code: 'forbidden',
+      message: 'Direct internal access required'
+    }
   }
   const grant = findVmGrant(bearer)
   if (!grant) {
-    return { ok: false, status: 401, code: 'unauthorized', message: 'Authentication required' }
+    return {
+      ok: false,
+      status: 401,
+      code: 'unauthorized',
+      message: 'Authentication required'
+    }
   }
   return { ok: true, grant }
 }
@@ -318,7 +337,12 @@ export function authorizeTimelineGrantCall(
         ? (grant.allowedReclamationIds?.has(anchor.id) ?? false)
         : (grant.allowedLotIds?.has(anchor.id) ?? false)
   if (!authorized) {
-    return { ok: false, status: 403, code: 'forbidden', message: 'Target not authorized' }
+    return {
+      ok: false,
+      status: 403,
+      code: 'forbidden',
+      message: 'Target not authorized'
+    }
   }
   if (grant.calls >= MAX_TIMELINE_CALLS_PER_VM) {
     return {
@@ -659,7 +683,11 @@ export function respondToPendingUiRequest(
   pending.timeout = null
   entry.pendingUiRequest = null
   pending.onSettled()
-  entry.piClient.sendRaw({ type: 'extension_ui_response', id: requestId, value })
+  entry.piClient.sendRaw({
+    type: 'extension_ui_response',
+    id: requestId,
+    value
+  })
   return true
 }
 
@@ -708,9 +736,10 @@ export async function cleanupOrphanedVms(): Promise<void> {
   const liveWorkspaceDirs = new Set([...registry.values()].map((entry) => entry.configId))
   for (const entry of readdirSync(workspacesRoot)) {
     if (entry === '_pool' || liveWorkspaceDirs.has(entry) || liveConvIds.has(entry)) continue
-    await rm(resolvePathWithin(workspacesRoot, entry), { recursive: true, force: true }).catch(
-      (error) => console.warn('[VM_REGISTRY] Failed to cleanup orphaned workspace:', error)
-    )
+    await rm(resolvePathWithin(workspacesRoot, entry), {
+      recursive: true,
+      force: true
+    }).catch((error) => console.warn('[VM_REGISTRY] Failed to cleanup orphaned workspace:', error))
   }
 }
 

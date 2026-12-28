@@ -29,18 +29,23 @@ type AutomationState = Pick<
   'type' | 'status' | 'lastRunStatus' | 'schedule' | 'config'
 >
 
-export const storedAutomationConfig = (config: AutomationConfig) =>
-  StoredReportConfigSchema.parse({ prompt: config.prompt, max_reports: config.maxReports })
+export function storedAutomationConfig(config: AutomationConfig) {
+  return StoredReportConfigSchema.parse({
+    prompt: config.prompt,
+    max_reports: config.maxReports
+  })
+}
 
-export const parseStoredAutomationConfig = (raw: unknown): AutomationConfig => {
+export function parseStoredAutomationConfig(raw: unknown): AutomationConfig {
   const stored = StoredAutomationConfigSchema.parse(raw)
   return { prompt: stored.prompt, maxReports: stored.max_reports }
 }
 
-export const parseStoredRecurrenceSchedule = (raw: string): RecurrenceSchedule =>
-  RecurrenceScheduleSchema.parse(JSON.parse(raw))
+export function parseStoredRecurrenceSchedule(raw: string): RecurrenceSchedule {
+  return RecurrenceScheduleSchema.parse(JSON.parse(raw))
+}
 
-export const parseStoredAutomationState = (raw: unknown): AutomationState => {
+export function parseStoredAutomationState(raw: unknown): AutomationState {
   const stored = StoredAutomationStateSchema.parse(raw)
   return {
     type: stored.type,

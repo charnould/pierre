@@ -50,7 +50,7 @@ const app = new Hono()
 app.get('/tickets', get_app_tickets)
 app.get('/tickets/meta', get_app_tickets)
 
-const seed_tickets = async (): Promise<void> => {
+async function seedTickets(): Promise<void> {
   const db = new Database(DATASTORE_SQLITE)
   try {
     await importRows(db, 'reclamations', FIXTURE_ROWS)
@@ -59,13 +59,14 @@ const seed_tickets = async (): Promise<void> => {
   }
 }
 
-const fetch_tickets = (query = ''): Promise<Response> =>
-  Promise.resolve(app.fetch(new Request(`http://localhost/tickets${query}`)))
+function fetchTickets(query = ''): Promise<Response> {
+  return Promise.resolve(app.fetch(new Request(`http://localhost/tickets${query}`)))
+}
 
 describe('GET /tickets', () => {
   it('returns 200 with data, schema meta and defaultSort', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets()
+    await seedTickets()
+    const res = await fetchTickets()
     expect(res.status).toBe(200)
 
     const body = (await res.json()) as {
@@ -105,16 +106,19 @@ describe('GET /tickets', () => {
   })
 
   it('paginates with limit query param', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?limit=2')
-    const body = (await res.json()) as { data: unknown[]; meta: { total: number } }
+    await seedTickets()
+    const res = await fetchTickets('?limit=2')
+    const body = (await res.json()) as {
+      data: unknown[]
+      meta: { total: number }
+    }
     expect(body.data).toHaveLength(2)
     expect(body.meta.total).toBe(4)
   })
 
   it('paginates inside the configured default bucket', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?bucket=non_traitees&limit=1')
+    await seedTickets()
+    const res = await fetchTickets('?bucket=non_traitees&limit=1')
     const body = (await res.json()) as {
       data: { id_reclamation: string; pierre_bucket: string }[]
       meta: { total: number }
@@ -127,79 +131,82 @@ describe('GET /tickets', () => {
   })
 
   it('rejects an unknown bucket', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?bucket=inconnu')
+    await seedTickets()
+    const res = await fetchTickets('?bucket=inconnu')
     expect(res.status).toBe(400)
   })
 
   it('filters by id_reclamation', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?id_reclamation=REQ-2')
+    await seedTickets()
+    const res = await fetchTickets('?id_reclamation=REQ-2')
     const body = (await res.json()) as { data: { id_reclamation: string }[] }
     expect(body.data).toHaveLength(1)
     expect(body.data[0]?.id_reclamation).toBe('REQ-2')
   })
 
   it('filters by schema column motif', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?id_bail=LOC-B&motif=fuite')
+    await seedTickets()
+    const res = await fetchTickets('?id_bail=LOC-B&motif=fuite')
     const body = (await res.json()) as { data: { id_reclamation: string }[] }
     expect(body.data).toHaveLength(1)
     expect(body.data[0]?.id_reclamation).toBe('REQ-3')
   })
 
   it('returns 400 for limit above max', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?limit=1001')
+    await seedTickets()
+    const res = await fetchTickets('?limit=1001')
     expect(res.status).toBe(400)
     const body = (await res.json()) as { error: { code: string } }
     expect(body.error.code).toBe('invalid_query')
   })
 
   it('accepts custom limit 378', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?limit=378')
+    await seedTickets()
+    const res = await fetchTickets('?limit=378')
     expect(res.status).toBe(200)
   })
 
   it('filters with repeated query params (IN)', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?motif=fuite&motif=chauffage')
+    await seedTickets()
+    const res = await fetchTickets('?motif=fuite&motif=chauffage')
     const body = (await res.json()) as { data: unknown[] }
     expect(body.data).toHaveLength(3)
   })
 
   it('applies structured rules sent by the app', async () => {
-    await seed_tickets()
+    await seedTickets()
     const rules = encodeURIComponent(
       JSON.stringify([{ kind: 'values', column: 'type_affaire', values: ['sinistre'] }])
     )
-    const res = await fetch_tickets(`?rules=${rules}`)
+    const res = await fetchTickets(`?rules=${rules}`)
     const body = (await res.json()) as { data: { id_reclamation: string }[] }
     expect(res.status).toBe(200)
     expect(body.data.map((row) => row.id_reclamation)).toEqual(['REQ-3', 'REQ-1'])
   })
 
   it('rejects malformed structured rules', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?rules=not-json')
+    await seedTickets()
+    const res = await fetchTickets('?rules=not-json')
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({
-      error: { code: 'invalid_query', message: 'rules must be a valid JSON array' }
+      error: {
+        code: 'invalid_query',
+        message: 'rules must be a valid JSON array'
+      }
     })
   })
 
   it('returns 400 for invalid sort column', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?sort=bad')
+    await seedTickets()
+    const res = await fetchTickets('?sort=bad')
     expect(res.status).toBe(400)
     const body = (await res.json()) as { error: { code: string } }
     expect(body.error.code).toBe('invalid_query')
   })
 
   it('returns 400 for unknown filter column', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?unknown_col=x')
+    await seedTickets()
+    const res = await fetchTickets('?unknown_col=x')
     expect(res.status).toBe(400)
     const body = (await res.json()) as { error: { code: string } }
     expect(body.error.code).toBe('invalid_query')
@@ -207,7 +214,7 @@ describe('GET /tickets', () => {
 
   it('returns empty list when table is missing', async () => {
     new Database(DATASTORE_SQLITE).close()
-    const res = await fetch_tickets()
+    const res = await fetchTickets()
     expect(res.status).toBe(200)
     const body = (await res.json()) as {
       data: unknown[]
@@ -220,16 +227,16 @@ describe('GET /tickets', () => {
   })
 
   it('returns last row with offset beyond first page', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?offset=3&limit=10&sort=id_reclamation')
+    await seedTickets()
+    const res = await fetchTickets('?offset=3&limit=10&sort=id_reclamation')
     const body = (await res.json()) as { data: { id_reclamation: string }[] }
     expect(body.data).toHaveLength(1)
     expect(body.data[0]?.id_reclamation).toBe('REQ-4')
   })
 
   it('does not expose draft markers as table columns', async () => {
-    await seed_tickets()
-    const res = await fetch_tickets('?id_reclamation=REQ-1')
+    await seedTickets()
+    const res = await fetchTickets('?id_reclamation=REQ-1')
     const body = (await res.json()) as {
       data: { id_reclamation: string; draft_id_skills?: string[] }[]
     }

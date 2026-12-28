@@ -38,7 +38,14 @@ describe('BulkOperationDefinitionSchema', () => {
         action: 'Parcours',
         replyTimeoutHours: 72,
         placeholderBindings: {},
-        nodes: [{ id: 'message_1', body: 'Bonjour', richContent: {}, transitions: {} }]
+        nodes: [
+          {
+            id: 'message_1',
+            body: 'Bonjour',
+            richContent: {},
+            transitions: {}
+          }
+        ]
       })
     ).toBe('Parcours')
   })
@@ -190,7 +197,10 @@ describe('BulkOperationDefinitionSchema', () => {
         ...definition,
         delivery: { kind: 'fallback', steps: [ready] }
       })
-    ).toEqual({ ...definition, delivery: { kind: 'fallback', steps: [ready] } })
+    ).toEqual({
+      ...definition,
+      delivery: { kind: 'fallback', steps: [ready] }
+    })
     expect(
       BulkOperationDefinitionSchema.parse({
         ...definition,

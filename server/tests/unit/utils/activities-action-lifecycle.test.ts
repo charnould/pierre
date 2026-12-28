@@ -10,26 +10,28 @@ import {
   BOB,
   CLAIRE,
   mention,
-  seed_users,
-  use_activities_test_env,
+  seedUsers,
+  setupActivitiesTestEnv,
   user
 } from './activities-test-env'
 
-const paths = use_activities_test_env('action_lifecycle')
+const paths = setupActivitiesTestEnv('action_lifecycle')
 
-const openTask = (targetRef: string, assignee = BOB, dueOn = '2026-08-30') => ({
-  module: 'impayes' as const,
-  targetRef,
-  type: 'tache' as const,
-  subject: 'Contacter le garant',
-  dueOn,
-  assignees: [assignee],
-  content: 'Premier contact.'
-})
+function openTask(targetRef: string, assignee = BOB, dueOn = '2026-08-30') {
+  return {
+    module: 'impayes' as const,
+    targetRef,
+    type: 'tache' as const,
+    subject: 'Contacter le garant',
+    dueOn,
+    assignees: [assignee],
+    content: 'Premier contact.'
+  }
+}
 
 describe('action lifecycle', () => {
   it('planifie, réalise, replanifie, ignore puis supprime une tâche in-place', async () => {
-    await seed_users(ALICE, BOB, CLAIRE)
+    await seedUsers(ALICE, BOB, CLAIRE)
     const created = createActivity(ALICE, openTask('LOC-ACTION'))
 
     expect(created).toMatchObject({
@@ -130,7 +132,7 @@ describe('action lifecycle', () => {
   })
 
   it('refuse une tâche ouverte sans échéance', async () => {
-    await seed_users(ALICE, BOB)
+    await seedUsers(ALICE, BOB)
     expect(() =>
       createActivity(ALICE, {
         module: 'impayes',
@@ -143,7 +145,7 @@ describe('action lifecycle', () => {
   })
 
   it('liste mes tâches et celles que j’ai assignées, triées par échéance', async () => {
-    await seed_users(ALICE, BOB, CLAIRE)
+    await seedUsers(ALICE, BOB, CLAIRE)
     const mineLater = createActivity(ALICE, {
       module: 'impayes',
       targetRef: 'LOC-MINE-LATER',
@@ -198,7 +200,7 @@ describe('action lifecycle', () => {
   })
 
   it('autorise tout collaborateur à ignorer une tâche ouverte', async () => {
-    await seed_users(ALICE, BOB, CLAIRE)
+    await seedUsers(ALICE, BOB, CLAIRE)
     const created = createActivity(ALICE, openTask('LOC-IGNORE'))
 
     const ignored = patchActivity(CLAIRE, created.id, {
@@ -216,7 +218,7 @@ describe('action lifecycle', () => {
   })
 
   it('stocke les colonnes métier 0-PII autosuffisantes pour un LLM', async () => {
-    await seed_users(ALICE, BOB)
+    await seedUsers(ALICE, BOB)
     const created = createActivity(ALICE, openTask('LOC-LLM'))
     const completed = patchActivity(BOB, created.id, {
       operation: 'completeTask',

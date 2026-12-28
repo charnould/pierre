@@ -58,13 +58,15 @@ export type StoredDocumentContent = {
 
 const METADATA_SELECT = DOCUMENTS_METADATA_COLUMNS.map((col) => `"${col}"`).join(', ')
 
-const isDocumentStatus = (value: string): value is DocumentStatus =>
-  (DOCUMENT_STATUSES as readonly string[]).includes(value)
+function isDocumentStatus(value: string): value is DocumentStatus {
+  return (DOCUMENT_STATUSES as readonly string[]).includes(value)
+}
 
-const sha256Hex = (bytes: Uint8Array): string =>
-  new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+function sha256Hex(bytes: Uint8Array): string {
+  return new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+}
 
-export const storeDocumentWithDb = (db: Database, input: StoreDocumentInput): DocumentMetadata => {
+export function storeDocumentWithDb(db: Database, input: StoreDocumentInput): DocumentMetadata {
   if (!isDocumentStatus(input.statut)) {
     throw new Error(`Statut de document invalide : ${String(input.statut)}`)
   }
@@ -118,7 +120,7 @@ export const storeDocumentWithDb = (db: Database, input: StoreDocumentInput): Do
   return row
 }
 
-export const storeDocument = (input: StoreDocumentInput): DocumentMetadata => {
+export function storeDocument(input: StoreDocumentInput): DocumentMetadata {
   const db = openDatastore()
   try {
     db.run('BEGIN IMMEDIATE')
@@ -133,7 +135,7 @@ export const storeDocument = (input: StoreDocumentInput): DocumentMetadata => {
   }
 }
 
-export const updateDocumentWithDb = (
+export function updateDocumentWithDb(
   db: Database,
   idDocument: string,
   patch: {
@@ -142,7 +144,7 @@ export const updateDocumentWithDb = (
     contenu?: Uint8Array
     modifie_le?: string
   }
-): DocumentMetadata | null => {
+): DocumentMetadata | null {
   const current = db
     .query<DocumentMetadata, [string]>(
       `SELECT ${METADATA_SELECT} FROM documents WHERE id_document = ? LIMIT 1`
@@ -195,10 +197,10 @@ export const updateDocumentWithDb = (
   )
 }
 
-export const getDocumentBytes = (
+export function getDocumentBytes(
   idDocument: string,
   options: { onlyValid?: boolean } = {}
-): StoredDocumentContent | null => {
+): StoredDocumentContent | null {
   const { db } = readDatastore()
   const filter = options.onlyValid ? " AND statut = 'valide'" : ''
   const row = db
@@ -214,7 +216,7 @@ export const getDocumentBytes = (
   return { meta, bytes: new Uint8Array(contenu) }
 }
 
-const safeDispositionFilename = (filename: string): string => {
+function safeDispositionFilename(filename: string): string {
   const ascii = filename
     .replaceAll(/["\\\r\n]/g, '_')
     .replaceAll(/[^\x20-\x7E]/g, '_')
@@ -222,7 +224,7 @@ const safeDispositionFilename = (filename: string): string => {
   return ascii || 'document'
 }
 
-export const streamDocumentResponse = (c: Context, doc: StoredDocumentContent): Response => {
+export function streamDocumentResponse(c: Context, doc: StoredDocumentContent): Response {
   const etag = `"${doc.meta.sha256}"`
   const ifNoneMatch = c.req.header('If-None-Match')
   if (ifNoneMatch && ifNoneMatch.split(',').some((tag) => tag.trim() === etag)) {

@@ -6,7 +6,7 @@ import { getMe } from '../../../../../routes/account'
 import type { User } from '../../../../../utils/_schema'
 import { setUserPreferences } from '../../../../../utils/automations/store'
 import { createTestUser } from '../../../../test-user'
-import { use_identity_test_env } from '../../../utils/identity-test-env'
+import { setupIdentityTestEnv } from '../../../utils/identity-test-env'
 
 const user: User = {
   email: 'alice.martin@exemple.fr',
@@ -25,7 +25,7 @@ app.get(
   getMe
 )
 
-use_identity_test_env('_test_me')
+setupIdentityTestEnv('_test_me')
 
 beforeEach(async () => {
   await createTestUser(user)

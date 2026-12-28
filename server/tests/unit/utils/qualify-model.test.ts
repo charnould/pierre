@@ -14,7 +14,10 @@ import {
 } from '../../../utils/qualify-model'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
-const paths = withTestDatastore('qualify_model', { scope: 'each', init: 'none' })
+const paths = withTestDatastore('qualify_model', {
+  scope: 'each',
+  init: 'none'
+})
 
 const mention = {
   domaine: 'technique',
@@ -35,9 +38,9 @@ const marioSample = {
   sous_domaines_carl: ['eau', 'sanitaires']
 } satisfies MarioResult
 
-const seedReclamations = async (
+async function seedReclamations(
   rows: Array<{ id_reclamation: string; message_initial: string | null }>
-) => {
+) {
   await migrateDatastore(paths.database)
   const db = new Database(paths.database)
   db.run('DROP TABLE IF EXISTS reclamations')
@@ -50,9 +53,9 @@ const seedReclamations = async (
   db.close()
 }
 
-const seedBonsTravaux = async (
+async function seedBonsTravaux(
   rows: Array<{ id_bon_travaux: string; prestations: string | null }>
-) => {
+) {
   await migrateDatastore(paths.database)
   const db = new Database(paths.database)
   db.run('DROP TABLE IF EXISTS bons_travaux')
@@ -104,7 +107,10 @@ describe('qualify-model (versioned delta JSON cache)', () => {
     expect(qualificationOutputKeys(db, 'carl')).toContain('domaine')
     db.close()
     expect(row?.model_version).toBe('carl-2.0.0')
-    expect(JSON.parse(row!.output)).toEqual({ ...mention, motif: 'radiateur_froid' })
+    expect(JSON.parse(row!.output)).toEqual({
+      ...mention,
+      motif: 'radiateur_froid'
+    })
   })
 
   it('classifies bons_travaux with MARIO and skips cleanly when optional prestations column is absent', async () => {

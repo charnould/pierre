@@ -23,11 +23,11 @@ export type BulkRunContext = {
   confirmedAt: string
 }
 
-export const loadBulkRunContextWithDb = (
+export function loadBulkRunContextWithDb(
   db: Database,
   executionId: string,
   bulkOperationId?: string
-): BulkRunContext | null => {
+): BulkRunContext | null {
   const run = db
     .query<
       {
@@ -72,21 +72,24 @@ type BulkJobLink = {
   payload: string
 }
 
-const findOpenJobForActivity = (db: Database, activityId: number): BulkJobLink | null =>
-  db
-    .query<BulkJobLink, [number]>(
-      `SELECT id, bulk_operation_id, execution_id, payload
+function findOpenJobForActivity(db: Database, activityId: number): BulkJobLink | null {
+  return (
+    db
+      .query<BulkJobLink, [number]>(
+        `SELECT id, bulk_operation_id, execution_id, payload
        FROM bulk_jobs
        WHERE activity_id = ? AND report_status = 'in_progress'
        LIMIT 1`
-    )
-    .get(activityId) ?? null
+      )
+      .get(activityId) ?? null
+  )
+}
 
-export const scheduleBulkFallbackWithDb = (
+export function scheduleBulkFallbackWithDb(
   db: Database,
   activity: Activity,
   occurredAt: string
-): boolean => {
+): boolean {
   const item = findOpenJobForActivity(db, activity.id)
   if (!item) return false
   const context = loadBulkRunContextWithDb(db, item.execution_id, item.bulk_operation_id)
@@ -126,7 +129,7 @@ export const scheduleBulkFallbackWithDb = (
   return true
 }
 
-export const applySentBucketEffectWithDb = (db: Database, activity: Activity): void => {
+export function applySentBucketEffectWithDb(db: Database, activity: Activity): void {
   const item = db
     .query<BulkJobLink, [number]>(
       `SELECT id, bulk_operation_id, execution_id, payload
@@ -147,19 +150,22 @@ export const applySentBucketEffectWithDb = (db: Database, activity: Activity): v
     bucketId: context.operation.definition.bucketId,
     notifyManager: context.operation.definition.notifyManager
   })
-  const nextPayload: BulkItemPayload = { ...payload, effectsAppliedAt: activity.occurredAt }
+  const nextPayload: BulkItemPayload = {
+    ...payload,
+    effectsAppliedAt: activity.occurredAt
+  }
   db.run('UPDATE bulk_jobs SET payload = ? WHERE id = ?', [
     stringifyStoredPayload(nextPayload),
     item.id
   ])
 }
 
-export const settleBulkItemForStatusWithDb = (
+export function settleBulkItemForStatusWithDb(
   db: Database,
   activity: Activity,
   status: DeliveryStatus,
   occurredAt: string
-): void => {
+): void {
   if (status !== 'delivered' && status !== 'read') return
   const item = findOpenJobForActivity(db, activity.id)
   if (!item) return
@@ -168,9 +174,23 @@ export const settleBulkItemForStatusWithDb = (
   finalizeBulkItemWithDb(db, {
     jobId: item.id,
     status: 'ok',
-    outcome: { code: status, medium: activity.channel ?? activity.type, activityId: activity.id },
+    outcome: {
+      code: status,
+      medium: activity.channel ?? activity.type,
+      activityId: activity.id
+    },
     currentActivityId: activity.id,
     completedAt: occurredAt,
     payload
   })
+}
+
+let bulkSchedulerWake: (() => void) | null = null
+
+export function registerBulkSchedulerWake(wake: () => void): void {
+  bulkSchedulerWake = wake
+}
+
+export function wakeBulkScheduler(): void {
+  bulkSchedulerWake?.()
 }

@@ -47,10 +47,10 @@ const credentials = required([
 if (!credentials['MAILEVA_USERNAME']!.toLowerCase().startsWith('sandbox.')) {
   throw new Error('MAILEVA_USERNAME doit commencer par sandbox.')
 }
-const target = mailevaTarget(credentials['MAILEVA_USERNAME']!)
-if (target !== 'sandbox') throw new Error('MAILEVA_USERNAME doit commencer par sandbox.')
+const TARGET = mailevaTarget(credentials['MAILEVA_USERNAME']!)
+if (TARGET !== 'sandbox') throw new Error('MAILEVA_USERNAME doit commencer par sandbox.')
 const auth: MailevaAuth = {
-  target,
+  target: TARGET,
   clientId: credentials['MAILEVA_CLIENT_ID']!,
   clientSecret: credentials['MAILEVA_CLIENT_SECRET']!,
   username: credentials['MAILEVA_USERNAME']!,
@@ -82,7 +82,7 @@ try {
 }
 const recipient = postalLines(deposit['MAILEVA_TEST_ADDRESS']!, 'MAILEVA_TEST_ADDRESS')
 const bytes = await Bun.file(PDF).bytes()
-const sha256 = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+const SHA256 = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
 const PRODUCT_CHANNEL = {
   courrier: 'courrier_simple',
   lrar: 'lettre_recommandee_avec_accuse_de_reception',
@@ -92,8 +92,8 @@ const PRODUCT_CHANNEL = {
 
 const products = ['courrier', 'lrar', 'ere', 'lre'] as const satisfies readonly MailevaProduct[]
 
-const root = join(tmpdir(), `pierre-maileva-${crypto.randomUUID()}`)
-setDatastoreRoot(root)
+const ROOT = join(tmpdir(), `pierre-maileva-${crypto.randomUUID()}`)
+setDatastoreRoot(ROOT)
 let failed = false
 try {
   await setup()
@@ -130,7 +130,7 @@ try {
           : credentials['MAILEVA_SENDER_EMAIL']!,
         subject: `Essai ${product}`,
         body: 'Essai sandbox Maileva',
-        document: { nom: 'lettre.pdf', sha256 },
+        document: { nom: 'lettre.pdf', sha256: SHA256 },
         idempotencyKey: crypto.randomUUID()
       })
       const sendingId = await dispatchMaileva({
@@ -156,7 +156,7 @@ try {
   }
 } finally {
   setDatastoreRoot(null)
-  await rm(root, { recursive: true, force: true })
+  await rm(ROOT, { recursive: true, force: true })
 }
 process.exit(failed ? 1 : 0)
 

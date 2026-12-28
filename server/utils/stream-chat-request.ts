@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { stream } from 'hono/streaming'
 
-import type { AIContext } from './_schema'
+import type { AiContext } from './_schema'
 import type { PiImageContent, ProcessedPiAttachments } from './ai-attachments'
 import { saveReply } from './handle-conversation'
 import { streamChatAnswer } from './stream-chat'
@@ -20,7 +20,7 @@ const defaultDependencies: StreamChatRequestDependencies = {
 /** Saves a chat turn and streams its canonical NDJSON response for POST /chat. */
 export async function streamChatRequest(
   c: Context,
-  context: AIContext,
+  context: AiContext,
   attachments?: PiImageContent[],
   attachmentLifecycle?: Pick<ProcessedPiAttachments, 'claim' | 'rollback'>,
   dependencies: StreamChatRequestDependencies = defaultDependencies,

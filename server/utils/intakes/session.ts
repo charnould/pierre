@@ -10,7 +10,7 @@ const DIGITS_RE = /^\d+$/
 const HEX_128_RE = /^[a-f0-9]{128}$/
 
 function passwordsDigest(passwords: readonly string[]): string {
-  return sha512Hex([...passwords].sort().join('\0')).slice(0, 16)
+  return sha512Hex([...passwords].toSorted().join('\0')).slice(0, 16)
 }
 
 function signPayload(token: string, exp: number, pwh: string): Uint8Array {

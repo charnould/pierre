@@ -96,7 +96,10 @@ describe('timeline CLI', () => {
     const bailDefault = await runTimeline(['bail', 'BAIL-100'], { tokenPath })
     expect(bailDefault.exitCode).toBe(0)
     expect(bailDefault.stderr).toBe('')
-    expect(JSON.parse(bailDefault.stdout).cible).toEqual({ type: 'bail', id: 'BAIL-100' })
+    expect(JSON.parse(bailDefault.stdout).cible).toEqual({
+      type: 'bail',
+      id: 'BAIL-100'
+    })
 
     const bailComptesDepuis = await runTimeline(
       ['bail', 'BAIL-100', '--comptes', '--depuis', '2026-01-01'],
@@ -106,9 +109,14 @@ describe('timeline CLI', () => {
 
     const rec = await runTimeline(['reclamation', 'REC-42'], { tokenPath })
     expect(rec.exitCode).toBe(0)
-    expect(JSON.parse(rec.stdout).cible).toEqual({ type: 'reclamation', id: 'REC-42' })
+    expect(JSON.parse(rec.stdout).cible).toEqual({
+      type: 'reclamation',
+      id: 'REC-42'
+    })
 
-    const lot = await runTimeline(['lot', 'LOT-7', '--depuis', '2025-06-01'], { tokenPath })
+    const lot = await runTimeline(['lot', 'LOT-7', '--depuis', '2025-06-01'], {
+      tokenPath
+    })
     expect(lot.exitCode).toBe(0)
     expect(JSON.parse(lot.stdout).cible).toEqual({ type: 'lot', id: 'LOT-7' })
 
@@ -197,7 +205,11 @@ describe('timeline CLI', () => {
     expect(forbidden.stdout).toBe('')
     expect(forbidden.stderr).toContain('Target not authorized')
 
-    const closed = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() })
+    const closed = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: () => new Response()
+    })
     const closedOrigin = closed.url.origin
     await closed.stop(true)
     const unreachable = await runTimeline(['bail', 'BAIL-100'], {

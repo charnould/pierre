@@ -42,7 +42,7 @@ const hostScript =
   (document.currentScript as HTMLScriptElement | null) ??
   document.querySelector<HTMLScriptElement>('script[src$="/pierre.js"]')
 
-const settings = (): { url: string } => {
+function settings(): { url: string } {
   const scriptSrc = hostScript?.src ?? ''
   const scriptUrl = scriptSrc ? new URL(scriptSrc) : null
 
@@ -51,8 +51,8 @@ const settings = (): { url: string } => {
   }
 }
 
-const embedIframeStyle = (open: boolean) =>
-  [
+function embedIframeStyle(open: boolean) {
+  return [
     'position:fixed',
     'inset:0',
     'width:100%',
@@ -63,6 +63,7 @@ const embedIframeStyle = (open: boolean) =>
     `pointer-events:${open ? 'auto' : 'none'}`,
     'color-scheme:normal'
   ].join(';')
+}
 
 let scrollLockPadding = ''
 let scrollLockOverflow = ''
@@ -87,13 +88,21 @@ const recessedStyleSnapshots = new WeakMap<
 >()
 let hostCloseAnim: Promise<void> | null = null
 
-const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-const isMobile = () => window.matchMedia('(max-width: 600px)').matches
-const waitAnimation = (animation: Animation) => animation.finished.catch(() => undefined)
+function prefersReducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+function isMobile() {
+  return window.matchMedia('(max-width: 600px)').matches
+}
+function waitAnimation(animation: Animation) {
+  return animation.finished.catch(() => undefined)
+}
 
-const getAllLaunchers = () => document.querySelectorAll<HTMLElement>('[data-pierre-open]')
+function getAllLaunchers() {
+  return document.querySelectorAll<HTMLElement>('[data-pierre-open]')
+}
 
-const readLauncherBaseTransform = (button: HTMLElement): string => {
+function readLauncherBaseTransform(button: HTMLElement): string {
   const inline = button.style.transform
   if (inline && inline !== 'none') return inline
 
@@ -101,26 +110,26 @@ const readLauncherBaseTransform = (button: HTMLElement): string => {
   return computed !== 'none' ? computed : ''
 }
 
-const composeLauncherTransform = (base: string, scale: number): string => {
+function composeLauncherTransform(base: string, scale: number): string {
   const suffix = `scale(${scale})`
   if (!base || base === 'none') return suffix
   return `${base} ${suffix}`
 }
 
-const cacheLauncherBaseTransform = (button: HTMLElement) => {
+function cacheLauncherBaseTransform(button: HTMLElement) {
   if (!button.dataset['pierreBaseTransform']) {
     button.dataset['pierreBaseTransform'] = readLauncherBaseTransform(button)
   }
 }
 
-const resetLauncher = (button: HTMLElement) => {
+function resetLauncher(button: HTMLElement) {
   button.style.opacity = ''
   button.style.transform = button.dataset['pierreBaseTransform'] ?? ''
   button.style.pointerEvents = ''
   button.removeAttribute('aria-hidden')
 }
 
-const hideInactiveLaunchers = (active: HTMLElement) => {
+function hideInactiveLaunchers(active: HTMLElement) {
   getAllLaunchers().forEach((launcher) => {
     if (launcher === active) return
     launcher.style.opacity = '0'
@@ -129,16 +138,16 @@ const hideInactiveLaunchers = (active: HTMLElement) => {
   })
 }
 
-const restoreAllLaunchers = () => {
+function restoreAllLaunchers() {
   getAllLaunchers().forEach(resetLauncher)
 }
 
-const animateLauncherTimeline = (
+function animateLauncherTimeline(
   button: HTMLElement,
   direction: 'in' | 'out',
   duration: number,
   delay: number
-): Animation => {
+): Animation {
   cacheLauncherBaseTransform(button)
   const base = button.dataset['pierreBaseTransform'] ?? ''
   const easing = direction === 'in' ? EASING_OPEN : EASING_CLOSE
@@ -149,7 +158,11 @@ const animateLauncherTimeline = (
     return button.animate(
       [
         { opacity: 1, transform: base || 'none' },
-        { opacity: 0, transform: composeLauncherTransform(base, 0.92), offset: 0.7 },
+        {
+          opacity: 0,
+          transform: composeLauncherTransform(base, 0.92),
+          offset: 0.7
+        },
         { opacity: 0, transform: composeLauncherTransform(base, 0.92) }
       ],
       { duration, delay, easing, fill: 'forwards' }
@@ -165,12 +178,12 @@ const animateLauncherTimeline = (
   )
 }
 
-const isBackgroundExcluded = (element: Element, embedIframe: HTMLIFrameElement) => {
+function isBackgroundExcluded(element: Element, embedIframe: HTMLIFrameElement) {
   if (element === embedIframe) return true
   return (element as HTMLElement).matches('[data-pierre-open]')
 }
 
-const setRecedeBackground = (embedIframe: HTMLIFrameElement) => {
+function setRecedeBackground(embedIframe: HTMLIFrameElement) {
   recessedNodes.length = 0
   for (const child of document.body.children) {
     if (isBackgroundExcluded(child, embedIframe)) continue
@@ -186,7 +199,7 @@ const setRecedeBackground = (embedIframe: HTMLIFrameElement) => {
   }
 }
 
-const animateRecede = async (direction: 'in' | 'out', duration: number, delay: number) => {
+async function animateRecede(direction: 'in' | 'out', duration: number, delay: number) {
   if (prefersReducedMotion() || recessedNodes.length === 0) return
 
   const easing = direction === 'in' ? EASING_OPEN : EASING_CLOSE
@@ -215,19 +228,24 @@ const animateRecede = async (direction: 'in' | 'out', duration: number, delay: n
               ]
 
       return waitAnimation(
-        element.animate(keyframes, { duration, delay, easing, fill: 'forwards' })
+        element.animate(keyframes, {
+          duration,
+          delay,
+          easing,
+          fill: 'forwards'
+        })
       )
     })
   )
 }
 
-const clearRecedeWillChange = () => {
+function clearRecedeWillChange() {
   for (const element of recessedNodes) {
     element.style.willChange = ''
   }
 }
 
-const clearRecedeBackground = () => {
+function clearRecedeBackground() {
   for (const element of recessedNodes) {
     const snapshot = recessedStyleSnapshots.get(element)
     if (snapshot) {
@@ -246,7 +264,7 @@ const clearRecedeBackground = () => {
   recessedNodes.length = 0
 }
 
-const runHostOpenAnimations = async (launcher: HTMLElement) => {
+async function runHostOpenAnimations(launcher: HTMLElement) {
   const timing = TIMING.open
   await Promise.all([
     animateRecede('in', timing.scrim, 0),
@@ -255,7 +273,7 @@ const runHostOpenAnimations = async (launcher: HTMLElement) => {
   clearRecedeWillChange()
 }
 
-const runHostCloseAnimations = async (launcher: HTMLElement) => {
+async function runHostCloseAnimations(launcher: HTMLElement) {
   const timing = TIMING.close
   await Promise.all([
     animateRecede('out', timing.scrim, 0),
@@ -264,12 +282,12 @@ const runHostCloseAnimations = async (launcher: HTMLElement) => {
   clearRecedeWillChange()
 }
 
-const hapticOpen = () => {
+function hapticOpen() {
   if (prefersReducedMotion()) return
   if ('vibrate' in navigator) navigator.vibrate(5)
 }
 
-const setInertBackground = (embedIframe: HTMLIFrameElement) => {
+function setInertBackground(embedIframe: HTMLIFrameElement) {
   inertedNodes.length = 0
   for (const child of document.body.children) {
     if (child === embedIframe) continue
@@ -287,7 +305,7 @@ const setInertBackground = (embedIframe: HTMLIFrameElement) => {
   }
 }
 
-const clearInertBackground = () => {
+function clearInertBackground() {
   for (const snapshot of inertedNodes) {
     if (snapshot.hadInert) {
       ;(snapshot.node as HTMLElement).inert = snapshot.inertValue
@@ -301,7 +319,7 @@ const clearInertBackground = () => {
   inertedNodes.length = 0
 }
 
-const lockBodyScroll = () => {
+function lockBodyScroll() {
   const scrollbar = window.innerWidth - document.documentElement.clientWidth
   scrollLockPadding = document.body.style.paddingRight
   scrollLockOverflow = document.body.style.overflow
@@ -311,13 +329,13 @@ const lockBodyScroll = () => {
   if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`
 }
 
-const unlockBodyScroll = () => {
+function unlockBodyScroll() {
   document.body.style.overflow = scrollLockOverflow
   document.body.style.paddingRight = scrollLockPadding
   document.documentElement.style.overscrollBehavior = overscrollLock
 }
 
-const ensureEmbedIframe = (url: string): HTMLIFrameElement => {
+function ensureEmbedIframe(url: string): HTMLIFrameElement {
   const selector = hostScript?.dataset['pierreEmbedTarget'] ?? `#${EMBED_ID}`
   const existing = document.querySelector<HTMLIFrameElement>(selector)
   if (existing) return existing
@@ -336,7 +354,7 @@ const ensureEmbedIframe = (url: string): HTMLIFrameElement => {
   return iframe
 }
 
-const init = () => {
+function init() {
   const { url } = settings()
   if (!url) {
     console.warn(
@@ -351,7 +369,7 @@ const init = () => {
   let pendingOpen: { rect: HostRect; launcher: HTMLElement } | null = null
   let activeLauncher: HTMLElement | null = null
 
-  const closeEmbedLayer = () => {
+  function closeEmbedLayer() {
     iframe.style.cssText = embedIframeStyle(false)
     clearInertBackground()
     unlockBodyScroll()
@@ -359,14 +377,14 @@ const init = () => {
     activeLauncher = null
   }
 
-  const rollbackHostOpen = () => {
+  function rollbackHostOpen() {
     clearRecedeBackground()
     restoreAllLaunchers()
     closeEmbedLayer()
     hostCloseAnim = null
   }
 
-  const finishHostClose = async () => {
+  async function finishHostClose() {
     if (hostCloseAnim) await hostCloseAnim
     clearRecedeBackground()
     restoreAllLaunchers()
@@ -374,7 +392,7 @@ const init = () => {
     hostCloseAnim = null
   }
 
-  const sendOpen = (rect: HostRect, launcher: HTMLElement) => {
+  function sendOpen(rect: HostRect, launcher: HTMLElement) {
     activeLauncher = launcher
     cacheLauncherBaseTransform(launcher)
     lockBodyScroll()
@@ -387,7 +405,7 @@ const init = () => {
     iframe.contentWindow?.postMessage({ type: 'pierre:open', rect }, origin)
   }
 
-  const markReady = () => {
+  function markReady() {
     if (iframeReady) return
     iframeReady = true
     if (pendingOpen) {
@@ -396,7 +414,7 @@ const init = () => {
     }
   }
 
-  const readTrustedEmbedMessageType = (event: MessageEvent): string | null => {
+  function readTrustedEmbedMessageType(event: MessageEvent): string | null {
     const data =
       event.data && typeof event.data === 'object' ? (event.data as Record<string, unknown>) : null
     const type = data?.['type']
@@ -420,11 +438,13 @@ const init = () => {
     if (type === 'pierre:closed') void finishHostClose()
   })
 
-  const probeEmbed = () => iframe.contentWindow?.postMessage({ type: 'pierre:probe' }, origin)
+  function probeEmbed() {
+    return iframe.contentWindow?.postMessage({ type: 'pierre:probe' }, origin)
+  }
 
   iframe.addEventListener('load', () => probeEmbed())
 
-  const openFrom = (launcher: HTMLElement) => {
+  function openFrom(launcher: HTMLElement) {
     const rect = launcher.getBoundingClientRect()
     const hostRect: HostRect = {
       top: rect.top,

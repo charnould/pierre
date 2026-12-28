@@ -8,7 +8,7 @@ import type {
 import { normalizeEmail } from '../contacts'
 import { stepPlaceholders, validateBindings } from './placeholders'
 
-export const contactIssues = (medium: BulkMedium, row: PreviewRow): PreviewStepReason[] => {
+export function contactIssues(medium: BulkMedium, row: PreviewRow): PreviewStepReason[] {
   if (medium === 'rcs' || medium === 'sms') {
     if (!row.telephone) return [{ code: 'missing_destination' }]
     const status = row.values['telephone_status']
@@ -37,7 +37,7 @@ export const contactIssues = (medium: BulkMedium, row: PreviewRow): PreviewStepR
   return row.adresse ? [] : [{ code: 'missing_destination' }]
 }
 
-const fallbackStepIssues = (step: SimpleDeliveryStep, row: PreviewRow): PreviewStepReason[] => {
+function fallbackStepIssues(step: SimpleDeliveryStep, row: PreviewRow): PreviewStepReason[] {
   const reasons = contactIssues(step.medium, row)
   if ((step.medium === 'rcs' || step.medium === 'sms') && step.body.trim() === '') {
     reasons.push({ code: 'missing_content' })
@@ -71,20 +71,20 @@ const fallbackStepIssues = (step: SimpleDeliveryStep, row: PreviewRow): PreviewS
     })
     reasons.push({
       code: 'missing_placeholders',
-      placeholders: placeholders.length ? placeholders.sort() : [message]
+      placeholders: placeholders.length ? placeholders.toSorted() : [message]
     })
   }
   return reasons
 }
 
-export const selectFallbackRoute = (
+export function selectFallbackRoute(
   row: PreviewRow,
   steps: readonly SimpleDeliveryStep[],
   startIndex = 0
 ): {
   route: { kind: 'fallback'; medium: BulkMedium; stepIndex: number } | null
   skippedSteps: SkippedDeliveryStep[]
-} => {
+} {
   const skippedSteps: SkippedDeliveryStep[] = []
   for (let stepIndex = startIndex; stepIndex < steps.length; stepIndex += 1) {
     const step = steps[stepIndex]!

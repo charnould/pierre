@@ -61,7 +61,10 @@ const DOCUMENTS = {
     filename: 'Diagnostic social et financier'
   },
   plan: { id: 'repayment/plan.docx', filename: 'Plan d’apurement' },
-  protocole: { id: 'repayment/protocole.docx', filename: 'Protocole de cohésion sociale' }
+  protocole: {
+    id: 'repayment/protocole.docx',
+    filename: 'Protocole de cohésion sociale'
+  }
 } as const satisfies Record<DocumentKind, { id: string; filename: string }>
 
 const FACES = ['regular', 'bold', 'italic', 'boldItalic'] as const
@@ -84,12 +87,16 @@ export class RepaymentDocumentError extends Error {
   }
 }
 
-const documentKind = (id: string): DocumentKind | null =>
-  (Object.entries(DOCUMENTS).find(([, document]) => document.id === id)?.[0] as
-    DocumentKind | undefined) ?? null
+function documentKind(id: string): DocumentKind | null {
+  return (
+    (Object.entries(DOCUMENTS).find(([, document]) => document.id === id)?.[0] as
+      DocumentKind | undefined) ?? null
+  )
+}
 
-const declaresWordDocument = (content: Uint8Array): boolean =>
-  new TextDecoder('latin1').decode(content).includes('word/document.xml')
+function declaresWordDocument(content: Uint8Array): boolean {
+  return new TextDecoder('latin1').decode(content).includes('word/document.xml')
+}
 
 export function repaymentTemplateIssue(id: string, content: Uint8Array): string | null {
   const kind = documentKind(id)
@@ -144,7 +151,10 @@ export async function renderRepaymentDocument(input: {
   )
   const bytes =
     input.format === 'pdf'
-      ? await docxToPdf(docx, { fonts: embeddedFaces(input.template), remoteFonts: false })
+      ? await docxToPdf(docx, {
+          fonts: embeddedFaces(input.template),
+          remoteFonts: false
+        })
       : docx
   const spec = DOCUMENTS[input.document]
   return {
@@ -335,8 +345,9 @@ function templateData(
   const guarantor = common.bail.garant
   const withdrawal = common.bail.retrait_dettes
   const schedule = current.echeancier
-  const labels = (items: readonly string[]) =>
-    items.filter((item) => item.trim()).map((item) => ({ LABEL: item.trim() }))
+  function labels(items: readonly string[]) {
+    return items.filter((item) => item.trim()).map((item) => ({ LABEL: item.trim() }))
+  }
   return {
     DATE: frenchDay(parisIso(now)),
     EMAIL: email,

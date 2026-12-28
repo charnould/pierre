@@ -142,7 +142,12 @@ insurance.get('/', authenticate, authorizeModule('insurance'), (c) => {
   } catch (error) {
     console.error('[insurance] Error listing cases:', error)
     return c.json(
-      { error: { code: 'internal_error', message: 'Erreur lors de la lecture des assurances.' } },
+      {
+        error: {
+          code: 'internal_error',
+          message: 'Erreur lors de la lecture des assurances.'
+        }
+      },
       500
     )
   }
@@ -167,7 +172,12 @@ insurance.get('/:id_bail', authenticate, authorizeModule('insurance'), (c) => {
   const idBail = c.req.param('id_bail') ?? ''
   const detail = getInsuranceCaseDetail(idBail)
   if (!detail) {
-    return c.json({ error: { code: 'not_found', message: 'Dossier assurance introuvable.' } }, 404)
+    return c.json(
+      {
+        error: { code: 'not_found', message: 'Dossier assurance introuvable.' }
+      },
+      404
+    )
   }
   return c.json({ data: detail })
 })
@@ -176,7 +186,15 @@ insurance.post('/:id_bail/decision', authenticate, authorizeModule('insurance'),
   const idBail = (c.req.param('id_bail') ?? '').trim()
   const detail = getInsuranceCaseDetail(idBail)
   if (!detail) {
-    return c.json({ error: { code: 'not_found', message: 'Dossier assurance introuvable.' } }, 404)
+    return c.json(
+      {
+        error: {
+          code: 'not_found',
+          message: 'Dossier assurance introuvable.'
+        }
+      },
+      404
+    )
   }
 
   const parsed = await parseJsonBody(c, DecisionBodySchema)
@@ -369,7 +387,15 @@ insurance.post('/:id_bail/contact', authenticate, authorizeModule('insurance'), 
   const idBail = (c.req.param('id_bail') ?? '').trim()
   const detail = getInsuranceCaseDetail(idBail)
   if (!detail) {
-    return c.json({ error: { code: 'not_found', message: 'Dossier assurance introuvable.' } }, 404)
+    return c.json(
+      {
+        error: {
+          code: 'not_found',
+          message: 'Dossier assurance introuvable.'
+        }
+      },
+      404
+    )
   }
 
   const parsed = await parseJsonBody(c, ContactBodySchema)

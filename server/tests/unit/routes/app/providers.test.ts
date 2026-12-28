@@ -53,12 +53,13 @@ guest.use('*', async (c, next) => {
 guest.put('/admin/providers', authorizeAdministrator, putProviders)
 guest.get('/setup/:path{.+}', getSetupFile)
 
-const put = (body: unknown) =>
-  app.request('/admin/providers', {
+function put(body: unknown) {
+  return app.request('/admin/providers', {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body)
   })
+}
 
 beforeEach(async () => {
   await writeProviders(emptyProviders())
@@ -82,7 +83,11 @@ describe('prestataires', () => {
     const body = await response.json()
     expect(JSON.stringify(body)).not.toContain('apiKey')
     expect(body.data.ai.configured).toBe(false)
-    expect(body.data.email).toEqual({ configured: false, domain: '', account: '' })
+    expect(body.data.email).toEqual({
+      configured: false,
+      domain: '',
+      account: ''
+    })
     expect(body.data.rcs).toEqual({ configured: false, from: '', secret: '' })
     expect(body.data.webhooks.rcs).toContain('/webhooks/rcs')
     const forbidden = await guest.request('/admin/providers', {
@@ -144,10 +149,18 @@ describe('prestataires', () => {
 
   it('conserve le secret RCS et le renvoie à la lecture', async () => {
     const token = '00000000-0000-0000-0000-000000000001'
-    const first = await put({ group: 'rcs', rcsToken: token, rcsFrom: 'BAILLEUR' })
+    const first = await put({
+      group: 'rcs',
+      rcsToken: token,
+      rcsFrom: 'BAILLEUR'
+    })
     const created = await first.json()
     expect(created.data.rcsSecret.length).toBeGreaterThanOrEqual(32)
-    const again = await put({ group: 'rcs', rcsToken: token, rcsFrom: 'BAILLEUR' })
+    const again = await put({
+      group: 'rcs',
+      rcsToken: token,
+      rcsFrom: 'BAILLEUR'
+    })
     expect(await again.json()).toEqual({ data: {} })
     const kept = await put({ group: 'rcs', rcsToken: '', rcsFrom: 'AUTRE' })
     expect(await kept.json()).toEqual({ data: {} })
@@ -375,7 +388,10 @@ describe('prestataires', () => {
   })
 
   it('exige le groupe email complet et n’en renvoie pas le secret', async () => {
-    const missing = await put({ group: 'email', emailDomain: 'dribble.football' })
+    const missing = await put({
+      group: 'email',
+      emailDomain: 'dribble.football'
+    })
     expect(missing.status).toBe(400)
     const saved = await put({
       group: 'email',

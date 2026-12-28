@@ -3,19 +3,21 @@ import { describe, expect, it } from 'bun:test'
 import type { PreviewRow, SimpleDeliveryStep } from '../../../../../shared/bulk-operations'
 import { bulkStepDestination, renderFallbackStep } from '../../../../utils/bulk/outbound'
 
-const row = (): PreviewRow => ({
-  id_bail: 'LOC-1',
-  id_client: 'CLI-1',
-  nom: 'Ada',
-  email: 'ada@example.org',
-  telephone: '0612345678',
-  adresse: '1 rue A',
-  gestionnaire: null,
-  values: {},
-  status: 'eligible',
-  route: { kind: 'fallback', medium: 'courrier', stepIndex: 0 },
-  skippedSteps: []
-})
+function row(): PreviewRow {
+  return {
+    id_bail: 'LOC-1',
+    id_client: 'CLI-1',
+    nom: 'Ada',
+    email: 'ada@example.org',
+    telephone: '0612345678',
+    adresse: '1 rue A',
+    gestionnaire: null,
+    values: {},
+    status: 'eligible',
+    route: { kind: 'fallback', medium: 'courrier', stepIndex: 0 },
+    skippedSteps: []
+  }
+}
 
 describe('bulk outbound rendering', () => {
   it('renders a Word step with filename and postal address destination', () => {

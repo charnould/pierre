@@ -8,7 +8,7 @@ import { datastorePaths } from './paths'
  * Initialise le datastore applicatif PIERRE (`datastore.sqlite`).
  * Distinct des tables HLM importées (patrimoine, baux, ecritures_locataires, reclamations, …).
  */
-export const setup = async () => {
+export async function setup() {
   const paths = datastorePaths()
   await mkdir(paths.root, { recursive: true })
   const applied = await migrateDatastore(paths.database)

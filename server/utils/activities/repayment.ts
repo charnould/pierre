@@ -11,7 +11,7 @@ export type RepaymentActivityState = {
   tags: string[]
 }
 
-const parseStringArray = (raw: string | null): string[] => {
+function parseStringArray(raw: string | null): string[] {
   if (!raw) return []
   try {
     const parsed = JSON.parse(raw) as unknown
@@ -23,25 +23,27 @@ const parseStringArray = (raw: string | null): string[] => {
   }
 }
 
-const emptyState = (): RepaymentActivityState => ({
-  bucket: null,
-  derniere_action_realisee: null,
-  date_derniere_action_realisee: null,
-  gestionnaire: null,
-  referents: [],
-  tags: []
-})
+function emptyState(): RepaymentActivityState {
+  return {
+    bucket: null,
+    derniere_action_realisee: null,
+    date_derniere_action_realisee: null,
+    gestionnaire: null,
+    referents: [],
+    tags: []
+  }
+}
 
-export const latestRepaymentStates = (
+export function latestRepaymentStates(
   db: Database,
   bailIds: string[]
-): Map<string, RepaymentActivityState> => {
+): Map<string, RepaymentActivityState> {
   const result = new Map<string, RepaymentActivityState>()
   const ids = [...new Set(bailIds.filter(Boolean))]
   if (ids.length === 0) return result
 
   const latestDates = new Map<string, string>()
-  const recordAction = (idBail: string, label: string, date: string) => {
+  function recordAction(idBail: string, label: string, date: string) {
     const prev = latestDates.get(idBail)
     if (prev && date <= prev) return
     const state = result.get(idBail) ?? emptyState()
@@ -132,10 +134,7 @@ export const latestRepaymentStates = (
   return result
 }
 
-export const repaymentActionHistory = (
-  db: Database,
-  bailIds: string[]
-): Map<string, Set<string>> => {
+export function repaymentActionHistory(db: Database, bailIds: string[]): Map<string, Set<string>> {
   const result = new Map<string, Set<string>>()
   const ids = [...new Set(bailIds.filter(Boolean))]
   if (ids.length === 0) return result
@@ -143,7 +142,12 @@ export const repaymentActionHistory = (
 
   const rows = db
     .query<
-      { id_dossier: string; type: string; objet: string | null; details: string | null },
+      {
+        id_dossier: string
+        type: string
+        objet: string | null
+        details: string | null
+      },
       string[]
     >(
       `SELECT id_dossier, type, objet, details
@@ -158,7 +162,7 @@ export const repaymentActionHistory = (
     )
     .all(...ids)
 
-  const add = (idBail: string, label: string | undefined | null) => {
+  function add(idBail: string, label: string | undefined | null) {
     const clean = label?.trim()
     if (!clean) return
     const set = result.get(idBail) ?? new Set<string>()

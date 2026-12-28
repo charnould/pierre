@@ -142,12 +142,12 @@ export function resolveLeaseIdForClient(db: Database, rawIdClient: string): stri
   return asText(rows[0]?.['id_bail']) ?? null
 }
 
-const readErpFreshness = (
+function readErpFreshness(
   db: Database,
   presentTables: ReadonlySet<string>
-): { donnees_erp_au?: Record<string, string>; tables_absentes?: string[] } => {
+): { donnees_erp_au?: Record<string, string>; tables_absentes?: string[] } {
   const absent = DATASTORE_TABLES.filter((table) => !presentTables.has(table))
-  let donnees_erp_au: Record<string, string> | undefined
+  let erpDataAsOf: Record<string, string> | undefined
   if (presentTables.has('settings')) {
     const rawMeta = readOttoCoreMetaBytesInDb(db)
     if (rawMeta) {
@@ -158,12 +158,12 @@ const readErpFreshness = (
           const contract = coreDataContractForFilename(filename)
           if (contract) out[contract.table] = stamp.slice(0, 10)
         }
-        if (Object.keys(out).length > 0) donnees_erp_au = out
+        if (Object.keys(out).length > 0) erpDataAsOf = out
       }
     }
   }
   return {
-    ...(donnees_erp_au ? { donnees_erp_au } : {}),
+    ...(erpDataAsOf ? { donnees_erp_au: erpDataAsOf } : {}),
     ...(absent.length > 0 ? { tables_absentes: absent } : {})
   }
 }
@@ -172,11 +172,14 @@ const readErpFreshness = (
 // 6. Main entry point (`getTimeline`)
 // ---------------------------------------------------------------------------
 
-const compareRankedEvents = (a: RankedEvent, b: RankedEvent): number =>
-  asciiCompare(a.event.date, b.event.date) ||
-  asciiCompare(a.event.type, b.event.type) ||
-  asciiCompare(a.event.ref, b.event.ref) ||
-  a.order - b.order
+function compareRankedEvents(a: RankedEvent, b: RankedEvent): number {
+  return (
+    asciiCompare(a.event.date, b.event.date) ||
+    asciiCompare(a.event.type, b.event.type) ||
+    asciiCompare(a.event.ref, b.event.ref) ||
+    a.order - b.order
+  )
+}
 
 export function getTimeline(db: Database, options: TimelineOptions): TimelineResponse | null {
   const anchorId = options.anchor.id.trim()
@@ -194,7 +197,10 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
 
   try {
     const present = existingTables(db)
-    const { donnees_erp_au, tables_absentes } = readErpFreshness(db, present)
+    const { donnees_erp_au: erpDataAsOf, tables_absentes: missingTables } = readErpFreshness(
+      db,
+      present
+    )
 
     const bauxCols = present.has('baux') ? tableColumns(db, 'baux') : new Set<string>()
     const patCols = present.has('patrimoine') ? tableColumns(db, 'patrimoine') : new Set<string>()
@@ -239,7 +245,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
     let targetClaimRow: SqlRow | null = null
     let lotModel: TimelineLot | null = null
 
-    const fetchLeaseById = (id: string): SqlRow | null => {
+    function fetchLeaseById(id: string): SqlRow | null {
       if (!bauxCols.has('id_bail')) return null
       return (
         db
@@ -250,7 +256,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
       )
     }
 
-    const fetchRelatedLeasesByClient = (idClient: string, excludeBail: string): SqlRow[] => {
+    function fetchRelatedLeasesByClient(idClient: string, excludeBail: string): SqlRow[] {
       if (!bauxCols.has('id_client')) return []
       const relCols = selectExistingColumns(bauxCols, [
         'id_bail',
@@ -270,7 +276,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         .all(idClient, excludeBail)
     }
 
-    const fetchClaimById = (id: string): SqlRow | null => {
+    function fetchClaimById(id: string): SqlRow | null {
       if (!recCols.has('id_reclamation')) return null
       const baseCols = selectExistingColumns(recCols, [
         'id_reclamation',
@@ -342,7 +348,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
             .all(anchor.id)
         : []
       const occupantSet = new Set<string>(patOccupant ? [patOccupant] : [])
-      const sortedLotLeases = [...lotLeases].sort((a, b) => {
+      const sortedLotLeases = [...lotLeases].toSorted((a, b) => {
         const idA = asText(a['id_bail']) ?? ''
         const idB = asText(b['id_bail']) ?? ''
         const statusA = computeLeaseStatus(
@@ -426,11 +432,11 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
     // -----------------------------------------------------------------------
     // Step B — Lease events, status & scheduled deadlines
     // -----------------------------------------------------------------------
-    const projectLeaseRow = (
+    function projectLeaseRow(
       row: SqlRow,
       id: string,
       opts: { emitDeadlines: boolean; maskCols: ReadonlySet<string> }
-    ): LeaseStatus => {
+    ): LeaseStatus {
       const debut = asText(row['debut_bail_le'])
       const conge = asText(row['conge_recu_le'])
       const finJuridique = asText(row['fin_juridique_bail_le'])
@@ -591,7 +597,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         'rang_caleol'
       ])
       const seenCand = new Set<string>()
-      const addCandRows = (rows: SqlRow[]) => {
+      function addCandRows(rows: SqlRow[]) {
         for (const r of rows) {
           const id = asText(r['id_candidature'])
           if (!id || seenCand.has(id)) continue
@@ -790,7 +796,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         : ''
       const seenWork = new Set<string>()
       const workRows: SqlRow[] = []
-      const addWork = (rows: SqlRow[]) => {
+      function addWork(rows: SqlRow[]) {
         for (const r of rows) {
           const id = asText(r['id_bon_travaux'])
           if (!id || seenWork.has(id)) continue
@@ -955,7 +961,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
 
       const seenClaims = new Set<string>()
       const claimRows: SqlRow[] = []
-      const addClaims = (rows: SqlRow[]) => {
+      function addClaims(rows: SqlRow[]) {
         for (const r of rows) {
           const id = asText(r['id_reclamation'])
           if (!id || seenClaims.has(id)) continue
@@ -1032,7 +1038,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         allowedList !== null ? ` AND module IN (${allowedList.map(() => '?').join(', ')})` : ''
       const modParams = allowedList ?? []
       const seenAct = new Set<number>()
-      const addAct = (rows: ActivityTimelineRow[]) => {
+      function addAct(rows: ActivityTimelineRow[]) {
         for (const r of rows) {
           if (seenAct.has(r.id_activite)) continue
           seenAct.add(r.id_activite)
@@ -1274,7 +1280,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
       }
     }
 
-    const autres_baux: RelatedLease[] = relatedLeaseRows
+    const otherLeases: RelatedLease[] = relatedLeaseRows
       .map((row): RelatedLease | null => {
         const id = asText(row['id_bail'])
         if (!id) return null
@@ -1308,7 +1314,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         }
       })
       .filter((r): r is RelatedLease => r !== null)
-      .sort(
+      .toSorted(
         (a, b) =>
           asciiCompare(b.debut_bail_le ?? '', a.debut_bail_le ?? '') ||
           asciiCompare(a.id_bail, b.id_bail)
@@ -1316,7 +1322,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
 
     const canReadRecSuivi = !allowedModules || allowedModules.has('reclamations')
     const openClaims: TimelineOpenClaim[] = openClaimsRaw
-      .sort((a, b) => {
+      .toSorted((a, b) => {
         if (anchor.type === 'reclamation') {
           const aIsTarget = asText(a['id_reclamation']) === anchor.id ? 0 : 1
           const bIsTarget = asText(b['id_reclamation']) === anchor.id ? 0 : 1
@@ -1347,7 +1353,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
           ...pickErpFields(row, CLAIM_EVENT_FIELDS),
           ...parseQualificationOutput(row['_carl_output'], CARL_OMIT),
           ...(linkedWork && linkedWork.length > 0
-            ? { bons_travaux_lies: [...linkedWork].sort(asciiCompare) }
+            ? { bons_travaux_lies: [...linkedWork].toSorted(asciiCompare) }
             : {}),
           ...(claimSuivi && Object.keys(claimSuivi).length > 0 ? { suivi: claimSuivi } : {})
         }
@@ -1518,13 +1524,13 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
     return {
       a_la_date: asOf,
       cible: anchor,
-      ...(donnees_erp_au ? { donnees_erp_au } : {}),
-      ...(tables_absentes ? { tables_absentes } : {}),
+      ...(erpDataAsOf ? { donnees_erp_au: erpDataAsOf } : {}),
+      ...(missingTables ? { tables_absentes: missingTables } : {}),
       ...(couverture ? { couverture } : {}),
       ...(alertes.length > 0 ? { alertes } : {}),
       ...(lotModel ? { lot: lotModel } : {}),
       ...(bail ? { bail } : {}),
-      ...(autres_baux.length > 0 ? { autres_baux } : {}),
+      ...(otherLeases.length > 0 ? { autres_baux: otherLeases } : {}),
       en_cours: {
         echeances: deadlines,
         communications: openComms,

@@ -19,7 +19,11 @@ const COLUMN_NAMES = [
 describe('partitionFilterRules', () => {
   it('separates valid and orphaned rules', () => {
     const rules = [
-      { kind: 'values' as const, column: 'type_affaire', values: ['Technique'] },
+      {
+        kind: 'values' as const,
+        column: 'type_affaire',
+        values: ['Technique']
+      },
       {
         kind: 'compare' as const,
         column: 'removed_col',
@@ -48,7 +52,14 @@ describe('buildTicketFiltersWhere', () => {
 
   it('builds compare conditions', () => {
     const { where, params } = buildTicketFiltersWhere(
-      [{ kind: 'compare', column: 'date_creation', operator: 'gt', value: '2026-01-01' }],
+      [
+        {
+          kind: 'compare',
+          column: 'date_creation',
+          operator: 'gt',
+          value: '2026-01-01'
+        }
+      ],
       COLUMN_NAMES
     )
     expect(where).toBe('WHERE "date_creation" > ?')
@@ -59,7 +70,12 @@ describe('buildTicketFiltersWhere', () => {
     const { where, params } = buildTicketFiltersWhere(
       [
         { kind: 'values', column: 'type_affaire', values: ['Technique'] },
-        { kind: 'compare', column: 'date_creation', operator: 'gte', value: '2026-01-01' }
+        {
+          kind: 'compare',
+          column: 'date_creation',
+          operator: 'gte',
+          value: '2026-01-01'
+        }
       ],
       COLUMN_NAMES
     )
@@ -91,7 +107,12 @@ describe('parseTicketFilterRules', () => {
   it('parses valid JSON rules', () => {
     const rules = parseTicketFilterRules([
       { kind: 'values', column: 'type_affaire', values: ['Technique'] },
-      { kind: 'compare', column: 'date_creation', operator: 'gt', value: '2026-01-01' },
+      {
+        kind: 'compare',
+        column: 'date_creation',
+        operator: 'gt',
+        value: '2026-01-01'
+      },
       { kind: 'values', column: 'bad', values: [] },
       { bad: true }
     ])

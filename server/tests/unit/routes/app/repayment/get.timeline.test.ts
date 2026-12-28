@@ -48,10 +48,11 @@ const paths = withTestDatastore('repayment_timeline', {
   }
 })
 
-const request = (query: string, authenticated = true) =>
-  app.request(`/repayment${query}`, {
+function request(query: string, authenticated = true) {
+  return app.request(`/repayment${query}`, {
     headers: authenticated ? { 'x-authenticated': 'true' } : {}
   })
+}
 
 describe('GET /repayment', () => {
   it('validates one exact lease id', async () => {
@@ -65,7 +66,9 @@ describe('GET /repayment', () => {
     ]) {
       const response = await request(query)
       expect(response.status).toBe(400)
-      expect(await response.json()).toMatchObject({ error: { code: 'invalid_query' } })
+      expect(await response.json()).toMatchObject({
+        error: { code: 'invalid_query' }
+      })
     }
   })
 
@@ -147,7 +150,10 @@ describe('GET /repayment', () => {
 
     const response = await request('?id_bail=BAIL-1')
     expect(await response.json()).toMatchObject({
-      data: { movements: [], notifications: [{ type: 'changement', subject: 'etiquettes' }] },
+      data: {
+        movements: [],
+        notifications: [{ type: 'changement', subject: 'etiquettes' }]
+      },
       errors: { movements: false, notifications: false, openActions: false }
     })
   })
@@ -203,7 +209,11 @@ describe('GET /repayment', () => {
     expect(body.data.openActionEvents).toHaveLength(501)
     expect(new Set(body.data.notifications.map((activity) => activity.id)).size).toBe(2_502)
     expect(new Set(body.data.openActionEvents.map((activity) => activity.id)).size).toBe(501)
-    expect(body.errors).toEqual({ movements: false, notifications: false, openActions: false })
+    expect(body.errors).toEqual({
+      movements: false,
+      notifications: false,
+      openActions: false
+    })
     expect(body).not.toHaveProperty('meta')
   })
 })

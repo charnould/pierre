@@ -6,11 +6,11 @@ import type { AuthContext } from '../../../utils/authenticate-user'
 import { getUsers, importUserPasswords } from '../../../utils/handle-user'
 
 const MAX_CSV_BYTES = 1024 * 1024
-const Email = z.string().trim().toLowerCase().pipe(z.email())
+const EmailSchema = z.string().trim().toLowerCase().pipe(z.email())
 
 type CsvUser = { email: string; password: string; row: number }
 
-export const importUsers = async (c: AuthContext) => {
+export async function importUsers(c: AuthContext) {
   const form = await c.req.formData().catch(() => null)
   const file = form?.get('file')
   if (!(file instanceof File) || file.size === 0 || file.size > MAX_CSV_BYTES) {
@@ -43,7 +43,12 @@ export const importUsers = async (c: AuthContext) => {
     )
   } catch {
     return c.json(
-      { error: { code: 'invalid_csv', message: 'Le fichier CSV ne peut pas être lu.' } },
+      {
+        error: {
+          code: 'invalid_csv',
+          message: 'Le fichier CSV ne peut pas être lu.'
+        }
+      },
       400
     )
   }
@@ -58,7 +63,7 @@ export const importUsers = async (c: AuthContext) => {
       errors.push({ row: rowNumber, message: 'Deux colonnes sont attendues.' })
       return
     }
-    const email = Email.safeParse(typeof row[0] === 'string' ? row[0] : '')
+    const email = EmailSchema.safeParse(typeof row[0] === 'string' ? row[0] : '')
     const password = typeof row[1] === 'string' ? row[1] : ''
     if (!email.success) errors.push({ row: rowNumber, message: 'Adresse e-mail invalide.' })
     else if (!isValidUserLogin(loginFromEmail(email.data))) {
@@ -83,12 +88,18 @@ export const importUsers = async (c: AuthContext) => {
       return
     }
     if (seen.has(email.data)) {
-      errors.push({ row: rowNumber, message: 'Adresse e-mail présente plusieurs fois.' })
+      errors.push({
+        row: rowNumber,
+        message: 'Adresse e-mail présente plusieurs fois.'
+      })
       return
     }
     const login = loginFromEmail(email.data)
     if (seenLogins.has(login)) {
-      errors.push({ row: rowNumber, message: 'Identifiant avant @ présent plusieurs fois.' })
+      errors.push({
+        row: rowNumber,
+        message: 'Identifiant avant @ présent plusieurs fois.'
+      })
       return
     }
     seen.add(email.data)
@@ -122,7 +133,13 @@ export const importUsers = async (c: AuthContext) => {
   }
   if (errors.length > 0) {
     return c.json(
-      { error: { code: 'invalid_csv', message: 'Le fichier CSV est invalide.', details: errors } },
+      {
+        error: {
+          code: 'invalid_csv',
+          message: 'Le fichier CSV est invalide.',
+          details: errors
+        }
+      },
       400
     )
   }

@@ -36,7 +36,7 @@ app.use('/workflows', async (c, next) => {
 })
 app.post('/workflows', controller)
 
-const answerPayload = JSON.stringify({
+const ANSWER_PAYLOAD = JSON.stringify({
   id_bail: '121284',
   year_from: 2000,
   year_to: 2029
@@ -46,13 +46,16 @@ function postAnswer(skill: string, authenticated = true, modules?: string) {
   const formData = new FormData()
   formData.set('conversationId', CONV_ID)
   formData.set('skillId', skill)
-  formData.set('payload', answerPayload)
+  formData.set('payload', ANSWER_PAYLOAD)
 
   return app.fetch(
     new Request('http://localhost/workflows', {
       method: 'POST',
       headers: authenticated
-        ? { 'x-test-user': 'true', ...(modules === undefined ? {} : { 'x-test-modules': modules }) }
+        ? {
+            'x-test-user': 'true',
+            ...(modules === undefined ? {} : { 'x-test-modules': modules })
+          }
         : undefined,
       body: formData
     })

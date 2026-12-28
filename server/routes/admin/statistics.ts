@@ -6,15 +6,19 @@ import type { AuthContext } from '../../utils/authenticate-user'
 import { getLlmRun, listLlmRuns, llmUsage } from '../../utils/llm-runs'
 import { summarizeTelemetry } from '../../utils/telemetry'
 
-const PeriodQuery = z.object({
+const PeriodQuerySchema = z.object({
   period: z.enum(USAGE_PERIODS).default('30d'),
   offset: z.coerce.number().int().min(0).optional()
 })
 
-const readQuery = (c: AuthContext) =>
-  PeriodQuery.safeParse({ period: c.req.query('period'), offset: c.req.query('offset') })
+function readQuery(c: AuthContext) {
+  return PeriodQuerySchema.safeParse({
+    period: c.req.query('period'),
+    offset: c.req.query('offset')
+  })
+}
 
-export const getStatistics = (c: AuthContext) => {
+export function getStatistics(c: AuthContext) {
   const parsed = readQuery(c)
   if (!parsed.success) {
     return c.json({ error: { code: 'invalid_query', message: 'Période invalide.' } }, 400)
@@ -32,15 +36,17 @@ export const getStatistics = (c: AuthContext) => {
   return c.json({ data })
 }
 
-export const listStatisticsRuns = (c: AuthContext) => {
+export function listStatisticsRuns(c: AuthContext) {
   const parsed = readQuery(c)
   if (!parsed.success) {
     return c.json({ error: { code: 'invalid_query', message: 'Période invalide.' } }, 400)
   }
-  return c.json({ data: listLlmRuns(parsed.data.period, parsed.data.offset ?? 0) })
+  return c.json({
+    data: listLlmRuns(parsed.data.period, parsed.data.offset ?? 0)
+  })
 }
 
-export const getStatisticsRun = (c: AuthContext) => {
+export function getStatisticsRun(c: AuthContext) {
   const run = getLlmRun(c.req.param('id') ?? '')
   if (!run) return c.json({ error: { code: 'not_found', message: 'Traitement introuvable.' } }, 404)
   return c.json({ data: run })

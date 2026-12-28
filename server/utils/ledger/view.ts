@@ -9,9 +9,10 @@ import {
   PATRIMOINE_TABLE
 } from './schema'
 
-export const nonEmptyBail = `"id_bail" IS NOT NULL AND TRIM("id_bail") != ''`
+export const NON_EMPTY_BAIL = `"id_bail" IS NOT NULL AND TRIM("id_bail") != ''`
 
-const planDossiersCte = (): string => `
+function planDossiersCte(): string {
+  return `
 plan_dossiers AS (
   SELECT
     id_bail,
@@ -44,20 +45,22 @@ plan_dossiers AS (
     AND id_bail IS NOT NULL
     AND TRIM(id_bail) != ''
 )`
+}
 
-const planRatio = `CASE
+const PLAN_RATIO = `CASE
     WHEN loyer_net IS NOT NULL AND loyer_net > 0
     THEN ROUND(solde_locataire / loyer_net, 1)
     ELSE NULL
   END`
 
-export const planOnlyLedgerSql = (): string => `
+export function planOnlyLedgerSql(): string {
+  return `
 WITH ${planDossiersCte()}
 SELECT
   id_bail AS id_bail,
   solde_locataire AS solde_locataire,
   'client' AS statut,
-  ${planRatio} AS ratio_dette_loyer,
+  ${PLAN_RATIO} AS ratio_dette_loyer,
   NULL AS email_status,
   NULL AS telephone_status,
   debut_bail_le AS debut_bail_le,
@@ -70,8 +73,9 @@ SELECT
   NULLIF(TRIM(COALESCE(nom, '') || CASE WHEN nom IS NOT NULL AND prenom IS NOT NULL THEN ' ' ELSE '' END || COALESCE(prenom, '')), '') AS noms_titulaires,
   adresse_voie AS adresse_voie
 FROM plan_dossiers`
+}
 
-const planColumnValue = (name: string): string => {
+function planColumnValue(name: string): string {
   switch (name) {
     case 'id_client':
       return 'p.id_client'
@@ -86,13 +90,13 @@ const planColumnValue = (name: string): string => {
   }
 }
 
-export const buildLedgerViewSql = (
+export function buildLedgerViewSql(
   bauxColumnList: LedgerColumnMeta[],
   patrimoineColumnList: LedgerColumnMeta[],
   hasContacts: boolean,
   hasCommunes = false,
   debtLimit?: number
-): string => {
+): string {
   const bauxColumns = new Set(bauxColumnList.map((column) => column.name))
   const patrimoineColumns = new Set(patrimoineColumnList.map((column) => column.name))
 
@@ -137,7 +141,7 @@ export const buildLedgerViewSql = (
   const seen = new Set<string>(['id_bail', ...COMPUTED_LEDGER_COLUMNS])
   const extraSelects: string[] = []
   const planExtraSelects: string[] = []
-  const addColumns = (list: LedgerColumnMeta[], alias: string, active: boolean) => {
+  function addColumns(list: LedgerColumnMeta[], alias: string, active: boolean) {
     for (const column of list) {
       if (seen.has(column.name)) continue
       seen.add(column.name)
@@ -203,7 +207,7 @@ SELECT
   p.id_bail AS id_bail,
   p.solde_locataire AS solde_locataire,
   'client' AS statut,
-  ${planRatio} AS ratio_dette_loyer,
+  ${PLAN_RATIO} AS ratio_dette_loyer,
   NULL AS email_status,
   NULL AS telephone_status,
   p.debut_bail_le AS debut_bail_le,

@@ -133,7 +133,10 @@ describe('Maileva', () => {
   it('refuse un courrier sans adresse avant de créer une activité', async () => {
     const response = await app.request('/courrier', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      headers: {
+        'content-type': 'application/json',
+        'Idempotency-Key': crypto.randomUUID()
+      },
       body: JSON.stringify({
         module: 'reclamations',
         targetRef: 'R-1',
@@ -150,14 +153,20 @@ describe('Maileva', () => {
   })
 
   it('lit les statuts réels et exige le consentement d’un particulier', async () => {
-    expect(mailevaResourceStatus('lettre_recommandee_electronique', { status: 'ACCEPTED' })).toBe(
-      'delivered'
-    )
-    expect(mailevaResourceStatus('envoi_recommande_electronique', { status: 'ACCEPTED' })).toBe(
-      null
-    )
     expect(
-      mailevaResourceStatus('envoi_recommande_electronique', { delivery_status: 'DELIVERED' })
+      mailevaResourceStatus('lettre_recommandee_electronique', {
+        status: 'ACCEPTED'
+      })
+    ).toBe('delivered')
+    expect(
+      mailevaResourceStatus('envoi_recommande_electronique', {
+        status: 'ACCEPTED'
+      })
+    ).toBe(null)
+    expect(
+      mailevaResourceStatus('envoi_recommande_electronique', {
+        delivery_status: 'DELIVERED'
+      })
     ).toBe('opened')
     expect(
       mailevaResourceStatus('envoi_recommande_electronique', {
@@ -165,13 +174,18 @@ describe('Maileva', () => {
         delivery_status_detail: 'REFUSED'
       })
     ).toBe('refused')
-    expect(mailevaResourceStatus('courrier_simple', { undelivered_mail_date: '2026-01-01' })).toBe(
-      'returned'
-    )
+    expect(
+      mailevaResourceStatus('courrier_simple', {
+        undelivered_mail_date: '2026-01-01'
+      })
+    ).toBe('returned')
     expect(mailevaResourceStatus('courrier_simple', { status: 'BLOCKED' })).toBe(null)
     const response = await app.request('/lre', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      headers: {
+        'content-type': 'application/json',
+        'Idempotency-Key': crypto.randomUUID()
+      },
       body: JSON.stringify({
         module: 'reclamations',
         targetRef: 'R-1',
@@ -218,7 +232,9 @@ describe('Maileva', () => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       if (url.endsWith('/token')) return Response.json({ access_token: 'token', expires_in: 3600 })
       if (url.endsWith('/recipients')) {
-        return Response.json({ recipients: [{ delivery_status: 'DISTRIBUTED' }] })
+        return Response.json({
+          recipients: [{ delivery_status: 'DISTRIBUTED' }]
+        })
       }
       return Response.json({ status: 'PROCESSED' })
     })
@@ -233,7 +249,11 @@ describe('Maileva', () => {
   })
 })
 
-function installTransport(): { calls: string[]; submits: number; authentications: number } {
+function installTransport(): {
+  calls: string[]
+  submits: number
+  authentications: number
+} {
   const calls: string[] = []
   const threads = new Map<string, string>()
   const state = { submits: 0, authentications: 0 }
@@ -243,8 +263,10 @@ function installTransport(): { calls: string[]; submits: number; authentications
     if (url.endsWith('/token')) return Response.json({ access_token: 'token', expires_in: 3600 })
     if (url.includes('/authenticate_by_otp')) {
       state.authentications += 1
-      await new Promise((resolve) => setTimeout(resolve, 20))
-      return Response.json({ expiration_date: new Date(Date.now() + 60 * 60 * 1000).toISOString() })
+      await Bun.sleep(20)
+      return Response.json({
+        expiration_date: new Date(Date.now() + 60 * 60 * 1000).toISOString()
+      })
     }
     if (url.endsWith('/submit')) {
       state.submits += 1
@@ -261,7 +283,11 @@ function installTransport(): { calls: string[]; submits: number; authentications
       return Response.json({ id })
     }
     const id = url.split('/').at(-1) ?? ''
-    return Response.json({ id, custom_id: threads.get(id) ?? '', status: 'DRAFT' })
+    return Response.json({
+      id,
+      custom_id: threads.get(id) ?? '',
+      status: 'DRAFT'
+    })
   })
   return {
     calls,

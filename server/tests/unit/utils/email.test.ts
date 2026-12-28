@@ -7,7 +7,7 @@ import { withTestDatastore } from '../../helpers/with-test-datastore'
 const SECRET = 'email-webhook-secret'
 const encoder = new TextEncoder()
 
-const sign = async (id: string, timestamp: string, body: Uint8Array): Promise<string> => {
+async function sign(id: string, timestamp: string, body: Uint8Array): Promise<string> {
   const key = await crypto.subtle.importKey(
     'raw',
     encoder.encode(SECRET),

@@ -34,7 +34,7 @@ it('writes a 0600 dated backup inside PIERRE_HOME and refuses overwriting in the
     db.exec('insert into kept (id) values (1)')
     db.close()
 
-    const runBackup = async () => {
+    async function runBackup() {
       const proc = Bun.spawn(['bun', 'serve.ts', 'backup'], {
         cwd: server,
         env: { ...process.env, PIERRE_HOME: home },
@@ -66,11 +66,12 @@ it('writes a 0600 dated backup inside PIERRE_HOME and refuses overwriting in the
 
     const backupsDir = join(home, 'backups')
     const baseMs = Date.now()
-    const stampOf = (ms: number) =>
-      new Date(ms)
+    function stampOf(ms: number) {
+      return new Date(ms)
         .toISOString()
         .replace(/[-:]/g, '')
         .replace(/\.\d{3}/, '')
+    }
     for (let offset = -1; offset <= 10; offset += 1) {
       const candidate = join(backupsDir, `datastore-${stampOf(baseMs + offset * 1000)}.sqlite`)
       if (candidate !== destination) await writeFile(candidate, 'existing')

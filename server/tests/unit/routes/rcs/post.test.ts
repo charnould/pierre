@@ -47,12 +47,12 @@ const validBody = {
   }
 }
 
-const postRcs = (
+function postRcs(
   idempotencyKey: string = Bun.randomUUIDv7(),
   hasAccess = true,
   body: unknown = validBody
-) =>
-  app.request('/communications/rcs', {
+) {
+  return app.request('/communications/rcs', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -61,6 +61,7 @@ const postRcs = (
     },
     body: JSON.stringify(body)
   })
+}
 
 const acceptProviderRequest = (async (
   _url: Parameters<typeof fetch>[0],
@@ -71,7 +72,9 @@ const acceptProviderRequest = (async (
   return new Response(
     JSON.stringify({
       errorCode: 0,
-      messages: { msg: [{ reference, status: 'Accepted', messageErrorCode: 0 }] }
+      messages: {
+        msg: [{ reference, status: 'Accepted', messageErrorCode: 0 }]
+      }
     }),
     { status: 200, headers: { 'Content-Type': 'application/json' } }
   )
@@ -94,7 +97,10 @@ describe('POST /communications/rcs provider boundary', () => {
   it('rejects the stored { id, label } reply shape on write', async () => {
     const response = await postRcs(Bun.randomUUIDv7(), true, {
       ...validBody,
-      content: { body: 'Choisissez', choices: [{ id: 'rappeler', label: 'Être rappelé' }] }
+      content: {
+        body: 'Choisissez',
+        choices: [{ id: 'rappeler', label: 'Être rappelé' }]
+      }
     })
     expect(response.status).toBe(400)
   })
@@ -162,7 +168,13 @@ describe('POST /communications/rcs provider boundary', () => {
               body: { type: 'auto', content: 'Texte SMS' },
               richContent: {
                 conversation: [{ text: 'Votre dossier est prêt.' }],
-                suggestions: [{ action: 'Reply', label: 'Confirmer', postbackdata: 'Confirmer' }]
+                suggestions: [
+                  {
+                    action: 'Reply',
+                    label: 'Confirmer',
+                    postbackdata: 'Confirmer'
+                  }
+                ]
               }
             }
           ]
@@ -219,7 +231,9 @@ describe('POST /communications/rcs provider boundary', () => {
     const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
       Object.assign(
         async () =>
-          new Response(JSON.stringify({ message: 'Rejected by provider' }), { status: 422 }),
+          new Response(JSON.stringify({ message: 'Rejected by provider' }), {
+            status: 422
+          }),
         { preconnect: () => {} }
       )
     )

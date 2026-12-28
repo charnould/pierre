@@ -19,12 +19,12 @@ let pending:
   | undefined
 const forwardedValues: string[] = []
 
-const respondToPendingUiRequest = (
+function respondToPendingUiRequest(
   convId: string,
   requestId: string,
   responseSecret: string,
   value: string
-) => {
+) {
   if (
     !pending ||
     pending.convId !== convId ||
@@ -127,9 +127,15 @@ describe('POST /chat/responses', () => {
       { ...base, conversationId: '../conversation' },
       { ...base, requestId: 'r'.repeat(129) },
       { ...base, responseSecret: 's'.repeat(257) },
-      { ...base, answers: Array(MAX_UI_RESPONSE_ANSWERS + 1).fill(base.answers[0]) },
+      {
+        ...base,
+        answers: Array(MAX_UI_RESPONSE_ANSWERS + 1).fill(base.answers[0])
+      },
       { ...base, answers: [{ question: 'q'.repeat(501), answer: 'Yes' }] },
-      { ...base, answers: [{ question: 'Continue?', answer: 'a'.repeat(2_001) }] }
+      {
+        ...base,
+        answers: [{ question: 'Continue?', answer: 'a'.repeat(2_001) }]
+      }
     ]
 
     for (const body of invalidBodies) {
@@ -151,7 +157,10 @@ describe('POST /chat/responses', () => {
 
     expect(response.status).toBe(413)
     expect(await response.json()).toEqual({
-      error: { code: 'ui_response_too_large', message: 'UI response is too large' }
+      error: {
+        code: 'ui_response_too_large',
+        message: 'UI response is too large'
+      }
     })
   })
 })

@@ -13,9 +13,11 @@ import { withTestDatastore } from '../../helpers/with-test-datastore'
 const paths = withTestDatastore('activities_schema', { scope: 'each' })
 const DATASTORE_PATH = paths.database
 const ALICE = 'alice@exemple.fr'
-const user = (email: string) => actorToken(email)
+function user(email: string) {
+  return actorToken(email)
+}
 
-const caseFileFixture = (): RepaymentCaseFile => {
+function caseFileFixture(): RepaymentCaseFile {
   const forms = emptyRepaymentCaseFile()
   forms.donnees_communes.identification.id_client = 'CLI-1'
   forms.donnees_communes.identification.id_bail = 'LOC-1'
@@ -47,7 +49,12 @@ describe('activites schema', () => {
       module: 'impayes',
       id_dossier: 'LOC-1',
       auteur: user(ALICE),
-      facets: { id_client: null, id_bail: 'LOC-1', id_lot: null, id_reclamation: null },
+      facets: {
+        id_client: null,
+        id_bail: 'LOC-1',
+        id_lot: null,
+        id_reclamation: null
+      },
       type: 'message_sortant',
       canal: 'email',
       statut: 'soumis',

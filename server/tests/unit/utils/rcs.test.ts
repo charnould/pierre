@@ -43,7 +43,12 @@ describe('wrap', () => {
         postbackdata: 'Appeler',
         dial: { PhoneNumber: '0102030405' }
       },
-      { action: 'Openurl', label: 'Site', postbackdata: 'Site', url: 'https://bailleur.fr' }
+      {
+        action: 'Openurl',
+        label: 'Site',
+        postbackdata: 'Site',
+        url: 'https://bailleur.fr'
+      }
     ])
   })
 })
@@ -82,7 +87,11 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
         richContent: { conversation: [{ text: 'hello' }] },
         reference: 'jtest'
       })
-    ).rejects.toMatchObject({ code: 'not_configured', status: 503, retryable: true })
+    ).rejects.toMatchObject({
+      code: 'not_configured',
+      status: 503,
+      retryable: true
+    })
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
@@ -94,7 +103,11 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
         richContent: { conversation: [{ text: 'hello' }] },
         reference: 'jtest'
       })
-    ).rejects.toMatchObject({ code: 'cm_unavailable', status: 502, retryable: true })
+    ).rejects.toMatchObject({
+      code: 'cm_unavailable',
+      status: 502,
+      retryable: true
+    })
   })
 
   it('posts the wrapped payload to the CM gateway', async () => {
@@ -102,7 +115,9 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
       new Response(
         JSON.stringify({
           errorCode: 0,
-          messages: { msg: [{ reference: 'jtest', status: 'Accepted', messageErrorCode: 0 }] }
+          messages: {
+            msg: [{ reference: 'jtest', status: 'Accepted', messageErrorCode: 0 }]
+          }
         }),
         { status: 200 }
       )
@@ -120,7 +135,13 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
     expect((init.headers as Record<string, string>)['X-CM-PRODUCTTOKEN']).toBe('test-token')
     expect(JSON.parse(typeof init.body === 'string' ? init.body : '')).toMatchObject({
       messages: {
-        msg: [{ to: [{ number: PHONE_CM }], allowedChannels: ['RCS'], reference: 'jtest' }]
+        msg: [
+          {
+            to: [{ number: PHONE_CM }],
+            allowedChannels: ['RCS'],
+            reference: 'jtest'
+          }
+        ]
       }
     })
     expect(result.status).toBe(200)
@@ -128,7 +149,9 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
 
   it('throws cm_rejected when the gateway returns 400', async () => {
     fetchSpy.mockResolvedValue(
-      new Response(JSON.stringify({ details: 'Unknown recipient' }), { status: 400 })
+      new Response(JSON.stringify({ details: 'Unknown recipient' }), {
+        status: 400
+      })
     )
     try {
       await sendRcsMessage({
@@ -166,7 +189,11 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
         richContent: { conversation: [{ text: 'hello' }] },
         reference: 'jtest'
       })
-    ).rejects.toMatchObject({ code: 'cm_rejected', status: 502, retryable: false })
+    ).rejects.toMatchObject({
+      code: 'cm_rejected',
+      status: 502,
+      retryable: false
+    })
   })
 
   it('rejects an accepted label without explicit zero result codes', async () => {
@@ -175,7 +202,13 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
         JSON.stringify({
           errorCode: null,
           messages: {
-            msg: [{ reference: 'jtest', status: 'Accepted', messageErrorCode: false }]
+            msg: [
+              {
+                reference: 'jtest',
+                status: 'Accepted',
+                messageErrorCode: false
+              }
+            ]
           }
         }),
         { status: 200 }
@@ -187,6 +220,10 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
         richContent: { conversation: [{ text: 'hello' }] },
         reference: 'jtest'
       })
-    ).rejects.toMatchObject({ code: 'cm_invalid_response', status: 502, retryable: true })
+    ).rejects.toMatchObject({
+      code: 'cm_invalid_response',
+      status: 502,
+      retryable: true
+    })
   })
 })

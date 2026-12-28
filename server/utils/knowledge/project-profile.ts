@@ -14,7 +14,9 @@ import {
 import { COMMUNITY_KNOWLEDGE_DIR } from '../paths'
 import { qualificationOutputKeys, QUALIFIED_TABLES } from '../qualify-model'
 
-const quote = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
+function quote(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`
+}
 
 const DISCRETE_THRESHOLD = 20
 const JSON_ARRAY_SAMPLE_LIMIT = 24
@@ -33,7 +35,10 @@ export type ProfileSqlTable = {
 type TableRow = { name: string }
 type ColRow = { name: string; type: string; notnull: number }
 
-export const documentParts = (raw: string): { content: string; url: string | null } => {
+export function documentParts(raw: string): {
+  content: string
+  url: string | null
+} {
   const match = raw.match(/^---\n([\s\S]*?)\n---\n+/)
   if (!match) return { content: raw, url: null }
   const url = match[1]?.match(/^url:\s*(.+)$/m)?.[1]?.trim() ?? null
@@ -42,11 +47,14 @@ export const documentParts = (raw: string): { content: string; url: string | nul
 
 let communityCache: Promise<ProfileDocument[]> | null = null
 
-export const communityDocuments = (): Promise<ProfileDocument[]> => {
+export function communityDocuments(): Promise<ProfileDocument[]> {
   communityCache ??= (async () => {
     const root = COMMUNITY_KNOWLEDGE_DIR
     const documents: ProfileDocument[] = []
-    for await (const path of new Bun.Glob('**/*.md').scan({ cwd: root, onlyFiles: true })) {
+    for await (const path of new Bun.Glob('**/*.md').scan({
+      cwd: root,
+      onlyFiles: true
+    })) {
       const filename = normalizeKnowledgeName(basename(path, '.md'))
       if (!filename) continue
       documents.push({
@@ -60,7 +68,7 @@ export const communityDocuments = (): Promise<ProfileDocument[]> => {
   return communityCache
 }
 
-export const publishedProfileFingerprint = (path: string): string | null => {
+export function publishedProfileFingerprint(path: string): string | null {
   if (!existsSync(path)) return null
   let db: Database
   try {
@@ -87,14 +95,14 @@ export const publishedProfileFingerprint = (path: string): string | null => {
   }
 }
 
-const distinctValues = (db: Database, table: string, column: string): string[] | null => {
+function distinctValues(db: Database, table: string, column: string): string[] | null {
   const values = db
     .query<{ v: string | number | null }, []>(
       `SELECT DISTINCT ${quote(column)} AS v FROM ${quote(table)} WHERE ${quote(column)} IS NOT NULL LIMIT ${DISCRETE_THRESHOLD + 1}`
     )
     .all()
     .map((row) => String(row.v))
-    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+    .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
   return values.length <= DISCRETE_THRESHOLD ? values : null
 }
 
@@ -102,7 +110,7 @@ const ACTIVITES_DISCRETE_COLUMNS = new Set(['module', 'type', 'canal', 'statut']
 const ACTIVITES_DATE_COLUMNS = new Set(['date_heure', 'modifie_le', 'echeance_le'])
 const ACTIVITES_INT_COLUMNS = new Set(['id_activite', 'id_fil'])
 
-const describeColumn = (db: Database, table: string, col: ColRow): Record<string, unknown> => {
+function describeColumn(db: Database, table: string, col: ColRow): Record<string, unknown> {
   const { name, type, notnull } = col
   const base = { name, type, not_null: notnull === 1 }
 
@@ -110,7 +118,12 @@ const describeColumn = (db: Database, table: string, col: ColRow): Record<string
     if (ACTIVITES_DISCRETE_COLUMNS.has(name)) {
       const values = distinctValues(db, table, name)
       if (values !== null) {
-        return { ...base, nature: 'discrete', discrete_count: values.length, values }
+        return {
+          ...base,
+          nature: 'discrete',
+          discrete_count: values.length,
+          values
+        }
       }
     }
     if (ACTIVITES_DATE_COLUMNS.has(name)) {
@@ -155,7 +168,12 @@ const describeColumn = (db: Database, table: string, col: ColRow): Record<string
         )
         .get()
       return range?.min != null && range.max != null
-        ? { ...base, nature: 'continuous_numeric', min: range.min, max: range.max }
+        ? {
+            ...base,
+            nature: 'continuous_numeric',
+            min: range.min,
+            max: range.max
+          }
         : { ...base, nature: 'continuous_numeric' }
     }
     if (coreCol.type === 'BOOL' || coreCol.enum || coreCol.openReference) {
@@ -164,7 +182,12 @@ const describeColumn = (db: Database, table: string, col: ColRow): Record<string
         const hasLong = values.some((v) => v.length > 40)
         return hasLong
           ? { ...base, nature: 'discrete', discrete_count: values.length }
-          : { ...base, nature: 'discrete', discrete_count: values.length, values }
+          : {
+              ...base,
+              nature: 'discrete',
+              discrete_count: values.length,
+              values
+            }
       }
     }
     return { ...base, nature: 'continuous_text' }
@@ -190,7 +213,7 @@ const describeColumn = (db: Database, table: string, col: ColRow): Record<string
         )
         .all()
         .map((row) => String(row.v))
-        .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+        .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
       return atomicValues.length <= JSON_ARRAY_SAMPLE_LIMIT
         ? {
             ...base,
@@ -218,7 +241,12 @@ const describeColumn = (db: Database, table: string, col: ColRow): Record<string
       )
       .get()
     return range?.min != null && range.max != null
-      ? { ...base, nature: 'continuous_numeric', min: range.min, max: range.max }
+      ? {
+          ...base,
+          nature: 'continuous_numeric',
+          min: range.min,
+          max: range.max
+        }
       : { ...base, nature: 'continuous_numeric' }
   }
 
@@ -251,10 +279,7 @@ const describeColumn = (db: Database, table: string, col: ColRow): Record<string
   return { ...base, nature: 'continuous_text' }
 }
 
-const buildReadme = (
-  db: Database,
-  tableDescriptions?: ReadonlyMap<string, string>
-): string | null => {
+function buildReadme(db: Database, tableDescriptions?: ReadonlyMap<string, string>): string | null {
   const tables = db
     .query<TableRow, []>(
       `SELECT name FROM sqlite_master WHERE type='table'
@@ -317,12 +342,15 @@ const buildReadme = (
   return `\`\`\`json\n${JSON.stringify(schema)}\n\`\`\``
 }
 
-const canonicalTableExists = (db: Database, table: string): boolean =>
-  (db
-    .query<{ n: number }, [string]>(`SELECT COUNT(*) AS n FROM pragma_table_info(?, 'canonical')`)
-    .get(table)?.n ?? 0) > 0
+function canonicalTableExists(db: Database, table: string): boolean {
+  return (
+    (db
+      .query<{ n: number }, [string]>(`SELECT COUNT(*) AS n FROM pragma_table_info(?, 'canonical')`)
+      .get(table)?.n ?? 0) > 0
+  )
+}
 
-const intakePiiColumns = (db: Database, sourceTable: string): Set<string> => {
+function intakePiiColumns(db: Database, sourceTable: string): Set<string> {
   const excluded = new Set<string>()
   if (!canonicalTableExists(db, 'intakes')) return excluded
   const row = db
@@ -342,7 +370,7 @@ const intakePiiColumns = (db: Database, sourceTable: string): Set<string> => {
   return excluded
 }
 
-const copySqlTable = (db: Database, table: ProfileSqlTable): void => {
+function copySqlTable(db: Database, table: ProfileSqlTable): void {
   const intakeExcluded = intakePiiColumns(db, table.source)
   const columns = db
     .query<{ name: string; type: string; pk: number }, [string]>(
@@ -402,16 +430,16 @@ const copySqlTable = (db: Database, table: ProfileSqlTable): void => {
   db.run(`INSERT INTO ${target} (${names}) SELECT ${names} FROM ${source}`)
 }
 
-const utcToLocalIso = (utcIso: string, formatter: Intl.DateTimeFormat): string => {
+function utcToLocalIso(utcIso: string, formatter: Intl.DateTimeFormat): string {
   const date = new Date(utcIso)
   if (Number.isNaN(date.getTime())) return utcIso
   return formatter.format(date).replace(' ', 'T')
 }
 
-const localizeActiviteDetails = (
+function localizeActiviteDetails(
   raw: string | null,
   formatter: Intl.DateTimeFormat
-): string | null => {
+): string | null {
   if (!raw || !raw.includes('historique_statuts')) return raw
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>
@@ -442,7 +470,7 @@ export type ProfileActivitesOptions = {
   timeZone: string
 }
 
-const copyActivitesTable = (db: Database, options: ProfileActivitesOptions): void => {
+function copyActivitesTable(db: Database, options: ProfileActivitesOptions): void {
   if (options.allowedModules.length === 0 || !canonicalTableExists(db, 'activites')) return
   const publicCols = ACTIVITES_PUBLIC_COLUMNS.filter((col) => !isActivitesInternalColumn(col))
   const colTypes: Record<string, string> = {
@@ -509,7 +537,7 @@ const copyActivitesTable = (db: Database, options: ProfileActivitesOptions): voi
   )
 }
 
-export const buildProfileDatabase = (options: {
+export function buildProfileDatabase(options: {
   path: string
   datastorePath: string
   sqlTables: readonly ProfileSqlTable[]
@@ -517,7 +545,7 @@ export const buildProfileDatabase = (options: {
   fingerprint: string
   tableDescriptions?: ReadonlyMap<string, string>
   activites?: ProfileActivitesOptions
-}): void => {
+}): void {
   const db = new Database(options.path, { create: true })
   try {
     db.run('PRAGMA busy_timeout = 5000')
@@ -578,7 +606,7 @@ export const buildProfileDatabase = (options: {
   }
 }
 
-export const assertProfileDatabase = (path: string): void => {
+export function assertProfileDatabase(path: string): void {
   const db = new Database(path, { readonly: true })
   try {
     const check = db.query<{ quick_check: string }, []>('PRAGMA quick_check').get()

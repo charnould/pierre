@@ -16,7 +16,10 @@ app.post('/carl', controller)
 
 describe('POST /carl', () => {
   it('rejects a body that is not JSON', async () => {
-    const response = await app.request('/carl', { method: 'POST', body: 'non' })
+    const response = await app.request('/carl', {
+      method: 'POST',
+      body: 'non'
+    })
     expect(response.status).toBe(400)
     expect(await response.json()).toEqual({
       error: { code: 'invalid', message: 'Corps JSON attendu.' }
@@ -113,7 +116,7 @@ describe('carl labels', () => {
       obligation_reglementaire: ['locataire', 'bailleur'],
       ton: ['insatisfait', 'neutre']
     }
-    const zeros = (index: number, size: number) => {
+    function zeros(index: number, size: number) {
       const values = new Float32Array(size)
       values[index] = 1
       return values

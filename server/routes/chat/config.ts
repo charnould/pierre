@@ -18,9 +18,8 @@ const defaultDependencies: BootDependencies = {
   listAccessible: listAccessibleChatbots
 }
 
-export const createGetAiBootController =
-  (dependencies: Partial<BootDependencies> = {}) =>
-  async (c: AuthContext) => {
+export function createGetAiBootController(dependencies: Partial<BootDependencies> = {}) {
+  return async (c: AuthContext) => {
     const deps = { ...defaultDependencies, ...dependencies }
     try {
       const user = c.get('user')
@@ -51,6 +50,7 @@ export const createGetAiBootController =
       return c.json({ error: { code: 'internal_error', message: 'Internal Server Error' } }, 500)
     }
   }
+}
 
 /**
  * Returns chat boot JSON for native clients (e.g. Electron Discuter panel).

@@ -2,9 +2,11 @@ import { assertCanonicalConversationId, AttachmentRequestError } from '../../uti
 import type { AuthContext } from '../../utils/authenticate-user'
 import { destroyVm, vmOwnerEmail } from '../../utils/vm-registry'
 
-export const createReleaseChatSession =
-  (destroy: typeof destroyVm = destroyVm, ownerOf: typeof vmOwnerEmail = vmOwnerEmail) =>
-  async (c: AuthContext) => {
+export function createReleaseChatSession(
+  destroy: typeof destroyVm = destroyVm,
+  ownerOf: typeof vmOwnerEmail = vmOwnerEmail
+) {
+  return async (c: AuthContext) => {
     const conversationId = c.req.param('conversationId')?.trim() ?? ''
     if (!conversationId) {
       return c.json({ error: { code: 'invalid_body', message: 'conversationId required' } }, 400)
@@ -29,5 +31,6 @@ export const createReleaseChatSession =
     await destroy(canonicalConversationId)
     return c.body(null, 204)
   }
+}
 
 export const releaseChatSession = createReleaseChatSession()
