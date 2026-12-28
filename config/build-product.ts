@@ -98,6 +98,73 @@ async function packageLinuxServerLibs(serverDir: string, outDir: string) {
   chmodSync(transcribeTarget, 0o644)
 }
 
+function reservePort(): number {
+  const reservation = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response()
+  })
+  const port = reservation.port
+  void reservation.stop(true)
+  if (port === undefined) throw new Error('Unable to allocate a smoke test port')
+  return port
+}
+
+async function smokeServer(binaryPath: string, outDir: string) {
+  const smokeHome = mkdtempSync(join(tmpdir(), 'pierre-server-smoke-'))
+  const port = reservePort()
+  const baseUrl = `http://127.0.0.1:${port}`
+  const existingLd = Bun.env['LD_LIBRARY_PATH']
+  const child = Bun.spawn({
+    cmd: [binaryPath],
+    env: {
+      ...Bun.env,
+      NODE_ENV: 'test',
+      PIERRE_HOME: smokeHome,
+      BUN_PORT: String(port),
+      SMOLVM_POOL_SIZE: '0',
+      PIERRE_DEV_ADMIN_PASSWORD: 'smoke-password',
+      LD_LIBRARY_PATH: existingLd ? `${outDir}:${existingLd}` : outDir
+    },
+    stdout: 'pipe',
+    stderr: 'pipe'
+  })
+  try {
+    const deadline = Date.now() + 20_000
+    let ready = false
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) {
+        const stderr = await new Response(child.stderr).text()
+        throw new Error(`Compiled server exited during smoke (${child.exitCode}):\n${stderr}`)
+      }
+      try {
+        const response = await fetch(`${baseUrl}/up`, { signal: AbortSignal.timeout(1_000) })
+        if (response.ok && (await response.text()) === 'ok') {
+          ready = true
+          break
+        }
+      } catch {
+        // Retry until ready
+      }
+      await Bun.sleep(150)
+    }
+    if (!ready) throw new Error('Timed out waiting for compiled server /up')
+
+    const icon = await fetch(`${baseUrl}/branding/icons/icon.svg`, {
+      signal: AbortSignal.timeout(2_000)
+    })
+    if (!icon.ok || !(icon.headers.get('content-type') ?? '').includes('image/svg+xml')) {
+      throw new Error(`Unexpected /branding/icons/icon.svg response: ${icon.status}`)
+    }
+  } finally {
+    if (child.exitCode === null) {
+      child.kill('SIGTERM')
+      await child.exited
+    }
+    rmSync(smokeHome, { recursive: true, force: true })
+  }
+}
+
 async function buildServer(outDir: string) {
   const serverDir = join(ROOT, 'server')
   const knowledgeSrc = join(ROOT, 'docs', 'public', 'core-intelligence-hlm', 'knowledge')
@@ -145,6 +212,7 @@ async function buildServer(outDir: string) {
 
   const version = await readVersion('server/package.json')
   assertVersion(binaryPath, `server-${version}`)
+  await smokeServer(binaryPath, outDir)
 }
 
 async function buildCli(outDir: string) {

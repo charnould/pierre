@@ -56,6 +56,35 @@ suspicious = "error"
   ] }
 ]
 "import/no-cycle" = "error"
+"import/no-restricted-paths" = [
+  "error",
+  { zones = [
+    { target = "./server/app.ts", from = "./server/scripts", message = "Production server code must never import from server/scripts/." },
+    { target = "./server/serve.ts", from = "./server/scripts", message = "Production server code must never import from server/scripts/." },
+    { target = "./server/routes", from = "./server/scripts", message = "Production server code must never import from server/scripts/." },
+    { target = "./server/utils", from = "./server/scripts", message = "Production server code must never import from server/scripts/." },
+    { target = "./server/views", from = "./server/scripts", message = "Production server code must never import from server/scripts/." },
+    { target = "./shared", from = "./server", message = "shared/ must stay independent from workspace internals." },
+    { target = "./shared", from = "./desktop", message = "shared/ must stay independent from workspace internals." },
+    { target = "./shared", from = "./cli", message = "shared/ must stay independent from workspace internals." },
+    { target = "./shared", from = "./etl", message = "shared/ must stay independent from workspace internals." },
+    { target = "./desktop/src", from = "./desktop/electron", message = "Renderer code must never import from desktop/electron/." },
+    { target = "./desktop/src", from = "./server", message = "Desktop renderer must import shared contracts from @pierre/shared, not server/." },
+    { target = "./desktop/src", from = "./cli", message = "Desktop renderer must not import from cli/." },
+    { target = "./desktop/src", from = "./etl", message = "Desktop renderer must not import from etl/." },
+    { target = "./cli/src", from = "./server", except = ["./microvm/versions.json"], message = "CLI must import shared contracts from shared/, not server/." },
+    { target = "./cli/src", from = "./desktop", message = "CLI must not import from desktop/." },
+    { target = "./cli/src", from = "./etl", message = "CLI must not import from etl/." },
+    { target = "./etl", from = "./server", message = "ETL must import shared contracts from shared/, not server/." },
+    { target = "./etl", from = "./desktop", message = "ETL must not import from desktop/." },
+    { target = "./etl", from = "./cli", message = "ETL must not import from cli/." }
+  ] }
+]
+"no-restricted-syntax" = [
+  "error",
+  { selector = "ExportAllDeclaration", message = "Avoid pass-through re-exports; import canonical modules directly." },
+  { selector = "ExportNamedDeclaration[source]", message = "Avoid pass-through re-exports; import canonical modules directly." }
+]
 "react-hooks/rules-of-hooks" = "error"
 "react-hooks/exhaustive-deps" = "error"
 "react/no-unstable-nested-components" = ["error", { allowAsProps = true }]
@@ -75,6 +104,10 @@ suspicious = "error"
 "@typescript-eslint/ban-ts-comment" = "error"
 "@typescript-eslint/consistent-type-definitions" = ["error", "type"]
 "@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/switch-exhaustiveness-check" = [
+  "error",
+  { considerDefaultExhaustiveForUnions = true }
+]
 "@typescript-eslint/naming-convention" = [
   "error",
   { selector = "typeAlias", format = ["StrictPascalCase"], custom = { regex = "^Props$", match = false } },
@@ -159,24 +192,9 @@ files = ["server/routes/**"]
 [lint.overrides.rules]
 "no-restricted-syntax" = [
   "error",
+  { selector = "ExportAllDeclaration", message = "Avoid pass-through re-exports; import canonical modules directly." },
+  { selector = "ExportNamedDeclaration[source]", message = "Avoid pass-through re-exports; import canonical modules directly." },
   { selector = "CallExpression[callee.object.property.name='req'][callee.property.name='json']", message = "Use readJsonBody() or parseJsonBody() from server/utils/http-body.ts instead of c.req.json()." }
-]
-
-# Production server code must never import from server/scripts/.
-[[lint.overrides]]
-files = [
-  "server/app.ts",
-  "server/serve.ts",
-  "server/routes/**",
-  "server/utils/**",
-  "server/views/**"
-]
-[lint.overrides.rules]
-"import/no-restricted-paths" = [
-  "error",
-  { zones = [
-    { target = "./server", from = "./server/scripts", message = "Production server code must never import from server/scripts/." }
-  ] }
 ]
 
 [[lint.overrides]]

@@ -27,7 +27,7 @@ const SUITES = {
   server: {
     cwd: join(ROOT, 'server'),
     config: EMPTY_CONFIG,
-    args: ['test', '--randomize', '--max-concurrency', '1', 'unit']
+    args: ['test', '--randomize', '--max-concurrency', '1', 'tests/unit']
   },
   desktop: {
     cwd: join(ROOT, 'desktop'),
@@ -151,7 +151,15 @@ export async function runSuites(
   const parallel = names.filter((name) => name !== 'e2e')
   const serial = names.filter((name) => name === 'e2e')
   if (parallel.length > 0) {
-    await Promise.all(parallel.map((name) => runOneSuite(name, false, coverage)))
+    const results = await Promise.allSettled(
+      parallel.map((name) => runOneSuite(name, false, coverage))
+    )
+    const failures = results
+      .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+      .map((result) =>
+        result.reason instanceof Error ? result.reason.message : String(result.reason)
+      )
+    if (failures.length > 0) throw new Error(failures.join('\n'))
   }
   for (const name of serial) {
     console.log(`\n=== ${name} ===`)

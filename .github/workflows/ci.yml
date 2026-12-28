@@ -46,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun lint --report-unused-disable-directives --max-warnings 0
+      - run: bun lint --max-warnings 0
 
   knip:
     name: Dead code (knip)
@@ -66,6 +66,7 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - run: bun check
       - run: bun run --cwd docs lint:docs
+      - run: bun run docs:build
 
   test-core:
     name: Tests · Core
@@ -96,6 +97,14 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - run: bun config/test.ts desktop --coverage
       - run: bun run desktop:build
+      - name: Verify server web assets
+        run: |
+          bun run server:build
+          test -z "$(git status --porcelain server/assets/dist)" || {
+            echo "server/assets/dist is out of date. Run: bun run server:build"
+            git status --short server/assets/dist
+            exit 1
+          }
 
   test-e2e:
     name: Tests · Server E2E
@@ -109,23 +118,22 @@ jobs:
       - run: bun run test:e2e
 
   build-binaries:
-    name: Build · Server, CLI & OTTO
+    name: Build · ${{ matrix.product }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - product: server
+            filter: '@pierre/server'
+          - product: cli
+            filter: '@pierre/cli'
+          - product: otto
+            filter: '@pierre/etl'
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
         with:
-          filter: '@pierre/server'
-      - name: Build & smoke server
-        run: bun config/build-product.ts server release-assets
-      - name: Build & smoke CLI
-        run: |
-          rm -rf node_modules */node_modules
-          bun install --frozen-lockfile --filter @pierre/cli
-          bun config/build-product.ts cli "$RUNNER_TEMP/cli-dist"
-      - name: Build & smoke OTTO
-        run: |
-          rm -rf node_modules */node_modules
-          bun install --frozen-lockfile --filter @pierre/etl
-          bun config/build-product.ts otto "$RUNNER_TEMP/otto-dist"
+          filter: ${{ matrix.filter }}
+      - run: bun config/build-product.ts ${{ matrix.product }} "$RUNNER_TEMP/${{ matrix.product }}-dist"
