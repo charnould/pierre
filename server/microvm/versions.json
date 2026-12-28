@@ -1,24 +1,24 @@
 {
   "smolvm": {
-    "version": "1.36.1",
+    "version": "1.40.8",
     "darwin-arm64": {
-      "url": "https://github.com/smol-machines/smolvm/releases/download/v1.36.1/smolvm-1.36.1-darwin-arm64.tar.gz",
-      "sha256": "97cf08b0becc2f75bb84b23aabc29c27904b1d0c659815aafb24bd7d2f7ba186"
+      "url": "https://github.com/smol-machines/smolvm/releases/download/v1.40.8/smolvm-1.40.8-darwin-arm64.tar.gz",
+      "sha256": "b3482fd1699bc773e835cf44dee1d389370ce8642cdcb76eae65aab98828d69a"
     },
     "linux-amd64": {
-      "url": "https://github.com/smol-machines/smolvm/releases/download/v1.36.1/smolvm-1.36.1-linux-x86_64.tar.gz",
-      "sha256": "e024f313cb3546c5cb3a587235264e1fab7b2198b7c2b5a530f742d519c278a1"
+      "url": "https://github.com/smol-machines/smolvm/releases/download/v1.40.8/smolvm-1.40.8-linux-x86_64.tar.gz",
+      "sha256": "ca7b59c9d462c7047ec3b31a34dede9dc2cea1e5945118ee80e9ebffbce48115"
     }
   },
   "node": {
-    "version": "24.21.0",
-    "linux-arm64": {
-      "url": "https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz",
-      "sha256": "6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2"
-    },
+    "version": "24.24.0",
     "linux-amd64": {
-      "url": "https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz",
-      "sha256": "fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6"
+      "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz",
+      "sha256": "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17"
+    },
+    "linux-arm64": {
+      "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.xz",
+      "sha256": "1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31"
     }
   },
   "ubuntuImage": "docker.io/library/ubuntu@sha256:f144425ff09be612d6d9ad965196e9cdc23dae1f42110a8a11a3e9a8198759f7",

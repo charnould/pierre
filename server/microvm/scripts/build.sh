@@ -293,6 +293,16 @@ done
   "$GUEST/PI_SYSTEM_APPEND.md" \
   "$BUILD_VM:/opt/pierre/PI_SYSTEM_APPEND.md"
 
+"$SMOLVM" machine cp \
+  "$GUEST/classify-model.mjs" \
+  "$BUILD_VM:/opt/pierre/classify-model.mjs"
+
+"$SMOLVM" machine exec --name "$BUILD_VM" -- bash -c '
+set -euo pipefail
+mkdir -p /root/.pi/agent
+printf "%s\n" "{\"cacheWarming\":\"streaming\"}" > /root/.pi/agent/settings.json
+'
+
 for file in texte.pdf scan-francais.pdf dossier.docx donnees.xlsx; do
   "$SMOLVM" machine cp \
     "$GUEST/fixtures/$file" \
@@ -325,13 +335,23 @@ printf '%s\n' \"\$RPC_SMOKE\" | jq -s -e '
     and .data.autoCompactionEnabled == true)
   and any(.[]; .type == \"response\" and .command == \"get_session_stats\" and .success == true)
   and any(.[]; .type == \"response\" and .command == \"get_commands\" and .success == true
-    and any(.data.commands[]; .name == \"skill:carl\" and .source == \"skill\"))
+    and any(.data.commands[]; .name == \"skill:carl\" and .source == \"skill\")
+    and any(.data.commands[]; .name == \"skill:mario\" and .source == \"skill\")
+    and any(.data.commands[]; .name == \"skill:timeline\" and .source == \"skill\")
+    and any(.data.commands[]; .name == \"skill:activite\" and .source == \"skill\"))
   and all(.[]; .type != \"extension_error\")
 ' >/dev/null
 test -n \"\$(ls -A /opt/pierre/.node-cache)\"
 test -x /usr/local/bin/document-extract
 test -x /usr/local/bin/carl
 test -r /opt/pierre/skills/carl/SKILL.md
+test -x /usr/local/bin/mario
+test -r /opt/pierre/skills/mario/SKILL.md
+test -r /opt/pierre/classify-model.mjs
+test -x /usr/local/bin/timeline
+test -r /opt/pierre/skills/timeline/SKILL.md
+test -x /usr/local/bin/activite
+test -r /opt/pierre/skills/activite/SKILL.md
 test \"\$(tesseract --list-langs 2>/dev/null | grep -cx fra)\" = 1
 find / -xdev -type c -delete 2>/dev/null || true
 apt-get purge -y -qq xz-utils
@@ -372,11 +392,19 @@ rg --version
 fd --version
 test -x /usr/local/bin/document-extract
 test -x /usr/local/bin/carl
+test -x /usr/local/bin/mario
+test -x /usr/local/bin/timeline
+test -x /usr/local/bin/activite
 test -f /opt/pierre/extensions/ask-user.js
 test -f /opt/pierre/extensions/hot-runtime.js
 test -n \"\$(ls -A /opt/pierre/.node-cache)\"
 test -r /opt/pierre/skills/carl/SKILL.md
+test -r /opt/pierre/skills/mario/SKILL.md
+test -r /opt/pierre/classify-model.mjs
+test -r /opt/pierre/skills/timeline/SKILL.md
+test -r /opt/pierre/skills/activite/SKILL.md
 test -r /opt/pierre/PI_SYSTEM_APPEND.md
+test \"\$(jq -r .cacheWarming /root/.pi/agent/settings.json)\" = streaming
 test -r /knowledge/marker.txt
 ! touch /knowledge/forbidden
 
@@ -387,13 +415,37 @@ const { spawn } = require('node:child_process')
 
 const MARKER = 'HOT_CONTEXT_SMOKE_MARKER_42'
 let sawHead = false
+let chatReq = null
+let resolveChatReq
+const gotChatReq = new Promise((r) => { resolveChatReq = r })
 let systemMessage = null
 let resolveSystem
 const gotSystem = new Promise((r) => { resolveSystem = r })
 
 const server = http.createServer((req, res) => {
-  if (req.method === 'HEAD') sawHead = true
-  res.writeHead(200)
+  if (req.method === 'HEAD') {
+    sawHead = true
+    res.writeHead(200)
+    res.end()
+    return
+  }
+  if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+    let raw = ''
+    req.setEncoding('utf8')
+    req.on('data', (chunk) => { raw += chunk })
+    req.on('end', () => {
+      chatReq = { url: req.url, auth: req.headers.authorization, body: JSON.parse(raw) }
+      resolveChatReq()
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(
+        'data: {"id":"smoke","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"pong"},"finish_reason":null}]}\n\n' +
+        'data: {"id":"smoke","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":1,"total_tokens":11}}\n\n' +
+        'data: [DONE]\n\n'
+      )
+    })
+    return
+  }
+  res.writeHead(404)
   res.end()
 })
 
@@ -462,8 +514,12 @@ const server = http.createServer((req, res) => {
   const stats = await send({ type: 'get_session_stats' })
   if (!stats.success) throw new Error('get_session_stats failed')
   const cmds = await send({ type: 'get_commands' })
-  if (!cmds.success || !cmds.data?.commands?.some((c) => c.name === 'skill:carl' && c.source === 'skill')) {
-    throw new Error('skill:carl missing')
+  if (
+    !cmds.success ||
+    !cmds.data?.commands?.some((c) => c.name === 'skill:carl' && c.source === 'skill') ||
+    !cmds.data?.commands?.some((c) => c.name === 'skill:mario' && c.source === 'skill')
+  ) {
+    throw new Error('skill:carl or skill:mario missing')
   }
 
   fs.writeFileSync('/work/AGENTS.md', '\uFEFF' + MARKER + '\n')
@@ -477,7 +533,6 @@ const server = http.createServer((req, res) => {
 
   pi.stdin.write(JSON.stringify({ type: 'abort' }) + '\n')
   pi.kill('SIGKILL')
-  server.close()
   fs.rmSync('/work/AGENTS.md', { force: true })
 
   if (extensionErrors.length > 0) {
@@ -492,6 +547,72 @@ const server = http.createServer((req, res) => {
   }
   if (projectContext.includes('\uFEFF')) {
     throw new Error('BOM was not stripped from AGENTS.md')
+  }
+
+  const localPi = spawn('pi', [
+    '--mode', 'rpc',
+    '--no-session',
+    '--provider', 'openai-compatible',
+    '--model', 'smoke-local',
+    '--thinking', 'medium',
+    '--no-extensions',
+    '-ns', '-np', '--no-themes', '--offline',
+    '--tools', 'read,bash,grep,find,ls',
+    '--append-system-prompt', '/opt/pierre/PI_SYSTEM_APPEND.md',
+    '-e', '/opt/pierre'
+  ], {
+    cwd: '/work',
+    env: {
+      ...process.env,
+      NODE_COMPILE_CACHE: '/opt/pierre/.node-cache',
+      PIERRE_LLM_PROVIDER: 'openai-compatible',
+      PIERRE_LLM_BASE_URL: baseUrl + '/v1',
+      PIERRE_LLM_MODEL: 'smoke-local'
+    },
+    stdio: ['pipe', 'pipe', 'inherit']
+  })
+  const localErrors = []
+  let localBuf = ''
+  let resolveSettled
+  const settled = new Promise((r) => { resolveSettled = r })
+  localPi.stdout.setEncoding('utf8')
+  localPi.stdout.on('data', (chunk) => {
+    localBuf += chunk
+    const lines = localBuf.split('\n')
+    localBuf = lines.pop()
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed) continue
+      const msg = JSON.parse(trimmed)
+      if (msg.type === 'extension_error') localErrors.push(msg)
+      if (msg.type === 'agent_settled') resolveSettled()
+    }
+  })
+  localPi.stdin.write(JSON.stringify({ type: 'prompt', message: 'ping', id: 'local-1' }) + '\n')
+  await Promise.race([
+    Promise.all([gotChatReq, settled]),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('timed out waiting for openai-compatible smoke')), 15000))
+  ])
+  localPi.kill('SIGKILL')
+  server.close()
+
+  if (localErrors.length > 0) {
+    throw new Error('local extension_error: ' + JSON.stringify(localErrors))
+  }
+  if (!chatReq || chatReq.url !== '/v1/chat/completions') {
+    throw new Error('expected /v1/chat/completions request, got: ' + JSON.stringify(chatReq))
+  }
+  if (chatReq.body?.model !== 'smoke-local') {
+    throw new Error('unexpected model: ' + JSON.stringify(chatReq.body?.model))
+  }
+  if (chatReq.body?.messages?.[0]?.role !== 'system') {
+    throw new Error('expected system role, got: ' + JSON.stringify(chatReq.body?.messages?.[0]?.role))
+  }
+  if (chatReq.body?.store !== undefined || chatReq.body?.reasoning_effort !== undefined) {
+    throw new Error('unexpected unsupported compat fields: ' + JSON.stringify(chatReq.body))
+  }
+  if (chatReq.auth !== 'Bearer local') {
+    throw new Error('expected fallback local auth, got: ' + JSON.stringify(chatReq.auth))
   }
 })().catch((err) => {
   console.error(err)
