@@ -146,11 +146,17 @@ describe('datastore backup, restore and reset', () => {
     const noMigrations = join(root, 'no-migrations.sqlite')
     writeSqliteBackup(noMigrations, 'raw', false)
 
-    const badFile = testContext(root, { canPrompt: true, readLine: async () => 'oui' })
+    const badFile = testContext(root, {
+      canPrompt: true,
+      readLine: async () => 'oui'
+    })
     expect(await restore(badFile.ctx, [notSqlite])).toBe(1)
     expect(badFile.calls.some((call) => call.command === 'systemctl')).toBe(false)
 
-    const missingTable = testContext(root, { canPrompt: true, readLine: async () => 'oui' })
+    const missingTable = testContext(root, {
+      canPrompt: true,
+      readLine: async () => 'oui'
+    })
     expect(await restore(missingTable.ctx, [noMigrations])).toBe(1)
     expect(missingTable.err()).toContain('schema_migrations')
     expect(missingTable.calls.some((call) => call.command === 'systemctl')).toBe(false)
@@ -172,7 +178,10 @@ describe('datastore backup, restore and reset', () => {
     writeSqliteBackup(join(root, 'home', 'backups', 'datastore-20261121T090000Z.sqlite'), 'older')
     const newest = join(root, 'home', 'backups', 'datastore-20261121T100000Z.sqlite')
     writeSqliteBackup(newest, 'newest')
-    const ctx = testContext(root, { canPrompt: true, readLine: async () => 'oui' })
+    const ctx = testContext(root, {
+      canPrompt: true,
+      readLine: async () => 'oui'
+    })
     expect(await restore(ctx.ctx, [])).toBe(0)
     expect(readMarker(live)).toBe('newest')
     expect(statSync(live).mode & 0o777).toBe(0o600)
@@ -238,7 +247,10 @@ describe('datastore backup, restore and reset', () => {
     expect(nonTty.err()).toContain('Confirmation impossible')
     expect(nonTty.calls.some((call) => call.command === 'systemctl')).toBe(false)
 
-    const cancelled = testContext(root, { canPrompt: true, readLine: answers(['']) })
+    const cancelled = testContext(root, {
+      canPrompt: true,
+      readLine: answers([''])
+    })
     expect(await reset(cancelled.ctx, [])).toBe(0)
     expect(cancelled.out()).toContain('activites')
     expect(cancelled.out()).toContain('bulk_operations')
@@ -262,7 +274,10 @@ describe('datastore backup, restore and reset', () => {
     await mkdir(join(root, 'home', 'knowledge'), { recursive: true })
     await mkdir(join(root, 'home', 'workspaces'), { recursive: true })
 
-    const ctx = testContext(root, { canPrompt: true, readLine: answers(['tout', 'oui']) })
+    const ctx = testContext(root, {
+      canPrompt: true,
+      readLine: answers(['tout', 'oui'])
+    })
     expect(await reset(ctx.ctx, [])).toBe(0)
     expect(existsSync(live)).toBe(false)
     expect(existsSync(`${live}-wal`)).toBe(false)

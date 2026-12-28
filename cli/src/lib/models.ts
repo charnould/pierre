@@ -19,7 +19,12 @@ export { MODEL_NAMES as CLI_MODELS }
 
 export const CLI_MODEL_META: Record<
   ModelName,
-  { step: string; unavailable: string; failed: string; installedSubject: string }
+  {
+    step: string
+    unavailable: string
+    failed: string
+    installedSubject: string
+  }
 > = {
   carl: {
     step: 'Carl',

@@ -18,8 +18,8 @@ import { CLI_VERSION } from '../src/version.ts'
 
 export const SMOLVM_VERSION = microvmVersions.smolvm.version
 
-export const configuredText = (changes: Record<string, string> = {}) =>
-  [
+export function configuredText(changes: Record<string, string> = {}) {
+  return [
     `HOST=${changes['HOST'] ?? 'example.org'}`,
     `PUBLIC_CHAT_PER_MINUTE=${changes['PUBLIC_CHAT_PER_MINUTE'] ?? '600'}`,
     `SMOLVM_MAX_ACTIVE=${changes['SMOLVM_MAX_ACTIVE'] ?? '96'}`,
@@ -28,8 +28,9 @@ export const configuredText = (changes: Record<string, string> = {}) =>
     `SMOLVM_MEMORY_MIB=${changes['SMOLVM_MEMORY_MIB'] ?? '512'}`,
     ''
   ].join('\n')
+}
 
-export const writeMasterKey = async (root: string, kid = 'k1') => {
+export async function writeMasterKey(root: string, kid = 'k1') {
   const entry = generateMasterKeyEntry(kid)
   const path = join(root, 'pierre.key')
   await writeFile(path, formatMasterKeyFile([entry]))
@@ -37,12 +38,12 @@ export const writeMasterKey = async (root: string, kid = 'k1') => {
   return path
 }
 
-export const writeConfigured = async (root: string, changes: Record<string, string> = {}) => {
+export async function writeConfigured(root: string, changes: Record<string, string> = {}) {
   await writeFile(join(root, 'pierre.env'), configuredText(changes))
   if (!existsSync(join(root, 'pierre.key'))) await writeMasterKey(root)
 }
 
-export const writeExe = async (path: string, body: string) => {
+export async function writeExe(path: string, body: string) {
   await writeFile(path, body)
   await chmod(path, 0o755)
 }
@@ -133,7 +134,11 @@ export async function writeMarioZip(directory: string) {
 export function testContext(root: string, overrides: RuntimeOverrides = {}) {
   let out = ''
   let err = ''
-  const calls: Array<{ command: string; args: string[]; options?: SpawnOptions }> = []
+  const calls: Array<{
+    command: string
+    args: string[]
+    options?: SpawnOptions
+  }> = []
   const env = {
     NO_COLOR: '1',
     COLUMNS: '100',
@@ -235,7 +240,9 @@ const STUBBED = new Set([
   'curl'
 ])
 
-const child = (result: CommandResult) => ({
-  finished: Promise.resolve(result),
-  kill: () => undefined
-})
+function child(result: CommandResult) {
+  return {
+    finished: Promise.resolve(result),
+    kill: () => undefined
+  }
+}

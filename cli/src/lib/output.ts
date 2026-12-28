@@ -33,7 +33,9 @@ export type StatusLine = {
 }
 
 const COLUMN = 12
-const GRAPHEME_SEGMENTER = new Intl.Segmenter('fr', { granularity: 'grapheme' })
+const GRAPHEME_SEGMENTER = new Intl.Segmenter('fr', {
+  granularity: 'grapheme'
+})
 
 function graphemes(text: string): string[] {
   return Array.from(GRAPHEME_SEGMENTER.segment(text), (entry) => entry.segment)
@@ -71,7 +73,9 @@ export function renderStatus(ctx: Context, lines: StatusLine[]): string {
     warn: `${yellow}□${reset}`,
     bad: `${red}■${reset}`
   }
-  const plain = (line: StatusLine) => (line.next ? `${line.value} → ${line.next}` : line.value)
+  function plain(line: StatusLine) {
+    return line.next ? `${line.value} → ${line.next}` : line.value
+  }
   const room = Math.max(8, ctx.runtime.columns - (2 + COLUMN + 3))
   const width = Math.min(room, Math.max(8, ...lines.map((line) => graphemes(plain(line)).length)))
   const rendered = lines.flatMap((line) => {

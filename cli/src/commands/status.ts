@@ -88,7 +88,13 @@ function versionLine(
     releaseParts(value) && releaseParts(latest) && versionGreater(latest, installed)
       ? latest
       : undefined
-  if (up === null) return { level: installed === 'absent' ? 'warn' : 'ok', label, value, next }
+  if (up === null)
+    return {
+      level: installed === 'absent' ? 'warn' : 'ok',
+      label,
+      value,
+      next
+    }
   if (up) return { level: 'ok', label, value, next }
   return {
     level: 'bad',

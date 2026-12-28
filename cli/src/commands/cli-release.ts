@@ -52,7 +52,7 @@ export async function installCliRelease(ctx: Context, tag: string): Promise<numb
   const binary = join(stage, CLI_ASSET)
   const next = `${cmd}.new`
   let replaced = false
-  const cleanup = () => {
+  function cleanup() {
     if (!replaced) rmSync(next, { force: true })
     rmSync(stage, { recursive: true, force: true })
   }

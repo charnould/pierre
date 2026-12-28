@@ -60,7 +60,11 @@ describe('commands and privileges', () => {
 
   it('shows the install usage before checking the machine', async () => {
     const root = await tempRoot('pierre-install-usage-')
-    const ctx = testContext(root, { uid: () => 1000, arch: () => 'arm64', kvm: () => false })
+    const ctx = testContext(root, {
+      uid: () => 1000,
+      arch: () => 'arm64',
+      kvm: () => false
+    })
     expect(await run(['install'], ctx.ctx)).toBe(2)
     expect(ctx.err()).toContain('Indiquez le domaine avec --host.')
     expect(ctx.out()).toContain('pierre install --host assistant.exemple.org')
@@ -81,7 +85,10 @@ describe('commands and privileges', () => {
 
   it('serializes removal with other lifecycle commands', async () => {
     const root = await tempRoot('pierre-lock-remove-')
-    const ctx = testContext(root, { canPrompt: true, readLine: async () => 'oui' })
+    const ctx = testContext(root, {
+      canPrompt: true,
+      readLine: async () => 'oui'
+    })
     await Bun.write(ctx.ctx.runtime.paths.envFile, 'HOST=example.org\n')
     const release = acquireFileLock(ctx.ctx.runtime.paths.lockFile)
     expect(release).toBeFunction()
@@ -116,15 +123,21 @@ describe('child processes', () => {
         started += 1
         if (started > 1) {
           return {
-            finished: Promise.resolve({ code: 0, stdout: 'restored', stderr: '' }),
+            finished: Promise.resolve({
+              code: 0,
+              stdout: 'restored',
+              stderr: ''
+            }),
             kill: () => undefined
           }
         }
-        const finished = new Promise<{ code: number; stdout: string; stderr: string }>(
-          (resolve) => {
-            finish = resolve
-          }
-        )
+        const finished = new Promise<{
+          code: number
+          stdout: string
+          stderr: string
+        }>((resolve) => {
+          finish = resolve
+        })
         return {
           finished,
           kill: () => {
@@ -190,7 +203,12 @@ describe('status display', () => {
     const root = await tempRoot('pierre-color-')
     const colored = testContext(root, { tty: true, env: { NO_COLOR: '' } })
     const coloredStatus = renderStatus(colored.ctx, [
-      { level: 'ok', label: 'server', value: 'server-0.40.7', next: 'server-0.40.9' }
+      {
+        level: 'ok',
+        label: 'server',
+        value: 'server-0.40.7',
+        next: 'server-0.40.9'
+      }
     ])
     expect(coloredStatus).toContain('\u001b[')
     expect(coloredStatus).toContain('server-0.40.7\u001b[2m → \u001b[0m\u001b[33mserver-0.40.9')
@@ -213,7 +231,10 @@ describe('release channel resolution', () => {
     const ok = testContext(root, {
       request: async (url) => ({
         status: 200,
-        body: JSON.stringify({ tag: 'server-0.41.0', assets: { pierre: 'a'.repeat(64) } }),
+        body: JSON.stringify({
+          tag: 'server-0.41.0',
+          assets: { pierre: 'a'.repeat(64) }
+        }),
         url
       })
     })

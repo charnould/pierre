@@ -26,7 +26,10 @@ describe('removal', () => {
     await writeFile(join(root, 'pierre.env'), configuredText())
     await writeMasterKey(root)
     await writeFile(join(root, 'pierre.service'), 'unit\n')
-    const ctx = testContext(root, { canPrompt: true, readLine: async () => 'oui' })
+    const ctx = testContext(root, {
+      canPrompt: true,
+      readLine: async () => 'oui'
+    })
 
     expect(await remove(ctx.ctx)).toBe(0)
     expect(existsSync(join(cache, 'leftover'))).toBe(true)
@@ -106,7 +109,11 @@ describe('removal', () => {
       canPrompt: true,
       readLine: async () => 'oui',
       start: () => ({
-        finished: Promise.resolve({ code: 1, stdout: '', stderr: 'stop failed\n' }),
+        finished: Promise.resolve({
+          code: 1,
+          stdout: '',
+          stderr: 'stop failed\n'
+        }),
         kill: () => undefined
       })
     })

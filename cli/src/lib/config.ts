@@ -143,10 +143,16 @@ export function mergeConfiguration(current: EnvMap, flags: ConfigureFlags): Merg
   const smolvmMemoryMib = current.SMOLVM_MEMORY_MIB || '512'
   const positive = [publicChatPerMinute, smolvmMaxActive, smolvmCpus, smolvmMemoryMib]
   if (!positive.every((value) => /^\d+$/.test(value) && Number(value) > 0)) {
-    return { ok: false, error: 'Les capacités du serveur doivent être des entiers positifs.' }
+    return {
+      ok: false,
+      error: 'Les capacités du serveur doivent être des entiers positifs.'
+    }
   }
   if (!/^\d+$/.test(smolvmPoolSize)) {
-    return { ok: false, error: 'SMOLVM_POOL_SIZE doit être un entier positif ou nul.' }
+    return {
+      ok: false,
+      error: 'SMOLVM_POOL_SIZE doit être un entier positif ou nul.'
+    }
   }
   return {
     ok: true,

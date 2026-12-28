@@ -53,7 +53,9 @@ async function viewWithPager(ctx: Context): Promise<number> {
   })
   let code: number
   try {
-    const pager = await runCommand(ctx.runtime, 'less', ['-R', '+F', file], { inherit: true })
+    const pager = await runCommand(ctx.runtime, 'less', ['-R', '+F', file], {
+      inherit: true
+    })
     code = pager.code
   } finally {
     journal.kill()

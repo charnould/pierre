@@ -13,7 +13,10 @@ import { CommandFailed, type Context, runCommand } from './system.ts'
 
 const REPO = 'https://github.com/charnould/pierre'
 const API = 'https://api.github.com/repos/charnould/pierre'
-const API_HEADERS = { accept: 'application/vnd.github+json', 'user-agent': 'pierre-cli' }
+const API_HEADERS = {
+  accept: 'application/vnd.github+json',
+  'user-agent': 'pierre-cli'
+}
 const CHANNEL_HEADERS = { 'user-agent': 'pierre-cli' }
 const SHA256 = /^[a-f0-9]{64}$/
 

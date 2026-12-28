@@ -37,7 +37,7 @@ export async function spin<T>(
       ctx.runtime.writeOut(`\r\u001b[2K  ${cyan}${glyph}${reset}  ${label}`)
     }, 120)
   }
-  const stop = () => {
+  function stop() {
     live = false
     if (timer) clearInterval(timer)
   }

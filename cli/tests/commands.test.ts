@@ -93,7 +93,9 @@ describe('environment and health', () => {
     expect(initEnv(again.ctx)).toBe(0)
     expect(readFileSync(file, 'utf8')).toBe(first)
     expect(readFileSync(keyFile, 'utf8')).toBe(firstKey)
-    const etc = testContext(root, { env: { PIERRE_ENV_FILE: '/etc/pierre.env' } })
+    const etc = testContext(root, {
+      env: { PIERRE_ENV_FILE: '/etc/pierre.env' }
+    })
     expect(initEnv(etc.ctx)).toBe(1)
     expect(etc.err()).toContain('/etc/pierre.env')
   })
@@ -149,22 +151,29 @@ describe('atomic installation', () => {
   it('remembers the asset directory without touching an existing configuration', async () => {
     const root = await tempRoot('pierre-atomic-')
     await writeConfigured(root)
+    const assetDir = join(root, 'pierre-assets')
     const ctx = testContext(root, {
-      env: { PIERRE_ASSET_DIR: '/tmp/pierre-assets' },
+      env: { PIERRE_ASSET_DIR: assetDir },
       start: () => ({
-        finished: Promise.resolve({ code: 1, stdout: '', stderr: 'apt failed\n' }),
+        finished: Promise.resolve({
+          code: 1,
+          stdout: '',
+          stderr: 'apt failed\n'
+        }),
         kill: () => undefined
       })
     })
     expect(await installCommand(ctx.ctx, ['--host', 'example.org'])).toBe(1)
     expect(readFileSync(join(root, 'pierre.env'), 'utf8')).toContain('HOST=example.org')
-    expect(readFileSync(join(root, 'asset-source'), 'utf8')).toBe('/tmp/pierre-assets\n')
+    expect(readFileSync(join(root, 'asset-source'), 'utf8')).toBe(`${assetDir}\n`)
   })
 
   it('publishes the host and removes a failed first configuration', async () => {
     const root = await tempRoot('pierre-atomic-')
     await readyInstallation(root)
-    const ctx = testContext(root, { commandExists: (name) => name === 'caddy' })
+    const ctx = testContext(root, {
+      commandExists: (name) => name === 'caddy'
+    })
     expect(await installCommand(ctx.ctx, ['--host', 'example.org'])).toBe(0)
     expect(readFileSync(join(root, 'pierre.env'), 'utf8')).toContain('HOST=example.org')
     const caddy = readFileSync(join(root, 'Caddyfile'), 'utf8')
@@ -181,7 +190,11 @@ describe('atomic installation', () => {
         const name = command.split('/').pop()
         if (name === 'systemctl' && args[0] === 'daemon-reload') {
           return {
-            finished: Promise.resolve({ code: 1, stdout: '', stderr: 'unit failed\n' }),
+            finished: Promise.resolve({
+              code: 1,
+              stdout: '',
+              stderr: 'unit failed\n'
+            }),
             kill: () => undefined
           }
         }
@@ -225,7 +238,11 @@ describe('atomic installation', () => {
         if (name === 'apt-get' && args.includes('caddy')) {
           aptCaddy = true
           return {
-            finished: Promise.resolve({ code: 7, stdout: 'caddy failed clearly\n', stderr: '' }),
+            finished: Promise.resolve({
+              code: 7,
+              stdout: 'caddy failed clearly\n',
+              stderr: ''
+            }),
             kill: () => undefined
           }
         }
@@ -248,19 +265,39 @@ describe('atomic installation', () => {
     const ctx = testContext(root, {
       request: async (url) => {
         if (url.endsWith('/channels/server.json')) {
-          return { status: 200, body: JSON.stringify({ tag: 'server-0.41.0', assets: {} }), url }
+          return {
+            status: 200,
+            body: JSON.stringify({ tag: 'server-0.41.0', assets: {} }),
+            url
+          }
         }
         if (url.endsWith('/channels/carl.json')) {
-          return { status: 200, body: JSON.stringify({ tag: 'carl-1.2.0', assets: {} }), url }
+          return {
+            status: 200,
+            body: JSON.stringify({ tag: 'carl-1.2.0', assets: {} }),
+            url
+          }
         }
         if (url.endsWith('/channels/mario.json')) {
-          return { status: 200, body: JSON.stringify({ tag: 'mario-1.0.0', assets: {} }), url }
+          return {
+            status: 200,
+            body: JSON.stringify({ tag: 'mario-1.0.0', assets: {} }),
+            url
+          }
         }
         if (url.endsWith('/channels/speech.json')) {
-          return { status: 200, body: JSON.stringify({ tag: 'speech-1.0.0', assets: {} }), url }
+          return {
+            status: 200,
+            body: JSON.stringify({ tag: 'speech-1.0.0', assets: {} }),
+            url
+          }
         }
         if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
-        return { status: 200, body: url.includes('api.anthropic.com') ? '' : 'ok', url }
+        return {
+          status: 200,
+          body: url.includes('api.anthropic.com') ? '' : 'ok',
+          url
+        }
       }
     })
     ctx.ctx.runtime.env['PIERRE_ASSET_DIR'] = root
@@ -323,7 +360,9 @@ describe('configuration', () => {
     const root = await tempRoot('pierre-caddy-owner-')
     const caddy = join(root, 'Caddyfile')
     await writeFile(caddy, 'existing.example.org {\n\trespond "existing"\n}\n')
-    const ctx = testContext(root, { commandExists: (name) => name === 'caddy' })
+    const ctx = testContext(root, {
+      commandExists: (name) => name === 'caddy'
+    })
 
     expect(await installCommand(ctx.ctx, args)).toBe(1)
     expect(ctx.err()).toContain('Caddy est déjà géré')
@@ -415,7 +454,11 @@ describe('configuration', () => {
           caddyReloads += 1
         }
         return {
-          finished: Promise.resolve({ code: 0, stdout: 'active\n', stderr: '' }),
+          finished: Promise.resolve({
+            code: 0,
+            stdout: 'active\n',
+            stderr: ''
+          }),
           kill: () => undefined
         }
       }
@@ -494,7 +537,11 @@ describe('configuration', () => {
           }
         }
         return {
-          finished: Promise.resolve({ code: 0, stdout: 'active\n', stderr: '' }),
+          finished: Promise.resolve({
+            code: 0,
+            stdout: 'active\n',
+            stderr: ''
+          }),
           kill: () => undefined
         }
       }
@@ -542,7 +589,9 @@ describe('configuration', () => {
     await unlink(
       join(root, 'home', 'server', 'releases', 'server-0.40.6', 'pierre-linux-amd64.smolmachine')
     )
-    const ctx = testContext(root, { commandExists: (name) => name === 'caddy' })
+    const ctx = testContext(root, {
+      commandExists: (name) => name === 'caddy'
+    })
     expect(await installCommand(ctx.ctx, ['--host', 'example.org'])).toBe(1)
     expect(ctx.out()).toContain('« Server »')
   })
@@ -589,7 +638,9 @@ describe('separate updates', () => {
     await writeServerBundle(root, 'server-0.40.6')
     await writeConfigured(root)
     await writeFile(join(root, 'pierre'), 'old cli')
-    const ctx = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
+    const ctx = testContext(root, {
+      env: { PIERRE_SERVER_TAG: 'server-0.40.6' }
+    })
     expect(await updateServer(ctx.ctx)).toBe(0)
     expect(ctx.out()).toContain('server-0.40.6 est déjà à jour.')
     expect(readFileSync(join(root, 'pierre'), 'utf8')).toBe('old cli')
@@ -829,7 +880,10 @@ describe('separate updates', () => {
             kill: () => undefined
           }
         }
-        const proc = Bun.spawn([command, ...args], { stdout: 'pipe', stderr: 'pipe' })
+        const proc = Bun.spawn([command, ...args], {
+          stdout: 'pipe',
+          stderr: 'pipe'
+        })
         return {
           finished: Promise.all([
             new Response(proc.stdout).text(),
@@ -916,7 +970,10 @@ describe('separate updates', () => {
             kill: () => undefined
           }
         }
-        const proc = Bun.spawn([command, ...args], { stdout: 'pipe', stderr: 'pipe' })
+        const proc = Bun.spawn([command, ...args], {
+          stdout: 'pipe',
+          stderr: 'pipe'
+        })
         return {
           finished: Promise.all([
             new Response(proc.stdout).text(),
@@ -948,7 +1005,9 @@ describe('separate updates', () => {
     const root = await tempRoot('pierre-bad-version-')
     await writeServerBundle(root, 'server-0.40.6', 'nope')
     await writeConfigured(root)
-    const ctx = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
+    const ctx = testContext(root, {
+      env: { PIERRE_SERVER_TAG: 'server-0.40.6' }
+    })
     expect(await updateServer(ctx.ctx)).toBe(1)
     expect(ctx.err()).toContain('illisible')
   })
@@ -962,7 +1021,9 @@ describe('separate updates', () => {
       join(root, 'Caddyfile'),
       '# Managed by PIERRE\nexample.org {\n\treverse_proxy 127.0.0.1:3000\n}\n'
     )
-    const first = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
+    const first = testContext(root, {
+      env: { PIERRE_SERVER_TAG: 'server-0.40.6' }
+    })
     expect(await updateServer(first.ctx)).toBe(0)
     const upgraded = readFileSync(join(root, 'Caddyfile'), 'utf8')
     expect(upgraded).toContain('key_type p256')
@@ -971,7 +1032,9 @@ describe('separate updates', () => {
       first.calls.filter((call) => call.command === 'systemctl' && call.args[1] === 'caddy')
     ).not.toHaveLength(0)
 
-    const second = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
+    const second = testContext(root, {
+      env: { PIERRE_SERVER_TAG: 'server-0.40.6' }
+    })
     expect(await updateServer(second.ctx)).toBe(0)
     expect(
       second.calls.filter((call) => call.command === 'systemctl' && call.args[1] === 'caddy')
@@ -985,7 +1048,9 @@ describe('separate updates', () => {
     await writeConfigured(root, { HOST: 'example.org' })
     const custom = 'example.org {\n\trespond "custom"\n}\n'
     await writeFile(join(root, 'Caddyfile'), custom)
-    const ctx = testContext(root, { env: { PIERRE_SERVER_TAG: 'server-0.40.6' } })
+    const ctx = testContext(root, {
+      env: { PIERRE_SERVER_TAG: 'server-0.40.6' }
+    })
     expect(await updateServer(ctx.ctx)).toBe(0)
     expect(readFileSync(join(root, 'Caddyfile'), 'utf8')).toBe(custom)
     expect(
@@ -1007,7 +1072,11 @@ describe('separate updates', () => {
         const name = command.split('/').pop()
         if (name === 'pierre' && args[0] === '--version') {
           return {
-            finished: Promise.resolve({ code: 0, stdout: 'server-0.40.6\n', stderr: '' }),
+            finished: Promise.resolve({
+              code: 0,
+              stdout: 'server-0.40.6\n',
+              stderr: ''
+            }),
             kill: () => undefined
           }
         }
@@ -1100,11 +1169,13 @@ describe('maintenance', () => {
         }
         let finish: (result: { code: number; stdout: string; stderr: string }) => void = () =>
           undefined
-        const finished = new Promise<{ code: number; stdout: string; stderr: string }>(
-          (resolve) => {
-            finish = resolve
-          }
-        )
+        const finished = new Promise<{
+          code: number
+          stdout: string
+          stderr: string
+        }>((resolve) => {
+          finish = resolve
+        })
         return {
           finished,
           kill: () => {

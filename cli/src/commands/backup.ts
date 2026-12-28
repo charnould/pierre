@@ -13,7 +13,7 @@ export async function backup(ctx: Context): Promise<number> {
   }
   const fileEnv = readEnvMap(envFile)
   const host = readEnvValue(envFile, 'HOST') || 'serveur'
-  const run = async () => {
+  async function run() {
     const result = await runCommand(ctx.runtime, bin, ['backup'], {
       env: { ...ctx.runtime.env, ...fileEnv, PIERRE_HOME: home }
     })

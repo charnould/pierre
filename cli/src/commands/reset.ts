@@ -68,7 +68,7 @@ function inspectDatabase(live: string): TableSummary {
 function buildPlan(requested: string[], allTables: string[]): ResetPlan {
   const existing = new Set(allTables)
   const selected = new Set(requested)
-  const addIfPresent = (name: string) => {
+  function addIfPresent(name: string) {
     if (existing.has(name)) selected.add(name)
   }
   if (selected.has('users')) {

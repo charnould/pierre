@@ -123,7 +123,9 @@ async function runInstallStep(ctx: Context, label: string, action: () => Promise
 async function ensurePackages(ctx: Context) {
   if (await packagesInstalled(ctx)) return
   await must(ctx.runtime, 'apt-get', ['update', '-qq'], { env: aptEnv })
-  await must(ctx.runtime, 'apt-get', ['install', '-y', ...PACKAGES], { env: aptEnv })
+  await must(ctx.runtime, 'apt-get', ['install', '-y', ...PACKAGES], {
+    env: aptEnv
+  })
 }
 
 function fileReady(path: string): boolean {
@@ -172,7 +174,9 @@ async function ensureCaddy(ctx: Context) {
   if (ctx.runtime.commandExists('caddy')) return
   await ensureCaddyRepository(ctx)
   await must(ctx.runtime, 'apt-get', ['update', '-qq'], { env: aptEnv })
-  await must(ctx.runtime, 'apt-get', ['install', '-y', 'caddy'], { env: aptEnv })
+  await must(ctx.runtime, 'apt-get', ['install', '-y', 'caddy'], {
+    env: aptEnv
+  })
 }
 
 async function ensureServer(ctx: Context) {
@@ -296,7 +300,12 @@ function readOptional(path: string): string | null {
 
 async function restoreConfiguration(
   ctx: Context,
-  snapshot: { configured: boolean; env: string | null; caddy: string | null; hadKeyFile: boolean }
+  snapshot: {
+    configured: boolean
+    env: string | null
+    caddy: string | null
+    hadKeyFile: boolean
+  }
 ): Promise<boolean> {
   let envRestored = false
   try {

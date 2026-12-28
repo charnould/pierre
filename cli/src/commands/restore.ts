@@ -23,7 +23,7 @@ function newestBackup(home: string): string | null {
   if (!existsSync(directory)) return null
   const files = readdirSync(directory)
     .filter((name) => DATED.test(name))
-    .sort()
+    .toSorted()
   const latest = files.at(-1)
   return latest ? join(directory, latest) : null
 }

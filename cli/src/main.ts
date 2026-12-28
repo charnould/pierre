@@ -83,13 +83,13 @@ async function breathe(ctx: Context, command: () => Promise<number>): Promise<nu
   }
 }
 
-const entrypoint = import.meta.main
+const ENTRYPOINT = import.meta.main
 
-if (entrypoint) {
+if (ENTRYPOINT) {
   const runtime = createRuntime()
   const ctx: Context = { runtime, version: CLI_VERSION }
   let interruptedCode: number | undefined
-  const stop = (code: number) => {
+  function stop(code: number) {
     interruptedCode ??= code
     runtime.interrupt()
   }

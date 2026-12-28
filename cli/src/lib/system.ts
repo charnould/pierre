@@ -2,20 +2,22 @@ import { closeSync, existsSync, openSync, readSync } from 'node:fs'
 import { join } from 'node:path'
 
 export class Exit extends Error {
-  constructor(
-    message: string,
-    readonly code = 1
-  ) {
+  readonly code: number
+
+  constructor(message: string, code = 1) {
     super(message)
+    this.code = code
   }
 }
 
 export class CommandFailed extends Error {
-  constructor(
-    readonly code: number,
-    readonly output: string
-  ) {
+  readonly code: number
+  readonly output: string
+
+  constructor(code: number, output: string) {
     super(output)
+    this.code = code
+    this.output = output
   }
 }
 
@@ -111,7 +113,7 @@ export type Context = {
   version: string
 }
 
-const envOr = (env: Env, key: string, fallback: string) => {
+function envOr(env: Env, key: string, fallback: string) {
   const value = env[key]
   return value && value.length > 0 ? value : fallback
 }
@@ -160,8 +162,8 @@ function resolvePaths(env: Env): Paths {
   }
 }
 
-const paletteFor = (enabled: boolean): Palette =>
-  enabled
+function paletteFor(enabled: boolean): Palette {
+  return enabled
     ? {
         cyan: '\u001b[1m\u001b[36m',
         green: '\u001b[32m',
@@ -171,15 +173,24 @@ const paletteFor = (enabled: boolean): Palette =>
         dim: '\u001b[2m',
         reset: '\u001b[0m'
       }
-    : { cyan: '', green: '', yellow: '', red: '', bold: '', dim: '', reset: '' }
+    : {
+        cyan: '',
+        green: '',
+        yellow: '',
+        red: '',
+        bold: '',
+        dim: '',
+        reset: ''
+      }
+}
 
-const bunEnv = (): Env => {
+function bunEnv(): Env {
   const env: Env = {}
   for (const [key, value] of Object.entries(Bun.env)) env[key] = value
   return env
 }
 
-const hasControllingTty = () => {
+function hasControllingTty() {
   try {
     const fd = openSync('/dev/tty', 'r')
     closeSync(fd)
@@ -189,7 +200,7 @@ const hasControllingTty = () => {
   }
 }
 
-const defaultStart = (command: string, args: string[], options?: SpawnOptions): Child => {
+function defaultStart(command: string, args: string[], options?: SpawnOptions): Child {
   const env = options?.env ? { ...Bun.env, ...options.env } : undefined
   if (options?.inherit) {
     const proc = Bun.spawn([command, ...args], {
@@ -246,13 +257,15 @@ const defaultStart = (command: string, args: string[], options?: SpawnOptions): 
   return { finished, kill: () => proc.kill() }
 }
 
-const defaultRequest = async (
+async function defaultRequest(
   url: string,
   options?: RequestOptions,
   signal?: AbortSignal
-): Promise<HttpResult> => {
+): Promise<HttpResult> {
   const controller = new AbortController()
-  const abort = () => controller.abort()
+  function abort() {
+    return controller.abort()
+  }
   const timeout = setTimeout(() => controller.abort(), options?.timeoutMs ?? 10_000)
   signal?.addEventListener('abort', abort, { once: true })
   try {
@@ -263,7 +276,11 @@ const defaultRequest = async (
       redirect: 'follow',
       signal: controller.signal
     })
-    return { status: response.status, body: await response.text(), url: response.url }
+    return {
+      status: response.status,
+      body: await response.text(),
+      url: response.url
+    }
   } catch {
     return { status: 0, body: '', url }
   } finally {
