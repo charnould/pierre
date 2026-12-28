@@ -47,6 +47,7 @@
     "server:wikipedia": "bun server/scripts/wikipedia.ts",
     "test:all": "bun config/test.ts all",
     "test:core": "bun config/test.ts core",
+    "test:coverage": "bun config/test.ts unit --coverage",
     "test:desktop": "bun config/test.ts desktop",
     "test:e2e": "bun config/test.ts e2e",
     "test:server": "bun config/test.ts server"

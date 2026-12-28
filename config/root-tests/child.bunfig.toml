@@ -1,1 +1,4 @@
 # Child suites select their own tests and must not inherit the root orchestrator.
+[test]
+coverageSkipTestFiles = true
+coveragePathIgnorePatterns = ["**/tests/**", "**/test/**"]
