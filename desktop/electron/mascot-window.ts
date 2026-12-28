@@ -13,23 +13,23 @@ import {
 } from '../src/mascot/look'
 import {
   clampMascotSize,
+  type MascotSettings,
   mascotWindowExtent,
   resolveMascotSettings,
   resolveUiSettingsFromRaw,
   type UiSettings
 } from '../src/shared/lib/ui-settings/schema'
 import {
-  MascotLookEvent,
-  MascotOpenNotificationsEvent,
-  MascotUnreadCountEvent
+  MASCOT_LOOK_EVENT,
+  MASCOT_OPEN_NOTIFICATIONS_EVENT,
+  MASCOT_UNREAD_COUNT_EVENT
 } from './ipc/channels'
 import { appWindowAllowedOrigins, attachWindowGuards } from './lib/window-guards'
 import { logMainError } from './services/logging'
 import type { SettingsStore } from './services/settings-store'
 
 const MASCOT_SCREEN_MARGIN = 24
-
-const __dirname = dirname(fileURLToPath(import.meta.url))
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url))
 
 export type MascotController = {
   setUnreadCount: (count: number, options?: { orbit?: boolean }) => void
@@ -56,95 +56,67 @@ export type MascotController = {
 }
 
 type MascotControllerOptions = {
-  /** Recreate the main window when the mascot is clicked after it was closed. */
   ensureMainWindow: () => BrowserWindow | null
   getStore: () => SettingsStore | null
-  /** Real quit — the mascot menu is the only way out once Cmd+Q is intercepted. */
   quitApp: () => void
   partition: string
   preloadPath: string
 }
 
-function defaultMascotPosition(size: number): { x: number; y: number } {
-  const display = screen.getPrimaryDisplay()
-  const { workArea } = display
-  const extent = mascotWindowExtent(size)
+function clampMascotPosition(x: number, y: number, size: number) {
+  const { workArea } = screen.getDisplayNearestPoint({ x, y })
   return {
-    x: Math.round(workArea.x + workArea.width - extent - MASCOT_SCREEN_MARGIN),
-    y: Math.round(workArea.y + workArea.height - extent - MASCOT_SCREEN_MARGIN)
+    x: Math.min(Math.max(Math.round(x), workArea.x), workArea.x + workArea.width - size),
+    y: Math.min(Math.max(Math.round(y), workArea.y), workArea.y + workArea.height - size)
   }
 }
 
-function clampMascotPosition(x: number, y: number, size: number): { x: number; y: number } {
-  const display = screen.getDisplayNearestPoint({ x, y })
-  const { workArea } = display
-  const maxX = workArea.x + workArea.width - size
-  const maxY = workArea.y + workArea.height - size
-  return {
-    x: Math.min(Math.max(Math.round(x), workArea.x), maxX),
-    y: Math.min(Math.max(Math.round(y), workArea.y), maxY)
-  }
-}
-
-function loadMascotPage(win: BrowserWindow): void {
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    void win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/mascot.html`)
-    return
-  }
-  void win.loadFile(join(__dirname, '../renderer/mascot.html'))
-}
-
-/**
- * Owns the always-on-top desktop mascot window lifecycle (Windows-first).
- */
 export function createMascotController(opts: MascotControllerOptions): MascotController {
   let mascotWin: BrowserWindow | null = null
   let unreadCount = 0
   let unreadOrbit = true
   let loggedIn = false
-  let look: MascotLook = {
-    shape: DEFAULT_MASCOT_SHAPE,
-    color: DEFAULT_MASCOT_COLOR,
-    badgeColor: DEFAULT_MASCOT_BADGE_COLOR
-  }
 
-  const readMascot = () => {
+  function liveWindow() {
+    return mascotWin && !mascotWin.isDestroyed() ? mascotWin : null
+  }
+  function readMascot() {
     const store = opts.getStore()
-    if (!store) return resolveMascotSettings(null)
-    return resolveMascotSettings(resolveUiSettingsFromRaw(store.readUiSettingsRaw()))
+    return resolveMascotSettings(store ? resolveUiSettingsFromRaw(store.readUiSettingsRaw()) : null)
+  }
+  function persistMascot(tag: string, patch: Partial<MascotSettings>) {
+    const store = opts.getStore()
+    if (store) void store.patchMascotSerialized(patch).catch((e) => logMainError(tag, e))
   }
 
-  const mascot = readMascot()
-  look = { shape: mascot.shape, color: mascot.color, badgeColor: mascot.badgeColor }
-
-  const shouldShow = () => loggedIn && readMascot().enabled
-
-  const pushUnread = (win: BrowserWindow) => {
-    if (win.isDestroyed()) return
-    win.webContents.send(MascotUnreadCountEvent, { count: unreadCount, orbit: unreadOrbit })
+  const initial = readMascot()
+  let look: MascotLook = {
+    shape: initial.shape ?? DEFAULT_MASCOT_SHAPE,
+    color: initial.color ?? DEFAULT_MASCOT_COLOR,
+    badgeColor: initial.badgeColor ?? DEFAULT_MASCOT_BADGE_COLOR
+  }
+  function shouldShow() {
+    return loggedIn && readMascot().enabled
+  }
+  function pushUnread(win: BrowserWindow) {
+    return win.webContents.send(MASCOT_UNREAD_COUNT_EVENT, {
+      count: unreadCount,
+      orbit: unreadOrbit
+    })
+  }
+  function pushLook(win: BrowserWindow) {
+    return win.webContents.send(MASCOT_LOOK_EVENT, look)
   }
 
-  const pushLook = (win: BrowserWindow) => {
-    if (win.isDestroyed()) return
-    win.webContents.send(MascotLookEvent, look)
-  }
-
-  const destroyWindow = () => {
-    if (!mascotWin || mascotWin.isDestroyed()) {
-      mascotWin = null
-      return
-    }
-    mascotWin.destroy()
-    mascotWin = null
-  }
-
-  const ensureWindow = (): BrowserWindow | null => {
-    if (mascotWin && !mascotWin.isDestroyed()) return mascotWin
-
+  function ensureWindow(): BrowserWindow | null {
+    const existing = liveWindow()
+    if (existing) return existing
     const mascot = readMascot()
     const extent = mascotWindowExtent(mascot.size)
-    const fallback = defaultMascotPosition(mascot.size)
-    const position = clampMascotPosition(mascot.x ?? fallback.x, mascot.y ?? fallback.y, extent)
+    const { workArea } = screen.getPrimaryDisplay()
+    const fallbackX = workArea.x + workArea.width - extent - MASCOT_SCREEN_MARGIN
+    const fallbackY = workArea.y + workArea.height - extent - MASCOT_SCREEN_MARGIN
+    const position = clampMascotPosition(mascot.x ?? fallbackX, mascot.y ?? fallbackY, extent)
 
     try {
       mascotWin = new BrowserWindow({
@@ -178,166 +150,126 @@ export function createMascotController(opts: MascotControllerOptions): MascotCon
       return null
     }
 
-    attachWindowGuards(mascotWin.webContents, { allowedOrigins: appWindowAllowedOrigins() })
-
+    attachWindowGuards(mascotWin.webContents, {
+      allowedOrigins: appWindowAllowedOrigins()
+    })
     mascotWin.setAlwaysOnTop(true, 'floating')
-    // Sans `skipTransformProcessType`, Electron bascule le type de processus à
-    // chaque appel, et la mascotte disparaît quand la dernière fenêtre se ferme.
     mascotWin.setVisibleOnAllWorkspaces(true, {
       visibleOnFullScreen: true,
       skipTransformProcessType: true
     })
-
     mascotWin.on('closed', () => {
       mascotWin = null
     })
-
-    loadMascotPage(mascotWin)
+    if (process.env['ELECTRON_RENDERER_URL']) {
+      void mascotWin.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/mascot.html`)
+    } else {
+      void mascotWin.loadFile(join(MODULE_DIR, '../renderer/mascot.html'))
+    }
     mascotWin.webContents.on('did-finish-load', () => {
-      if (mascotWin && !mascotWin.isDestroyed()) {
-        pushUnread(mascotWin)
-        pushLook(mascotWin)
+      const win = liveWindow()
+      if (win) {
+        pushUnread(win)
+        pushLook(win)
       }
     })
-
     return mascotWin
   }
 
-  const refreshVisibility = () => {
+  function refreshVisibility() {
     if (!shouldShow()) {
-      if (mascotWin && !mascotWin.isDestroyed()) mascotWin.hide()
+      liveWindow()?.hide()
       return
     }
-
     const win = ensureWindow()
-    if (!win || win.isDestroyed()) return
+    if (!win) return
     if (!win.isVisible()) win.showInactive()
     pushUnread(win)
     pushLook(win)
   }
 
   const controller: MascotController = {
-    setUnreadCount(count: number, options?: { orbit?: boolean }) {
+    setUnreadCount(count, options) {
       unreadCount = Math.max(0, Math.floor(count))
       if (options?.orbit !== undefined) unreadOrbit = options.orbit
-      if (mascotWin && !mascotWin.isDestroyed() && mascotWin.isVisible()) {
-        pushUnread(mascotWin)
-      }
+      const win = liveWindow()
+      if (win?.isVisible()) pushUnread(win)
     },
-
     activate() {
       const main = opts.ensureMainWindow()
       if (!main || main.isDestroyed()) return
       if (main.isMinimized()) main.restore()
       main.show()
       main.focus()
-
-      const openNotifications = () => {
-        if (!main.isDestroyed()) main.webContents.send(MascotOpenNotificationsEvent)
+      const targetMain = main
+      function openNotifications() {
+        if (!targetMain.isDestroyed()) targetMain.webContents.send(MASCOT_OPEN_NOTIFICATIONS_EVENT)
       }
-
-      if (main.webContents.isLoadingMainFrame()) {
+      if (main.webContents.isLoadingMainFrame())
         main.webContents.once('did-finish-load', openNotifications)
-      } else {
-        openNotifications()
-      }
+      else openNotifications()
     },
-
     setBounds({ x, y, dx = 0, dy = 0, persist = false }) {
-      const win =
-        mascotWin && !mascotWin.isDestroyed() ? mascotWin : shouldShow() ? ensureWindow() : null
-      if (!win || win.isDestroyed()) return
-
-      const [cx, cy] = win.getPosition()
-      const [width] = win.getSize()
-      const next = clampMascotPosition(
-        x !== undefined ? x : cx + dx,
-        y !== undefined ? y : cy + dy,
-        width
-      )
+      const win = liveWindow() ?? (shouldShow() ? ensureWindow() : null)
+      if (!win) return
+      const [cx = 0, cy = 0] = win.getPosition()
+      const [width = 0] = win.getSize()
+      const next = clampMascotPosition(x ?? cx + dx, y ?? cy + dy, width)
       win.setPosition(next.x, next.y)
-
-      if (!persist) return
-      const store = opts.getStore()
-      if (!store) return
-      void store.patchMascotSerialized({ x: next.x, y: next.y }).catch((error) => {
-        logMainError('mascot-persist-position', error)
-      })
+      if (persist) persistMascot('mascot-persist-position', next)
     },
-
-    async setEnabled(enabled: boolean) {
+    async setEnabled(enabled) {
       const store = opts.getStore()
-      if (!store) {
-        refreshVisibility()
-        return resolveUiSettingsFromRaw({})
-      }
-      const next = await store.patchMascotSerialized({ enabled })
+      const next = store
+        ? await store.patchMascotSerialized({ enabled })
+        : resolveUiSettingsFromRaw({})
       refreshVisibility()
       return next
     },
-
     setSize({ size, persist = false }) {
       const next = clampMascotSize(size)
-      const win = mascotWin && !mascotWin.isDestroyed() ? mascotWin : null
-
+      const win = liveWindow()
       if (win) {
         const extent = mascotWindowExtent(next)
         win.setSize(extent, extent)
-        // Grandir contre un bord d'écran pousserait la mascotte hors du bureau.
-        const [cx, cy] = win.getPosition()
-        const position = clampMascotPosition(cx, cy, extent)
-        win.setPosition(position.x, position.y)
+        const [cx = 0, cy = 0] = win.getPosition()
+        const pos = clampMascotPosition(cx, cy, extent)
+        win.setPosition(pos.x, pos.y)
       }
-
-      if (!persist) return
-      const store = opts.getStore()
-      if (!store) return
-      void store.patchMascotSerialized({ size: next }).catch((error) => {
-        logMainError('mascot-persist-size', error)
-      })
+      if (persist) persistMascot('mascot-persist-size', { size: next })
     },
-
     setLook({ shape, color, badgeColor, persist = false }) {
-      const nextShape = parseMascotShape(shape) ?? look.shape
-      const nextColor = parseMascotColor(color) ?? look.color
-      const nextBadge = parseMascotColor(badgeColor) ?? look.badgeColor
-      look = { shape: nextShape, color: nextColor, badgeColor: nextBadge }
-      if (mascotWin && !mascotWin.isDestroyed()) pushLook(mascotWin)
-
-      if (!persist) return
-      const store = opts.getStore()
-      if (!store) return
-      void store
-        .patchMascotSerialized({ shape: nextShape, color: nextColor, badgeColor: nextBadge })
-        .catch((error) => {
-          logMainError('mascot-persist-look', error)
-        })
+      look = {
+        shape: parseMascotShape(shape) ?? look.shape,
+        color: parseMascotColor(color) ?? look.color,
+        badgeColor: parseMascotColor(badgeColor) ?? look.badgeColor
+      }
+      const win = liveWindow()
+      if (win) pushLook(win)
+      if (persist) persistMascot('mascot-persist-look', look)
     },
-
     showMenu() {
-      const win = mascotWin && !mascotWin.isDestroyed() ? mascotWin : null
+      const win = liveWindow()
       if (!win) return
-
       Menu.buildFromTemplate([
         { label: 'Ouvrir Pierre', click: () => controller.activate() },
-        { label: 'Masquer le compagnon', click: () => void controller.setEnabled(false) },
+        {
+          label: 'Masquer le compagnon',
+          click: () => void controller.setEnabled(false)
+        },
         { type: 'separator' },
         { label: 'Quitter Pierre', click: () => opts.quitApp() }
       ]).popup({ window: win })
     },
-
-    syncVisibility(nextLoggedIn: boolean) {
+    syncVisibility(nextLoggedIn) {
       loggedIn = nextLoggedIn
       refreshVisibility()
     },
-
     destroy() {
-      destroyWindow()
+      liveWindow()?.destroy()
+      mascotWin = null
     },
-
-    getWindow() {
-      return mascotWin && !mascotWin.isDestroyed() ? mascotWin : null
-    }
+    getWindow: liveWindow
   }
 
   return controller

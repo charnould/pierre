@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 
-import { SelectItems } from '@/shared/components/SelectItems'
+import { SelectItems } from '@/shared/components/select-items'
 import { Button } from '@/shared/components/ui/button'
 import {
   Dialog,
@@ -19,33 +19,29 @@ import { Textarea } from '@/shared/components/ui/textarea'
 export type CaseBulkAction =
   | { kind: 'phase'; phase: string }
   | { kind: 'tag'; operation: 'add' | 'remove'; tag: string }
-  | { kind: 'pierre'; mission: 'reponse' | 'synthese' | 'autre'; instruction: string }
+  | {
+      kind: 'pierre'
+      mission: 'reponse' | 'synthese' | 'autre'
+      instruction: string
+    }
 
-export type CaseBulkProgress = {
-  index: number
-  total: number
-}
-
+export type CaseBulkProgress = { index: number; total: number }
 type Kind = CaseBulkAction['kind']
 type PierreMission = Extract<CaseBulkAction, { kind: 'pierre' }>['mission']
 
-export function CaseBulkActionDialog({
-  open,
-  countLabel,
-  description,
-  phaseChoiceLabel,
-  phaseFieldLabel,
-  phasePlaceholder,
-  phases,
-  tags,
-  progress,
-  progressLabel,
-  pierreHint,
-  onClose,
-  onStop,
-  onSubmit
-}: {
+const TAG_OPS = [
+  ['add', 'Ajouter'],
+  ['remove', 'Retirer']
+] as const
+const MISSIONS = [
+  ['reponse', 'Réponse possible'],
+  ['synthese', 'Synthèse'],
+  ['autre', 'Autre']
+] as const
+
+export function CaseBulkActionDialog(p: {
   open: boolean
+  initialKind?: Kind
   countLabel: string
   description: string
   phaseChoiceLabel: string
@@ -61,28 +57,113 @@ export function CaseBulkActionDialog({
   onSubmit: (action: CaseBulkAction) => Promise<void>
 }) {
   const formId = useId()
-  const [kind, setKind] = useState<Kind>('phase')
-  const [phase, setPhase] = useState('')
-  const [tagOperation, setTagOperation] = useState<'add' | 'remove'>('add')
-  const [tag, setTag] = useState('')
-  const [mission, setMission] = useState<PierreMission>('reponse')
-  const [instruction, setInstruction] = useState('')
-  const running = progress != null
-  const action = currentAction({ kind, phase, tagOperation, tag, mission, instruction })
-  const phaseItems = phases.map((entry) => ({ value: entry.id, label: entry.label }))
-  const tagItems = tags.map((entry) => ({ value: entry, label: entry }))
-  const submit = () => {
-    if (!action || running) return
-    void onSubmit(action)
+  const hasPhases = p.phases.length > 0
+  function resolveKind(req: Kind): Kind {
+    return req === 'phase' && !hasPhases ? 'tag' : req
+  }
+  const [form, setForm] = useState({
+    kind: resolveKind(p.initialKind ?? 'phase'),
+    phase: '',
+    tagOp: 'add' as 'add' | 'remove',
+    tag: '',
+    mission: 'reponse' as PierreMission,
+    instruction: ''
+  })
+  const [seenOpen, setSeenOpen] = useState(p.open)
+  if (p.open !== seenOpen) {
+    setSeenOpen(p.open)
+    if (p.open) setForm((f) => ({ ...f, kind: resolveKind(p.initialKind ?? 'phase') }))
+  }
+  const kind = resolveKind(form.kind)
+  const running = p.progress != null
+  function set<K extends keyof typeof form>(key: K, val: (typeof form)[K]) {
+    return setForm((f) => ({ ...f, [key]: val }))
   }
 
+  const action: CaseBulkAction | null =
+    kind === 'phase'
+      ? form.phase
+        ? { kind: 'phase', phase: form.phase }
+        : null
+      : kind === 'tag'
+        ? form.tag
+          ? { kind: 'tag', operation: form.tagOp, tag: form.tag }
+          : null
+        : form.mission === 'autre' && !form.instruction.trim()
+          ? null
+          : {
+              kind: 'pierre',
+              mission: form.mission,
+              instruction: form.instruction
+            }
+
+  function radio<K extends 'kind' | 'tagOp' | 'mission'>(
+    suffix: string,
+    label: string,
+    key: K,
+    value: (typeof form)[K],
+    options: readonly (readonly [(typeof form)[K], string])[],
+    description?: string
+  ) {
+    return (
+      <Field>
+        <FieldLabel id={`${formId}-${suffix}`}>{label}</FieldLabel>
+        {description && <FieldDescription>{description}</FieldDescription>}
+        <RadioGroup
+          value={value}
+          aria-labelledby={`${formId}-${suffix}`}
+          disabled={running}
+          onValueChange={(next: unknown) => {
+            const hit = options.find(([v]) => v === next)
+            if (hit) set(key, hit[0])
+          }}
+        >
+          {options.map(([v, text]) => (
+            <div key={v} className="flex items-center gap-2">
+              <RadioGroupItem id={`${formId}-${suffix}-${v}`} value={v} />
+              <FieldLabel htmlFor={`${formId}-${suffix}-${v}`}>{text}</FieldLabel>
+            </div>
+          ))}
+        </RadioGroup>
+      </Field>
+    )
+  }
+
+  function select(
+    suffix: string,
+    label: string,
+    placeholder: string,
+    key: 'phase' | 'tag',
+    items: readonly { value: string; label: string }[]
+  ) {
+    return (
+      <Field>
+        <FieldLabel htmlFor={`${formId}-${suffix}`}>{label}</FieldLabel>
+        <Select
+          items={items}
+          value={form[key]}
+          disabled={running}
+          onValueChange={(v) => set(key, v ?? '')}
+        >
+          <SelectTrigger id={`${formId}-${suffix}`} className="w-full">
+            <SelectValue placeholder={placeholder} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItems items={items} />
+          </SelectContent>
+        </Select>
+      </Field>
+    )
+  }
+
+  const kindOptions: readonly (readonly [Kind, string])[] = [
+    ...(hasPhases ? ([['phase', p.phaseChoiceLabel]] as const) : []),
+    ['tag', 'Changer un tag'],
+    ['pierre', 'Demander à Pierre']
+  ]
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && !running) onClose()
-      }}
-    >
+    <Dialog open={p.open} onOpenChange={(next) => !next && !running && p.onClose()}>
       <DialogContent
         viewport="form"
         className="overflow-y-auto sm:max-w-2xl"
@@ -90,161 +171,68 @@ export function CaseBulkActionDialog({
         aria-busy={running}
       >
         <DialogHeader>
-          <DialogTitle>Agir sur {countLabel}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogTitle>Agir sur {p.countLabel}</DialogTitle>
+          <DialogDescription>{p.description}</DialogDescription>
         </DialogHeader>
         <FieldGroup>
-          <Field>
-            <FieldLabel id={`${formId}-kind`}>Action</FieldLabel>
-            <RadioGroup
-              value={kind}
-              aria-labelledby={`${formId}-kind`}
-              disabled={running}
-              onValueChange={(next) => {
-                if (next === 'phase' || next === 'tag' || next === 'pierre') setKind(next)
-              }}
-            >
-              <Choice id={`${formId}-phase`} value="phase" label={phaseChoiceLabel} />
-              <Choice id={`${formId}-tag`} value="tag" label="Changer un tag" />
-              <Choice id={`${formId}-pierre`} value="pierre" label="Demander à Pierre" />
-            </RadioGroup>
-          </Field>
-
-          {kind === 'phase' ? (
-            <Field>
-              <FieldLabel htmlFor={`${formId}-phase-value`}>{phaseFieldLabel}</FieldLabel>
-              <Select
-                items={phaseItems}
-                value={phase}
-                disabled={running}
-                onValueChange={(next) => setPhase(next ?? '')}
-              >
-                <SelectTrigger id={`${formId}-phase-value`} className="w-full">
-                  <SelectValue placeholder={phasePlaceholder} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItems items={phaseItems} />
-                </SelectContent>
-              </Select>
-            </Field>
-          ) : null}
-
-          {kind === 'tag' ? (
+          {radio('kind', 'Action', 'kind', kind, kindOptions)}
+          {kind === 'phase' &&
+            select(
+              'phase-value',
+              p.phaseFieldLabel,
+              p.phasePlaceholder,
+              'phase',
+              p.phases.map((e) => ({ value: e.id, label: e.label }))
+            )}
+          {kind === 'tag' && (
             <>
-              <Field>
-                <FieldLabel id={`${formId}-tag-operation`}>Opération</FieldLabel>
-                <RadioGroup
-                  value={tagOperation}
-                  aria-labelledby={`${formId}-tag-operation`}
-                  disabled={running}
-                  onValueChange={(next) => {
-                    if (next === 'add' || next === 'remove') setTagOperation(next)
-                  }}
-                >
-                  <Choice id={`${formId}-tag-add`} value="add" label="Ajouter" />
-                  <Choice id={`${formId}-tag-remove`} value="remove" label="Retirer" />
-                </RadioGroup>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${formId}-tag-value`}>Tag</FieldLabel>
-                <Select
-                  items={tagItems}
-                  value={tag}
-                  disabled={running}
-                  onValueChange={(next) => setTag(next ?? '')}
-                >
-                  <SelectTrigger id={`${formId}-tag-value`} className="w-full">
-                    <SelectValue placeholder="Choisir un tag" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItems items={tagItems} />
-                  </SelectContent>
-                </Select>
-              </Field>
+              {radio('tag-operation', 'Opération', 'tagOp', form.tagOp, TAG_OPS)}
+              {select(
+                'tag-value',
+                'Tag',
+                'Choisir un tag',
+                'tag',
+                p.tags.map((e) => ({ value: e, label: e }))
+              )}
             </>
-          ) : null}
-
-          {kind === 'pierre' ? (
+          )}
+          {kind === 'pierre' && (
             <>
-              <Field>
-                <FieldLabel id={`${formId}-mission`}>Mission</FieldLabel>
-                <FieldDescription>{pierreHint}</FieldDescription>
-                <RadioGroup
-                  value={mission}
-                  aria-labelledby={`${formId}-mission`}
-                  disabled={running}
-                  onValueChange={(next) => {
-                    if (next === 'reponse' || next === 'synthese' || next === 'autre')
-                      setMission(next)
-                  }}
-                >
-                  <Choice id={`${formId}-reply`} value="reponse" label="Réponse possible" />
-                  <Choice id={`${formId}-summary`} value="synthese" label="Synthèse" />
-                  <Choice id={`${formId}-other`} value="autre" label="Autre" />
-                </RadioGroup>
-              </Field>
-              {mission === 'autre' ? (
+              {radio('mission', 'Mission', 'mission', form.mission, MISSIONS, p.pierreHint)}
+              {form.mission === 'autre' && (
                 <Field>
                   <FieldLabel htmlFor={`${formId}-instruction`}>Prompt système</FieldLabel>
                   <Textarea
                     id={`${formId}-instruction`}
-                    value={instruction}
+                    value={form.instruction}
                     disabled={running}
                     placeholder="Décrivez ce que Pierre doit produire pour chaque élément"
-                    onChange={(event) => setInstruction(event.target.value)}
+                    onChange={(e) => set('instruction', e.target.value)}
                   />
                 </Field>
-              ) : null}
+              )}
             </>
-          ) : null}
-
-          {progress ? (
+          )}
+          {p.progress && (
             <p className="text-muted-foreground text-sm tabular-nums" aria-live="polite">
-              {progressLabel(progress)}
+              {p.progressLabel(p.progress)}
             </p>
-          ) : null}
+          )}
         </FieldGroup>
         <DialogFooter>
-          {running ? (
-            <Button type="button" variant="outline" onClick={onStop}>
-              Arrêter
-            </Button>
-          ) : (
-            <Button type="button" variant="outline" onClick={onClose}>
-              Annuler
-            </Button>
-          )}
-          <Button type="button" disabled={running || action == null} onClick={submit}>
-            {running ? <Spinner data-icon="inline-start" /> : null}
+          <Button type="button" variant="outline" onClick={running ? p.onStop : p.onClose}>
+            {running ? 'Arrêter' : 'Annuler'}
+          </Button>
+          <Button
+            type="button"
+            disabled={running || !action}
+            onClick={() => action && !running && void p.onSubmit(action)}
+          >
+            {running && <Spinner data-icon="inline-start" />}
             {kind === 'pierre' ? 'Demander à Pierre' : 'Appliquer'}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   )
-}
-
-function Choice({ id, value, label }: { id: string; value: string; label: string }) {
-  return (
-    <div className="flex items-center gap-2">
-      <RadioGroupItem id={id} value={value} />
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-    </div>
-  )
-}
-
-function currentAction(input: {
-  kind: Kind
-  phase: string
-  tagOperation: 'add' | 'remove'
-  tag: string
-  mission: PierreMission
-  instruction: string
-}): CaseBulkAction | null {
-  if (input.kind === 'phase') return input.phase ? { kind: 'phase', phase: input.phase } : null
-  if (input.kind === 'tag') {
-    return input.tag ? { kind: 'tag', operation: input.tagOperation, tag: input.tag } : null
-  }
-  if (input.mission === 'autre' && input.instruction.trim() === '') return null
-  return { kind: 'pierre', mission: input.mission, instruction: input.instruction }
 }

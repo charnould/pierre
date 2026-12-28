@@ -1,21 +1,12 @@
-import { useId, useState } from 'react'
+import type { OrgUser } from '@pierre/shared/users'
+import { useState } from 'react'
 
-import { CollaboratorPopoverPicker } from '@/shared/components/CollaboratorPopoverPicker'
+import { CollaboratorPopoverPicker } from '@/shared/components/collaborator-popover-picker'
 import { InspectorComposeField } from '@/shared/components/inspector/inspector-compose-field'
-import { InspectorComposeFooter } from '@/shared/components/inspector/inspector-compose-shell'
-import { MentionTextarea } from '@/shared/components/inspector/mention-textarea'
-import { Button } from '@/shared/components/ui/button'
-import { useOrgUsers } from '@/shared/hooks/useOrgUsers'
-import type { OrgUser } from '@/shared/types/users'
+import { InspectorNoteSubmitBlock } from '@/shared/components/inspector/inspector-note-form'
+import { useOrgUsers } from '@/shared/hooks/use-org-users'
 
-export function ReferentAssignmentForm({
-  url,
-  comment,
-  onCommentChange,
-  onCancel,
-  onSave,
-  saving
-}: {
+export function ReferentAssignmentForm(p: {
   url?: string
   comment: string
   onCommentChange: (comment: string) => void
@@ -23,10 +14,8 @@ export function ReferentAssignmentForm({
   onSave: (user: OrgUser) => void
   saving?: boolean
 }) {
-  const { users, loading } = useOrgUsers(url)
-  const commentId = useId()
+  const { users, loading } = useOrgUsers(p.url)
   const [selected, setSelected] = useState<OrgUser | null>(null)
-
   return (
     <>
       <InspectorComposeField label="Référent">
@@ -34,32 +23,21 @@ export function ReferentAssignmentForm({
           value={selected}
           users={users}
           loading={loading}
-          disabled={saving}
+          disabled={p.saving}
           aria-label="Référent"
           onChange={setSelected}
         />
       </InspectorComposeField>
-      <InspectorComposeField htmlFor={commentId} label="Note (optionnel)">
-        <MentionTextarea
-          id={commentId}
-          value={comment}
-          onChange={onCommentChange}
-          placeholder="Contexte sur cette affectation… Tapez @ pour mentionner un collègue"
-          disabled={saving}
-        />
-      </InspectorComposeField>
-      <InspectorComposeFooter onCancel={onCancel} pending={saving}>
-        <Button
-          type="button"
-          size="sm"
-          disabled={!selected || saving}
-          onClick={() => {
-            if (selected) onSave(selected)
-          }}
-        >
-          Affecter
-        </Button>
-      </InspectorComposeFooter>
+      <InspectorNoteSubmitBlock
+        value={p.comment}
+        onChange={p.onCommentChange}
+        placeholder="Contexte sur cette affectation… Tapez @ pour mentionner un collègue"
+        onCancel={p.onCancel}
+        onSave={() => selected && p.onSave(selected)}
+        canSave={Boolean(selected)}
+        saveLabel="Affecter"
+        saving={p.saving}
+      />
     </>
   )
 }

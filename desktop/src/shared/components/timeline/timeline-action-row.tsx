@@ -2,46 +2,64 @@ import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Button } from '@/shared/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger
+} from '@/shared/components/ui/dropdown-menu'
 
-const TIMELINE_ACTION_BUTTON_CLASS =
-  'w-full max-w-full justify-start gap-2 rounded-md border-border/60 px-3 text-start has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3 [&_svg]:text-muted-foreground'
+type TimelineActionRowProps = { icon: LucideIcon; label: string } & (
+  | { onClick: () => void; trigger?: never; emphasis?: 'primary' | 'outline' }
+  | { onClick?: never; trigger: ReactNode; emphasis?: never }
+)
 
-interface CommonProps {
-  icon: LucideIcon
-  label: string
+function Label({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
+  return (
+    <>
+      <Icon data-icon="inline-start" className="size-4" aria-hidden />
+      <span className="truncate" title={label}>
+        {label}
+      </span>
+    </>
+  )
 }
 
-type Props = CommonProps &
-  (
-    | {
-        onClick: () => void
-        trigger?: never
-        emphasis?: 'primary' | 'outline'
-      }
-    | {
-        onClick?: never
-        /** Remplace le bouton (ex. DrawerTrigger pour drawer imbriqué). */
-        trigger: ReactNode
-        emphasis?: never
-      }
+export function TimelineActionRow(p: TimelineActionRowProps) {
+  return (
+    <li className="w-full max-w-full">
+      {'trigger' in p ? (
+        p.trigger
+      ) : (
+        <Button
+          type="button"
+          variant={p.emphasis === 'primary' ? 'default' : 'action-outline'}
+          size="action"
+          onClick={p.onClick}
+        >
+          <Label icon={p.icon} label={p.label} />
+        </Button>
+      )}
+    </li>
   )
+}
 
-export function TimelineActionRow(props: Props) {
-  const { icon: Icon, label } = props
-  const hasTrigger = 'trigger' in props
-  const control = hasTrigger ? (
-    props.trigger
-  ) : (
-    <Button
-      type="button"
-      variant={props.emphasis === 'primary' ? 'default' : (props.emphasis ?? 'outline')}
-      className={TIMELINE_ACTION_BUTTON_CLASS}
-      onClick={props.onClick}
-    >
-      <Icon data-icon="inline-start" className="size-4" aria-hidden />
-      <span className="text-balance">{label}</span>
-    </Button>
+export function TimelineActionMenuRow(p: { icon: LucideIcon; label: string; children: ReactNode }) {
+  return (
+    <TimelineActionRow
+      icon={p.icon}
+      label={p.label}
+      trigger={
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={<Button type="button" variant="action-outline" size="action" />}
+          >
+            <Label icon={p.icon} label={p.label} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-w-80 min-w-64">
+            {p.children}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
+    />
   )
-
-  return <li className="w-full max-w-full">{control}</li>
 }

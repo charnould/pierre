@@ -25,7 +25,9 @@ export function requestSetup(next: AdminRequestTarget) {
 
 export function consumeSetupRequest(): AdminRequestTarget | null {
   const current = entry
+  if (current === null) return null
   entry = null
+  emit()
   return current
 }
 

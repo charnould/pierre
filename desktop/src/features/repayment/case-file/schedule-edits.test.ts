@@ -30,7 +30,9 @@ describe('installmentAmounts', () => {
 
 describe('échéancier', () => {
   const today = new Date(2026, 9, 27)
-  const row = (date: string | null, amount: number | null = null) => blankInstallment(date, amount)
+  function row(date: string | null, amount: number | null = null) {
+    return blankInstallment(date, amount)
+  }
 
   test('un plan neuf commence au jour par défaut, le mois suivant', () => {
     expect(firstOfNextMonth(today)).toBe('2026-11-01')
@@ -100,7 +102,10 @@ describe('dette de l’échéancier', () => {
     before.compte_locataire.solde_compte_en_euros = 90
     const after = {
       ...before,
-      compte_locataire: { ...before.compte_locataire, solde_compte_en_euros: 30 }
+      compte_locataire: {
+        ...before.compte_locataire,
+        solde_compte_en_euros: 30
+      }
     }
     const schedule = {
       ...blankSchedule(),

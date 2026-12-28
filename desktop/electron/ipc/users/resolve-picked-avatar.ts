@@ -1,4 +1,4 @@
-import type { PickedAvatarImage } from '../../../src/shared/types/users'
+import type { PickedAvatarImage } from '../../../src/shared/types/window-api'
 
 function copyArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength)

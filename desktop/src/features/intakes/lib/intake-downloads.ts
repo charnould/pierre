@@ -1,37 +1,34 @@
 import { serverApi } from '@/shared/api'
 import { toast } from '@/shared/components/ui/toast'
-import type { DownloadIntakeFilePayload, ExportIntakeZipPayload } from '@/shared/types/intakes'
-import type { BinaryDownloadResult } from '@/shared/types/ipc'
+import type { BinaryDownloadResult } from '@/shared/types/window-api'
 
-async function runIntakeDownload(
+async function runDownload(
   invoke: () => Promise<BinaryDownloadResult | null> | undefined,
-  fallbackError: string,
-  successMessage: string
-): Promise<void> {
-  const result = await invoke()
-  if (!result || 'error' in result) {
+  err: string,
+  ok: string
+) {
+  const res = await invoke()
+  if (!res || 'error' in res) {
     toast.add({
-      title: (result && 'error' in result ? result.error.message : '') || fallbackError,
+      title: (res && 'error' in res ? res.error.message : '') || err,
       type: 'error'
     })
-    return
-  }
-  if ('saved' in result) {
-    toast.add({ title: successMessage, type: 'success' })
+  } else if ('saved' in res) {
+    toast.add({ title: ok, type: 'success' })
   }
 }
 
-export function exportIntakeZipWithToast(params: ExportIntakeZipPayload): Promise<void> {
-  return runIntakeDownload(
-    () => serverApi.exportIntakeZip(params),
+export function exportIntakeZipWithToast(p: Parameters<typeof serverApi.exportIntakeZip>[0]) {
+  return runDownload(
+    () => serverApi.exportIntakeZip(p),
     'Impossible d’exporter l’archive ZIP.',
     'Archive ZIP enregistrée'
   )
 }
 
-export function downloadIntakeFileWithToast(params: DownloadIntakeFilePayload): Promise<void> {
-  return runIntakeDownload(
-    () => serverApi.downloadIntakeFile(params),
+export function downloadIntakeFileWithToast(p: Parameters<typeof serverApi.downloadIntakeFile>[0]) {
+  return runDownload(
+    () => serverApi.downloadIntakeFile(p),
     'Impossible de télécharger le fichier.',
     'Fichier enregistré'
   )

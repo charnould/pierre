@@ -1,13 +1,11 @@
-import type { BusinessModuleId } from '@pierre/shared/modules'
-import type { DocumentChronologyRow } from '@pierre/shared/repayment-document-fields'
-import type { RepaymentMessage } from '@pierre/shared/repayment-messages'
-
+import type { KnowledgeVisibility } from '@pierre/shared/access'
 import type {
   ActivitiesListResponse,
   Activity,
   ActivityFeedSyncData,
   ActivityFeedSyncResult,
   ActivityResponse,
+  AiDraftActivity,
   CreateActivityPayload,
   DeleteActivityPayload,
   DeleteActivityResponse,
@@ -17,115 +15,97 @@ import type {
   RecordExternalCommunicationPayload,
   SendCommunicationPayload,
   SendCommunicationResponse
-} from '@/shared/types/activities'
-import { parseContentJson } from '@/shared/types/activities'
+} from '@pierre/shared/activities'
 import type {
-  AdminError,
-  ConversationDetailResponse,
-  ConversationListResponse,
-  GetAdminConversationParams,
-  GetLlmRunParams,
-  GetLlmUsageParams,
-  ListAdminConversationsParams,
-  ListLlmRunsParams,
-  LlmRunListResponse,
-  LlmRunResponse,
-  LlmUsageResponse,
-  SaveAdminConversationReviewParams
-} from '@/shared/types/admin-insights'
+  ConversationDetail,
+  ConversationListQuery,
+  ConversationSummary,
+  SaveConversationReview
+} from '@pierre/shared/admin-conversations'
+import type { AdminProvidersResponse, AdminSetupResponse } from '@pierre/shared/admin-providers'
 import type {
   AutomationRecord,
-  AutomationsListResponse,
-  CreateAutomationPayload,
-  DeleteAutomationPayload,
-  ListAutomationsParams,
-  PatchAutomationPayload,
-  PinAutomationPayload,
-  RunAutomationPayload
-} from '@/shared/types/automations'
+  CreateAutomationBody,
+  PatchAutomationBody
+} from '@pierre/shared/automations'
 import type {
-  BulkOperationExecuteResponse,
-  BulkOperationPreviewMessageResponse,
-  BulkOperationPreviewQueryResponse,
-  BulkOperationReportsResponse,
-  BulkOperationResponse,
-  BulkOperationsListResponse,
-  CreateBulkOperationPayload,
-  DeleteBulkOperationPayload,
-  ExecuteBulkOperationPayload,
-  GetBulkOperationParams,
-  ListBulkOperationReportsParams,
-  ListBulkOperationsParams,
-  PatchBulkOperationPayload,
-  PreviewBulkOperationMessagePayload,
-  PreviewBulkOperationQueryPayload
-} from '@/shared/types/bulk-operations'
-import type { DatastoreTablesResponse } from '@/shared/types/datastore-tables'
+  BulkOperationDefinition,
+  BulkOperationExecuteResult,
+  BulkOperationRecord,
+  BulkOperationSummary,
+  BulkReportDetail,
+  CreateBulkOperationBody,
+  PatchBulkOperationBody,
+  PreviewMessageResult,
+  PreviewQueryResult
+} from '@pierre/shared/bulk-operations'
+import type { InsuranceCaseDetail, InsuranceResponse } from '@pierre/shared/insurance'
 import {
-  type CreateIntakePayload,
-  type DownloadIntakeFilePayload,
-  type ExportIntakeZipPayload,
-  type GetIntakeLogoPayload,
+  type CreateIntakeBody,
   INTAKE_LIFECYCLE_ACTIONS,
-  type IntakeActionPayload,
+  type IntakeLifecycleAction,
   type IntakeRecord,
-  type ListIntakesParams,
-  type PatchIntakePayload,
-  type RunIntakeActionPayload
-} from '@/shared/types/intakes'
+  type PatchIntakeBody
+} from '@pierre/shared/intakes'
 import type {
-  BinaryDownloadResult,
-  HttpRequestParams,
-  HttpResponse,
-  IpcApiError,
-  IpcDataResult
-} from '@/shared/types/ipc'
-import type {
-  KnowledgeBuildResponse,
-  KnowledgeBuildsResponse,
   KnowledgeResponse,
+  KnowledgeSourcePreviewResponse,
   KnowledgeSourceResponse
-} from '@/shared/types/knowledge'
+} from '@pierre/shared/knowledge'
 import type {
   LedgerListResponse,
   LedgerMetaResponse,
   LedgerQueryParams,
   RepaymentTimelineQueryParams,
   RepaymentTimelineResponse
-} from '@/shared/types/ledger'
-import type { GetTicketDraftResult, TicketDraft } from '@/shared/types/ticket-draft'
+} from '@pierre/shared/ledger'
+import type { LlmRun, LlmRunSummary, UsagePeriod } from '@pierre/shared/llm-usage'
+import type { MessageModule, ModuleMessage } from '@pierre/shared/module-messages'
+import type { BusinessModuleId } from '@pierre/shared/modules'
+import type { CreateOttoTokenResponse, OttoTokenSummary } from '@pierre/shared/otto-tokens'
+import type { RcsChoice } from '@pierre/shared/rcs-message'
+import type { RelocationResponse } from '@pierre/shared/relocation'
+import type { DocumentChronologyRow } from '@pierre/shared/repayment-document-fields'
+import type { AdminStatistics } from '@pierre/shared/telemetry'
 import type {
   TicketsFacetsResponse,
   TicketsListResponse,
   TicketsQueryParams
-} from '@/shared/types/tickets'
+} from '@pierre/shared/tickets'
+import type { TimelineResponse } from '@pierre/shared/timeline'
 import type {
-  AdminUserMutationResponse,
-  AdminUserProfileMutationResponse,
-  AdminUsersResponse,
-  DeleteAdminUserProfileResponse,
-  DeleteAdminUserResponse,
-  GetAvatarPayload,
-  PatchAdminUserPayload,
-  PatchAdminUserProfilePayload,
-  PatchMyPreferencesPayload,
-  PatchMyPreferencesResponse,
-  SaveAdminUserPayload,
-  SaveAdminUserProfilePayload,
-  UsersListResponse
-} from '@/shared/types/users'
+  AdminApiError,
+  AdminUser,
+  AdminUserProfile,
+  AdminUsersData,
+  OrgUser
+} from '@pierre/shared/users'
+
+import type { IpcDataResult } from '@/shared/types/window-api'
+
+import {
+  anyJson,
+  arrayBuffer,
+  boardSearch,
+  dataOrError,
+  delOk,
+  download,
+  enc,
+  encPath,
+  isJson,
+  okJson,
+  okStrictJson,
+  qs,
+  raw
+} from './transport'
 
 const INTAKE_ACTION_SET = new Set<string>(INTAKE_LIFECYCLE_ACTIONS)
 
-const enc = (value: string | number) => encodeURIComponent(String(value))
-const encPath = (id: string) => id.split('/').map(enc).join('/')
-
-const qs = (params: Record<string, string | number | undefined>) => {
-  const search = new URLSearchParams()
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== '') search.set(k, String(v))
-  }
-  return search.toString()
+const COMM_ROUTE: Record<string, string> = {
+  courrier_simple: 'courrier',
+  lettre_recommandee_avec_accuse_de_reception: 'lrar',
+  envoi_recommande_electronique: 'ere',
+  lettre_recommandee_electronique: 'lre'
 }
 
 export function activityQueryString(params: GetActivitiesParams): string {
@@ -137,192 +117,48 @@ export function activityQueryString(params: GetActivitiesParams): string {
   return search.toString()
 }
 
-function ticketSearch(params: TicketsQueryParams): string {
-  const { filters, filter_rules, limit, offset, sort, bucket } = params
-  const search = new URLSearchParams()
-  if (limit !== undefined) search.set('limit', String(limit))
-  if (offset !== undefined) search.set('offset', String(offset))
-  if (sort) search.set('sort', sort)
-  if (bucket) search.set('bucket', bucket)
-  if (filters) {
-    for (const [key, values] of Object.entries(filters)) {
-      for (const value of values) {
-        if (value !== undefined && value !== null && value !== '') search.append(key, String(value))
-      }
-    }
-  }
-  if (filter_rules && filter_rules.length > 0) search.set('rules', JSON.stringify(filter_rules))
-  return search.toString()
-}
-
-function ledgerSearch(params: LedgerQueryParams): string {
-  const { limit, offset, sort, filters } = params
-  const search = new URLSearchParams()
-  if (limit !== undefined) search.set('limit', String(limit))
-  if (offset !== undefined) search.set('offset', String(offset))
-  if (sort) search.set('sort', sort)
-  if (filters) {
-    for (const [key, values] of Object.entries(filters)) {
-      for (const value of values) {
-        const trimmed = value.trim()
-        if (trimmed) search.append(key, trimmed)
-      }
-    }
-  }
-  return search.toString()
-}
-
-const activityToDraft = (activity: Activity): TicketDraft => {
-  const meta = parseContentJson(activity.contenu)
-  const edition =
-    meta['edition'] && typeof meta['edition'] === 'object'
-      ? (meta['edition'] as Record<string, unknown>)
-      : {}
-  const evaluation =
-    meta['evaluation'] && typeof meta['evaluation'] === 'object'
-      ? (meta['evaluation'] as Record<string, unknown>)
-      : {}
-  const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null)
-  const num = (v: unknown): number | null =>
-    typeof v === 'number' && Number.isFinite(v) ? v : null
-  return {
-    activity_id: activity.id,
-    id_reclamation: activity.rattachement.slice(activity.rattachement.indexOf(':') + 1),
-    id_skill: str(meta['skill']) ?? '',
-    channel: str(meta['canal']) ?? str(meta['channel']),
-    generated_output: str(meta['contenu_original']),
-    generated_reasoning: str(meta['raisonnement']),
-    generated_duration_ms: num(meta['duree_ms']),
-    generated_at: activity.createdAt,
-    generated_by: str(meta['genere_par']) ?? activity.auteur,
-    automation_id: str(meta['automation_id']),
-    edited_output: edition['par'] == null ? null : str(meta['contenu']),
-    edited_at: str(edition['le']),
-    edited_by: str(edition['par']),
-    feedback_rating: num(evaluation['score']),
-    feedback_comment: str(evaluation['commentaire']),
-    feedback_at: str(evaluation['le']),
-    feedback_by: str(evaluation['par'])
-  }
-}
-
-const inflightGetRequests = new Map<string, Promise<HttpResponse>>()
-
-function parseJsonResponse(res: HttpResponse): HttpResponse {
-  if (!res || res.data !== undefined || !res.text) return res
-  try {
-    return { ...res, data: JSON.parse(res.text) }
-  } catch {
-    // Non-JSON payload; caller inspects `text` or `contentType`.
-    return res
-  }
-}
-
-function getRequestDedupKey(params: HttpRequestParams): string | null {
-  if (params.method && params.method !== 'GET') return null
-  if (params.responseType && params.responseType !== 'json') return null
-  const headerKeys = params.headers ? Object.keys(params.headers) : []
-  const headerSig =
-    headerKeys.length === 0
-      ? ''
-      : headerKeys
-          .toSorted()
-          .map((k) => `${k}:${params.headers![k] ?? ''}`)
-          .join('\0')
-  return `${params.baseUrl}\0${params.path}\0${params.query ?? ''}\0${headerSig}`
-}
-
-const raw = (params: HttpRequestParams): Promise<HttpResponse> => {
-  const send = window.api?.httpRequest
-  if (!send) return Promise.resolve(null)
-
-  const dedupKey = getRequestDedupKey(params)
-  if (dedupKey) {
-    const existing = inflightGetRequests.get(dedupKey)
-    if (existing) return existing
-  }
-
-  const shouldParseJson = !params.responseType || params.responseType === 'json'
-  const promise = send(params)
-    .then((res) => (shouldParseJson ? parseJsonResponse(res) : res))
-    .finally(() => {
-      if (dedupKey) inflightGetRequests.delete(dedupKey)
-    })
-
-  if (dedupKey) inflightGetRequests.set(dedupKey, promise)
-  return promise
-}
-
-const isJson = (res: HttpResponse) =>
-  Boolean(res?.contentType?.toLowerCase().includes('application/json'))
-
-const apiError = (res: HttpResponse): IpcApiError | null => {
-  const err = (res?.data as { error?: { code?: unknown; message?: unknown } } | undefined)?.error
-  const message = typeof err?.message === 'string' ? err.message.trim() : ''
-  const code = typeof err?.code === 'string' ? err.code : 'error'
-  return message ? { error: { code, message } } : null
-}
-
-/** Returns parsed JSON when HTTP 2xx, otherwise `null`. */
-async function okJson<T>(params: HttpRequestParams): Promise<T | null> {
-  const res = await raw(params)
-  return res?.ok && res.data !== undefined ? (res.data as T) : null
-}
-
-/** Returns parsed JSON when HTTP 2xx and response Content-Type is JSON, otherwise `null`. */
-async function okStrictJson<T>(params: HttpRequestParams): Promise<T | null> {
-  const res = await raw(params)
-  return res?.ok && isJson(res) && res.data !== undefined ? (res.data as T) : null
-}
-
-/** Returns parsed JSON regardless of status code (for endpoints returning structured error JSON). */
-async function anyJson<T>(params: HttpRequestParams): Promise<T | null> {
-  const res = await raw(params)
-  return res && res.data !== undefined ? (res.data as T) : null
-}
-
-/** Returns parsed JSON on 2xx or `{ error }` on non-2xx. */
-async function dataOrError<T>(params: HttpRequestParams): Promise<IpcDataResult<T>> {
-  const res = await raw(params)
-  if (!res) return null
-  if (!res.ok) return apiError(res)
-  return res.data !== undefined ? (res.data as { data: T }) : null
-}
-
-async function arrayBuffer(params: HttpRequestParams): Promise<ArrayBuffer | null> {
-  const res = await raw({ ...params, responseType: 'arrayBuffer' })
-  return res?.ok && res.data instanceof ArrayBuffer ? res.data : null
-}
-
-export type AdminProvidersResponse = {
-  data: {
-    ai: { configured: boolean; type: string; baseUrl: string; model: string; effort: string }
-    rcs: { configured: boolean; from: string; secret: string }
-    email: { configured: boolean; domain: string; account: string }
-    maileva: {
-      configured: boolean
-      clientId: string
-      username: string
-      senderId: string
-      address: string
-      target: '' | 'sandbox' | 'production'
-      postalReady: boolean
-      electronicReady: boolean
-    }
-    webhooks: { rcs: string; email: string }
-  }
-}
-
-export type AdminSetupResponse = {
-  texts: Record<string, string | null>
-  binaries: string[]
-  ready: Record<string, boolean>
-}
+type AdminError = { error: { code?: string; message: string } }
 
 export const serverApi = {
+  // Documents store & ERP channel
+  getDocumentContent: (p: { url: string; id: string }) =>
+    arrayBuffer(p.url, `/documents/${enc(p.id)}/content`),
+  sendErpCommunication: async (p: {
+    url: string
+    module: string
+    targetRef: string
+    id_bail?: string
+    destinataire?: string
+    subject?: string
+    body: string
+    action?: string
+    idempotencyKey?: string
+  }): Promise<SendCommunicationResponse | null> => {
+    const res = await raw({
+      baseUrl: p.url,
+      path: '/communications/erp',
+      method: 'POST',
+      headers: p.idempotencyKey ? { 'Idempotency-Key': p.idempotencyKey } : undefined,
+      body: {
+        module: p.module,
+        targetRef: p.targetRef,
+        ...(p.id_bail ? { id_bail: p.id_bail } : {}),
+        ...(p.destinataire ? { destinataire: p.destinataire } : {}),
+        ...(p.subject ? { subject: p.subject } : {}),
+        body: p.body,
+        ...(p.action ? { action: p.action } : {})
+      }
+    })
+    return (res?.data as SendCommunicationResponse | undefined) ?? null
+  },
+
   // Tickets
   getTickets: (p: TicketsQueryParams) =>
-    okJson<TicketsListResponse>({ baseUrl: p.url, path: '/tickets', query: ticketSearch(p) }),
+    okJson<TicketsListResponse>({
+      baseUrl: p.url,
+      path: '/tickets',
+      query: boardSearch(p)
+    }),
   getTicketFacets: (p: { url: string; column: string; q?: string }) =>
     okJson<TicketsFacetsResponse>({
       baseUrl: p.url,
@@ -333,28 +169,117 @@ export const serverApi = {
     url: string
     id_reclamation: string
     id_skill?: string
-  }): Promise<GetTicketDraftResult | null> => {
+  }): Promise<{ data: AiDraftActivity | AiDraftActivity[] | null } | null> => {
     const res = await raw({
       baseUrl: p.url,
       path: '/activities',
-      query: qs({ contexte: 'tickets', ref: p.id_reclamation, limit: 100 })
+      query: qs({
+        module: 'reclamations',
+        targetRef: p.id_reclamation,
+        type: 'brouillon_ia',
+        limit: 100
+      })
     })
     if (!res) return null
-    const list = res.ok ? ((res.data as { data?: Activity[] } | undefined)?.data ?? []) : []
-    const drafts = list.map(activityToDraft)
-    return { data: p.id_skill ? (drafts.find((d) => d.id_skill === p.id_skill) ?? null) : drafts }
+    const list = res.ok
+      ? ((res.data as { data?: Activity[] } | undefined)?.data ?? []).filter(
+          (row): row is AiDraftActivity => row.type === 'brouillon_ia'
+        )
+      : []
+    return {
+      data: p.id_skill ? (list.find((d) => d.details.competence === p.id_skill) ?? null) : list
+    }
   },
 
-  // Ledger & Repayment
+  // Boards, Timeline & Datastore
+  getTimeline: ({
+    url,
+    ...query
+  }: {
+    url: string
+    id_bail?: string
+    id_reclamation?: string
+    id_lot?: string
+    id_client?: string
+    comptes?: '0' | '1'
+    depuis?: string
+  }) =>
+    okJson<TimelineResponse>({
+      baseUrl: url,
+      path: '/timeline',
+      query: qs(query)
+    }),
   getLedger: (p: LedgerQueryParams) =>
-    okJson<LedgerListResponse>({ baseUrl: p.url, path: '/ledger', query: ledgerSearch(p) }),
+    okJson<LedgerListResponse>({
+      baseUrl: p.url,
+      path: '/ledger',
+      query: boardSearch(p, true)
+    }),
   getLedgerMeta: (p: LedgerQueryParams) =>
-    okJson<LedgerMetaResponse>({ baseUrl: p.url, path: '/ledger/meta', query: ledgerSearch(p) }),
+    okJson<LedgerMetaResponse>({
+      baseUrl: p.url,
+      path: '/ledger/meta',
+      query: boardSearch(p, true)
+    }),
+  getRelocation: (p: { url: string }) =>
+    okJson<{ data: RelocationResponse }>({
+      baseUrl: p.url,
+      path: '/relocation'
+    }),
+  getInsurance: (p: { url: string }) =>
+    okJson<{ data: InsuranceResponse }>({ baseUrl: p.url, path: '/insurance' }),
+  getInsuranceCase: (p: { url: string; id_bail: string }) =>
+    okJson<{ data: InsuranceCaseDetail }>({
+      baseUrl: p.url,
+      path: `/insurance/${enc(p.id_bail)}`
+    }),
+  getInsuranceDocument: (p: { url: string; id: string }) =>
+    arrayBuffer(p.url, `/insurance/documents/${enc(p.id)}`),
+  postInsuranceDecision: (p: {
+    url: string
+    id_bail: string
+    body: {
+      decision: 'valide' | 'rejete' | 'rouvert'
+      assureur?: string | null
+      couverture_debut_le?: string | null
+      couverture_fin_le?: string | null
+      motif?: string | null
+      notifyTenant?: boolean
+    }
+  }) =>
+    anyJson<{ data?: InsuranceCaseDetail; error?: { message: string } }>({
+      baseUrl: p.url,
+      path: `/insurance/${enc(p.id_bail)}/decision`,
+      method: 'POST',
+      body: p.body
+    }),
+  postInsuranceContact: (p: {
+    url: string
+    id_bail: string
+    body: {
+      channel: 'email' | 'rcs'
+      action: string
+      recipient?: string
+      subject?: string
+      body: string
+      sms_fallback?: string
+      choices?: RcsChoice[]
+    }
+  }) =>
+    anyJson<{
+      data?: { activity: Activity; caseDetail: InsuranceCaseDetail }
+      error?: { message: string }
+    }>({
+      baseUrl: p.url,
+      path: `/insurance/${enc(p.id_bail)}/contact`,
+      method: 'POST',
+      body: p.body
+    }),
   getRepaymentTimeline: (p: RepaymentTimelineQueryParams) =>
     okJson<RepaymentTimelineResponse>({
       baseUrl: p.url,
       path: '/repayment',
-      query: qs({ id_locataire: p.id_locataire })
+      query: qs({ id_bail: p.id_bail })
     }),
   exportRepaymentDocument: (p: {
     url: string
@@ -362,97 +287,66 @@ export const serverApi = {
     format: 'docx' | 'pdf'
     dossier: unknown
     chronologie?: DocumentChronologyRow[]
-  }): Promise<BinaryDownloadResult | null> =>
-    window.api?.downloadBinary
-      ? window.api.downloadBinary({
-          baseUrl: p.url,
-          path: '/repayment/documents',
-          method: 'POST',
-          body: {
-            document: p.document,
-            format: p.format,
-            dossier: p.dossier,
-            ...(p.chronologie ? { chronologie: p.chronologie } : {})
-          },
-          fallbackFilename: `document.${p.format}`,
-          fallbackError: 'Export impossible',
-          label: 'export-repayment-document',
-          filters: [{ name: p.format === 'pdf' ? 'PDF' : 'Word', extensions: [p.format] }]
-        })
-      : Promise.resolve(null),
-
-  // Datastore
+  }) =>
+    download({
+      baseUrl: p.url,
+      path: '/repayment/documents',
+      method: 'POST',
+      body: {
+        document: p.document,
+        format: p.format,
+        dossier: p.dossier,
+        ...(p.chronologie ? { chronologie: p.chronologie } : {})
+      },
+      fallbackFilename: `document.${p.format}`,
+      fallbackError: 'Export impossible',
+      label: 'export-repayment-document',
+      filters: [{ name: p.format === 'pdf' ? 'PDF' : 'Word', extensions: [p.format] }]
+    }),
   getDatastoreTables: (p: { url: string }) =>
-    okJson<DatastoreTablesResponse>({ baseUrl: p.url, path: '/datastore' }),
+    okJson<{ data: { tables: Array<{ name: string; exists: boolean }> } }>({
+      baseUrl: p.url,
+      path: '/datastore'
+    }),
 
   // Setup & Providers
   getSetup: (p: { url: string }) => okJson<unknown>({ baseUrl: p.url, path: '/setup' }),
-  getSetupFile: (p: { url: string; id: string }) =>
-    arrayBuffer({ baseUrl: p.url, path: `/setup/${encPath(p.id)}` }),
+  getSetupFile: (p: { url: string; id: string }) => arrayBuffer(p.url, `/setup/${encPath(p.id)}`),
   getAdminProviders: (p: { url: string }) =>
-    okJson<AdminProvidersResponse>({ baseUrl: p.url, path: '/admin/providers' }),
-  putAdminProviders: async (p: {
-    url: string
-    body: Record<string, unknown>
-  }): Promise<{
-    data?: { rcsSecret?: string; warning?: string }
-    error?: { message: string }
-  } | null> => {
-    const res = await raw({
+    okJson<AdminProvidersResponse>({
       baseUrl: p.url,
-      path: '/admin/providers',
-      method: 'PUT',
-      body: p.body
-    })
-    if (!res || res.data === undefined) return null
-    const payload = res.data as {
-      data?: { rcsSecret?: string; warning?: string }
-      error?: { message?: string }
-    }
-    if (!res.ok) {
-      return { error: { message: payload.error?.message?.trim() || 'Enregistrement refusé' } }
-    }
-    return payload as { data?: { rcsSecret?: string; warning?: string } }
-  },
+      path: '/admin/providers'
+    }),
+  putAdminProviders: (p: { url: string; body: Record<string, unknown> }) =>
+    dataOrError<{ secret?: string; warning?: string }>(
+      { baseUrl: p.url, path: '/admin/providers', method: 'PUT', body: p.body },
+      'Enregistrement refusé'
+    ),
   getAdminSetup: (p: { url: string }) =>
     okJson<AdminSetupResponse>({ baseUrl: p.url, path: '/admin/setup' }),
-  putAdminSetup: async (p: {
-    url: string
-    id: string
-    body?: string
-    bytes?: Uint8Array
-  }): Promise<{ data?: { id: string }; error?: { message: string } } | null> => {
-    const binary = p.bytes != null && p.bytes.byteLength > 0
-    const res = await raw({
+  putAdminSetup: (p: { url: string; id: string; body?: string; bytes?: Uint8Array }) =>
+    dataOrError<{ id: string }>(
+      {
+        baseUrl: p.url,
+        path: `/admin/setup/${encPath(p.id)}`,
+        method: 'PUT',
+        ...(p.bytes != null && p.bytes.byteLength > 0
+          ? { binaryBody: p.bytes }
+          : { rawBody: p.body ?? '' })
+      },
+      'Enregistrement refusé'
+    ),
+  postEmailTest: (p: { url: string }) =>
+    dataOrError<{ sent: true }>(
+      { baseUrl: p.url, path: '/admin/providers/email/test', method: 'POST' },
+      'Envoi impossible'
+    ),
+  verifyModuleMessage: (p: { url: string; text: string; module?: MessageModule }) =>
+    anyJson<{ data?: ModuleMessage; error?: { message: string } }>({
       baseUrl: p.url,
-      path: `/admin/setup/${encPath(p.id)}`,
-      method: 'PUT',
-      ...(binary ? { binaryBody: p.bytes } : { rawBody: p.body ?? '' })
-    })
-    if (!res) return null
-    if (!res.ok) {
-      const detail = (
-        res.data as { error?: { message?: string } } | undefined
-      )?.error?.message?.trim()
-      return { error: { message: detail || 'Enregistrement refusé' } }
-    }
-    return (res.data as { data?: { id: string } } | undefined) ?? null
-  },
-  postEmailTest: async (p: {
-    url: string
-  }): Promise<{ data?: { sent: true }; error?: { message: string } } | null> => {
-    const res = await raw({ baseUrl: p.url, path: '/admin/providers/email/test', method: 'POST' })
-    if (!res || res.data === undefined) return null
-    const body = res.data as { data?: { sent: true }; error?: { message: string } }
-    if (!res.ok) return body.error ? body : { error: { message: 'Envoi impossible' } }
-    return body
-  },
-  verifyRepaymentMessage: (p: { url: string; text: string }) =>
-    anyJson<{ data?: RepaymentMessage; error?: { message: string } }>({
-      baseUrl: p.url,
-      path: '/admin/setup/repayment/messages/verify',
+      path: '/admin/setup/messages/verify',
       method: 'POST',
-      body: { text: p.text }
+      body: { text: p.text, ...(p.module ? { module: p.module } : {}) }
     }),
   deleteAdminChatbot: (p: { url: string; id: string }) =>
     okJson<{ data: { id: string } }>({
@@ -462,111 +356,173 @@ export const serverApi = {
     }),
 
   // Admin insights
-  getAdminConversations: (p: ListAdminConversationsParams) =>
-    anyJson<ConversationListResponse | AdminError>({
-      baseUrl: p.url,
-      path: '/admin/conversations',
-      query: qs({
-        q: p.q,
-        reviewStatus: p.reviewStatus,
-        audience: p.audience,
-        chatbot: p.chatbot,
-        offset: p.offset
-      })
-    }),
-  getAdminConversation: (p: GetAdminConversationParams) =>
-    anyJson<ConversationDetailResponse | AdminError>({
+  getAdminConversations: ({ url, ...query }: { url: string } & ConversationListQuery) =>
+    anyJson<
+      | {
+          data: {
+            conversations: ConversationSummary[]
+            total: number
+            chatbots: string[]
+          }
+        }
+      | AdminError
+    >({ baseUrl: url, path: '/admin/conversations', query: qs(query) }),
+  getAdminConversation: (p: { url: string; convId: string }) =>
+    anyJson<{ data: ConversationDetail } | AdminError>({
       baseUrl: p.url,
       path: `/admin/conversations/${enc(p.convId)}`
     }),
-  saveAdminConversationReview: ({ url, convId, ...body }: SaveAdminConversationReviewParams) =>
-    anyJson<ConversationDetailResponse | AdminError>({
+  saveAdminConversationReview: ({
+    url,
+    convId,
+    ...body
+  }: { url: string; convId: string } & SaveConversationReview) =>
+    anyJson<{ data: ConversationDetail } | AdminError>({
       baseUrl: url,
       path: `/admin/conversations/${enc(convId)}/review`,
       method: 'PUT',
       body
     }),
-  getAdminLlmUsage: (p: GetLlmUsageParams) =>
-    anyJson<LlmUsageResponse | AdminError>({
+  getAdminStatistics: (p: { url: string; period: UsagePeriod }) =>
+    anyJson<{ data: AdminStatistics } | AdminError>({
       baseUrl: p.url,
-      path: '/admin/llm-usage',
+      path: '/admin/statistics',
       query: qs({ period: p.period })
     }),
-  getAdminLlmRuns: (p: ListLlmRunsParams) =>
-    anyJson<LlmRunListResponse | AdminError>({
+  getAdminStatisticsRuns: (p: { url: string; period: UsagePeriod; offset?: number }) =>
+    anyJson<{ data: { runs: LlmRunSummary[]; total: number } } | AdminError>({
       baseUrl: p.url,
-      path: '/admin/llm-runs',
+      path: '/admin/statistics/runs',
       query: qs({ period: p.period, offset: p.offset })
     }),
-  getAdminLlmRun: (p: GetLlmRunParams) =>
-    anyJson<LlmRunResponse | AdminError>({
+  getAdminStatisticsRun: (p: { url: string; id: string }) =>
+    anyJson<{ data: LlmRun } | AdminError>({
       baseUrl: p.url,
-      path: `/admin/llm-runs/${enc(p.id)}`
+      path: `/admin/statistics/runs/${enc(p.id)}`
     }),
 
   // Users
-  getUsers: (p: { url: string }) => okJson<UsersListResponse>({ baseUrl: p.url, path: '/users' }),
+  getUsers: (p: { url: string }) => okJson<{ data: OrgUser[] }>({ baseUrl: p.url, path: '/users' }),
   getAdminUsers: (p: { url: string }) =>
-    anyJson<AdminUsersResponse>({ baseUrl: p.url, path: '/admin/users' }),
-  createAdminUser: ({ url, ...body }: SaveAdminUserPayload) =>
-    anyJson<AdminUserMutationResponse>({
+    anyJson<{ data: AdminUsersData } | AdminApiError>({
+      baseUrl: p.url,
+      path: '/admin/users'
+    }),
+  createAdminUser: ({
+    url,
+    ...body
+  }: {
+    url: string
+    email: string
+    isAdministrator: boolean
+    moduleIds: BusinessModuleId[]
+    profileId: string | null
+    password: string
+  }) =>
+    anyJson<{ data: { user: AdminUser } } | AdminApiError>({
       baseUrl: url,
       path: '/admin/users',
       method: 'POST',
       body
     }),
-  patchAdminUser: ({ url, email, ...body }: PatchAdminUserPayload) =>
-    anyJson<AdminUserMutationResponse>({
+  patchAdminUser: ({
+    url,
+    email,
+    ...body
+  }: {
+    url: string
+    email: string
+    isAdministrator?: boolean
+    moduleIds?: BusinessModuleId[]
+    profileId?: string | null
+    password?: string
+  }) =>
+    anyJson<{ data: { user: AdminUser } } | AdminApiError>({
       baseUrl: url,
       path: `/admin/users/${enc(email)}`,
       method: 'PATCH',
       body
     }),
   deleteAdminUser: (p: { url: string; email: string }) =>
-    anyJson<DeleteAdminUserResponse>({
+    anyJson<{ data: { email: string } } | AdminApiError>({
       baseUrl: p.url,
       path: `/admin/users/${enc(p.email)}`,
       method: 'DELETE'
     }),
-  createAdminUserProfile: ({ url, ...body }: SaveAdminUserProfilePayload) =>
-    anyJson<AdminUserProfileMutationResponse>({
+  createAdminUserProfile: ({
+    url,
+    ...body
+  }: {
+    url: string
+    name: string
+    moduleIds: BusinessModuleId[]
+  }) =>
+    anyJson<{ data: { profile: AdminUserProfile } } | AdminApiError>({
       baseUrl: url,
       path: '/admin/users/profiles',
       method: 'POST',
       body
     }),
-  patchAdminUserProfile: ({ url, id, ...body }: PatchAdminUserProfilePayload) =>
-    anyJson<AdminUserProfileMutationResponse>({
+  patchAdminUserProfile: ({
+    url,
+    id,
+    ...body
+  }: {
+    url: string
+    id: string
+    name?: string
+    moduleIds?: BusinessModuleId[]
+  }) =>
+    anyJson<{ data: { profile: AdminUserProfile } } | AdminApiError>({
       baseUrl: url,
       path: `/admin/users/profiles/${enc(id)}`,
       method: 'PATCH',
       body
     }),
   deleteAdminUserProfile: (p: { url: string; id: string }) =>
-    anyJson<DeleteAdminUserProfileResponse>({
+    anyJson<{ data: { id: string } } | AdminApiError>({
       baseUrl: p.url,
       path: `/admin/users/profiles/${enc(p.id)}`,
       method: 'DELETE'
     }),
-  patchMyPreferences: ({ url, ...body }: PatchMyPreferencesPayload) =>
-    okJson<PatchMyPreferencesResponse>({
+  patchMyPreferences: ({
+    url,
+    ...body
+  }: {
+    url: string
+    avatar?: null
+    displayName?: string | null
+    preferredName?: string | null
+  }) =>
+    okJson<{
+      data: {
+        hasAvatar: boolean
+        displayName: string
+        preferredName: string | null
+      }
+    }>({
       baseUrl: url,
       path: '/me/preferences',
       method: 'PATCH',
       body
     }),
-  getAvatar: (p: GetAvatarPayload) =>
-    arrayBuffer({ baseUrl: p.url, path: `/avatars/${enc(p.email)}` }),
+  getAvatar: (p: { url: string; email: string }) => arrayBuffer(p.url, `/avatars/${enc(p.email)}`),
 
-  // Knowledge
+  // Knowledge & Otto tokens
   getAdminKnowledge: (p: { url: string }) =>
     anyJson<KnowledgeResponse>({ baseUrl: p.url, path: '/knowledge' }),
+  getKnowledgeSourcePreview: (p: { url: string; id: string; maxRows?: number }) =>
+    anyJson<KnowledgeSourcePreviewResponse>({
+      baseUrl: p.url,
+      path: `/knowledge/sources/${enc(p.id)}/preview`,
+      query: qs({ maxRows: p.maxRows })
+    }),
   patchKnowledgeSource: (p: {
     url: string
     id: string
-    title: string
-    profileIds: string[]
-    moduleIds: BusinessModuleId[]
+    title?: string
+    visibility?: KnowledgeVisibility
+    headerRow?: number
     updatedAt: string
   }) =>
     anyJson<KnowledgeSourceResponse>({
@@ -574,29 +530,28 @@ export const serverApi = {
       path: `/knowledge/sources/${enc(p.id)}`,
       method: 'PATCH',
       body: {
-        title: p.title,
-        profileIds: p.profileIds,
-        moduleIds: p.moduleIds,
+        ...(p.title !== undefined ? { title: p.title } : {}),
+        ...(p.visibility !== undefined ? { visibility: p.visibility } : {}),
+        ...(p.headerRow !== undefined ? { headerRow: p.headerRow } : {}),
         updatedAt: p.updatedAt
       }
     }),
-  deleteKnowledgeSource: async (p: { url: string; id: string }): Promise<boolean> => {
-    const res = await raw({
+  deleteKnowledgeSource: (p: { url: string; id: string }) =>
+    delOk(p.url, `/knowledge/sources/${enc(p.id)}`),
+  listOttoTokens: (p: { url: string }) =>
+    anyJson<{ data: OttoTokenSummary[] } | AdminApiError>({
       baseUrl: p.url,
-      path: `/knowledge/sources/${enc(p.id)}`,
-      method: 'DELETE',
-      responseType: 'none'
-    })
-    return Boolean(res?.ok)
-  },
-  getKnowledgeBuilds: (p: { url: string }) =>
-    anyJson<KnowledgeBuildsResponse>({ baseUrl: p.url, path: '/knowledge/builds' }),
-  rebuildKnowledge: (p: { url: string }) =>
-    anyJson<KnowledgeBuildResponse>({
-      baseUrl: p.url,
-      path: '/knowledge/builds',
-      method: 'POST'
+      path: '/admin/otto-tokens'
     }),
+  createOttoToken: (p: { url: string; name: string }) =>
+    anyJson<{ data: CreateOttoTokenResponse } | AdminApiError>({
+      baseUrl: p.url,
+      path: '/admin/otto-tokens',
+      method: 'POST',
+      body: { name: p.name }
+    }),
+  revokeOttoToken: (p: { url: string; id: string }) =>
+    delOk(p.url, `/admin/otto-tokens/${enc(p.id)}`),
 
   // Activities & Communications
   getActivities: (p: GetActivitiesParams) =>
@@ -612,10 +567,11 @@ export const serverApi = {
       baseUrl: p.url,
       path: '/activities/feed',
       query: qs({
-        auteurs: p.auteurs.join(','),
+        authors: p.authors.join(','),
         unreadOnly: String(p.unreadOnly),
         inboxLimit: p.inboxLimit,
-        authoredLimit: p.authoredLimit
+        authoredLimit: p.authoredLimit,
+        tasksLimit: p.tasksLimit
       }),
       headers: p.etag ? { 'If-None-Match': p.etag } : undefined
     })
@@ -623,10 +579,19 @@ export const serverApi = {
     const etag = res.etag ?? ''
     if (res.status === 304) return { notModified: true, etag: etag || p.etag || '' }
     if (!res.ok || res.data === undefined) return null
-    return { notModified: false, etag, data: (res.data as { data: ActivityFeedSyncData }).data }
+    return {
+      notModified: false,
+      etag,
+      data: (res.data as { data: ActivityFeedSyncData }).data
+    }
   },
   createActivity: ({ url, ...body }: CreateActivityPayload) =>
-    okStrictJson<ActivityResponse>({ baseUrl: url, path: '/activities', method: 'POST', body }),
+    okStrictJson<ActivityResponse>({
+      baseUrl: url,
+      path: '/activities',
+      method: 'POST',
+      body
+    }),
   recordExternalCommunication: ({
     url,
     idempotencyKey,
@@ -645,19 +610,9 @@ export const serverApi = {
     channel,
     ...body
   }: SendCommunicationPayload): Promise<SendCommunicationResponse | null> => {
-    const route =
-      channel === 'postal_letter'
-        ? 'courrier'
-        : channel === 'postal_registered_letter_with_acknowledgement'
-          ? 'lrar'
-          : channel === 'electronic_registered_delivery'
-            ? 'ere'
-            : channel === 'electronic_registered_letter'
-              ? 'lre'
-              : channel
     const res = await raw({
       baseUrl: url,
-      path: `/communications/${route}`,
+      path: `/communications/${COMM_ROUTE[channel] ?? channel}`,
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
       body
@@ -681,42 +636,50 @@ export const serverApi = {
     }),
 
   // Automations
-  getAutomations: (p: ListAutomationsParams) =>
-    okJson<AutomationsListResponse>({ baseUrl: p.url, path: '/automations' }),
-  createAutomation: ({ url, ...body }: CreateAutomationPayload) =>
-    dataOrError<AutomationRecord>({ baseUrl: url, path: '/automations', method: 'POST', body }),
-  patchAutomation: (p: PatchAutomationPayload) =>
+  getAutomations: (p: { url: string }) =>
+    okJson<{ data: AutomationRecord[] }>({
+      baseUrl: p.url,
+      path: '/automations'
+    }),
+  createAutomation: ({ url, ...body }: { url: string } & CreateAutomationBody) =>
+    dataOrError<AutomationRecord>({
+      baseUrl: url,
+      path: '/automations',
+      method: 'POST',
+      body
+    }),
+  patchAutomation: (p: { url: string; id: string; patch: PatchAutomationBody }) =>
     dataOrError<AutomationRecord>({
       baseUrl: p.url,
       path: `/automations/${enc(p.id)}`,
       method: 'PATCH',
       body: p.patch
     }),
-  deleteAutomation: (p: DeleteAutomationPayload) =>
+  deleteAutomation: (p: { url: string; id: string }) =>
     dataOrError<{ deleted: true }>({
       baseUrl: p.url,
       path: `/automations/${enc(p.id)}`,
       method: 'DELETE'
     }),
-  runAutomation: (p: RunAutomationPayload) =>
+  runAutomation: (p: { url: string; id: string }) =>
     dataOrError<AutomationRecord>({
       baseUrl: p.url,
       path: `/automations/${enc(p.id)}/run`,
       method: 'POST'
     }),
-  stopAutomationRun: (p: RunAutomationPayload) =>
+  stopAutomationRun: (p: { url: string; id: string }) =>
     dataOrError<AutomationRecord>({
       baseUrl: p.url,
       path: `/automations/${enc(p.id)}/run`,
       method: 'DELETE'
     }),
-  pinAutomation: (p: PinAutomationPayload) =>
+  pinAutomation: (p: { url: string; id: string }) =>
     dataOrError<AutomationRecord>({
       baseUrl: p.url,
       path: `/automations/${enc(p.id)}/pin`,
       method: 'POST'
     }),
-  unpinAutomation: (p: PinAutomationPayload) =>
+  unpinAutomation: (p: { url: string; id: string }) =>
     dataOrError<AutomationRecord>({
       baseUrl: p.url,
       path: `/automations/${enc(p.id)}/pin`,
@@ -724,26 +687,40 @@ export const serverApi = {
     }),
 
   // Intakes
-  getIntakes: (p: ListIntakesParams) =>
+  getIntakes: (p: { url: string }) =>
     okJson<{ data: IntakeRecord[] }>({ baseUrl: p.url, path: '/intakes' }),
-  createIntake: ({ url, ...body }: CreateIntakePayload) =>
-    dataOrError<IntakeRecord>({ baseUrl: url, path: '/intakes', method: 'POST', body }),
-  patchIntake: (p: PatchIntakePayload) =>
+  createIntake: ({ url, ...body }: { url: string } & CreateIntakeBody) =>
+    dataOrError<IntakeRecord>({
+      baseUrl: url,
+      path: '/intakes',
+      method: 'POST',
+      body
+    }),
+  patchIntake: (p: { url: string; id: string; patch: PatchIntakeBody }) =>
     dataOrError<IntakeRecord>({
       baseUrl: p.url,
       path: `/intakes/${enc(p.id)}`,
       method: 'PATCH',
       body: p.patch
     }),
-  deleteIntake: (p: IntakeActionPayload) =>
+  deleteIntake: (p: { url: string; id: string }) =>
     dataOrError<{ deleted: true }>({
       baseUrl: p.url,
       path: `/intakes/${enc(p.id)}`,
       method: 'DELETE'
     }),
-  runIntakeAction: async (p: RunIntakeActionPayload): Promise<IpcDataResult<IntakeRecord>> => {
+  runIntakeAction: async (p: {
+    url: string
+    id: string
+    action: IntakeLifecycleAction
+  }): Promise<IpcDataResult<IntakeRecord>> => {
     if (!INTAKE_ACTION_SET.has(p.action)) {
-      return { error: { code: 'invalid_action', message: 'Action de collecte inconnue' } }
+      return {
+        error: {
+          code: 'invalid_action',
+          message: 'Action de collecte inconnue'
+        }
+      }
     }
     return dataOrError<IntakeRecord>({
       baseUrl: p.url,
@@ -751,66 +728,113 @@ export const serverApi = {
       method: 'POST'
     })
   },
-  getIntakeLogo: (p: GetIntakeLogoPayload) =>
-    arrayBuffer({ baseUrl: p.url, path: `/intakes/${enc(p.id)}/logo` }),
-  exportIntakeZip: (p: ExportIntakeZipPayload): Promise<BinaryDownloadResult | null> =>
-    window.api?.downloadBinary
-      ? window.api.downloadBinary({
-          baseUrl: p.url,
-          path: `/intakes/${enc(p.id)}/export.zip`,
-          fallbackFilename: p.suggestedFilename ?? 'collecte.zip',
-          fallbackError: 'Téléchargement impossible',
-          label: 'export-intake-zip'
-        })
-      : Promise.resolve(null),
-  downloadIntakeFile: (p: DownloadIntakeFilePayload): Promise<BinaryDownloadResult | null> =>
-    window.api?.downloadBinary
-      ? window.api.downloadBinary({
-          baseUrl: p.url,
-          path: `/intakes/${enc(p.id)}/submissions/${enc(p.submissionId)}/files/${enc(p.filename)}`,
-          fallbackFilename: p.filename,
-          fallbackError: 'Téléchargement impossible',
-          label: 'download-intake-file'
-        })
-      : Promise.resolve(null),
+  getIntakeLogo: (p: { url: string; id: string }) =>
+    arrayBuffer(p.url, `/intakes/${enc(p.id)}/logo`),
+  exportIntakeZip: (p: { url: string; id: string; suggestedFilename?: string }) =>
+    download({
+      baseUrl: p.url,
+      path: `/intakes/${enc(p.id)}/export.zip`,
+      fallbackFilename: p.suggestedFilename ?? 'collecte.zip',
+      fallbackError: 'Téléchargement impossible',
+      label: 'export-intake-zip'
+    }),
+  downloadIntakeFile: (p: { url: string; id: string; submissionId: string; filename: string }) =>
+    download({
+      baseUrl: p.url,
+      path: `/intakes/${enc(p.id)}/submissions/${enc(p.submissionId)}/files/${enc(p.filename)}`,
+      fallbackFilename: p.filename,
+      fallbackError: 'Téléchargement impossible',
+      label: 'download-intake-file'
+    }),
 
   // Bulk operations
-  getBulkOperations: (p: ListBulkOperationsParams) =>
-    okJson<BulkOperationsListResponse>({ baseUrl: p.url, path: '/bulk' }),
-  getBulkOperation: (p: GetBulkOperationParams) =>
-    okJson<BulkOperationResponse>({ baseUrl: p.url, path: `/bulk/${enc(p.id)}` }),
-  createBulkOperation: ({ url, ...body }: CreateBulkOperationPayload) =>
-    okJson<BulkOperationResponse>({ baseUrl: url, path: '/bulk', method: 'POST', body }),
-  patchBulkOperation: (p: PatchBulkOperationPayload) =>
-    okJson<BulkOperationResponse>({
+  getBulkOperations: (p: { url: string }) =>
+    okJson<{ data: BulkOperationSummary[] }>({ baseUrl: p.url, path: '/bulk' }),
+  getBulkOperation: (p: { url: string; id: string }) =>
+    okJson<{ data: BulkOperationRecord }>({
+      baseUrl: p.url,
+      path: `/bulk/${enc(p.id)}`
+    }),
+  createBulkOperation: ({ url, ...body }: { url: string } & CreateBulkOperationBody) =>
+    okJson<{ data: BulkOperationRecord }>({
+      baseUrl: url,
+      path: '/bulk',
+      method: 'POST',
+      body
+    }),
+  patchBulkOperation: (p: { url: string; id: string; patch: PatchBulkOperationBody }) =>
+    okJson<{ data: BulkOperationRecord }>({
       baseUrl: p.url,
       path: `/bulk/${enc(p.id)}`,
       method: 'PATCH',
       body: p.patch
     }),
-  deleteBulkOperation: (p: DeleteBulkOperationPayload) =>
-    okJson<BulkOperationResponse>({ baseUrl: p.url, path: `/bulk/${enc(p.id)}`, method: 'DELETE' }),
-  executeBulkOperation: (p: ExecuteBulkOperationPayload) =>
-    okJson<BulkOperationExecuteResponse>({
+  deleteBulkOperation: (p: { url: string; id: string }) =>
+    okJson<{ data: BulkOperationRecord }>({
+      baseUrl: p.url,
+      path: `/bulk/${enc(p.id)}`,
+      method: 'DELETE'
+    }),
+  executeBulkOperation: (p: {
+    url: string
+    id: string
+    mode: 'send' | 'apply_without_send'
+    clientCommandId: string
+  }) =>
+    okJson<{ data: BulkOperationExecuteResult }>({
       baseUrl: p.url,
       path: `/bulk/${enc(p.id)}/execute`,
       method: 'POST',
       body: { mode: p.mode, clientCommandId: p.clientCommandId }
     }),
-  getBulkOperationReports: (p: ListBulkOperationReportsParams) =>
-    okJson<BulkOperationReportsResponse>({ baseUrl: p.url, path: `/bulk/${enc(p.id)}/reports` }),
-  previewBulkOperationQuery: ({ url, ...body }: PreviewBulkOperationQueryPayload) =>
-    okJson<BulkOperationPreviewQueryResponse>({
+  getBulkOperationReports: (p: { url: string; id: string }) =>
+    okJson<{ data: BulkReportDetail[] }>({
+      baseUrl: p.url,
+      path: `/bulk/${enc(p.id)}/reports`
+    }),
+  previewBulkOperationQuery: ({
+    url,
+    ...body
+  }: {
+    url: string
+    definition: BulkOperationDefinition
+    bulkOperationId?: string
+    offset?: number
+  }) =>
+    okJson<{ data: PreviewQueryResult }>({
       baseUrl: url,
       path: '/bulk/preview/query',
       method: 'POST',
       body
     }),
-  previewBulkOperationMessage: ({ url, ...body }: PreviewBulkOperationMessagePayload) =>
-    okJson<BulkOperationPreviewMessageResponse>({
+  previewBulkOperationMessage: ({
+    url,
+    ...body
+  }: {
+    url: string
+    definition: BulkOperationDefinition
+    bulkOperationId?: string
+    offset?: number
+    id_bail: string
+    nodeId?: string
+  }) =>
+    okJson<{ data: PreviewMessageResult }>({
       baseUrl: url,
       path: '/bulk/preview/message',
       method: 'POST',
       body
-    })
+    }),
+
+  // MORSE
+  transcribeMorse: (p: { url: string; pcm: Uint8Array }) =>
+    dataOrError<{ text: string }>(
+      {
+        baseUrl: p.url,
+        path: '/morse',
+        method: 'POST',
+        binaryBody: p.pcm,
+        timeoutMs: 90_000
+      },
+      'La transcription MORSE a échoué.'
+    )
 }

@@ -40,7 +40,9 @@ describe('workflow dual split isolation', () => {
         ticketsOutputSplit: { contextePercent: 42 }
       }
     })
-    expect(merged.workflow?.ticketsOutputSplit).toEqual({ contextePercent: 42 })
+    expect(merged.workflow?.ticketsOutputSplit).toEqual({
+      contextePercent: 42
+    })
     expect(merged.workflow?.aboutOutputSplit).toEqual({ contextePercent: 28 })
   })
 })

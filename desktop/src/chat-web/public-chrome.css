@@ -1,16 +1,4 @@
-/*
-  Chrome du chatbot public (`/` et `/embed`).
-
-  Bundle chat-web seulement — ne jamais importer depuis l’app Electron.
-  Discuter lit `globals.css` (taupe). Même ChatPanel, autre document, autres tokens.
-
-  `data-chat-chrome` est un libellé d’inspection, pas un sélecteur de thème.
-  Pas de couleurs dans ChatPanel.
-
-  Invité sur les sites bailleurs : papier blanc, encre H 260 à chroma faible.
-  Pas de crème, pas de lavande — l’hôte a déjà une marque.
-*/
-
+/* Chrome du chatbot public (`/` et `/embed`). */
 :root {
   --pierre-public-paper: oklch(1 0 0);
   --pierre-public-chip: oklch(0.965 0.003 260);
@@ -38,19 +26,6 @@
   --border: var(--pierre-public-line);
   --input: var(--pierre-public-line);
   --ring: var(--pierre-public-focus);
-  --chart-1: oklch(0.9 0.003 260);
-  --chart-2: oklch(0.7 0.005 260);
-  --chart-3: oklch(0.55 0.007 260);
-  --chart-4: oklch(0.4 0.008 260);
-  --chart-5: oklch(0.2 0.006 260);
-  --sidebar: var(--pierre-public-paper);
-  --sidebar-foreground: var(--pierre-public-ink);
-  --sidebar-primary: var(--pierre-public-ink);
-  --sidebar-primary-foreground: var(--pierre-public-paper);
-  --sidebar-accent: var(--pierre-public-chip);
-  --sidebar-accent-foreground: var(--pierre-public-ink);
-  --sidebar-border: var(--pierre-public-line);
-  --sidebar-ring: var(--pierre-public-focus);
 }
 
 [data-slot='chat-invitation'] [data-slot='input-group-control']::placeholder {

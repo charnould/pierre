@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 import { cn } from '@/shared/lib/utils'
 
-interface Props {
+export function InspectorComposeField(p: {
   htmlFor?: string
   label: string
   children: ReactNode
@@ -10,25 +10,15 @@ interface Props {
   error?: string
   className?: string
   contentClassName?: string
-}
-
-export function InspectorComposeField({
-  htmlFor,
-  label,
-  children,
-  hint,
-  error,
-  className,
-  contentClassName
-}: Props) {
+}) {
   return (
-    <div className={cn('flex flex-col gap-2', className)}>
-      <label htmlFor={htmlFor} className="text-xs leading-4 font-medium">
-        {label}
+    <div className={cn('flex flex-col gap-2', p.className)}>
+      <label htmlFor={p.htmlFor} className="text-xs leading-4 font-medium">
+        {p.label}
       </label>
-      <div className={cn('text-sm', contentClassName)}>{children}</div>
-      {hint ? <p className="text-muted-foreground text-xs leading-4">{hint}</p> : null}
-      {error ? <p className="text-destructive text-xs leading-4">{error}</p> : null}
+      <div className={cn('text-sm', p.contentClassName)}>{p.children}</div>
+      {p.hint && <p className="text-muted-foreground text-xs leading-4">{p.hint}</p>}
+      {p.error && <p className="text-destructive text-xs leading-4">{p.error}</p>}
     </div>
   )
 }

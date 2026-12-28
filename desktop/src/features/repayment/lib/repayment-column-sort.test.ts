@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { sanitizeColumnSorting } from './repayment-column-sort'
+import { sanitizeColumnSorting } from './repayment-table-columns'
 
 describe('repayment-column-sort', () => {
   test('sanitizeColumnSorting conserve au plus un critère valide', () => {

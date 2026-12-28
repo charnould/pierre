@@ -4,8 +4,7 @@ import {
 } from '@/shared/lib/activities/case-workflow-config'
 import { ticketsSetup } from '@/shared/lib/instance-customization'
 
-export const NON_TRAITEES_TICKET_BUCKET_ID = 'non_traitees'
-
+const NON_TRAITEES_TICKET_BUCKET_ID = 'non_traitees'
 export type TicketBucketId = string
 
 export function ticketBucketOptions(): CaseBucketOption[] {
@@ -13,19 +12,15 @@ export function ticketBucketOptions(): CaseBucketOption[] {
 }
 
 export function ticketBucketIds(): TicketBucketId[] {
-  return ticketBucketOptions().map((option) => option.id)
-}
-
-function bucketById(): Record<string, CaseBucketOption> {
-  return Object.fromEntries(ticketBucketOptions().map((option) => [option.id, option]))
+  return ticketBucketOptions().map((o) => o.id)
 }
 
 export function isTicketBucketId(value: string): value is TicketBucketId {
-  return value in bucketById()
+  return ticketBucketOptions().some((o) => o.id === value)
 }
 
 export function getTicketBucketMeta(id: TicketBucketId): CaseBucketOption {
-  return bucketById()[id] ?? { id, label: id }
+  return ticketBucketOptions().find((o) => o.id === id) ?? { id, label: id }
 }
 
 export function resolveTicketBucket(value: string | null | undefined): TicketBucketId {

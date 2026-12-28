@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { jsonSyntaxError, TICKETS_JSON_EXAMPLE, ticketsConfigOrExample } from './setup-json'
+import { jsonSyntaxError, TICKETS_JSON_EXAMPLE, ticketsConfigOrExample } from './setup-pieces'
 
 describe('jsonSyntaxError', () => {
   test('rejects text that is not JSON', () => {

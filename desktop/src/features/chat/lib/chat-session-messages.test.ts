@@ -3,10 +3,10 @@ import { describe, expect, test } from 'bun:test'
 import {
   buildRegeneratePayload,
   findLastUserMessage,
-  readAskUserAnswers,
   truncateAfterLastUserMessage
 } from '@/features/chat/lib/chat-session-messages'
 import type { Message } from '@/features/chat/lib/chat-session-types'
+import { readAskUserAnswers } from '@/shared/lib/read-ask-user-answers'
 
 function userMessage(content: string): Message {
   return {
@@ -53,7 +53,9 @@ describe('chat session messages', () => {
   })
 
   test('buildRegeneratePayload reuses persisted attachments without file bytes', () => {
-    const attachment = new File(['content'], 'rapport.pdf', { type: 'application/pdf' })
+    const attachment = new File(['content'], 'rapport.pdf', {
+      type: 'application/pdf'
+    })
     const message = userMessage('')
     message.attachments = [{ name: attachment.name, type: attachment.type, size: attachment.size }]
     message.attachmentsPersisted = true
@@ -66,7 +68,9 @@ describe('chat session messages', () => {
   })
 
   test('buildRegeneratePayload retains bytes for an upload that did not persist', () => {
-    const attachment = new File(['content'], 'rapport.pdf', { type: 'application/pdf' })
+    const attachment = new File(['content'], 'rapport.pdf', {
+      type: 'application/pdf'
+    })
     const message = userMessage('Analyse')
     message.attachments = [{ name: attachment.name, type: attachment.type, size: attachment.size }]
     message.attachmentFiles = [attachment]

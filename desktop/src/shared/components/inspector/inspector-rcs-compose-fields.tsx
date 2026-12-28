@@ -1,13 +1,13 @@
 import {
   RCS_CHOICES_MAX,
-  rcs_compose_ready,
   type RcsChoice,
+  rcsComposeReady,
   type RcsComposeValue
 } from '@pierre/shared/rcs-message'
 import { Plus, Trash2 } from 'lucide-react'
 import { type ReactNode, useId } from 'react'
 
-import { SelectItems } from '@/shared/components/SelectItems'
+import { SelectItems } from '@/shared/components/select-items'
 import { Button } from '@/shared/components/ui/button'
 import {
   DropdownMenu,
@@ -28,27 +28,15 @@ const TYPE_ITEMS = [
   { value: 'url', label: 'Lien' }
 ] as const
 
-type ChoiceKind = (typeof TYPE_ITEMS)[number]['value']
-
-function emptyChoice(kind: ChoiceKind): RcsChoice {
-  if (kind === 'reply') return { type: 'reply', label: '' }
-  if (kind === 'dial') return { type: 'dial', label: '', phone: '' }
-  return { type: 'url', label: '', url: '' }
+function makeChoice(kind: (typeof TYPE_ITEMS)[number]['value'], label = ''): RcsChoice {
+  return kind === 'dial'
+    ? { type: 'dial', label, phone: '' }
+    : kind === 'url'
+      ? { type: 'url', label, url: '' }
+      : { type: 'reply', label }
 }
 
-function retargetChoice(choice: RcsChoice, kind: ChoiceKind): RcsChoice {
-  const next = emptyChoice(kind)
-  return { ...next, label: choice.label }
-}
-
-export function InspectorRcsFieldset({
-  value,
-  onChange,
-  disabled = false,
-  body,
-  bodyId,
-  fillBody = false
-}: {
+export function InspectorRcsFieldset(p: {
   value: RcsComposeValue
   onChange: (value: RcsComposeValue) => void
   disabled?: boolean
@@ -57,12 +45,12 @@ export function InspectorRcsFieldset({
   fillBody?: boolean
 }) {
   const phoneId = useId()
-  const generatedBodyId = useId()
+  const genBodyId = useId()
   const smsId = useId()
-  const fieldBodyId = bodyId ?? generatedBodyId
-  const patch = (partial: Partial<RcsComposeValue>) => onChange({ ...value, ...partial })
-  const setChoice = (index: number, choice: RcsChoice) => {
-    patch({ choices: value.choices.map((entry, i) => (i === index ? choice : entry)) })
+  const bodyId = p.bodyId ?? genBodyId
+  const disabled = p.disabled ?? false
+  function patch(partial: Partial<RcsComposeValue>) {
+    return p.onChange({ ...p.value, ...partial })
   }
 
   return (
@@ -70,26 +58,26 @@ export function InspectorRcsFieldset({
       <InspectorComposeField htmlFor={phoneId} label="Téléphone">
         <Input
           id={phoneId}
-          value={value.destinataire}
+          value={p.value.destinataire}
           disabled={disabled}
-          onChange={(event) => patch({ destinataire: event.target.value })}
+          onChange={(e) => patch({ destinataire: e.target.value })}
           type="tel"
           placeholder="06 12 34 56 78"
           autoComplete="tel"
         />
       </InspectorComposeField>
       <InspectorComposeField
-        htmlFor={fieldBodyId}
+        htmlFor={bodyId}
         label="Message RCS"
-        className={fillBody ? 'min-h-0 flex-1' : undefined}
-        contentClassName={fillBody ? 'min-h-0 flex-1' : undefined}
+        className={p.fillBody ? 'min-h-0 flex-1' : undefined}
+        contentClassName={p.fillBody ? 'min-h-0 flex-1' : undefined}
       >
-        {body ?? (
+        {p.body ?? (
           <Textarea
-            id={fieldBodyId}
-            value={value.body}
+            id={bodyId}
+            value={p.value.body}
             disabled={disabled}
-            onChange={(event) => patch({ body: event.target.value })}
+            onChange={(e) => patch({ body: e.target.value })}
             placeholder="Rédigez votre RCS…"
             rows={5}
             className="min-h-28 resize-none"
@@ -101,18 +89,74 @@ export function InspectorRcsFieldset({
         hint="Boutons affichés sur le téléphone. Ils ne partent pas avec le SMS."
       >
         <div className="flex flex-col gap-2">
-          {value.choices.map((choice, index) => (
-            <ChoiceRow
-              key={`${choice.type}-${index}`}
-              choice={choice}
-              disabled={disabled}
-              onChange={(next) => setChoice(index, next)}
-              onRemove={() => patch({ choices: value.choices.filter((_, i) => i !== index) })}
-            />
-          ))}
+          {p.value.choices.map((choice, idx) => {
+            function set(next: RcsChoice) {
+              return patch({
+                choices: p.value.choices.map((c, i) => (i === idx ? next : c))
+              })
+            }
+            return (
+              <div key={`${choice.type}-${idx}`} className="flex min-w-0 flex-col gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Select
+                    items={[...TYPE_ITEMS]}
+                    value={choice.type}
+                    disabled={disabled}
+                    onValueChange={(next) =>
+                      (next === 'reply' || next === 'dial' || next === 'url') &&
+                      set(makeChoice(next, choice.label))
+                    }
+                  >
+                    <SelectTrigger className="w-32 shrink-0" aria-label="Type d’action">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      <SelectItems items={[...TYPE_ITEMS]} />
+                    </SelectContent>
+                  </Select>
+                  <Input
+                    aria-label="Libellé du bouton"
+                    placeholder="Libellé"
+                    value={choice.label}
+                    disabled={disabled}
+                    onChange={(e) => set({ ...choice, label: e.target.value })}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Retirer l’action"
+                    disabled={disabled}
+                    onClick={() =>
+                      patch({
+                        choices: p.value.choices.filter((_, i) => i !== idx)
+                      })
+                    }
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
+                {choice.type !== 'reply' && (
+                  <Input
+                    aria-label={choice.type === 'dial' ? 'Numéro à appeler' : 'Lien'}
+                    placeholder={choice.type === 'dial' ? '01 23 45 67 89' : 'https://'}
+                    value={choice.type === 'dial' ? choice.phone : choice.url}
+                    disabled={disabled}
+                    onChange={(e) =>
+                      set(
+                        choice.type === 'dial'
+                          ? { ...choice, phone: e.target.value }
+                          : { ...choice, url: e.target.value }
+                      )
+                    }
+                  />
+                )}
+              </div>
+            )
+          })}
           <DropdownMenu>
             <DropdownMenuTrigger
-              disabled={disabled || value.choices.length >= RCS_CHOICES_MAX}
+              disabled={disabled || p.value.choices.length >= RCS_CHOICES_MAX}
               render={<Button type="button" variant="outline" size="sm" className="w-fit" />}
             >
               <Plus className="size-3.5" aria-hidden />
@@ -122,7 +166,11 @@ export function InspectorRcsFieldset({
               {TYPE_ITEMS.map((item) => (
                 <DropdownMenuItem
                   key={item.value}
-                  onClick={() => patch({ choices: [...value.choices, emptyChoice(item.value)] })}
+                  onClick={() =>
+                    patch({
+                      choices: [...p.value.choices, makeChoice(item.value)]
+                    })
+                  }
                 >
                   {item.label}
                 </DropdownMenuItem>
@@ -138,9 +186,9 @@ export function InspectorRcsFieldset({
       >
         <Textarea
           id={smsId}
-          value={value.sms_fallback}
+          value={p.value.sms_fallback}
           disabled={disabled}
-          onChange={(event) => patch({ sms_fallback: event.target.value })}
+          onChange={(e) => patch({ sms_fallback: e.target.value })}
           placeholder="Rédigez le SMS de secours…"
           rows={4}
           className="min-h-24 resize-none"
@@ -150,107 +198,26 @@ export function InspectorRcsFieldset({
   )
 }
 
-interface Props {
+export function InspectorRcsComposeFields(p: {
   value: RcsComposeValue
   onChange: (value: RcsComposeValue) => void
   onCancel: () => void
   onSend: () => void
   sending?: boolean
-}
-
-export function InspectorRcsComposeFields({
-  value,
-  onChange,
-  onCancel,
-  onSend,
-  sending = false
-}: Props) {
+}) {
   return (
     <>
-      <InspectorRcsFieldset value={value} onChange={onChange} disabled={sending} />
-      <InspectorComposeFooter onCancel={onCancel} pending={sending}>
+      <InspectorRcsFieldset value={p.value} onChange={p.onChange} disabled={p.sending} />
+      <InspectorComposeFooter onCancel={p.onCancel} pending={p.sending}>
         <Button
           type="button"
           size="sm"
-          disabled={!rcs_compose_ready(value) || sending}
-          onClick={onSend}
+          disabled={!rcsComposeReady(p.value) || p.sending}
+          onClick={p.onSend}
         >
           Envoyer
         </Button>
       </InspectorComposeFooter>
     </>
-  )
-}
-
-function ChoiceRow({
-  choice,
-  disabled,
-  onChange,
-  onRemove
-}: {
-  choice: RcsChoice
-  disabled: boolean
-  onChange: (choice: RcsChoice) => void
-  onRemove: () => void
-}) {
-  const extra =
-    choice.type === 'dial' ? (
-      <Input
-        aria-label="Numéro à appeler"
-        placeholder="01 23 45 67 89"
-        value={choice.phone}
-        disabled={disabled}
-        onChange={(event) => onChange({ ...choice, phone: event.target.value })}
-      />
-    ) : choice.type === 'url' ? (
-      <Input
-        aria-label="Lien"
-        placeholder="https://"
-        value={choice.url}
-        disabled={disabled}
-        onChange={(event) => onChange({ ...choice, url: event.target.value })}
-      />
-    ) : null
-
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex min-w-0 items-center gap-2">
-        <Select
-          items={[...TYPE_ITEMS]}
-          value={choice.type}
-          disabled={disabled}
-          onValueChange={(next) => {
-            if (next === 'reply' || next === 'dial' || next === 'url') {
-              onChange(retargetChoice(choice, next))
-            }
-          }}
-        >
-          <SelectTrigger className="w-32 shrink-0" aria-label="Type d’action">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start">
-            <SelectItems items={[...TYPE_ITEMS]} />
-          </SelectContent>
-        </Select>
-        <Input
-          aria-label="Libellé du bouton"
-          placeholder="Libellé"
-          value={choice.label}
-          disabled={disabled}
-          onChange={(event) => onChange({ ...choice, label: event.target.value })}
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Retirer l’action"
-          disabled={disabled}
-          onClick={onRemove}
-        >
-          <Trash2 />
-        </Button>
-      </div>
-      {extra}
-    </div>
   )
 }

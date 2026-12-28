@@ -1,5 +1,6 @@
 import {
   columnOrderingFeature,
+  columnPinningFeature,
   columnResizingFeature,
   columnSizingFeature,
   columnVisibilityFeature,
@@ -15,6 +16,7 @@ import {
 export const pierreTableFeatures = tableFeatures({
   rowSortingFeature,
   columnOrderingFeature,
+  columnPinningFeature,
   columnVisibilityFeature,
   columnSizingFeature,
   columnResizingFeature,

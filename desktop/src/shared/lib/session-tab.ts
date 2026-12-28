@@ -1,5 +1,5 @@
 import { warnRenderer } from './renderer-log'
-import { isTab, type Tab } from './tabs'
+import { isTab, type Tab } from './tab-registry'
 
 /** sessionStorage key for the last active tab (survives Vite HMR remounts in dev). */
 export const ACTIVE_TAB_STORAGE_KEY = 'pierre:activeTab'

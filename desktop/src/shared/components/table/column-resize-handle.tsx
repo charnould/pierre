@@ -1,33 +1,31 @@
+import type { PointerEvent } from 'react'
+
 import { cn } from '@/shared/lib/utils'
 
-import type { AnyPierreHeader } from './column-header-options-menu'
+import type { PierreTableHeader } from './column-header-popover'
 
-interface Props {
-  header: AnyPierreHeader
-}
-
-export function ColumnResizeHandle({ header }: Props) {
-  if (!header.column.getCanResize()) return null
-
+export function ColumnResizeHandle(p: {
+  header: PierreTableHeader
+  onResizeStart?: (event: PointerEvent<HTMLDivElement>) => void
+}) {
+  if (!p.header.column.getCanResize()) return null
   return (
     <div
       role="separator"
       aria-orientation="vertical"
       aria-label="Redimensionner la colonne"
-      onMouseDown={(event) => {
-        event.stopPropagation()
-        header.getResizeHandler()(event)
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        e.stopPropagation()
+        e.preventDefault()
+        ;(p.onResizeStart ?? p.header.getResizeHandler())(e)
       }}
-      onTouchStart={(event) => {
-        event.stopPropagation()
-        header.getResizeHandler()(event)
-      }}
-      onClick={(event) => event.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
       className={cn(
-        'absolute top-0 right-0 z-10 h-full w-2 cursor-col-resize touch-none select-none',
-        'before:bg-border before:absolute before:inset-y-1 before:left-1/2 before:w-px before:-translate-x-1/2',
-        'hover:before:bg-foreground/40 active:before:bg-foreground',
-        header.column.getIsResizing() && 'before:bg-foreground'
+        'absolute inset-y-0 -right-1 z-30 w-2 cursor-col-resize touch-none select-none',
+        'before:absolute before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 before:bg-transparent before:transition-colors',
+        'hover:before:bg-primary/60 active:before:bg-primary data-[resizing=true]:before:bg-primary',
+        p.header.column.getIsResizing() && 'before:bg-primary'
       )}
     />
   )

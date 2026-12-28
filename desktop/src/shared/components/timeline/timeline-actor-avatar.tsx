@@ -1,102 +1,58 @@
-import { BookMarked, Globe, Home, UserPlus } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { BookMarked, Globe, Home, type LucideIcon, UserPlus } from 'lucide-react'
 
-import { useResolvedUiSettings } from '@/contexts/UiSettingsContext'
-import { MascotSvg } from '@/mascot/MascotSvg'
+import { useResolvedUiSettings } from '@/contexts/ui-settings-context'
+import { MascotSvg } from '@/mascot/mascot-svg'
 import { Avatar, AvatarFallback, type AvatarSize } from '@/shared/components/ui/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/components/ui/tooltip'
-import { UserAvatar } from '@/shared/components/UserAvatar'
-import { useUserAvatar } from '@/shared/hooks/useUserAvatar'
-import { resolveOrgUser } from '@/shared/lib/org-users-cache'
-import {
-  type ParsedActivityAuthor,
-  type TimelineActorKind
+import { UserAvatar } from '@/shared/components/user-avatar'
+import { useUserAvatar } from '@/shared/hooks/use-user-avatar'
+import { resolveOrgUserByLoginOrEmail } from '@/shared/lib/org-users-cache'
+import type {
+  ParsedActivityAuthor,
+  TimelineActorKind
 } from '@/shared/lib/timeline/parse-activity-author'
 import { resolveMascotSettings } from '@/shared/lib/ui-settings/schema'
 import { cn } from '@/shared/lib/utils'
 
-function actorFallback(kind: TimelineActorKind, icon: ReactNode): ReactNode {
-  switch (kind) {
-    case 'agent':
-    case 'automation':
-    case 'intake':
-    case 'system':
-      return <AvatarFallback tone="timeline-bot">{icon}</AvatarFallback>
-    case 'database':
-      return <AvatarFallback tone="timeline-database">{icon}</AvatarFallback>
-    case 'user':
-      return <AvatarFallback tone="timeline-user">{icon}</AvatarFallback>
-    case 'tenant':
-      return <AvatarFallback tone="timeline-tenant">{icon}</AvatarFallback>
-    case 'external':
-      return <AvatarFallback tone="timeline-external">{icon}</AvatarFallback>
-    case 'candidate':
-      return <AvatarFallback tone="timeline-candidate">{icon}</AvatarFallback>
-    case 'unknown':
-      return <AvatarFallback tone="timeline-user">{icon}</AvatarFallback>
-  }
+const PIERRE_KINDS = new Set<TimelineActorKind>(['agent', 'automation', 'intake', 'system'])
+const KIND_ICONS: Partial<Record<TimelineActorKind, LucideIcon>> = {
+  database: BookMarked,
+  tenant: Home,
+  external: Globe,
+  candidate: UserPlus
 }
 
-function isPierreKind(kind: TimelineActorKind): boolean {
-  return kind === 'agent' || kind === 'automation' || kind === 'intake' || kind === 'system'
-}
-
-function iconForKind(kind: TimelineActorKind, size: AvatarSize): ReactNode | null {
-  const iconClass = size === 'xs' ? 'size-2.5' : size === 'sm' ? 'size-3' : 'size-4'
-  switch (kind) {
-    case 'database':
-      return <BookMarked className={iconClass} aria-hidden />
-    case 'tenant':
-      return <Home className={iconClass} aria-hidden />
-    case 'external':
-      return <Globe className={iconClass} aria-hidden />
-    case 'candidate':
-      return <UserPlus className={iconClass} aria-hidden />
-    default:
-      return null
-  }
-}
-
-/** Full identity for avatar tooltip / aria. */
 export function actorDisplayName(actor: ParsedActivityAuthor): string {
   if (actor.kind === 'user' || actor.kind === 'unknown') {
-    const org = resolveOrgUser(actor.id || actor.label)
+    const org = resolveOrgUserByLoginOrEmail(actor.id || actor.label)
     if (org?.displayName?.trim()) return org.displayName.trim()
     if (org?.email) return org.email
   }
-  const label = actor.label.trim() || actor.id.trim()
-  return label || 'Inconnu'
+  return actor.label.trim() || actor.id.trim() || 'Inconnu'
 }
 
-interface Props {
-  actor: ParsedActivityAuthor
-  className?: string
-  size?: AvatarSize
-}
-
-export function AgentAvatar({
-  size = 'default',
-  className
-}: {
-  size?: AvatarSize
-  className?: string
-}) {
+export function AgentAvatar(p: { size?: AvatarSize; className?: string }) {
   const color = resolveMascotSettings(useResolvedUiSettings()).color
   return (
-    <Avatar size={size} className={className}>
+    <Avatar size={p.size ?? 'default'} className={p.className}>
       <MascotSvg shape="cercle" color={color} fit="body" className="size-full" />
     </Avatar>
   )
 }
 
-export function TimelineActorAvatar({ actor, className, size = 'default' }: Props) {
-  const icon = iconForKind(actor.kind, size)
-  const lookupLogin = actor.kind === 'user' || actor.kind === 'unknown' ? actor.id : undefined
-  const avatar = useUserAvatar(lookupLogin)
-  const displayName = actorDisplayName(actor)
-  const hitSize =
+export function TimelineActorAvatar(p: {
+  actor: ParsedActivityAuthor
+  className?: string
+  size?: AvatarSize
+}) {
+  const size = p.size ?? 'default'
+  const Icon = KIND_ICONS[p.actor.kind]
+  const login = p.actor.kind === 'user' || p.actor.kind === 'unknown' ? p.actor.id : undefined
+  const avatar = useUserAvatar(login)
+  const name = actorDisplayName(p.actor)
+  const hit =
     size === 'lg' ? 'size-10' : size === 'sm' ? 'size-6' : size === 'xs' ? 'size-4' : 'size-8'
-
+  const iconCls = size === 'xs' ? 'size-2.5' : size === 'sm' ? 'size-3' : 'size-4'
   return (
     <Tooltip>
       <TooltipTrigger
@@ -104,30 +60,30 @@ export function TimelineActorAvatar({ actor, className, size = 'default' }: Prop
           <span
             className={cn(
               'focus-visible:ring-ring/40 inline-flex shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-1',
-              hitSize,
-              className
+              hit,
+              p.className
             )}
           />
         }
-        aria-label={displayName}
+        aria-label={name}
       >
-        {isPierreKind(actor.kind) ? (
-          <AgentAvatar size={size} className={className} />
-        ) : lookupLogin ? (
+        {PIERRE_KINDS.has(p.actor.kind) ? (
+          <AgentAvatar size={size} className={p.className} />
+        ) : login ? (
           <UserAvatar
             photoUrl={avatar}
-            name={displayName}
-            login={lookupLogin}
+            name={name}
+            login={login}
             size={size}
-            className={className}
+            className={p.className}
           />
         ) : (
-          <Avatar size={size} className={className}>
-            {actorFallback(actor.kind, icon)}
+          <Avatar size={size} className={p.className}>
+            <AvatarFallback>{Icon && <Icon className={iconCls} aria-hidden />}</AvatarFallback>
           </Avatar>
         )}
       </TooltipTrigger>
-      <TooltipContent side="right">{displayName}</TooltipContent>
+      <TooltipContent side="right">{name}</TooltipContent>
     </Tooltip>
   )
 }

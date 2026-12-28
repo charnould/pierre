@@ -1,20 +1,27 @@
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 
+import type { ImportAdminUsersResponse, UploadMyAvatarResponse } from '@pierre/shared/users'
 import { BrowserWindow, dialog, ipcMain, session } from 'electron'
 
-import type {
-  ImportAdminUsersResponse,
-  UploadMyAvatarPayload,
-  UploadMyAvatarResponse
-} from '../../../src/shared/types/users'
+import type { UploadMyAvatarPayload } from '../../../src/shared/types/window-api'
+import { assertConfiguredServerUrl } from '../../lib/assert-server-origin'
+import { assertWindowMainFrameSender } from '../../lib/ipc-sender'
 import { netFetch } from '../../lib/net-fetch'
 import { logMainError } from '../../services/logging'
-import { IpcChannel } from '../channels'
+import type { SettingsStore } from '../../services/settings-store'
+import { IPC_CHANNEL } from '../channels'
 import { loadPickedAvatar } from './load-picked-avatar'
 
-export function registerUsersHandlers(partition: string): void {
-  ipcMain.handle(IpcChannel.users.adminImportCsv, async (_, { url }: { url: string }) => {
+export function registerUsersHandlers(
+  partition: string,
+  deps: {
+    getStore: () => SettingsStore | null
+    getWindow: () => BrowserWindow | null
+  }
+): void {
+  ipcMain.handle(IPC_CHANNEL.users.adminImportCsv, async (event, { url }: { url: string }) => {
+    assertWindowMainFrameSender(event, deps.getWindow)
     const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     const options = {
       title: 'Importer des utilisateurs',
@@ -28,13 +35,15 @@ export function registerUsersHandlers(partition: string): void {
     if (result.canceled || !path) return null
 
     try {
+      const baseUrl = assertConfiguredServerUrl(deps.getStore(), url)
       const bytes = await readFile(path)
       const form = new FormData()
       form.set('file', new File([bytes], basename(path), { type: 'text/csv' }))
-      const resp = await netFetch(`${url.replace(/\/$/, '')}/admin/users/import`, {
+      const resp = await netFetch(`${baseUrl}/admin/users/import`, {
         session: session.fromPartition(partition),
         method: 'POST',
-        body: form
+        body: form,
+        timeoutMs: 60_000
       })
       return (await resp.json()) as ImportAdminUsersResponse
     } catch (error) {
@@ -43,12 +52,18 @@ export function registerUsersHandlers(partition: string): void {
     }
   })
 
-  ipcMain.handle(IpcChannel.users.pickAvatar, async () => {
+  ipcMain.handle(IPC_CHANNEL.users.pickAvatar, async (event) => {
+    assertWindowMainFrameSender(event, deps.getWindow)
     const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     const options = {
       title: 'Choisir une photo',
       properties: ['openFile'] as Array<'openFile'>,
-      filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'] }]
+      filters: [
+        {
+          name: 'Images',
+          extensions: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif']
+        }
+      ]
     }
     const result = win
       ? await dialog.showOpenDialog(win, options)
@@ -62,8 +77,10 @@ export function registerUsersHandlers(partition: string): void {
     }
   })
 
-  ipcMain.handle(IpcChannel.users.uploadAvatar, async (_, params: UploadMyAvatarPayload) => {
+  ipcMain.handle(IPC_CHANNEL.users.uploadAvatar, async (event, params: UploadMyAvatarPayload) => {
     try {
+      assertWindowMainFrameSender(event, deps.getWindow)
+      const baseUrl = assertConfiguredServerUrl(deps.getStore(), params.url)
       const bytes = new Uint8Array(params.buffer)
       const formData = new FormData()
       formData.set(
@@ -72,7 +89,7 @@ export function registerUsersHandlers(partition: string): void {
           type: params.type || 'image/webp'
         })
       )
-      const resp = await netFetch(`${params.url.replace(/\/$/, '')}/me/avatar`, {
+      const resp = await netFetch(`${baseUrl}/me/avatar`, {
         session: session.fromPartition(partition),
         method: 'POST',
         body: formData

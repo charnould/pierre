@@ -1,84 +1,113 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Activity, ActivityModule } from '@pierre/shared/activities'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { serverApi } from '@/shared/api'
-import type { Activity, ActivityContext } from '@/shared/types/activities'
 
-type TimelineState = {
+type State = {
   key: string | null
   rows: Activity[]
+  agentBusy: boolean
   status: 'idle' | 'loading' | 'refreshing' | 'ready'
 }
+const EMPTY: State = { key: null, rows: [], agentBusy: false, status: 'idle' }
 
 export function useNotificationTimeline(
   url: string | undefined,
-  type: ActivityContext | undefined,
+  type: ActivityModule | undefined,
   ref: string | undefined,
-  enabled = true
+  enabled = true,
+  onAgentSettled?: () => void
 ) {
-  const requestKey = useMemo(
-    () => (enabled && url && type && ref ? JSON.stringify([url, type, ref]) : null),
-    [enabled, ref, type, url]
-  )
-  const [state, setState] = useState<TimelineState>({
-    key: null,
-    rows: [],
-    status: 'idle'
+  const key = enabled && url && type && ref ? JSON.stringify([url, type, ref]) : null
+  const [state, setState] = useState<State>(EMPTY)
+  const m = useRef({
+    reqId: 0,
+    fetchedKey: null as string | null,
+    prevBusy: false,
+    onSettled: onAgentSettled
   })
-  const requestIdRef = useRef(0)
+  useEffect(() => {
+    m.current.onSettled = onAgentSettled
+  })
+
+  const fetchOnce = useCallback(
+    async (ignoreEmpty = false) => {
+      const id = ++m.current.reqId
+      if (!key || !url || !type || !ref || !serverApi.getActivities) return setState(EMPTY)
+      try {
+        const res = await serverApi.getActivities({
+          url,
+          module: type,
+          targetRef: ref
+        })
+        if (id !== m.current.reqId || (ignoreEmpty && !res)) return
+        setState((s) => ({
+          key,
+          rows: res?.data ?? (s.key === key ? s.rows : []),
+          agentBusy: Boolean(res?.agentBusy),
+          status: 'ready'
+        }))
+      } finally {
+        if (id === m.current.reqId)
+          setState((s) => (s.key === key && s.status !== 'ready' ? { ...s, status: 'ready' } : s))
+      }
+    },
+    [key, ref, type, url]
+  )
 
   const refresh = useCallback(async () => {
-    const requestId = ++requestIdRef.current
-
-    if (!requestKey || !url || !type || !ref || !serverApi.getActivities) {
-      setState({ key: null, rows: [], status: 'idle' })
-      return
+    if (!key || !serverApi.getActivities) {
+      ++m.current.reqId
+      return setState(EMPTY)
     }
-
-    setState((current) =>
-      current.key === requestKey && current.status === 'ready'
-        ? { ...current, status: 'refreshing' }
-        : { key: requestKey, rows: [], status: 'loading' }
+    setState((s) =>
+      s.key === key && s.status === 'ready'
+        ? { ...s, status: 'refreshing' }
+        : { key, rows: [], agentBusy: false, status: 'loading' }
     )
+    await fetchOnce()
+  }, [fetchOnce, key])
 
-    try {
-      const res = await serverApi.getActivities({ url, contexte: type, ref })
-      if (requestId !== requestIdRef.current) return
-      setState((current) => ({
-        key: requestKey,
-        rows: res?.data ?? (current.key === requestKey ? current.rows : []),
-        status: 'ready'
-      }))
-    } finally {
-      if (requestId === requestIdRef.current) {
-        setState((current) =>
-          current.key === requestKey && current.status !== 'ready'
-            ? { ...current, status: 'ready' }
-            : current
-        )
-      }
-    }
-  }, [ref, requestKey, type, url])
+  const isCurrent = state.key === key
+  const agentBusy = isCurrent ? state.agentBusy : false
+  useEffect(() => {
+    if (m.current.prevBusy && !agentBusy) m.current.onSettled?.()
+    m.current.prevBusy = agentBusy
+  }, [agentBusy])
 
   useEffect(() => {
-    if (!requestKey || !url || !type || !ref || !serverApi.getActivities) return
-    const requestId = ++requestIdRef.current
-    const capturedKey = requestKey
-    void serverApi.getActivities({ url, contexte: type, ref }).then((res) => {
-      if (requestId !== requestIdRef.current) return
-      setState({
-        key: capturedKey,
-        rows: res?.data ?? [],
-        status: 'ready'
-      })
-    })
-  }, [ref, requestKey, type, url])
+    const meta = m.current
+    if (!key || !serverApi.getActivities) {
+      meta.fetchedKey = null
+      return
+    }
+    let cancelled = false
+    if (meta.fetchedKey !== key) {
+      meta.fetchedKey = key
+      void fetchOnce()
+    }
+    if (!agentBusy) return
+    const deadline = Date.now() + 90_000
+    const interval = setInterval(() => {
+      if (cancelled || Date.now() >= deadline) {
+        clearInterval(interval)
+        if (!cancelled)
+          setState((s) => (s.key === key && s.agentBusy ? { ...s, agentBusy: false } : s))
+        return
+      }
+      void fetchOnce(true)
+    }, 2_000)
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
+  }, [agentBusy, fetchOnce, key])
 
-  const isCurrent = state.key === requestKey
-  const initialLoading = requestKey != null && (!isCurrent || state.status === 'loading')
+  const initialLoading = key != null && (!isCurrent || state.status === 'loading')
   const refreshing = isCurrent && state.status === 'refreshing'
-
   return {
     rows: isCurrent ? state.rows : [],
+    agentBusy,
     loading: initialLoading || refreshing,
     initialLoading,
     refreshing,

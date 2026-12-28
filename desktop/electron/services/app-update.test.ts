@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import type { AppUpdateState } from '../../src/shared/types/ipc'
+import type { AppUpdateState } from '../../src/shared/types/window-api'
 import { createAppUpdater, parseDownloadedUpdateVersion } from './app-update'
 
 describe('parseDownloadedUpdateVersion', () => {
@@ -106,7 +106,10 @@ describe('createAppUpdater', () => {
     expect(ctx.events).toEqual(['startPolling'])
 
     ctx.emitter.emit('update-downloaded', {}, '', 'desktop-0.40.17')
-    expect(ctx.updater.getState()).toEqual({ status: 'downloaded', version: '0.40.17' })
+    expect(ctx.updater.getState()).toEqual({
+      status: 'downloaded',
+      version: '0.40.17'
+    })
     expect(ctx.getStopCount()).toBe(1)
     expect(ctx.states).toEqual([
       { status: 'downloading' },
@@ -116,7 +119,10 @@ describe('createAppUpdater', () => {
     // Already downloaded: ignores stray update-available and manual checkForUpdates.
     ctx.emitter.emit('update-available')
     expect(ctx.updater.checkForUpdates()).toBe(true)
-    expect(ctx.updater.getState()).toEqual({ status: 'downloaded', version: '0.40.17' })
+    expect(ctx.updater.getState()).toEqual({
+      status: 'downloaded',
+      version: '0.40.17'
+    })
     expect(ctx.events).toEqual(['startPolling'])
   })
 

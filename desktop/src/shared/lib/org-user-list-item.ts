@@ -1,9 +1,10 @@
+import type { OrgUser } from '@pierre/shared/users'
+
 import {
   formatOrgCollaboratorLabel,
   resolveOrgUserByLoginOrEmail,
   resolveUserAvatar
 } from '@/shared/lib/org-users-cache'
-import type { OrgUser } from '@/shared/types/users'
 
 export type OrgUserListFields = {
   photoUrl: string | null
@@ -11,16 +12,14 @@ export type OrgUserListFields = {
   login: string
 }
 
-function normalizeQuery(value: string): string {
+function norm(value: string): string {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
-/** L1 of a picker row: custom displayName, else login (else email). */
 export function orgUserListName(user: Pick<OrgUser, 'login' | 'email' | 'displayName'>): string {
   const login = user.login.trim()
-  const displayName = user.displayName?.trim() ?? ''
-  if (displayName && displayName.toLowerCase() !== login.toLowerCase()) return displayName
-  return login || user.email.trim()
+  const dn = user.displayName?.trim() ?? ''
+  return dn && dn.toLowerCase() !== login.toLowerCase() ? dn : login || user.email.trim()
 }
 
 export function orgUserListFields(user: OrgUser): OrgUserListFields {
@@ -31,7 +30,6 @@ export function orgUserListFields(user: OrgUser): OrgUserListFields {
   }
 }
 
-/** Search haystack for collaborator comboboxes (login + nom + email). */
 export function collaboratorSearchLabel(
   user: Pick<OrgUser, 'login' | 'email' | 'displayName'>
 ): string {
@@ -44,19 +42,15 @@ export function resolveOrgUserFromFacetValue(
 ): OrgUser | null {
   const trimmed = value.trim()
   if (!trimmed) return null
-
-  const fromCache = resolveOrgUserByLoginOrEmail(trimmed)
-  if (fromCache) return fromCache
-
   const lower = trimmed.toLowerCase()
   return (
-    users.find((user) => {
-      if (user.login.toLowerCase() === lower) return true
-      if (user.email.trim().toLowerCase() === lower) return true
-      if (orgUserListName(user).toLowerCase() === lower) return true
-      if (user.displayName.trim().toLowerCase() === lower) return true
-      return false
-    }) ?? null
+    resolveOrgUserByLoginOrEmail(trimmed) ??
+    users.find((u) =>
+      [u.login, u.email.trim(), orgUserListName(u), u.displayName.trim()].some(
+        (f) => f.toLowerCase() === lower
+      )
+    ) ??
+    null
   )
 }
 
@@ -66,12 +60,13 @@ export function resolveOrgUserListFields(
 ): OrgUserListFields {
   const trimmed = value.trim()
   const user = resolveOrgUserFromFacetValue(trimmed, users)
-  if (user) return orgUserListFields(user)
-  return {
-    photoUrl: resolveUserAvatar(trimmed),
-    name: formatOrgCollaboratorLabel(trimmed) || trimmed,
-    login: trimmed
-  }
+  return user
+    ? orgUserListFields(user)
+    : {
+        photoUrl: resolveUserAvatar(trimmed),
+        name: formatOrgCollaboratorLabel(trimmed) || trimmed,
+        login: trimmed
+      }
 }
 
 export function collaboratorFacetMatchesQuery(
@@ -79,26 +74,17 @@ export function collaboratorFacetMatchesQuery(
   query: string,
   users: readonly OrgUser[] = []
 ): boolean {
-  const q = normalizeQuery(query)
+  const q = norm(query)
   if (!q) return true
   const fields = resolveOrgUserListFields(value, users)
-  return normalizeQuery(fields.name).includes(q) || normalizeQuery(fields.login).includes(q)
-}
-
-function userMatchesPickerQuery(user: OrgUser, query: string): boolean {
-  const q = normalizeQuery(query)
-  if (!q) return true
-  return (
-    normalizeQuery(user.login).includes(q) ||
-    normalizeQuery(user.email).includes(q) ||
-    normalizeQuery(user.displayName).includes(q)
-  )
+  return norm(fields.name).includes(q) || norm(fields.login).includes(q)
 }
 
 export function filterOrgUsersForPicker(users: readonly OrgUser[], query: string): OrgUser[] {
+  const q = norm(query)
   return users
-    .filter((user) => userMatchesPickerQuery(user, query))
-    .sort((a, b) => orgUserListName(a).localeCompare(orgUserListName(b), 'fr'))
+    .filter((u) => !q || norm(collaboratorSearchLabel(u)).includes(q))
+    .toSorted((a, b) => orgUserListName(a).localeCompare(orgUserListName(b), 'fr'))
 }
 
 export function filterCollaboratorFacetValues(
@@ -106,7 +92,7 @@ export function filterCollaboratorFacetValues(
   query: string,
   users: readonly OrgUser[] = []
 ): string[] {
-  const q = query.trim()
-  if (!q) return [...values]
-  return values.filter((value) => collaboratorFacetMatchesQuery(value, q, users))
+  return query.trim()
+    ? values.filter((v) => collaboratorFacetMatchesQuery(v, query.trim(), users))
+    : [...values]
 }

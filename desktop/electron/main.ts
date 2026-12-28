@@ -1,23 +1,24 @@
 import { existsSync } from 'fs'
 import { dirname, join } from 'path'
-import { fileURLToPath } from 'url'
+import { fileURLToPath, pathToFileURL } from 'url'
 
-import { app, autoUpdater, BrowserWindow, session, shell } from 'electron'
+import { app, autoUpdater, BrowserWindow, powerMonitor, session, shell } from 'electron'
 import log from 'electron-log'
-import squirrelStartup from 'electron-squirrel-startup'
 import { updateElectronApp } from 'update-electron-app'
 
-import { isSettingsConfigured } from '../src/shared/lib/settings-configured'
 import { LOGIN_WINDOW_BOUNDS, SESSION_WINDOW_MIN_SIZE } from '../src/shared/lib/ui-settings/schema'
 import { updaterOptions } from './auto-updater'
 import { registerAuthHandlers } from './ipc/auth/register-handlers'
-import { AppUpdateStateEvent, FoundInPageEvent } from './ipc/channels'
-import { registerDictationHandlers } from './ipc/dictation/register-handlers'
+import { APP_UPDATE_STATE_EVENT, FOUND_IN_PAGE_EVENT } from './ipc/channels'
 import { registerHttpHandlers } from './ipc/http/register-handlers'
 import { registerKnowledgeHandlers } from './ipc/knowledge/register-handlers'
 import { registerMascotHandlers } from './ipc/mascot/register-handlers'
 import { registerSettingsHandlers } from './ipc/settings/register-handlers'
-import { registerStreamHandlers } from './ipc/stream/register-handlers'
+import {
+  abortAllStreams,
+  abortStreamsForSender,
+  registerStreamHandlers
+} from './ipc/stream/register-handlers'
 import { isAllowedExternalUrl } from './ipc/system/external-url'
 import { registerSystemHandlers } from './ipc/system/register-handlers'
 import { registerUsersHandlers } from './ipc/users/register-handlers'
@@ -39,12 +40,12 @@ import {
   resolveInitialWindowBoundsOnScreen,
   type WindowStateHandle
 } from './services/window-state'
+import { handleSquirrelStartup } from './squirrel-startup'
 import { WINDOW_CHROME } from './window-chrome'
 
-const isSquirrelStartup = process.platform === 'win32' && Boolean(squirrelStartup)
-if (isSquirrelStartup) app.quit()
+const IS_SQUIRREL_STARTUP = handleSquirrelStartup({ quit: () => app.quit() })
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url))
 const PARTITION = 'persist:pierre'
 
 let win: BrowserWindow | null = null
@@ -61,17 +62,17 @@ function createWindow() {
     if (process.platform === 'win32') {
       return app.isPackaged
         ? join(process.resourcesPath, 'icon.ico')
-        : join(__dirname, '../../src/assets/icons/windows/icon.ico')
+        : join(MODULE_DIR, '../../src/assets/icons/windows/icon.ico')
     }
     if (process.platform === 'linux') {
       return app.isPackaged
         ? join(process.resourcesPath, '512x512.png')
-        : join(__dirname, '../../src/assets/icons/linux/icons/512x512.png')
+        : join(MODULE_DIR, '../../src/assets/icons/linux/icons/512x512.png')
     }
     return undefined
   })()
 
-  const preloadPath = join(__dirname, '../preload/index.js')
+  const preloadPath = join(MODULE_DIR, '../preload/index.js')
   if (!existsSync(preloadPath)) {
     logMainError(
       'preload-missing',
@@ -84,10 +85,13 @@ function createWindow() {
 
   if (store) {
     // Always seed the session size — never the compact login shell.
-    seedMissingUiSettingsDefaults(store, sessionBounds)
+    void seedMissingUiSettingsDefaults(store, sessionBounds)
   }
 
-  const canAutoLogin = isSettingsConfigured(store?.readSettings() ?? null)
+  const storedSettings = store?.readSettings()
+  const canAutoLogin = Boolean(
+    typeof storedSettings?.['url'] === 'string' && storedSettings['url'].trim()
+  )
   const bounds = canAutoLogin ? sessionBounds : centerWindowBounds(LOGIN_WINDOW_BOUNDS)
   const minimumSize = canAutoLogin ? SESSION_WINDOW_MIN_SIZE : LOGIN_WINDOW_BOUNDS
 
@@ -110,8 +114,11 @@ function createWindow() {
     show: false
   })
 
+  const rendererHtmlPath = join(MODULE_DIR, '../renderer/index.html')
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
   attachWindowGuards(win.webContents, {
-    allowedOrigins: appWindowAllowedOrigins(),
+    allowedOrigins: devUrl ? appWindowAllowedOrigins().filter((o) => o !== 'file:') : [],
+    allowedUrls: [pathToFileURL(rendererHtmlPath).href],
     onExternal: (url) => {
       // Page-supplied: a denied popup hands us whatever the document asked for.
       if (!isAllowedExternalUrl(url)) return
@@ -119,12 +126,18 @@ function createWindow() {
     }
   })
 
+  const webContentsId = win.webContents.id
+  win.webContents.on('destroyed', () => abortStreamsForSender(webContentsId))
+  win.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+    if (isMainFrame && !isInPlace) abortStreamsForSender(webContentsId)
+  })
+
   // Sans ça, Chromium retombe sur l'URL ou le chemin du fichier chargé.
   win.on('page-title-updated', (event) => event.preventDefault())
 
   win.webContents.on('found-in-page', (_event, result) => {
     if (!win || win.isDestroyed()) return
-    win.webContents.send(FoundInPageEvent, result)
+    win.webContents.send(FOUND_IN_PAGE_EVENT, result)
   })
 
   windowStateHandle?.dispose()
@@ -134,10 +147,10 @@ function createWindow() {
     windowStateHandle?.setPersistEnabled(false)
   }
 
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    win.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  if (devUrl) {
+    void win.loadURL(devUrl)
   } else {
-    win.loadFile(join(__dirname, '../renderer/index.html'))
+    void win.loadFile(rendererHtmlPath)
   }
 
   win.once('ready-to-show', () => win?.show())
@@ -148,22 +161,35 @@ function createWindow() {
   })
 }
 
-app.whenReady().then(() => {
-  if (isSquirrelStartup) return
+void app.whenReady().then(() => {
+  if (IS_SQUIRREL_STARTUP) return
+
+  if (process.platform === 'darwin' && !app.isPackaged) {
+    const dockIconPath = join(MODULE_DIR, '../../src/assets/icons/macos/512x512.png')
+    if (existsSync(dockIconPath)) app.dock?.setIcon(dockIconPath)
+  }
 
   const userData = app.getPath('userData')
   const settingsPath = join(userData, 'settings.json')
   uiSettingsPath = join(userData, 'ui-settings.json')
   store = createSettingsStore(settingsPath, uiSettingsPath)
 
-  const mascotPreloadPath = join(__dirname, '../preload/mascot.js')
+  const mascotPreloadPath = join(MODULE_DIR, '../preload/mascot.js')
 
   const ses = session.fromPartition(PARTITION)
-  ses.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+  ses.setPermissionRequestHandler((webContents, permission, respond, details) => {
+    if (!win || win.isDestroyed() || webContents !== win.webContents) {
+      respond(false)
+      return
+    }
     const types = 'mediaTypes' in details ? details.mediaTypes : undefined
     const audio = !types || types.every((type) => type === 'audio')
-    callback(permission === 'media' && audio)
+    respond(permission === 'media' && audio)
   })
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, respond) => respond(false))
+  session
+    .fromPartition('persist:external-application')
+    .setPermissionRequestHandler((_wc, _permission, respond) => respond(false))
 
   appUpdater = createAppUpdater({
     platform: process.platform,
@@ -183,21 +209,21 @@ app.whenReady().then(() => {
         log.log('update-downloaded', state.version ?? 'unknown')
       }
       if (!win || win.isDestroyed()) return
-      win.webContents.send(AppUpdateStateEvent, state)
+      win.webContents.send(APP_UPDATE_STATE_EVENT, state)
     }
   })
   appUpdater.start()
 
-  registerDictationHandlers(PARTITION)
+  const ipcDeps = { getStore: () => store, getWindow: () => win }
   registerSettingsHandlers(store, uiSettingsPath, {
     getWindow: () => win,
     getWindowStateHandle: () => windowStateHandle
   })
-  registerAuthHandlers(PARTITION, store)
-  registerHttpHandlers(PARTITION)
-  registerStreamHandlers(PARTITION)
-  registerKnowledgeHandlers(PARTITION)
-  registerUsersHandlers(PARTITION)
+  registerAuthHandlers(PARTITION, store, () => win)
+  registerHttpHandlers(PARTITION, ipcDeps)
+  registerStreamHandlers(PARTITION, ipcDeps)
+  registerKnowledgeHandlers(PARTITION, ipcDeps)
+  registerUsersHandlers(PARTITION, ipcDeps)
   registerSystemHandlers({
     getWindow: () => win,
     getStore: () => store,
@@ -233,6 +259,9 @@ app.whenReady().then(() => {
     fetchUnreadCount: (url) => fetchInboxUnreadCount(PARTITION, url)
   })
 
+  powerMonitor.on('suspend', () => badgePoller?.stop())
+  powerMonitor.on('lock-screen', () => badgePoller?.stop())
+
   app.on('activate', () => {
     if (!win || win.isDestroyed()) createWindow()
   })
@@ -264,6 +293,7 @@ app.on('before-quit', (event) => {
     return
   }
 
+  abortAllStreams()
   appUpdater?.stop()
   appUpdater = null
   badgePoller?.stop()

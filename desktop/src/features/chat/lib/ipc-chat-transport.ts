@@ -1,52 +1,43 @@
-import { cancelNdjsonStream, runNdjsonStream } from '@/shared/lib/run-ndjson-stream'
+import { cancelNdjsonStream, runNdjsonStream } from '@/shared/lib/ndjson-stream'
 
-import type { ChatQuestionnaireRequest, ChatStreamRequest, ChatTransport } from './chat-transport'
+import type { ChatTransport } from './chat-transport'
 
 export function createIpcChatTransport(url: string): ChatTransport {
   return {
-    async stream(request: ChatStreamRequest, onEvent, signal) {
+    async stream({ configId, convId, message, files }, onEvent, signal) {
       const requestId = crypto.randomUUID()
-      const abort = () => cancelNdjsonStream(requestId)
+      function abort() {
+        return cancelNdjsonStream(requestId)
+      }
       signal.addEventListener('abort', abort)
-
       try {
         const { ok, cancelled } = await runNdjsonStream({
           requestId,
-          start: async (activeRequestId) => {
-            const files = request.files
-            return window.api.startStream({
-              requestId: activeRequestId,
+          start: (id) =>
+            window.api.startStream({
+              requestId: id,
               url,
-              config: request.configId,
-              message: request.message,
-              conv_id: request.convId,
-              data: request.dataParam,
+              config: configId,
+              message,
+              conv_id: convId,
               files
-            })
-          },
+            }),
           isCancelled: () => signal.aborted,
           onEvent
         })
-
-        if (cancelled || signal.aborted) {
-          throw new DOMException('Aborted', 'AbortError')
-        }
-        if (!ok) {
-          throw new Error('Chat stream failed')
-        }
+        if (cancelled || signal.aborted) throw new DOMException('Aborted', 'AbortError')
+        if (!ok) throw new Error('Chat stream failed')
       } finally {
         signal.removeEventListener('abort', abort)
       }
     },
-
-    submitQuestionnaire(request: ChatQuestionnaireRequest) {
-      return window.api.postAiUiResponse({
+    submitQuestionnaire: ({ convId, requestId, responseSecret, answers }) =>
+      window.api.postAiUiResponse({
         url,
-        conv_id: request.convId,
-        request_id: request.requestId,
-        response_secret: request.responseSecret,
-        answers: request.answers
+        conv_id: convId,
+        request_id: requestId,
+        response_secret: responseSecret,
+        answers
       })
-    }
   }
 }

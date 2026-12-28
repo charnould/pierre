@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
+import type { BulkReportItem, BulkReportSummary, PreviewRow } from '@pierre/shared/bulk-operations'
+
 import {
   BULK_ITEM_STATUS_LABELS,
   BULK_MODE_LABELS,
@@ -10,18 +12,16 @@ import {
   reportItemOutcome,
   reportItemStatusDisplay
 } from '@/features/bulk/lib/report-display'
-import type { BulkReportItem, BulkReportSummary, PreviewRow } from '@/shared/types/bulk-operations'
 
 function previewRow(route: PreviewRow['route']): PreviewRow {
   return {
-    id_locataire: 'LOC-1',
+    id_bail: 'BAIL-1',
     id_client: null,
     nom: null,
     email: null,
     telephone: null,
     adresse: null,
     gestionnaire: null,
-    gestionnaire_email: null,
     values: {},
     status: 'eligible',
     route,
@@ -33,8 +33,8 @@ function item(overrides: Partial<BulkReportItem> = {}): BulkReportItem {
   return {
     id: 'job-1',
     executionId: 'run-1',
-    itemId: 'LOC-1',
-    source: 'comptes',
+    itemId: 'BAIL-1',
+    source: 'ecritures_locataires',
     mode: 'send',
     reportStatus: 'ok',
     outcome: { code: 'delivered', medium: 'email', activityId: 42 },
@@ -78,8 +78,16 @@ describe('affichage des rapports de traitements de masse', () => {
       outcome: {
         code: 'no_usable_route',
         skippedSteps: [
-          { medium: 'email', stepIndex: 0, reasons: [{ code: 'missing_destination' }] },
-          { medium: 'rcs', stepIndex: 1, reasons: [{ code: 'missing_destination' }] }
+          {
+            medium: 'email',
+            stepIndex: 0,
+            reasons: [{ code: 'missing_destination' }]
+          },
+          {
+            medium: 'rcs',
+            stepIndex: 1,
+            reasons: [{ code: 'missing_destination' }]
+          }
         ]
       },
       attempts: 2,
@@ -106,7 +114,7 @@ describe('affichage des rapports de traitements de masse', () => {
     const report: BulkReportSummary = {
       bulkOperationId: 'bulk-1',
       executionId: 'run-1',
-      source: 'comptes',
+      source: 'ecritures_locataires',
       mode: 'send',
       status: 'partial',
       counts: { total: 3, inProgress: 1, ok: 1, ko: 1 },

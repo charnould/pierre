@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { isComposingEnter } from './ime-enter'
+import { isComposingEnter } from './dom-utils'
 
 describe('isComposingEnter', () => {
   test('ignores a plain Enter', () => {

@@ -1,38 +1,20 @@
+import {
+  type ActivityListItem,
+  type ActivityModule,
+  type CreateActivityBody,
+  mentionOf
+} from '@pierre/shared/activities'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { activityActorHandle } from '@/features/activity/lib/activity-boost'
 import type { ActivityBoostEmoji } from '@/features/activity/lib/activity-boosts'
-import {
-  contextLabelForNotification,
-  moduleLabelForType
-} from '@/features/activity/lib/notification-labels'
-import {
-  type ActivityNotificationItem,
-  mapActivityRow
-} from '@/features/activity/lib/notification-types'
+import { activityRowKey } from '@/features/activity/lib/feed-entry'
 import { serverApi } from '@/shared/api'
 import { toast } from '@/shared/components/ui/toast'
 import { warnRenderer } from '@/shared/lib/renderer-log'
-import type {
-  ActivityContext,
-  ActivityListItem,
-  CreateActivityBody
-} from '@/shared/types/activities'
-import { mentionOf } from '@/shared/types/activities'
 
-import {
-  ACTIVITY_PAGE_SIZE,
-  appendUniqueActivityRows,
-  pageIsFull,
-  refreshWindowLimit
-} from './activity-page'
+import * as pg from './activity-page'
 
-/**
- * Component-local state, despite looking like a shared store: calling this twice
- * gives you two independent copies of the same server data, two fetches, and two
- * `refresh` functions that cannot see each other's writes. Call it once and
- * thread the result. The app-wide instance lives in `useActivityFeed` and is
- * reachable as `feed.notifications`.
- */
 export function useNotifications(
   url: string | undefined,
   userLogin: string,
@@ -42,240 +24,142 @@ export function useNotifications(
   const [rows, setRows] = useState<ActivityListItem[]>([])
   const [loading, setLoading] = useState(false)
   const [hasMore, setHasMore] = useState(false)
-  const rowsRef = useRef(rows)
-  const hasMoreRef = useRef(hasMore)
+  const m = useRef({ rows, hasMore, gen: 0, loadingMore: false, unreadOnly })
   useEffect(() => {
-    rowsRef.current = rows
-    hasMoreRef.current = hasMore
+    m.current.rows = rows
+    m.current.hasMore = hasMore
   })
-  const requestGeneration = useRef(0)
-  const loadingMoreRef = useRef(false)
-  const unreadOnlyRef = useRef(unreadOnly)
 
-  const refresh = useCallback(async () => {
-    if (!enabled || !url || !serverApi.getActivities) {
-      setRows([])
-      setHasMore(false)
-      return
-    }
-    const filterChanged = unreadOnlyRef.current !== unreadOnly
-    unreadOnlyRef.current = unreadOnly
-    if (filterChanged) {
-      rowsRef.current = []
-      setRows([])
-      setHasMore(false)
-    }
-    const generation = ++requestGeneration.current
-    const initial = rowsRef.current.length === 0
-    const limit = refreshWindowLimit(rowsRef.current.length)
-    if (initial) setLoading(true)
-    try {
-      const res = await serverApi.getActivities({
-        url,
-        inbox: true,
-        unreadOnly,
-        limit,
-        offset: 0
-      })
-      if (!res || generation !== requestGeneration.current) return
-      setRows(res.data)
-      setHasMore(pageIsFull(res.data.length, limit))
-    } catch (error) {
-      if (generation !== requestGeneration.current) return
-      warnRenderer('useNotifications.refresh', error)
-    } finally {
-      if (initial && generation === requestGeneration.current) setLoading(false)
-    }
-  }, [enabled, unreadOnly, url])
-
-  const loadMore = useCallback(async () => {
-    if (
-      !enabled ||
-      !url ||
-      !serverApi.getActivities ||
-      !hasMoreRef.current ||
-      loadingMoreRef.current
-    ) {
-      return
-    }
-    const generation = requestGeneration.current
-    const offset = rowsRef.current.length
-    loadingMoreRef.current = true
-    try {
-      const res = await serverApi.getActivities({
-        url,
-        inbox: true,
-        unreadOnly,
-        limit: ACTIVITY_PAGE_SIZE,
-        offset
-      })
-      if (!res || generation !== requestGeneration.current) return
-      setRows((prev) => appendUniqueActivityRows(prev, res.data))
-      setHasMore(pageIsFull(res.data.length, ACTIVITY_PAGE_SIZE))
-    } finally {
-      loadingMoreRef.current = false
-    }
-  }, [enabled, unreadOnly, url])
-
-  const replaceRows = useCallback((nextRows: ActivityListItem[], limit: number) => {
-    rowsRef.current = nextRows
-    setRows(nextRows)
-    setHasMore(pageIsFull(nextRows.length, limit))
+  const replaceRows = useCallback((next: ActivityListItem[], limit: number) => {
+    m.current.rows = next
+    setRows(next)
+    setHasMore(pg.pageIsFull(next.length, limit))
   }, [])
 
-  const items = useMemo((): ActivityNotificationItem[] => {
-    return rows.map((row) =>
-      mapActivityRow(
-        row,
-        contextLabelForNotification(
-          row.rattachement.slice(0, row.rattachement.indexOf(':')) as ActivityContext,
-          row.rattachement.slice(row.rattachement.indexOf(':') + 1)
-        ),
-        moduleLabelForType(
-          row.rattachement.slice(0, row.rattachement.indexOf(':')) as ActivityContext
-        )
-      )
-    )
-  }, [rows])
-
-  const createActivity = useCallback(
-    async (body: CreateActivityBody) => {
-      if (!url || !serverApi.createActivity) return null
-      const res = await serverApi.createActivity({ url, ...body })
-      if (!res) {
-        toast.add({ title: 'Activité non enregistrée', type: 'error' })
-        return null
+  return useMemo(() => {
+    const actor = activityActorHandle(userLogin)
+    async function refresh() {
+      if (!enabled || !url || !serverApi.getActivities)
+        return replaceRows([], pg.ACTIVITY_PAGE_SIZE)
+      if (m.current.unreadOnly !== unreadOnly) {
+        m.current.unreadOnly = unreadOnly
+        replaceRows([], pg.ACTIVITY_PAGE_SIZE)
       }
-      await refresh()
-      return res
-    },
-    [refresh, url]
-  )
+      const gen = ++m.current.gen
+      const initial = m.current.rows.length === 0
+      const limit = pg.refreshWindowLimit(m.current.rows.length)
+      if (initial) setLoading(true)
+      try {
+        const res = await serverApi.getActivities({
+          url,
+          inbox: true,
+          unreadOnly,
+          limit,
+          offset: 0
+        })
+        if (res && gen === m.current.gen) replaceRows(res.data, limit)
+      } catch (err) {
+        if (gen === m.current.gen) warnRenderer('useNotifications.refresh', err)
+      } finally {
+        if (initial && gen === m.current.gen) setLoading(false)
+      }
+    }
 
-  const destinataire = userLogin.includes(':') ? userLogin : `user:${userLogin}`
-
-  const patchMention = useCallback(
-    async (row: ActivityListItem, patch: { lu?: boolean }, options?: { refresh?: boolean }) => {
-      if (!url || !serverApi.patchActivity || !mentionOf(row.mentions, destinataire)) return null
-      const res = await serverApi.patchActivity({
-        url,
-        id: row.id,
-        patch: { operation: 'set_mention', ...patch }
-      })
-      if (res && options?.refresh !== false) await refresh()
-      return res
-    },
-    [destinataire, refresh, url]
-  )
-
-  const markRead = useCallback(
-    async (id: number) => {
-      const row = rows.find((entry) => entry.id === id)
-      if (!row) return null
-      return patchMention(row, { lu: true })
-    },
-    [patchMention, rows]
-  )
-
-  const markUnread = useCallback(
-    async (id: number) => {
-      const row = rows.find((entry) => entry.id === id)
-      if (!row) return null
-      return patchMention(row, { lu: false })
-    },
-    [patchMention, rows]
-  )
-
-  const markAllRead = useCallback(async () => {
-    const unread = rows.filter((row) => row.read === false)
-    await Promise.all(unread.map((row) => patchMention(row, { lu: true }, { refresh: false })))
-    await refresh()
-  }, [patchMention, refresh, rows])
-
-  const toggleBoost = useCallback(
-    async (id: number, emoji: ActivityBoostEmoji) => {
-      if (!url || !serverApi.patchActivity) return null
-      const row = rows.find((entry) => entry.id === id)
-      const current = row?.reaction ?? null
-      const nextEmoji = current === emoji ? null : emoji
-      const res = await serverApi.patchActivity({
-        url,
-        id,
-        patch: { operation: 'set_boost', emoji: nextEmoji }
-      })
-      if (res) await refresh()
-      return res
-    },
-    [refresh, rows, url]
-  )
-
-  const getBoost = useCallback(
-    (id: number): ActivityBoostEmoji | undefined => {
-      const row = rows.find((entry) => entry.id === id)
-      if (!row) return undefined
-      const emoji = row.reaction ?? undefined
-      return emoji as ActivityBoostEmoji | undefined
-    },
-    [rows]
-  )
-
-  const hasUnreadFor = useCallback(
-    (type: ActivityContext, ref: string) =>
-      rows.some((row) => row.rattachement === `${type}:${ref}` && row.read === false),
-    [rows]
-  )
-
-  const markAllReadForRef = useCallback(
-    async (type: ActivityContext, ref: string) => {
-      const unread = rows.filter(
-        (row) => row.rattachement === `${type}:${ref}` && row.read === false
+    async function loadMore() {
+      if (
+        !enabled ||
+        !url ||
+        !serverApi.getActivities ||
+        !m.current.hasMore ||
+        m.current.loadingMore
       )
-      await Promise.all(unread.map((row) => patchMention(row, { lu: true }, { refresh: false })))
+        return
+      const gen = m.current.gen
+      m.current.loadingMore = true
+      try {
+        const res = await serverApi.getActivities({
+          url,
+          inbox: true,
+          unreadOnly,
+          limit: pg.ACTIVITY_PAGE_SIZE,
+          offset: m.current.rows.length
+        })
+        if (!res || gen !== m.current.gen) return
+        setRows((prev) => pg.appendUniqueActivityRows(prev, res.data))
+        setHasMore(pg.pageIsFull(res.data.length, pg.ACTIVITY_PAGE_SIZE))
+      } finally {
+        m.current.loadingMore = false
+      }
+    }
+
+    async function patchRead(row: ActivityListItem, read: boolean, shouldRefresh = true) {
+      if (!url || !serverApi.patchActivity) return null
+      const patch = row.boost
+        ? ({
+            operation: 'setBoostRead',
+            reactor: row.boost.reactor,
+            read
+          } as const)
+        : mentionOf(row.mentions, actor)
+          ? ({ operation: 'setMentionRead', read } as const)
+          : null
+      if (!patch) return null
+      const res = await serverApi.patchActivity({ url, id: row.id, patch })
+      if (res && shouldRefresh) await refresh()
+      return res
+    }
+
+    function setRead(id: number | string, read: boolean) {
+      const row = rows.find((e) => activityRowKey(e) === id || e.id === id)
+      return row ? patchRead(row, read) : Promise.resolve(null)
+    }
+
+    async function markMany(targets: ActivityListItem[]) {
+      await Promise.all(targets.map((r) => patchRead(r, true, false)))
       await refresh()
-    },
-    [patchMention, refresh, rows]
-  )
+    }
 
-  const unreadCount = useMemo(() => rows.filter((row) => row.read === false).length, [rows])
-
-  return useMemo(
-    () => ({
-      items,
+    return {
       rows,
       replaceRows,
       loading,
-      unreadCount,
+      unreadCount: rows.filter((r) => !r.read).length,
       hasMore,
       refresh,
       loadMore,
-      createActivity,
-      markRead,
-      markUnread,
-      markAllRead,
-      toggleBoost,
-      getBoost,
-      hasUnreadFor,
-      markAllReadForRef
-    }),
-    [
-      items,
-      rows,
-      replaceRows,
-      loading,
-      unreadCount,
-      hasMore,
-      refresh,
-      loadMore,
-      createActivity,
-      markRead,
-      markUnread,
-      markAllRead,
-      toggleBoost,
-      getBoost,
-      hasUnreadFor,
-      markAllReadForRef
-    ]
-  )
+      createActivity: async (body: CreateActivityBody) => {
+        if (!url || !serverApi.createActivity) return null
+        const res = await serverApi.createActivity({ url, ...body })
+        if (!res) {
+          toast.add({ title: 'Activité non enregistrée', type: 'error' })
+          return null
+        }
+        await refresh()
+        return res
+      },
+      setRead,
+      markRead: (id: number | string) => setRead(id, true),
+      markUnread: (id: number | string) => setRead(id, false),
+      markAllRead: () => markMany(rows.filter((r) => !r.read)),
+      toggleBoost: async (id: number, emoji: ActivityBoostEmoji) => {
+        if (!url || !serverApi.patchActivity) return null
+        const cur = rows.find((e) => e.id === id)?.reaction ?? null
+        const res = await serverApi.patchActivity({
+          url,
+          id,
+          patch: { operation: 'setBoost', emoji: cur === emoji ? null : emoji }
+        })
+        if (res) await refresh()
+        return res
+      },
+      getBoost: (id: number) =>
+        (rows.find((e) => e.id === id)?.reaction ?? undefined) as ActivityBoostEmoji | undefined,
+      hasUnreadFor: (mod: ActivityModule, ref: string) =>
+        rows.some((r) => r.module === mod && r.targetRef === ref && !r.read),
+      markAllReadForRef: (mod: ActivityModule, ref: string) =>
+        markMany(rows.filter((r) => r.module === mod && r.targetRef === ref && !r.read))
+    }
+  }, [enabled, hasMore, loading, replaceRows, rows, unreadOnly, url, userLogin])
 }
 
 export type NotificationsApi = ReturnType<typeof useNotifications>

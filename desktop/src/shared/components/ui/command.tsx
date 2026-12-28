@@ -3,12 +3,17 @@ import { cn } from 'cn'
 import { CheckIcon } from 'lucide-react'
 import * as React from 'react'
 
-function Command({ className, ...props }: React.ComponentProps<typeof CommandPrimitive>) {
+function Command({
+  className,
+  embedded = false,
+  ...props
+}: React.ComponentProps<typeof CommandPrimitive> & { embedded?: boolean }) {
   return (
     <CommandPrimitive
       data-slot="command"
       className={cn(
         'bg-popover text-popover-foreground flex size-full flex-col overflow-hidden rounded-xl! p-1',
+        embedded && 'rounded-none! bg-transparent p-0 shadow-none',
         className
       )}
       {...props}

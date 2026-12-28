@@ -34,7 +34,12 @@ describe('pickedFromNativeImage', () => {
 
   test('copies png bytes and size', () => {
     const picked = pickedFromNativeImage(fakeImage(12, 10))
-    expect(picked).toMatchObject({ name: 'avatar.png', type: 'image/png', width: 12, height: 10 })
+    expect(picked).toMatchObject({
+      name: 'avatar.png',
+      type: 'image/png',
+      width: 12,
+      height: 10
+    })
     expect(new Uint8Array(picked!.buffer)).toEqual(new Uint8Array([9, 8, 7]))
   })
 })

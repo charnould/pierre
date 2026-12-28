@@ -7,7 +7,7 @@ import type {
 import { resolveUiSettingsFromRaw } from '../../../src/shared/lib/ui-settings/schema'
 import type { SettingsStore } from '../../services/settings-store'
 import { applyWindowBoundsFromSettings, type WindowStateHandle } from '../../services/window-state'
-import { IpcChannel } from '../channels'
+import { IPC_CHANNEL } from '../channels'
 
 type SettingsHandlersContext = {
   getWindow: () => BrowserWindow | null
@@ -22,20 +22,20 @@ export function registerSettingsHandlers(
   uiSettingsPath: string,
   ctx?: SettingsHandlersContext
 ): void {
-  ipcMain.handle(IpcChannel.settings.get, () => store.readSettings() ?? {})
+  ipcMain.handle(IPC_CHANNEL.settings.get, () => store.readSettings() ?? {})
 
-  ipcMain.handle(IpcChannel.settings.save, (_, data) => {
+  ipcMain.handle(IPC_CHANNEL.settings.save, (_, data) => {
     store.writeSettings(data)
     return true
   })
 
-  ipcMain.handle(IpcChannel.uiSettings.get, () =>
+  ipcMain.handle(IPC_CHANNEL.uiSettings.get, () =>
     resolveUiSettingsFromRaw(store.readUiSettingsRaw())
   )
 
-  ipcMain.handle(IpcChannel.uiSettings.getFile, () => store.readUiSettingsContent())
+  ipcMain.handle(IPC_CHANNEL.uiSettings.getFile, () => store.readUiSettingsContent())
 
-  ipcMain.handle(IpcChannel.uiSettings.save, async (_, raw) => {
+  ipcMain.handle(IPC_CHANNEL.uiSettings.save, async (_, raw) => {
     const result = await store.writeUiSettingsSerialized(raw)
     if (ctx) {
       applyWindowBoundsFromSettings(
@@ -48,17 +48,17 @@ export function registerSettingsHandlers(
   })
 
   ipcMain.handle(
-    IpcChannel.uiSettings.patchTicketsTable,
+    IPC_CHANNEL.uiSettings.patchTicketsTable,
     (_, partial: Partial<TicketsTableSettings>) => store.patchTicketsTableSerialized(partial)
   )
 
-  ipcMain.handle(IpcChannel.uiSettings.patchWorkflow, (_, partial: Partial<WorkflowSettings>) =>
+  ipcMain.handle(IPC_CHANNEL.uiSettings.patchWorkflow, (_, partial: Partial<WorkflowSettings>) =>
     store.patchWorkflowSerialized(partial)
   )
 
-  ipcMain.handle(IpcChannel.uiSettings.getPath, () => uiSettingsPath)
+  ipcMain.handle(IPC_CHANNEL.uiSettings.getPath, () => uiSettingsPath)
 
-  ipcMain.handle(IpcChannel.uiSettings.reset, async () => {
+  ipcMain.handle(IPC_CHANNEL.uiSettings.reset, async () => {
     const result = await store.resetUiSettingsSerialized()
     if (ctx) {
       applyWindowBoundsFromSettings(

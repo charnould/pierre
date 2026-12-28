@@ -1,31 +1,40 @@
 import { openAsBlob } from 'node:fs'
 import { basename } from 'node:path'
 
+import type { KnowledgeUploadResponse } from '@pierre/shared/knowledge'
 import { BrowserWindow, dialog, ipcMain, session } from 'electron'
 
-import type {
-  KnowledgeUploadResponse,
-  PickedKnowledgeFile,
-  WorkbookInspectResponse,
-  WorkbookSheetConfig
-} from '../../../src/shared/types/knowledge'
+import type { PickedKnowledgeFile } from '../../../src/shared/types/window-api'
+import { assertConfiguredServerUrl } from '../../lib/assert-server-origin'
+import { assertWindowMainFrameSender } from '../../lib/ipc-sender'
 import { netFetch } from '../../lib/net-fetch'
 import { logMainError } from '../../services/logging'
-import { IpcChannel } from '../channels'
+import type { SettingsStore } from '../../services/settings-store'
+import { IPC_CHANNEL } from '../channels'
 
-const windowForDialog = () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-const endpoint = (url: string, path = '') => `${url.replace(/\/$/, '')}/knowledge${path}`
+function windowForDialog() {
+  return BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+}
 
-export function registerKnowledgeHandlers(partition: string): void {
-  ipcMain.handle(IpcChannel.knowledge.pick, async (): Promise<PickedKnowledgeFile[]> => {
+export function registerKnowledgeHandlers(
+  partition: string,
+  deps: {
+    getStore: () => SettingsStore | null
+    getWindow: () => BrowserWindow | null
+  }
+): void {
+  const pickedPaths = new Set<string>()
+
+  ipcMain.handle(IPC_CHANNEL.knowledge.pick, async (event): Promise<PickedKnowledgeFile[]> => {
+    assertWindowMainFrameSender(event, deps.getWindow)
     const win = windowForDialog()
     const options = {
       title: 'Ajouter des sources',
       properties: ['openFile', 'multiSelections'] as Array<'openFile' | 'multiSelections'>,
       filters: [
         {
-          name: 'Documents',
-          extensions: ['csv', 'md', 'docx', 'xlsx', 'xls', 'xlsm', 'xlsb']
+          name: 'Sources Encyclopédie',
+          extensions: ['zip', 'csv', 'md', 'docx', 'xlsx', 'xls', 'xlsm', 'xlsb']
         }
       ]
     }
@@ -33,45 +42,29 @@ export function registerKnowledgeHandlers(partition: string): void {
       ? await dialog.showOpenDialog(win, options)
       : await dialog.showOpenDialog(options)
     if (result.canceled || result.filePaths.length === 0) return []
+    for (const path of result.filePaths) pickedPaths.add(path)
     return result.filePaths.map((path) => ({ path, name: basename(path) }))
   })
 
   ipcMain.handle(
-    IpcChannel.knowledge.inspect,
-    async (_, { url, filePath, maxRows }: { url: string; filePath: string; maxRows?: number }) => {
+    IPC_CHANNEL.knowledge.upload,
+    async (event, { url, filePaths }: { url: string; filePaths: string[] }) => {
       try {
-        const form = new FormData()
-        form.append('file', await openAsBlob(filePath), basename(filePath))
-        if (maxRows !== undefined) form.append('maxRows', String(maxRows))
-        const response = await netFetch(endpoint(url, '/sources/inspect'), {
-          session: session.fromPartition(partition),
-          method: 'POST',
-          body: form
-        })
-        return (await response.json()) as WorkbookInspectResponse
-      } catch (error) {
-        logMainError('inspect-knowledge-workbook', error)
-        return null
-      }
-    }
-  )
-
-  ipcMain.handle(
-    IpcChannel.knowledge.upload,
-    async (
-      _,
-      { url, filePaths, sheet }: { url: string; filePaths: string[]; sheet?: WorkbookSheetConfig }
-    ) => {
-      try {
+        assertWindowMainFrameSender(event, deps.getWindow)
+        const baseUrl = assertConfiguredServerUrl(deps.getStore(), url)
+        if (!Array.isArray(filePaths) || filePaths.some((path) => !pickedPaths.has(path))) {
+          return null
+        }
         const form = new FormData()
         for (const path of filePaths) {
           form.append('files[]', await openAsBlob(path), basename(path))
+          pickedPaths.delete(path)
         }
-        if (sheet) form.append('sheet', JSON.stringify(sheet))
-        const response = await netFetch(endpoint(url, '/sources'), {
+        const response = await netFetch(`${baseUrl}/knowledge/sources`, {
           session: session.fromPartition(partition),
           method: 'POST',
-          body: form
+          body: form,
+          timeoutMs: 120_000
         })
         return (await response.json()) as KnowledgeUploadResponse
       } catch (error) {

@@ -12,11 +12,19 @@ describe('coverScale', () => {
 
 describe('cropSourceRect', () => {
   test('centers a landscape image at zoom 1', () => {
-    expect(cropSourceRect(200, 100, 1, 0, 0, 100)).toEqual({ sx: 50, sy: 0, size: 100 })
+    expect(cropSourceRect(200, 100, 1, 0, 0, 100)).toEqual({
+      sx: 50,
+      sy: 0,
+      size: 100
+    })
   })
 
   test('centers a portrait image at zoom 1', () => {
-    expect(cropSourceRect(100, 200, 1, 0, 0, 100)).toEqual({ sx: 0, sy: 50, size: 100 })
+    expect(cropSourceRect(100, 200, 1, 0, 0, 100)).toEqual({
+      sx: 0,
+      sy: 50,
+      size: 100
+    })
   })
 
   test('clamps pan so the crop stays inside the image', () => {
@@ -34,8 +42,14 @@ describe('clampPan', () => {
   })
 
   test('limits pan at zoom 2 so the crop stays covered', () => {
-    expect(clampPan(200, 100, 2, 10_000, 10_000, 100)).toEqual({ panX: 150, panY: 50 })
-    expect(clampPan(200, 100, 2, -10_000, -10_000, 100)).toEqual({ panX: -150, panY: -50 })
+    expect(clampPan(200, 100, 2, 10_000, 10_000, 100)).toEqual({
+      panX: 150,
+      panY: 50
+    })
+    expect(clampPan(200, 100, 2, -10_000, -10_000, 100)).toEqual({
+      panX: -150,
+      panY: -50
+    })
   })
 })
 
@@ -86,7 +100,8 @@ describe('cropImageToWebpBlob', () => {
   }
 
   test('draws a 512² crop and prefers webp', async () => {
-    const { cropImageToWebpBlob, AVATAR_CROP_OUTPUT } = await import('./crop-square')
+    const { cropImageToWebpBlob, AVATAR_CROP_OUTPUT: avatarCropOutput } =
+      await import('./crop-square')
     const drawn: unknown[] = []
     const canvas = {
       width: 0,
@@ -113,8 +128,8 @@ describe('cropImageToWebpBlob', () => {
         height: number
       }
       const blob = await cropImageToWebpBlob(image, 1, 0, 0, 100)
-      expect(canvas.width).toBe(AVATAR_CROP_OUTPUT)
-      expect(canvas.height).toBe(AVATAR_CROP_OUTPUT)
+      expect(canvas.width).toBe(avatarCropOutput)
+      expect(canvas.height).toBe(avatarCropOutput)
       expect(blob.type).toBe('image/webp')
       expect(blob.size).toBe(3)
       expect(drawn[0]).toEqual([
@@ -125,8 +140,8 @@ describe('cropImageToWebpBlob', () => {
         100,
         0,
         0,
-        AVATAR_CROP_OUTPUT,
-        AVATAR_CROP_OUTPUT
+        avatarCropOutput,
+        avatarCropOutput
       ])
     })
   })

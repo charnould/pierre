@@ -1,10 +1,9 @@
+import type { Activity } from '@pierre/shared/activities'
+import { firstListLine } from '@pierre/shared/core-data'
+import type { RepaymentNotificationChannel } from '@pierre/shared/notification-repayment'
 import type { RcsContenu } from '@pierre/shared/rcs-message'
 
 import { serverApi } from '@/shared/api'
-import type { Activity, CreateActivityBody } from '@/shared/types/activities'
-import type { RepaymentNotificationChannel } from '@/shared/types/notification-repayment'
-
-import { buildRepaymentMessageActivity } from './repayment-activity-mutations'
 
 export type RepaymentMessageResult =
   { ok: true } | { ok: false; message?: string; activity?: Activity }
@@ -13,74 +12,66 @@ export function repaymentFallbackDestinataire(
   tenant: Record<string, unknown>,
   channel: RepaymentNotificationChannel
 ): string {
-  const fallback =
-    channel === 'email'
-      ? tenant['email_locataire']
-      : channel === 'rcs'
-        ? tenant['telephone_locataire']
-        : tenant['adresse']
-  return typeof fallback === 'string' ? fallback.trim() : ''
+  const raw =
+    tenant[
+      channel === 'email'
+        ? 'emails_titulaires'
+        : channel === 'rcs'
+          ? 'telephones_titulaires'
+          : 'adresse_voie'
+    ]
+  if (typeof raw !== 'string') return ''
+  return channel === 'email' || channel === 'rcs' ? (firstListLine(raw) ?? '') : raw.trim()
 }
 
-export async function sendRepaymentRcs(params: {
+export async function sendRepaymentRcs(p: {
   url: string | undefined
   tenantId: string
-  destinataire: string
-  contenu: RcsContenu
+  recipient: string
+  content: RcsContenu
 }): Promise<RepaymentMessageResult> {
-  const destinataire = params.destinataire.trim()
-  if (!params.url || !destinataire) return { ok: false }
-  const response = await serverApi.sendCommunication({
-    url: params.url,
+  const recipient = p.recipient.trim()
+  if (!p.url || !recipient) return { ok: false }
+  const res = await serverApi.sendCommunication({
+    url: p.url,
     idempotencyKey: crypto.randomUUID(),
-    contexte: 'repayment',
-    ref: params.tenantId,
-    destinataire,
+    module: 'impayes',
+    targetRef: p.tenantId,
+    recipient,
     channel: 'rcs',
-    contenu: params.contenu
+    content: p.content
   })
-  if (!response) return { ok: false }
-  if ('error' in response) {
-    return { ok: false, message: response.error.message, activity: response.data }
-  }
-  return { ok: true }
+  if (!res) return { ok: false }
+  return 'error' in res
+    ? { ok: false, message: res.error.message, activity: res.data }
+    : { ok: true }
 }
 
-export async function recordRepaymentEmail(params: {
+export async function recordRepaymentEmail(p: {
   url: string | undefined
   tenantId: string
-  destinataire: string
+  recipient: string
   subject?: string
   body: string
   action?: string
 }): Promise<RepaymentMessageResult> {
-  const destinataire = params.destinataire.trim()
-  if (!params.url || !destinataire) return { ok: false }
-  const action = params.action?.trim()
-  const subject = params.subject?.trim()
-  const response = await serverApi.recordExternalCommunication({
-    url: params.url,
+  const recipient = p.recipient.trim()
+  if (!p.url || !recipient) return { ok: false }
+  const action = p.action?.trim()
+  const subject = p.subject?.trim()
+  const res = await serverApi.recordExternalCommunication({
+    url: p.url,
     idempotencyKey: crypto.randomUUID(),
-    contexte: 'repayment',
-    ref: params.tenantId,
-    destinataire,
+    direction: 'sortante',
+    module: 'impayes',
+    targetRef: p.tenantId,
+    recipient,
     channel: 'email',
-    contenu: {
+    content: {
       ...(action ? { action } : {}),
       ...(subject ? { subject } : {}),
-      body: params.body.trim()
+      body: p.body.trim()
     }
   })
-  return response != null ? { ok: true } : { ok: false }
-}
-
-export async function sendRepaymentNote(params: {
-  tenantId: string
-  comment: string
-  createActivity: (body: CreateActivityBody) => Promise<unknown>
-}): Promise<RepaymentMessageResult> {
-  const activity = buildRepaymentMessageActivity(params.tenantId, params.comment, 'note')
-  if (!activity) return { ok: false }
-  const response = await params.createActivity(activity)
-  return response != null ? { ok: true } : { ok: false }
+  return { ok: res != null }
 }
