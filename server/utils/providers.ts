@@ -200,7 +200,7 @@ export function readAi(providers: Providers = readProviders()): {
 } {
   return {
     type: providers.llmType || 'anthropic',
-    model: providers.llmModel || 'claude-sonnet-5-5',
+    model: providers.llmModel || 'claude-sonnet-5-6',
     effort: providers.llmEffort || 'medium'
   }
 }

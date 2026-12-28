@@ -319,7 +319,7 @@ RPC_SMOKE=\$(printf '%s\n' \
       --mode rpc \
       --no-session \
       --provider anthropic \
-      --model claude-sonnet-4-5 \
+      --model claude-sonnet-5-6 \
       --thinking medium \
       --no-extensions \
       -ns \
@@ -458,7 +458,7 @@ const server = http.createServer((req, res) => {
     '--mode', 'rpc',
     '--no-session',
     '--provider', 'anthropic',
-    '--model', 'claude-sonnet-4-5',
+    '--model', 'claude-sonnet-5-6',
     '--thinking', 'medium',
     '--no-extensions',
     '-ns', '-np', '--no-themes', '--offline',

@@ -107,7 +107,7 @@ describe('prestataires', () => {
       llmType: 'openai',
       llmBaseUrl: 'https://api.openai.com/v1',
       llmApiKey: 'sk-refused',
-      llmModel: 'gpt-5.5',
+      llmModel: 'gpt-6.3-astra',
       llmEffort: 'medium'
     })
     const init = fetchSpy.mock.calls[0]?.[1]
@@ -126,7 +126,7 @@ describe('prestataires', () => {
       llmType: 'openai',
       llmBaseUrl: 'https://api.openai.com/v1',
       llmApiKey: 'sk-ok',
-      llmModel: 'gpt-5.5',
+      llmModel: 'gpt-6.3-astra',
       llmEffort: 'medium'
     })
     fetchSpy.mockRestore()
@@ -138,7 +138,7 @@ describe('prestataires', () => {
       hasKey: true,
       type: 'openai',
       baseUrl: 'https://api.openai.com/v1',
-      model: 'gpt-5.5',
+      model: 'gpt-6.3-astra',
       effort: 'medium'
     })
     expect(storedProviders()).not.toContain('sk-ok')
@@ -203,7 +203,7 @@ describe('prestataires', () => {
       llmType: 'openai',
       llmBaseUrl: 'https://api.openai.com/v1',
       llmApiKey: 'sk-ok',
-      llmModel: 'gpt-5.5',
+      llmModel: 'gpt-6.3-astra',
       llmEffort: 'medium'
     })
     fetchSpy.mockClear()
@@ -212,7 +212,7 @@ describe('prestataires', () => {
       llmType: 'openai',
       llmBaseUrl: 'https://api.openai.com/v1',
       llmApiKey: '',
-      llmModel: 'gpt-5.5',
+      llmModel: 'gpt-6.3-astra',
       llmEffort: 'xhigh'
     })
     expect(fetchSpy).not.toHaveBeenCalled()
@@ -220,7 +220,7 @@ describe('prestataires', () => {
     expect(response.status).toBe(200)
     expect(readProviders()).toMatchObject({
       llmApiKey: 'sk-ok',
-      llmModel: 'gpt-5.5',
+      llmModel: 'gpt-6.3-astra',
       llmEffort: 'xhigh'
     })
   })
@@ -294,7 +294,7 @@ describe('prestataires', () => {
       llmType: 'other',
       llmBaseUrl: 'https://api.openai.com/v1',
       llmApiKey: 'sk-ok',
-      llmModel: 'gpt-5.5',
+      llmModel: 'gpt-6.3-astra',
       llmEffort: 'medium'
     })
     expect(response.status).toBe(400)
@@ -355,7 +355,7 @@ describe('prestataires', () => {
       llmType: 'openai',
       llmBaseUrl: 'https://api.openai.com/v1',
       llmApiKey: '',
-      llmModel: 'gpt-5.5',
+      llmModel: 'gpt-6.3-astra',
       llmEffort: 'medium'
     })
     expect(openaiNoKey.status).toBe(400)

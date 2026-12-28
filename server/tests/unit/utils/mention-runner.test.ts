@@ -387,8 +387,8 @@ describe('mention runner', () => {
       automationId: null,
       module: 'reclamations',
       provider: 'anthropic',
-      model: 'claude-sonnet-4-5',
-      responseModels: ['claude-sonnet-4-5'],
+      model: 'claude-sonnet-5-6',
+      responseModels: ['claude-sonnet-5-6'],
       reasoningEffort: 'medium',
       before: {
         input: 0,

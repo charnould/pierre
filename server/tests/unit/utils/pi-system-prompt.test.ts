@@ -134,7 +134,7 @@ describe('Pi native system prompt and launch args', () => {
       ...emptyProviders(),
       llmType: 'anthropic' as const,
       llmBaseUrl: 'https://api.anthropic.com',
-      llmModel: 'claude-sonnet-5-5',
+      llmModel: 'claude-sonnet-5-6',
       llmEffort: 'medium',
       llmApiKey: secret
     }
@@ -143,7 +143,7 @@ describe('Pi native system prompt and launch args', () => {
     expect(fp).not.toContain(secret)
     expect(fp).not.toContain('sk-super')
 
-    expect(providerFingerprint({ ...base, llmModel: 'claude-opus-5-5' })).not.toBe(fp)
+    expect(providerFingerprint({ ...base, llmModel: 'claude-opus-5-6' })).not.toBe(fp)
     expect(providerFingerprint({ ...base, llmEffort: 'high' })).not.toBe(fp)
     expect(providerFingerprint({ ...base, llmApiKey: 'other-key' })).not.toBe(fp)
     expect(

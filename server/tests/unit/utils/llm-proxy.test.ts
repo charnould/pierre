@@ -26,7 +26,7 @@ describe('host LLM proxy & microVM secret isolation', () => {
         ...emptyProviders(),
         llmType: 'anthropic',
         llmApiKey: 'sk-ant-super-secret-live-key',
-        llmModel: 'claude-sonnet-4-5'
+        llmModel: 'claude-sonnet-5-6'
       },
       token
     )
@@ -57,7 +57,7 @@ describe('host LLM proxy & microVM secret isolation', () => {
       ...emptyProviders(),
       llmType: 'openai',
       llmApiKey: 'sk-openai-real-secret',
-      llmModel: 'gpt-4o'
+      llmModel: 'gpt-6.3-astra'
     })
     const token = issueLlmProxyToken()
     issued.push(token)
@@ -71,7 +71,7 @@ describe('host LLM proxy & microVM secret isolation', () => {
           authorization: `Bearer ${token}`,
           'content-type': 'application/json'
         },
-        body: JSON.stringify({ model: 'gpt-4o', messages: [] })
+        body: JSON.stringify({ model: 'gpt-6.3-astra', messages: [] })
       }),
       'chat/completions',
       (async (url: string | URL | Request, init?: RequestInit) => {

@@ -23,7 +23,7 @@ bun run --cwd etl otto build ./export-brut/ ./export-propre.sqlite
 OTTO_TOKEN=... bun run --cwd etl otto push ./export-propre.sqlite https://agent.bailleur.fr/api/core-data
 bun run --cwd etl otto schema postgres > /tmp/core_data_hlm.sql
 bun run --cwd etl otto schema datapackage > /tmp/datapackage.json
-bun run --cwd etl otto bench --format sqlite --model claude-sonnet-4-6 --thinking medium
+bun run --cwd etl otto bench --format sqlite --model claude-sonnet-5-6 --thinking medium
 bun compile --trim --no-compile-autoload-dotenv etl/cli.ts --outfile /tmp/otto
 ```
 
