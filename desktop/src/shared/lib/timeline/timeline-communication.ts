@@ -1,24 +1,17 @@
 import {
-  isNotificationDeliveryStatus,
-  notificationDeliveryStatusLabel
-} from '@pierre/shared/notification-delivery'
-
-import { parseActivityAuthor } from '@/shared/lib/timeline/parse-activity-author'
-import {
   type Activity,
   type CommunicationChannel,
-  isCommunicationOpenedType,
-  parseCommunicationOpenedContent,
-  parseCommunicationStatusContent
-} from '@/shared/types/activities'
+  isMessageType,
+  type OutboundStatus
+} from '@pierre/shared/activities'
+
+import { parseActivityAuthor } from '@/shared/lib/timeline/parse-activity-author'
 
 export const TIMELINE_COMMUNICATION_PREVIEW_LIMIT = 240
 
-type TimelineCommunicationDirection = 'inbound' | 'outbound' | 'unknown'
-
 export type TimelineCommunication = {
-  channel: CommunicationChannel
-  direction: TimelineCommunicationDirection
+  channel: CommunicationChannel | null
+  direction: 'inbound' | 'outbound' | 'unknown'
   imported: boolean
   action: string | null
   subject: string | null
@@ -32,137 +25,125 @@ export type TimelineCommunication = {
   statusFailed: boolean
 }
 
-export function isTimelineCommunicationType(type: string): boolean {
-  return isCommunicationOpenedType(type)
+export const OUTBOUND_STATUS_META: Record<
+  OutboundStatus,
+  readonly [
+    plain: string,
+    pill: string,
+    tone: 'emerald' | 'cobalt' | 'crimson' | 'stone',
+    failed: boolean
+  ]
+> = {
+  a_envoyer: ['À envoyer', 'À envoyer', 'cobalt', false],
+  soumis: ['Soumis', 'En transit', 'cobalt', false],
+  envoye: ['Envoyé', 'Envoyé', 'cobalt', false],
+  distribue: ['Réussi · Livré', 'Livré', 'emerald', false],
+  lu: ['Réussi · Lu', 'Lu', 'emerald', false],
+  echoue: ['Échoué', 'Échoué', 'crimson', true],
+  impossible: ['Impossible', 'Impossible', 'crimson', true],
+  importe: ['Importé', 'Importé', 'stone', false],
+  hors_envoi: ['Hors envoi', 'Hors envoi', 'stone', false]
 }
 
-export function parseTimelineCommunication(
-  row: Activity,
-  statuses: Activity[] = []
-): TimelineCommunication | null {
-  if (!isCommunicationOpenedType(row.type) || !row.channel) return null
-  const payload = parseCommunicationOpenedContent(row.contenu)
-  if (!payload) return null
-  const imported = row.type === 'communication.imported'
-  const inbound = /^(tenant|candidate|external):/.test(row.auteur)
-  const latest = statuses.at(-1)
-  const status = latest ? parseCommunicationStatusContent(latest.contenu) : null
-  let statusLine: string | null = null
-  let statusFailed = false
-  if (latest?.type === 'communication.ok') {
-    statusLine =
-      status?.result === 'sent'
-        ? 'Envoyé'
-        : status?.result === 'opened'
-          ? 'Réussi · Ouvert'
-          : status?.result === 'read'
-            ? 'Réussi · Lu'
-            : 'Réussi · Livré'
-  } else if (latest?.type === 'communication.failed') {
-    statusLine =
-      status?.reason && isNotificationDeliveryStatus(status.reason)
-        ? `Échoué · ${notificationDeliveryStatusLabel(status.reason)}`
-        : 'Échoué'
-    statusFailed = true
-  }
+export function isTimelineCommunicationType(type: string) {
+  return isMessageType(type)
+}
 
-  return {
+export function parseTimelineCommunication(row: Activity): TimelineCommunication | null {
+  if (row.type !== 'message_entrant' && row.type !== 'message_sortant') return null
+  const author = parseActivityAuthor(row.author)
+  const allowSubj = row.channel !== 'rcs' && row.channel !== 'sms'
+  const base: TimelineCommunication = {
     channel: row.channel,
-    direction: imported ? 'unknown' : inbound ? 'inbound' : 'outbound',
-    imported,
-    action: payload.action ?? null,
-    subject: row.channel === 'rcs' || row.channel === 'sms' ? null : (payload.subject ?? null),
+    direction: 'inbound',
+    imported: false,
+    action: null,
+    subject: allowSubj ? row.subject : null,
     subjectLabel: row.channel === 'email' ? 'Objet' : 'Document',
-    body: payload.body,
-    choices: payload.choices?.map((choice) => choice.label) ?? [],
-    from: payload.sender || senderFromAuthor(row.auteur),
-    to: imported ? null : inbound ? null : (row.destinataire ?? null),
-    sentAt: imported ? null : null,
+    body: row.content ?? '',
+    choices: [],
+    from: author.label.trim() || author.id.trim() || null,
+    to: null,
+    sentAt: null,
+    statusLine: null,
+    statusFailed: false
+  }
+  if (row.type === 'message_entrant')
+    return { ...base, imported: Boolean(row.details?.importe_par) }
+
+  const imported = row.status === 'importe'
+  const [label, , , failed] = OUTBOUND_STATUS_META[row.status]
+  const statusLine = failed
+    ? row.details.motif_echec
+      ? `${label} · ${row.details.motif_echec}`
+      : label
+    : row.status === 'soumis'
+      ? null
+      : label
+  return {
+    ...base,
+    direction: imported ? 'unknown' : 'outbound',
+    imported,
+    action: row.details.action ?? null,
+    subject: allowSubj ? (row.details.document?.nom ?? row.subject) : null,
+    choices: row.details.choix_rcs?.map((c) => c.label) ?? [],
+    to: imported ? null : row.recipient,
     statusLine,
-    statusFailed
+    statusFailed: failed
   }
 }
 
-export function formatTimelineCommunicationPlain(row: Activity): string | null {
-  const parsed = parseTimelineCommunication(row)
-  if (!parsed) return null
-  if (parsed.subject) return `Objet : ${parsed.subject}\n\n${parsed.body}`
-  return parsed.body || null
+export function formatTimelineCommunicationPlain(row: Activity) {
+  const p = parseTimelineCommunication(row)
+  return !p ? null : p.subject ? `Objet : ${p.subject}\n\n${p.body}` : p.body || null
 }
 
 export function displayTimelineCommunicationBody(body: string, subject: string | null): string {
   if (!subject) return body
-  const lines = body.split(/\r?\n/)
-  const first = lines[0]?.trim() ?? ''
-  const sameSubject = first === `Objet : ${subject}` || first === `Objet:${subject}`
-  const bare = first === 'Objet :' || first === 'Objet:'
-  if (!sameSubject && !bare) return body
-  let index = 1
-  while (index < lines.length && lines[index]!.trim() === '') index += 1
-  return lines.slice(index).join('\n')
+  const [first = '', ...rest] = body.split(/\r?\n/)
+  const t = first.trim()
+  if (t !== `Objet : ${subject}` && t !== `Objet:${subject}` && t !== 'Objet :' && t !== 'Objet:')
+    return body
+  const start = rest.findIndex((l) => l.trim() !== '')
+  return start === -1 ? '' : rest.slice(start).join('\n')
 }
 
-export function communicationBodyParagraphs(body: string): string[] {
+export function communicationBodyParagraphs(body: string) {
   return body
     .split(/\n\n+/)
-    .map((block) => block.replace(/\s*\n\s*/g, ' ').trim())
+    .map((b) => b.replace(/\s*\n\s*/g, ' ').trim())
     .filter(Boolean)
 }
 
-export function previewTimelineCommunicationParagraphs(paragraphs: string[]): {
-  paragraphs: string[]
-  truncated: boolean
-} {
-  const total = paragraphs.reduce((sum, paragraph) => sum + charLength(paragraph), 0)
-  if (total <= TIMELINE_COMMUNICATION_PREVIEW_LIMIT) {
+function cutAtWord(text: string): string {
+  const chars = Array.from(text).slice(0, TIMELINE_COMMUNICATION_PREVIEW_LIMIT)
+  let end = chars.findLastIndex((ch) => /\s/u.test(ch))
+  if (end <= 0) return chars.join('')
+  while (end > 0 && /\s/u.test(chars[end - 1] ?? '')) end -= 1
+  return (end === 0 ? chars : chars.slice(0, end)).join('')
+}
+
+export function previewTimelineCommunicationParagraphs(paragraphs: string[]) {
+  const lens = paragraphs.map((p) => Array.from(p).length)
+  if (lens.reduce((a, b) => a + b, 0) <= TIMELINE_COMMUNICATION_PREVIEW_LIMIT) {
     return { paragraphs, truncated: false }
   }
-
   const kept: string[] = []
   let used = 0
-  for (const paragraph of paragraphs) {
-    const length = charLength(paragraph)
-    if (kept.length > 0 && used + length > TIMELINE_COMMUNICATION_PREVIEW_LIMIT) {
-      return { paragraphs: kept, truncated: true }
-    }
-    if (length > TIMELINE_COMMUNICATION_PREVIEW_LIMIT) {
+  for (let i = 0; i < paragraphs.length; i += 1) {
+    const paragraph = paragraphs[i]
+    const len = lens[i]
+    if (paragraph === undefined || len === undefined) continue
+    if (kept.length > 0 && used + len > TIMELINE_COMMUNICATION_PREVIEW_LIMIT) break
+    if (len > TIMELINE_COMMUNICATION_PREVIEW_LIMIT)
       return { paragraphs: [cutAtWord(paragraph)], truncated: true }
-    }
     kept.push(paragraph)
-    used += length
+    used += len
   }
   return { paragraphs: kept, truncated: true }
 }
 
-export function previewTimelineCommunicationBody(body: string): {
-  text: string
-  truncated: boolean
-} {
-  const preview = previewTimelineCommunicationParagraphs(communicationBodyParagraphs(body))
-  return { text: preview.paragraphs.join('\n\n'), truncated: preview.truncated }
-}
-
-function charLength(text: string): number {
-  return Array.from(text).length
-}
-
-function cutAtWord(text: string): string {
-  const window = Array.from(text).slice(0, TIMELINE_COMMUNICATION_PREVIEW_LIMIT)
-  let end = 0
-  for (let index = window.length - 1; index >= 0; index--) {
-    if (/\s/u.test(window[index]!)) {
-      end = index
-      break
-    }
-  }
-  if (end === 0) end = window.length
-  while (end > 0 && /\s/u.test(window[end - 1]!)) end -= 1
-  if (end === 0) end = window.length
-  return window.slice(0, end).join('')
-}
-
-function senderFromAuthor(auteur: string): string | null {
-  const author = parseActivityAuthor(auteur)
-  const value = author.id.trim() || author.label.trim()
-  return value || null
+export function previewTimelineCommunicationBody(body: string) {
+  const p = previewTimelineCommunicationParagraphs(communicationBodyParagraphs(body))
+  return { text: p.paragraphs.join('\n\n'), truncated: p.truncated }
 }

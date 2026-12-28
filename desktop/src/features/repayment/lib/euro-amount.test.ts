@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { isSettledBalance, roundToCents } from './euro-amount'
+import { isSettledBalance, roundToCents } from './build-tenant-balance-series'
 
 describe('roundToCents', () => {
   test('efface la dérive flottante d’un cumul de loyers', () => {

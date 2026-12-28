@@ -1,10 +1,12 @@
-const PHONE_COLUMNS = ['telephone_locataire', 'telephone_candidat'] as const
-const EMAIL_COLUMNS = ['email_locataire', 'email_candidat'] as const
-const ADDRESS_COLUMNS = ['adresse'] as const
+const EMAIL_COLUMNS = new Set(['emails_titulaires', 'emails_candidats'])
+const PHONE_COLUMNS = new Set(['telephones_titulaires', 'telephones_candidats'])
 
 export function contactColumnKind(column: string): 'email' | 'telephone' | 'address' | null {
-  if ((EMAIL_COLUMNS as readonly string[]).includes(column)) return 'email'
-  if ((PHONE_COLUMNS as readonly string[]).includes(column)) return 'telephone'
-  if ((ADDRESS_COLUMNS as readonly string[]).includes(column)) return 'address'
-  return null
+  return EMAIL_COLUMNS.has(column)
+    ? 'email'
+    : PHONE_COLUMNS.has(column)
+      ? 'telephone'
+      : column === 'adresse_voie'
+        ? 'address'
+        : null
 }

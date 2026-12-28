@@ -29,13 +29,25 @@ describe('dictation shortcut', () => {
     expect(chord).not.toBeNull()
     expect(
       matchShortcut(
-        { altKey: true, ctrlKey: true, metaKey: false, shiftKey: false, code: 'KeyD' },
+        {
+          altKey: true,
+          ctrlKey: true,
+          metaKey: false,
+          shiftKey: false,
+          code: 'KeyD'
+        },
         chord!
       )
     ).toBe(true)
     expect(
       matchShortcut(
-        { altKey: false, ctrlKey: true, metaKey: false, shiftKey: false, code: 'KeyD' },
+        {
+          altKey: false,
+          ctrlKey: true,
+          metaKey: false,
+          shiftKey: false,
+          code: 'KeyD'
+        },
         chord!
       )
     ).toBe(false)

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 
 import { performHttpRequest, resolveHttpUrl } from './execute'
 
-const noop = () => {}
+function noop() {}
 
 describe('resolveHttpUrl', () => {
   it('joins baseUrl, path, and optional query string', () => {
@@ -66,11 +66,20 @@ describe('performHttpRequest', () => {
         fetcher: async () => new Response(null, { status: 304, headers: { etag: '"v2"' } })
       }
     )
-    expect(notModified).toEqual({ ok: false, status: 304, etag: '"v2"', contentType: '' })
+    expect(notModified).toEqual({
+      ok: false,
+      status: 304,
+      etag: '"v2"',
+      contentType: ''
+    })
 
     const bytes = new Uint8Array([1, 2, 3])
     const binary = await performHttpRequest(
-      { baseUrl: 'https://pierre.test', path: '/avatars/a', responseType: 'arrayBuffer' },
+      {
+        baseUrl: 'https://pierre.test',
+        path: '/avatars/a',
+        responseType: 'arrayBuffer'
+      },
       {
         session: {},
         logError: noop,

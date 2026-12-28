@@ -1,55 +1,60 @@
-import { ipcMain, session, shell, systemPreferences } from 'electron'
+import { type BrowserWindow, ipcMain, session, shell, systemPreferences } from 'electron'
 
+import { assertConfiguredServerUrl } from '../../lib/assert-server-origin'
+import { assertWindowMainFrameSender } from '../../lib/ipc-sender'
 import { netFetch } from '../../lib/net-fetch'
-import { IpcChannel } from '../channels'
+import type { SettingsStore } from '../../services/settings-store'
+import { IPC_CHANNEL } from '../channels'
 
-type TranscribeParams = { url: string; pcm: Uint8Array }
-
-const PRIVACY = {
+const PRIVACY: Partial<Record<NodeJS.Platform, string>> = {
   darwin: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
   win32: 'ms-settings:privacy-microphone'
-} as const
-
-function endpoint(url: string): string {
-  return `${url.replace(/\/$/, '')}/speech/transcribe`
 }
 
-export function registerDictationHandlers(partition: string): void {
-  ipcMain.handle(IpcChannel.dictation.transcribe, async (_, params: TranscribeParams) => {
-    const response = await netFetch(endpoint(params.url), {
-      method: 'POST',
-      headers: { 'content-type': 'application/octet-stream' },
-      body: Buffer.from(params.pcm),
-      session: session.fromPartition(partition)
-    })
-    const body = (await response.json().catch(() => null)) as {
-      data?: { text?: unknown }
-      error?: { message?: unknown }
-    } | null
-    if (!response.ok) {
-      const message = body?.error?.message
-      throw new Error(typeof message === 'string' ? message : 'La transcription a échoué.')
+export function registerDictationHandlers(
+  partition: string,
+  deps: {
+    getStore: () => SettingsStore | null
+    getWindow: () => BrowserWindow | null
+  }
+): void {
+  ipcMain.handle(
+    IPC_CHANNEL.dictation.transcribe,
+    async (event, params: { url: string; pcm: Uint8Array }) => {
+      assertWindowMainFrameSender(event, deps.getWindow)
+      const baseUrl = assertConfiguredServerUrl(deps.getStore(), params.url)
+      const response = await netFetch(`${baseUrl}/speech/transcribe`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: new Uint8Array(params.pcm),
+        timeoutMs: 90_000,
+        session: session.fromPartition(partition)
+      })
+      const body = (await response.json().catch(() => null)) as {
+        data?: { text?: unknown }
+        error?: { message?: unknown }
+      } | null
+      if (!response.ok) {
+        throw new Error(
+          typeof body?.error?.message === 'string'
+            ? body.error.message
+            : 'La transcription a échoué.'
+        )
+      }
+      return {
+        text: typeof body?.data?.text === 'string' ? body.data.text : ''
+      }
     }
-    return { text: typeof body?.data?.text === 'string' ? body.data.text : '' }
+  )
+
+  ipcMain.handle(IPC_CHANNEL.dictation.requestMicrophone, async (event) => {
+    assertWindowMainFrameSender(event, deps.getWindow)
+    return process.platform !== 'darwin' ? true : systemPreferences.askForMediaAccess('microphone')
   })
 
-  ipcMain.handle(IpcChannel.dictation.microphoneStatus, () => {
-    if (process.platform !== 'darwin') return 'unknown'
-    return systemPreferences.getMediaAccessStatus('microphone')
-  })
-
-  ipcMain.handle(IpcChannel.dictation.requestMicrophone, async () => {
-    if (process.platform !== 'darwin') return true
-    return systemPreferences.askForMediaAccess('microphone')
-  })
-
-  ipcMain.handle(IpcChannel.dictation.openMicrophoneSettings, async () => {
-    const url =
-      process.platform === 'darwin'
-        ? PRIVACY.darwin
-        : process.platform === 'win32'
-          ? PRIVACY.win32
-          : ''
+  ipcMain.handle(IPC_CHANNEL.dictation.openMicrophoneSettings, async (event) => {
+    assertWindowMainFrameSender(event, deps.getWindow)
+    const url = PRIVACY[process.platform]
     if (!url) return false
     await shell.openExternal(url)
     return true

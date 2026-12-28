@@ -2,8 +2,6 @@ import { mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 
-import { transformSync } from 'oxc-transform-react'
-
 const DESKTOP = import.meta.dir
 const REPO = join(DESKTOP, '..')
 export const DEV_ASSETS = join(tmpdir(), 'pierre-desktop-dev-assets')
@@ -12,10 +10,6 @@ const assetPaths = new Map<string, string>()
 
 function inNodeModules(path: string): boolean {
   return /[/\\]node_modules[/\\]/.test(path)
-}
-
-function langOf(path: string): 'jsx' | 'tsx' {
-  return path.endsWith('.tsx') ? 'tsx' : 'jsx'
 }
 
 /** Tailwind 4.3.3 via its CLI, so @theme, @source and package CSS stay intact. */
@@ -62,7 +56,10 @@ async function findAsset(spec: string, cssFile: string): Promise<string> {
 
   const suffix = clean.replace(/^\.?\//, '')
   const glob = new Bun.Glob(`**/${suffix}`)
-  for await (const file of glob.scan({ cwd: join(REPO, 'node_modules/.bun'), absolute: true })) {
+  for await (const file of glob.scan({
+    cwd: join(REPO, 'node_modules/.bun'),
+    absolute: true
+  })) {
     assetPaths.set(clean, file)
     return file
   }
@@ -143,7 +140,11 @@ function createPierrePlugin(mode: 'document' | 'external') {
         if (mode === 'external') {
           const relocated = await relocateUrls(compiled, args.path, '../assets/')
           const cssName = `${basename(args.path, '.css')}-${contentHash(new TextEncoder().encode(relocated.css))}.css`
-          sheets.push({ cssName, css: relocated.css, assets: relocated.assets })
+          sheets.push({
+            cssName,
+            css: relocated.css,
+            assets: relocated.assets
+          })
           return { contents: 'export {}', loader: 'js' }
         }
 
@@ -156,22 +157,6 @@ function createPierrePlugin(mode: 'document' | 'external') {
         }
         return { contents: linkModule(`./assets/${cssName}`), loader: 'js' }
       })
-
-      build.onLoad({ filter: /\.[jt]sx$/ }, async (args) => {
-        if (inNodeModules(args.path)) return undefined
-        const source = await Bun.file(args.path).text()
-        const lang = langOf(args.path)
-        const result = transformSync(args.path, source, {
-          lang,
-          jsx: 'preserve',
-          reactCompiler: true
-        })
-        if (result.fatal) {
-          const detail = result.errors.map((error) => error.message).join('\n')
-          throw new Error(detail || `React compiler failed for ${args.path}`)
-        }
-        return { contents: result.code, loader: lang }
-      })
     }
   }
 
@@ -181,4 +166,6 @@ function createPierrePlugin(mode: 'document' | 'external') {
 const documentBuild = createPierrePlugin('document')
 
 export default documentBuild.plugin
-export const externalSheets = () => createPierrePlugin('external')
+export function externalSheets() {
+  return createPierrePlugin('external')
+}

@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 
 import { nativeImage } from 'electron'
 
-import type { PickedAvatarImage } from '../../../src/shared/types/users'
+import type { PickedAvatarImage } from '../../../src/shared/types/window-api'
 import { pickedFromNativeImage, resolvePickedAvatar } from './resolve-picked-avatar'
 
 const execFileAsync = promisify(execFile)

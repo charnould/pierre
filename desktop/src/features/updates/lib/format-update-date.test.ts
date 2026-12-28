@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import { formatUpdateDate } from '@/features/updates/lib/format-update-date'
+import { formatUpdateDate } from '@/features/updates/lib/github-updates'
 
 describe('formatUpdateDate', () => {
   it('formats dates in fr-FR short month', () => {

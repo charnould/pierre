@@ -1,15 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 
-import { buildAutomationRunEntries } from '@/features/automations/lib/automation-runs'
-import { recordToAutomation } from '@/features/automations/lib/automation-types'
-import type { Activity } from '@/shared/types/activities'
-import type { AutomationRecord } from '@/shared/types/automations'
+import type { Activity } from '@pierre/shared/activities'
+import type { AutomationRecord } from '@pierre/shared/automations'
 
-type ReportAutomationRecord = Extract<AutomationRecord, { type: 'report' }>
+import { buildAutomationRunEntries } from '@/features/automations/lib/automation-runs'
 
 const REPORT_HTML = '<article class="report"><h1>Appels 2026</h1></article>'
 
-function record(): ReportAutomationRecord {
+function record(): AutomationRecord {
   return {
     id: 'a1',
     type: 'report',
@@ -22,32 +20,43 @@ function record(): ReportAutomationRecord {
     nextRunAt: null,
     lastRunAt: null,
     lastRunStatus: null,
-    config: { prompt: '', maxReports: 6 }
+    config: { prompt: '', maxReports: 6, capabilities: [] }
   }
 }
 
-function activity(contenu: Record<string, unknown>): Activity {
+function activity(subject: string, content: string): Activity {
   return {
     id: 42,
-    createdAt: '2026-06-10T14:00:00Z',
-    rattachement: 'automations:a1',
-    auteur: 'automation:a1',
-    id_client: null,
-    id_locataire: null,
+    threadId: null,
+    module: 'automatisations',
+    type: 'automatisation',
+    targetRef: 'a1',
+    id_bail: null,
     id_lot: null,
-    type: 'automation.reported',
+    id_reclamation: null,
+    id_client: null,
+    occurredAt: '2026-06-10T14:00:00Z',
+    updatedAt: null,
+    author: 'automatisation',
+    updatedBy: null,
+    dueOn: null,
     channel: null,
+    recipient: null,
+    status: null,
+    subject,
+    content,
+    details: null,
     mentions: [],
-    contenu: JSON.stringify(contenu)
+    idempotencyKey: null,
+    externalId: null
   }
 }
 
 describe('buildAutomationRunEntries', () => {
-  test('reads v2 titled report HTML from note', () => {
-    const automation = recordToAutomation(record(), 'admin@pierre.test')
+  test('reads titled report HTML from subject and content', () => {
     const [entry] = buildAutomationRunEntries(
-      automation,
-      [activity({ version: 1, title: 'Veille locative', note: REPORT_HTML })],
+      record(),
+      [activity('Veille locative', REPORT_HTML)],
       6
     )
 
@@ -60,13 +69,8 @@ describe('buildAutomationRunEntries', () => {
     })
   })
 
-  test('does not invent HTML when the payload has no note', () => {
-    const automation = recordToAutomation(record(), 'admin@pierre.test')
-    const [entry] = buildAutomationRunEntries(
-      automation,
-      [activity({ version: 1, title: 'Veille locative' })],
-      6
-    )
+  test('does not invent HTML when the activity has empty content', () => {
+    const [entry] = buildAutomationRunEntries(record(), [activity('Veille locative', '')], 6)
 
     const target = entry?.target
     if (!target || target.kind !== 'automation') throw new Error('expected an automation run')

@@ -36,7 +36,6 @@ describe('createIpcChatTransport', () => {
       {
         configId: 'default',
         convId: '00000000-0000-4000-8000-000000000001',
-        dataParam: '',
         message: 'bonjour',
         files: []
       },
@@ -84,7 +83,6 @@ describe('createIpcChatTransport', () => {
       {
         configId: 'default',
         convId: '00000000-0000-4000-8000-000000000001',
-        dataParam: '',
         message: 'bonjour',
         files: []
       },

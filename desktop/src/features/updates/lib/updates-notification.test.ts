@@ -4,12 +4,11 @@ import type { UpdateEntry } from '@/features/updates/types'
 
 import {
   countUnread,
-  filterEntriesByScope,
   isUpdateEntryUnread,
   latestUnreadEntry,
+  markAllUpdatesRead,
   markEntryRead,
   markEntryUnread,
-  markScopeRead,
   resolveUpdatesReadSlugs
 } from './updates-notification'
 
@@ -31,16 +30,6 @@ const entries: UpdateEntry[] = [
   }
 ]
 
-describe('filterEntriesByScope', () => {
-  test('off returns an empty list', () => {
-    expect(filterEntriesByScope(entries, 'off')).toEqual([])
-  })
-
-  test('all keeps every entry', () => {
-    expect(filterEntriesByScope(entries, 'all')).toHaveLength(3)
-  })
-})
-
 describe('resolveUpdatesReadSlugs', () => {
   test('returns persisted slugs', () => {
     expect(resolveUpdatesReadSlugs(['a'])).toEqual(['a'])
@@ -52,43 +41,29 @@ describe('resolveUpdatesReadSlugs', () => {
 })
 
 describe('countUnread', () => {
-  test('returns zero when scope is off', () => {
-    expect(countUnread(entries, 'off', undefined)).toBe(0)
-  })
-
   test('counts all entries when nothing was read yet', () => {
-    expect(countUnread(entries, 'all', undefined)).toBe(3)
+    expect(countUnread(entries, undefined)).toBe(3)
   })
 
   test('counts only unread slugs', () => {
-    expect(countUnread(entries, 'all', ['2026-05-27-rag'])).toBe(2)
+    expect(countUnread(entries, ['2026-05-27-rag'])).toBe(2)
   })
 
   test('returns zero when every entry was read', () => {
     expect(
-      countUnread(entries, 'all', [
-        '2026-06-15-desktop-alpha',
-        '2026-05-27-rag',
-        '2026-01-01-older'
-      ])
+      countUnread(entries, ['2026-06-15-desktop-alpha', '2026-05-27-rag', '2026-01-01-older'])
     ).toBe(0)
   })
 })
 
 describe('latestUnreadEntry', () => {
   test('returns the newest unread entry', () => {
-    expect(latestUnreadEntry(entries, 'all', ['2026-05-27-rag'])?.slug).toBe(
-      '2026-06-15-desktop-alpha'
-    )
+    expect(latestUnreadEntry(entries, ['2026-05-27-rag'])?.slug).toBe('2026-06-15-desktop-alpha')
   })
 
   test('returns null when there is nothing unread', () => {
     expect(
-      latestUnreadEntry(entries, 'all', [
-        '2026-06-15-desktop-alpha',
-        '2026-05-27-rag',
-        '2026-01-01-older'
-      ])
+      latestUnreadEntry(entries, ['2026-06-15-desktop-alpha', '2026-05-27-rag', '2026-01-01-older'])
     ).toBeNull()
   })
 })
@@ -128,9 +103,9 @@ describe('markEntryUnread', () => {
   })
 })
 
-describe('markScopeRead', () => {
-  test('marks every entry as read when scope is all', () => {
-    expect(markScopeRead(entries, 'all', undefined)).toEqual([
+describe('markAllUpdatesRead', () => {
+  test('marks every entry as read', () => {
+    expect(markAllUpdatesRead(entries, undefined)).toEqual([
       '2026-06-15-desktop-alpha',
       '2026-05-27-rag',
       '2026-01-01-older'

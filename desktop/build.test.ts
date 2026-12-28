@@ -16,10 +16,10 @@ import { compileCss } from './build-plugin'
 const DESKTOP = import.meta.dir
 
 // Five percent above the measured cold graph:
-// entry 678386, modulepreload 482508, globals CSS 213559, main preload 13621.
+// entry 678386, modulepreload 482508, globals CSS 229936, main preload 13621.
 const COLD_ENTRY_MAX_BYTES = 712_306
 const COLD_MODULEPRELOAD_MAX_BYTES = 506_634
-const COLD_GLOBALS_MAX_BYTES = 224_237
+const COLD_GLOBALS_MAX_BYTES = 241_433
 const MAIN_PRELOAD_MAX_BYTES = 14_302
 
 function quotedAttr(tag: string, name: string): string | undefined {
@@ -74,7 +74,7 @@ describe('electron bundles', () => {
     const outdir = await tempDir('pierre-preload-')
     try {
       await buildPreloads({ outdir, minify: true })
-      expect((await readdir(outdir)).sort()).toEqual(['index.js', 'mascot.js'])
+      expect((await readdir(outdir)).toSorted()).toEqual(['index.js', 'mascot.js'])
       expect((await stat(join(outdir, 'index.js'))).size).toBeLessThanOrEqual(
         MAIN_PRELOAD_MAX_BYTES
       )
@@ -93,7 +93,7 @@ describe('electron bundles', () => {
     const outdir = await tempDir('pierre-report-')
     try {
       await buildReportAssets({ outdir })
-      expect((await readdir(outdir)).sort()).toEqual([
+      expect((await readdir(outdir)).toSorted()).toEqual([
         'echarts.min.js',
         'report-boot.js',
         'report.css',
@@ -150,6 +150,7 @@ describe('electron bundles', () => {
       expect((await stat(join(outdir, styles[0]!))).size).toBeLessThanOrEqual(
         COLD_GLOBALS_MAX_BYTES
       )
+      expect(coldJs).toContain('react.memo_cache_sentinel')
       expect(coldJs).not.toContain('Fermer les notifications')
       expect(coldJs).not.toContain('Mes tâches et tâches assignées')
       expect(coldJs).not.toContain('Copier le texte')

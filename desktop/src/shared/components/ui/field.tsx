@@ -1,9 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from 'cn'
-import { useMemo } from 'react'
 
 import { Label } from './label'
-import { Separator } from './separator'
 
 function FieldSet({ className, ...props }: React.ComponentProps<'fieldset'>) {
   return (
@@ -44,9 +42,7 @@ const fieldGroupVariants = cva(
         rows: '[&>[data-slot=field]:not(:first-child)]:border-border/60 gap-0 [&>[data-slot=field]]:py-2 [&>[data-slot=field]:first-child]:pt-0 [&>[data-slot=field]:last-child]:pb-0 [&>[data-slot=field]:not(:first-child)]:border-t'
       }
     },
-    defaultVariants: {
-      variant: 'default'
-    }
+    defaultVariants: { variant: 'default' }
   }
 )
 
@@ -76,9 +72,7 @@ const fieldVariants = cva('group/field data-[invalid=true]:text-destructive w-fu
         'flex flex-col gap-2 *:w-full @md/field-group:flex-row @md/field-group:items-center @md/field-group:*:w-auto @md/field-group:has-[>[data-slot=field-content]]:items-start @md/field-group:*:data-[slot=field-label]:flex-auto [&>.sr-only]:w-auto @md/field-group:has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px'
     }
   },
-  defaultVariants: {
-    orientation: 'vertical'
-  }
+  defaultVariants: { orientation: 'vertical' }
 })
 
 function Field({
@@ -125,42 +119,11 @@ function FieldDescription({ className, ...props }: React.ComponentProps<'p'>) {
     <p
       data-slot="field-description"
       className={cn(
-        'text-muted-foreground text-left font-serif [font-size:14px] leading-4.75 font-[350] text-balance',
-        '[&>a:hover]:text-primary [&>a]:underline [&>a]:underline-offset-4',
+        'text-muted-foreground [&>a:hover]:text-primary text-left font-serif [font-size:14px] leading-4.75 font-[350] text-balance [&>a]:underline [&>a]:underline-offset-4',
         className
       )}
       {...props}
     />
-  )
-}
-
-function FieldSeparator({
-  children,
-  className,
-  ...props
-}: React.ComponentProps<'div'> & {
-  children?: React.ReactNode
-}) {
-  return (
-    <div
-      data-slot="field-separator"
-      data-content={!!children}
-      className={cn(
-        'relative -my-2 h-5 text-sm group-data-[variant=outline]/field-group:-mb-2',
-        className
-      )}
-      {...props}
-    >
-      <Separator className="absolute inset-0 top-1/2" />
-      {children && (
-        <span
-          className="bg-background text-muted-foreground relative mx-auto block w-fit px-2"
-          data-slot="field-separator-content"
-        >
-          {children}
-        </span>
-      )}
-    </div>
   )
 }
 
@@ -172,32 +135,21 @@ function FieldError({
 }: React.ComponentProps<'div'> & {
   errors?: Array<{ message?: string } | undefined>
 }) {
-  const content = useMemo(() => {
-    if (children) {
-      return children
-    }
-
-    if (!errors?.length) {
-      return null
-    }
-
-    const uniqueErrors = [...new Map(errors.map((error) => [error?.message, error])).values()]
-
-    if (uniqueErrors?.length == 1) {
-      return uniqueErrors[0]?.message
-    }
-
-    return (
+  const messages = children
+    ? null
+    : [...new Set((errors ?? []).map((e) => e?.message).filter((m): m is string => Boolean(m)))]
+  const content =
+    children ??
+    (!messages || messages.length === 0 ? null : messages.length === 1 ? (
+      messages[0]
+    ) : (
       <ul className="ml-4 flex list-disc flex-col gap-1">
-        {uniqueErrors.map((error, index) => error?.message && <li key={index}>{error.message}</li>)}
+        {messages.map((message) => (
+          <li key={message}>{message}</li>
+        ))}
       </ul>
-    )
-  }, [children, errors])
-
-  if (!content) {
-    return null
-  }
-
+    ))
+  if (!content) return null
   return (
     <div
       role="alert"
@@ -212,12 +164,11 @@ function FieldError({
 
 export {
   Field,
-  FieldLabel,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
+  FieldLabel,
   FieldLegend,
-  FieldSeparator,
-  FieldSet,
-  FieldContent
+  FieldSet
 }

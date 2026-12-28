@@ -81,14 +81,18 @@ describe('mascotBodyPaint', () => {
 
   it('ships iridescent pools and a rim around the picker colour', () => {
     const paint = mascotBodyPaint('#c4a574')
-    expect(paint.cool.color).not.toBe('#c4a574')
-    expect(paint.warm.color).not.toBe('#c4a574')
-    expect(paint.deep.color).not.toBe('#c4a574')
-    expect(paint.caustic.color).not.toBe('#c4a574')
+    function pool(id: string) {
+      return paint.pools.find((p) => p.id === id)!
+    }
+    expect(paint.pools).toHaveLength(6)
+    expect(pool('cool').color).not.toBe('#c4a574')
+    expect(pool('warm').color).not.toBe('#c4a574')
+    expect(pool('deep').color).not.toBe('#c4a574')
+    expect(pool('caustic').color).not.toBe('#c4a574')
     expect(paint.vol.wash).not.toBe('#c4a574')
     expect(paint.vol.blush).not.toBe('#c4a574')
-    expect(paint.sheen.color).not.toBe('#ffffff')
-    expect(paint.limb.opacity).toBeGreaterThan(0)
+    expect(pool('sheen').color).not.toBe('#ffffff')
+    expect(pool('limb').opacity).toBeGreaterThan(0)
     expect(paint.rim.opacity).toBeGreaterThan(0)
   })
 })
@@ -97,7 +101,9 @@ describe('randomMascotLook', () => {
   it('returns a known shape and saturated body and badge colours', () => {
     const sequence = [0, 0.1, 0.4, 0.7, 0.9, 0.2, 0.55, 0.8]
     let i = 0
-    const random = () => sequence[i++ % sequence.length]!
+    function random() {
+      return sequence[i++ % sequence.length]!
+    }
     const look = randomMascotLook(undefined, random)
     expect(MASCOT_SHAPES).toContain(look.shape)
     expect(parseMascotColor(look.color)).toBe(look.color)

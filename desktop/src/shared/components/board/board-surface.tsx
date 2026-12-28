@@ -1,136 +1,191 @@
-import { RefreshCw } from 'lucide-react'
-import { type ReactNode, type RefObject, useRef } from 'react'
+import {
+  ArrowDownUp,
+  FilterX,
+  FolderInput,
+  type LucideIcon,
+  RefreshCw,
+  Sparkles,
+  Tag,
+  X
+} from 'lucide-react'
+import { type ComponentProps, type ReactNode, type RefObject, useRef } from 'react'
 
+import type { CaseBulkAction } from '@/shared/components/board/case-bulk-action-dialog'
+import { ColumnVisibilityPopover } from '@/shared/components/table/column-visibility-popover'
 import { Button } from '@/shared/components/ui/button'
-import { cn } from '@/shared/lib/utils'
+import { Separator } from '@/shared/components/ui/separator'
+import { Tabs, TabsList, TabsTrigger } from '@/shared/components/ui/tabs'
 
-const titleType = 'm-0 font-sans text-lg leading-6 font-medium text-balance'
-const metaType = 'text-muted-foreground shrink-0 font-sans text-sm leading-5 font-normal'
+export type BoardTabItem = { id: string; label: string; count?: number }
 
-export function BoardCanvas({
-  toolbar,
-  children
-}: {
-  toolbar: ReactNode
+export function BoardCanvas(p: {
+  tabs?: readonly BoardTabItem[]
+  activeTab?: string
+  onTabChange?: (tabId: string) => void
+  actions?: ReactNode
+  selectionDock?: ReactNode
   children: (scrollRef: RefObject<HTMLDivElement | null>) => ReactNode
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
-
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b px-4">{toolbar}</div>
-      <div
-        ref={scrollRef}
-        className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
-      >
-        {children(scrollRef)}
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-4 border-b px-4">
+        <div className="flex min-w-0 flex-1 scrollbar-none items-center overflow-x-auto">
+          {p.tabs?.length && p.activeTab && p.onTabChange ? (
+            <Tabs value={p.activeTab} onValueChange={p.onTabChange}>
+              <TabsList variant="pill">
+                {p.tabs.map((tab) => (
+                  <TabsTrigger key={tab.id} value={tab.id}>
+                    <span>{tab.label}</span>
+                    {tab.count !== undefined && (
+                      <span className="text-muted-foreground text-xs font-normal tabular-nums">
+                        {tab.count}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          ) : null}
+        </div>
+        {p.actions && <div className="flex shrink-0 items-center gap-1.5">{p.actions}</div>}
       </div>
+      <div ref={scrollRef} className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
+        {p.children(scrollRef)}
+      </div>
+      {p.selectionDock && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-4">
+          {p.selectionDock}
+        </div>
+      )}
     </div>
   )
 }
 
-export function BoardPhaseSection({
-  title,
-  meta,
-  actions,
-  note,
-  empty = false,
-  children
-}: {
-  title: string
-  meta: string
-  actions?: ReactNode
-  note?: string
-  empty?: boolean
-  children?: ReactNode
+export function SelectionDockButton({
+  className,
+  ...props
+}: Omit<ComponentProps<typeof Button>, 'variant' | 'size'>) {
+  return <Button type="button" variant="inverted" size="sm" className={className} {...props} />
+}
+
+export function FloatingSelectionDock(p: {
+  label: string
+  disabled?: boolean
+  onClear: () => void
+  children: ReactNode
 }) {
   return (
-    <section
-      data-empty={empty ? true : undefined}
-      className="border-border/60 border-t first:border-t-0"
+    <div
+      data-board-selection-dock=""
+      role="region"
+      aria-label="Actions sur la sélection"
+      className="bg-foreground text-background pointer-events-auto flex h-10 items-center gap-1 rounded-xl px-2 shadow-md"
     >
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h2 className={titleType}>{title}</h2>
-          <span className={metaType} aria-hidden>
-            ·
-          </span>
-          <span className={cn(metaType, 'tabular-nums')}>{meta}</span>
-        </div>
-        {!empty && actions ? (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>
-        ) : null}
-      </header>
-      {!empty && note ? (
-        <p className="text-muted-foreground px-4 pb-4 text-sm leading-5">{note}</p>
-      ) : null}
-      {empty ? null : children}
-    </section>
+      <span className="ps-1.5 text-xs font-medium tabular-nums" aria-live="polite">
+        {p.label}
+      </span>
+      <Button
+        type="button"
+        variant="inverted"
+        size="icon-xs"
+        data-muted="true"
+        disabled={p.disabled}
+        aria-label="Désélectionner"
+        onClick={p.onClear}
+      >
+        <X />
+      </Button>
+      <div className="mx-1 flex h-4 items-stretch opacity-25">
+        <Separator orientation="vertical" />
+      </div>
+      {p.children}
+    </div>
   )
 }
 
-export function BoardRefreshButton({
-  loading,
-  onRefresh,
-  children
-}: {
-  loading: boolean
+export function BoardSelectionDock(p: {
+  count: number
+  noun: 'dossier' | 'réclamation' | 'lot'
+  phaseLabel?: string
+  disabled: boolean
+  onClear: () => void
+  onSelectAction: (kind: CaseBulkAction['kind']) => void
+}) {
+  const s = p.count > 1 ? 's' : ''
+  const label = `${p.count} ${p.noun}${s} sélectionné${p.noun === 'réclamation' ? 'e' : ''}${s}`
+  const items: Array<readonly [CaseBulkAction['kind'], LucideIcon, string]> = [
+    ...(p.phaseLabel ? ([['phase', FolderInput, p.phaseLabel]] as const) : []),
+    ['tag', Tag, 'Tags'],
+    ['pierre', Sparkles, 'Demander à Pierre']
+  ]
+  return (
+    <FloatingSelectionDock label={label} disabled={p.disabled} onClear={p.onClear}>
+      {items.map(([kind, Icon, text]) => (
+        <SelectionDockButton
+          key={kind}
+          disabled={p.disabled}
+          onClick={() => p.onSelectAction(kind)}
+        >
+          <Icon data-icon="inline-start" />
+          {text}
+        </SelectionDockButton>
+      ))}
+    </FloatingSelectionDock>
+  )
+}
+
+export function BoardToolbarActions(p: {
+  summary?: ReactNode
+  hasActiveFilters?: boolean
+  onClearFilters?: () => void
+  hasActiveSorting?: boolean
+  onClearSorting?: () => void
+  columnIds?: readonly string[]
+  isColumnVisible?: (columnId: string) => boolean
+  onToggleColumn?: (columnId: string, visible: boolean) => void
+  loading?: boolean
   onRefresh: () => void
   children?: ReactNode
 }) {
   return (
-    <div className="flex w-full items-center justify-end gap-2">
-      {children}
-      <Button type="button" variant="outline" size="sm" disabled={loading} onClick={onRefresh}>
-        <RefreshCw data-icon="inline-start" className={loading ? 'animate-spin' : undefined} />
+    <>
+      {p.summary}
+      {p.hasActiveFilters && p.onClearFilters && (
+        <Button type="button" variant="outline" size="sm" onClick={p.onClearFilters}>
+          <FilterX data-icon="inline-start" />
+          Effacer les filtres
+        </Button>
+      )}
+      {p.hasActiveSorting && p.onClearSorting && (
+        <Button type="button" variant="outline" size="sm" onClick={p.onClearSorting}>
+          <ArrowDownUp data-icon="inline-start" />
+          Effacer les tris
+        </Button>
+      )}
+      {p.columnIds && p.isColumnVisible && p.onToggleColumn && (
+        <ColumnVisibilityPopover
+          columnIds={p.columnIds}
+          isVisible={p.isColumnVisible}
+          onToggle={p.onToggleColumn}
+        />
+      )}
+      <Button type="button" variant="outline" size="sm" disabled={p.loading} onClick={p.onRefresh}>
+        <RefreshCw data-icon="inline-start" className={p.loading ? 'animate-spin' : undefined} />
         Actualiser
       </Button>
-    </div>
+      {p.children}
+    </>
   )
 }
 
-export function BoardStatusLine({
-  children,
-  alert = false
-}: {
-  children: ReactNode
-  alert?: boolean
-}) {
+export function BoardStatusLine(p: { children: ReactNode; alert?: boolean }) {
   return (
     <p
       className="text-muted-foreground px-4 py-4 text-sm leading-5"
-      role={alert ? 'alert' : 'status'}
+      role={p.alert ? 'alert' : 'status'}
     >
-      {children}
+      {p.children}
     </p>
-  )
-}
-
-export function BoardSelectionToolbar({
-  count,
-  noun,
-  disabled,
-  onClear,
-  onAct
-}: {
-  count: number
-  noun: 'dossier' | 'réclamation'
-  disabled: boolean
-  onClear: () => void
-  onAct: () => void
-}) {
-  const label = `${count} ${noun}${count > 1 ? 's' : ''}`
-  return (
-    <div className="flex w-full items-center gap-2">
-      <p className="text-sm font-medium tabular-nums" aria-live="polite">
-        {label}
-      </p>
-      <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onClear}>
-        Désélectionner
-      </Button>
-      <Button type="button" size="sm" disabled={disabled} onClick={onAct}>
-        Agir sur {label}
-      </Button>
-    </div>
   )
 }

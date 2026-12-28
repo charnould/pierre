@@ -2,52 +2,46 @@ import type { IntakeUnlockedPayload, IntakeUnlockResponse } from '@pierre/shared
 
 export type UnlockedSession = Pick<IntakeUnlockedPayload, 'form' | 'speechUrl'>
 
-type UnlockResult =
-  | { ok: true; session: UnlockedSession; initialSubmissionId: string }
-  | { ok: false; message: string }
-
-/** Generates a UUID v4 even on plain HTTP non-localhost origins where `crypto.randomUUID` is unavailable. */
 export function newSubmissionId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
     return crypto.randomUUID()
-  }
-  const bytes = new Uint8Array(16)
-  crypto.getRandomValues(bytes)
-  bytes[6] = (bytes[6]! & 0x0f) | 0x40
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  b[6] = ((b[6] ?? 0) & 0x0f) | 0x40
+  b[8] = ((b[8] ?? 0) & 0x3f) | 0x80
+  return [...b]
+    .map((n, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + n.toString(16).padStart(2, '0'))
+    .join('')
 }
 
-export async function requestIntakeUnlock(
-  unlockUrl: string,
-  password: string
-): Promise<UnlockResult> {
+export async function postJson<T>(url: string, init: RequestInit) {
   try {
-    const response = await fetch(unlockUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ password })
-    })
-    const payload = (await response.json().catch(() => null)) as IntakeUnlockResponse | null
-
-    if (response.ok && payload && 'data' in payload) {
-      return {
-        ok: true,
-        session: {
-          form: payload.data.form,
-          speechUrl: payload.data.speechUrl
-        },
-        initialSubmissionId: payload.data.initialSubmissionId || newSubmissionId()
-      }
-    }
-
-    const err = payload && 'error' in payload ? payload.error : undefined
-    return {
-      ok: false,
-      message: err?.fields?._password || err?.message || 'Mot de passe incorrect.'
-    }
+    const res = await fetch(url, { method: 'POST', ...init })
+    return { res, body: (await res.json().catch(() => null)) as T | null }
   } catch {
-    return { ok: false, message: 'Erreur réseau. Veuillez réessayer.' }
+    return null
+  }
+}
+
+export async function requestIntakeUnlock(url: string, password: string) {
+  const out = await postJson<IntakeUnlockResponse>(url, {
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ password })
+  })
+  if (!out)
+    return {
+      ok: false as const,
+      message: 'Erreur réseau. Veuillez réessayer.'
+    }
+  const d = out.res.ok && out.body && 'data' in out.body ? out.body.data : null
+  if (d)
+    return {
+      ok: true as const,
+      session: { form: d.form, speechUrl: d.speechUrl },
+      initialSubmissionId: d.initialSubmissionId || newSubmissionId()
+    }
+  const e = out.body && 'error' in out.body ? out.body.error : undefined
+  return {
+    ok: false as const,
+    message: e?.fields?.['_password'] || e?.message || 'Mot de passe incorrect.'
   }
 }

@@ -11,20 +11,17 @@ export type CaseFileEditorRequest = {
 }
 
 type Listener = (request: CaseFileEditorRequest) => void
-
 const listeners = new Set<Listener>()
 
 export function subscribeCaseFileEditor(listener: Listener): () => void {
   listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
+  return () => listeners.delete(listener)
 }
 
 /** Case file with nothing prefilled from the ledger. */
 export function blankCaseFileEditorRequest(): CaseFileEditorRequest {
   return {
-    tenant: { id_locataire: '', id_client: '', solde_locataire: 0 },
+    tenant: { id_bail: '', id_client: '', solde_locataire: 0 },
     caseFile: emptyRepaymentCaseFile()
   }
 }

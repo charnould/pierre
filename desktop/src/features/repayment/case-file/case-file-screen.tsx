@@ -3,12 +3,10 @@ import {
   readRepaymentCaseFile,
   refreshCaseFile,
   type RepaymentCaseFile,
-  repaymentCaseFileContent,
   type Schedule,
   type SocialFinancialDiagnosis
 } from '@pierre/shared/repayment-case-file'
 import {
-  documentChronologyRows,
   type MissingDocumentField,
   missingRepaymentDocumentFields
 } from '@pierre/shared/repayment-document-fields'
@@ -16,6 +14,7 @@ import { defaultPhase } from '@pierre/shared/repayment-phases'
 import { ArrowLeft, ArrowUpRight, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+import { serverApi } from '@/shared/api'
 import { Badge } from '@/shared/components/ui/badge'
 import { Button } from '@/shared/components/ui/button'
 import {
@@ -35,8 +34,8 @@ import type { ColumnValuesConfig } from '@/shared/lib/ui-settings/tickets-table'
 
 import {
   type ChronologyEntry,
-  prepareChronologyPayload,
-  sortChronology
+  prepareChronologyForSave,
+  toDocumentChronologyRows
 } from '../lib/case-file-chronology'
 import type { TenantRepaymentRow } from '../lib/classify-tenants'
 import { isDepartedTenantRow } from '../lib/repayment-bucket'
@@ -58,23 +57,34 @@ import { ScheduleSection } from './schedule-section'
 import { caseFileFromTenant, tenantFromCaseFile } from './tenant-case-file'
 
 import './case-file.css'
-import { serverApi } from '@/shared/api'
 
 const EXPORT_DOCUMENTS = [
   { id: 'diagnostic', label: 'Diagnostic' },
   { id: 'plan', label: 'Plan d’apurement' },
   { id: 'protocole', label: 'Protocole de cohésion sociale' }
 ] as const
+const EXPORT_FORMATS = [
+  ['docx', 'Word'],
+  ['pdf', 'PDF']
+] as const
+const SAVE_STATUS = {
+  pristine: 'Aucune modification',
+  dirty: 'Modifications à enregistrer',
+  saved: 'Version enregistrée'
+} as const
 
-type SaveState = 'pristine' | 'dirty' | 'saved'
-
+type ExportDocumentId = (typeof EXPORT_DOCUMENTS)[number]['id']
 export type CaseFileSavedPayload = {
   tenant: TenantRepaymentRow
   activityId: number
   composeMode?: 'note'
 }
 
-interface Props {
+function errorToast(title: string) {
+  return toast.add({ title, type: 'error' })
+}
+
+export function CaseFileScreen(p: {
   url?: string
   tenant: TenantRepaymentRow
   initialCaseFile?: RepaymentCaseFile
@@ -83,60 +93,47 @@ interface Props {
   existingActivityId?: number
   onClose: () => void
   onSaved?: (payload: CaseFileSavedPayload) => void
-}
-
-export function CaseFileScreen({
-  url,
-  tenant,
-  initialCaseFile,
-  initialChronology = [],
-  columnValues,
-  existingActivityId,
-  onClose,
-  onSaved
-}: Props) {
+}) {
+  const { url, tenant, existingActivityId, onSaved } = p
   const [caseFile, setCaseFile] = useState<RepaymentCaseFile>(() =>
-    refreshCaseFile(initialCaseFile ?? caseFileFromTenant(tenant))
+    refreshCaseFile(p.initialCaseFile ?? caseFileFromTenant(tenant))
   )
   const [scheduleDraft, setScheduleDraft] = useState<Schedule | null>(null)
-  const [saveState, setSaveState] = useState<SaveState>('pristine')
+  const [saveState, setSaveState] = useState<keyof typeof SAVE_STATUS>('pristine')
   const [saving, setSaving] = useState(false)
-  const [chronology, setChronology] = useState(initialChronology)
+  const [chronology, setChronology] = useState(p.initialChronology ?? [])
   const [openAdultDetail, setOpenAdultDetail] = useState<number | null>(null)
-  const [inspectedDocument, setInspectedDocument] = useState<
-    (typeof EXPORT_DOCUMENTS)[number]['id'] | null
-  >(null)
+  const [inspectedDocument, setInspectedDocument] = useState<ExportDocumentId | null>(null)
   const [focusTarget, setFocusTarget] = useState<string | null>(null)
+
   const common = caseFile.donnees_communes
   const { documentTags, phases, schedule: scheduleConfig } = repaymentSetup()
   const stage = defaultPhase(phases)
   const defaultScheduleDay = Math.min(...scheduleConfig.allowedDays)
-  const chronologyRows = documentChronologyRows(sortChronology(chronology))
-  const missingFor = (kind: (typeof EXPORT_DOCUMENTS)[number]['id']) => {
-    const tags = documentTags[kind]
-    return tags ? missingRepaymentDocumentFields(tags, caseFile, chronologyRows, stage) : []
+  const chronologyRows = toDocumentChronologyRows(chronology)
+  function missingFor(kind: ExportDocumentId) {
+    return documentTags[kind]
+      ? missingRepaymentDocumentFields(documentTags[kind], caseFile, chronologyRows, stage)
+      : []
   }
   const inspectedMissing = inspectedDocument ? missingFor(inspectedDocument) : []
   const missingSignature = inspectedDocument
-    ? inspectedMissing
-        .map((field) => `${field.targetId}:${field.adultPopoverIndex ?? ''}`)
-        .join('|')
+    ? inspectedMissing.map((f) => `${f.targetId}\t${f.adultPopoverIndex ?? ''}`).join('|')
     : ''
 
   useEffect(() => {
-    if (!inspectedDocument || inspectedMissing.length === 0) return
-    document.getElementById('champs-manquants')?.scrollIntoView({ block: 'nearest' })
+    if (inspectedDocument && inspectedMissing.length > 0) {
+      document.getElementById('champs-manquants')?.scrollIntoView({ block: 'nearest' })
+    }
   }, [inspectedDocument, inspectedMissing.length])
 
   useEffect(() => {
     if (!missingSignature) return
     const targets = missingSignature.split('|').map((entry) => {
-      const sep = entry.lastIndexOf(':')
-      const targetId = sep < 0 ? entry : entry.slice(0, sep)
-      const popover = sep < 0 ? '' : entry.slice(sep + 1)
+      const [targetId = '', pop = ''] = entry.split('\t')
       return {
         targetId,
-        adultPopoverIndex: popover === '' ? undefined : Number(popover)
+        adultPopoverIndex: pop === '' ? undefined : Number(pop)
       }
     })
     let cleanup = syncInvalidControls(document, targets)
@@ -170,44 +167,33 @@ export function CaseFileScreen({
     }
   }, [focusTarget, openAdultDetail])
 
-  const jumpToField = (field: MissingDocumentField) => {
-    setOpenAdultDetail(field.adultPopoverIndex ?? null)
-    setFocusTarget(field.targetId)
-  }
-
-  const patchCommon = (patch: Partial<CommonData>) => {
+  function patchCommon(patch: Partial<CommonData>) {
     setSaveState('dirty')
-    const before = common
-    const nextCommon = { ...before, ...patch }
-    setScheduleDraft((draft) => rebalanceScheduleIfDebtChanged(before, nextCommon, draft))
-    setCaseFile((current) => {
-      const currentCommon = { ...current.donnees_communes, ...patch }
+    setScheduleDraft((d) => rebalanceScheduleIfDebtChanged(common, { ...common, ...patch }, d))
+    setCaseFile((cur) => {
+      const nextCommon = { ...cur.donnees_communes, ...patch }
       return refreshCaseFile({
-        ...current,
-        donnees_communes: currentCommon,
-        echeancier: rebalanceScheduleIfDebtChanged(
-          current.donnees_communes,
-          currentCommon,
-          current.echeancier
-        )
+        ...cur,
+        donnees_communes: nextCommon,
+        echeancier: rebalanceScheduleIfDebtChanged(cur.donnees_communes, nextCommon, cur.echeancier)
       })
     })
   }
 
-  const patchDiagnosis = (diagnosis: SocialFinancialDiagnosis) => {
+  function patchDiagnosis(diagnostic: SocialFinancialDiagnosis) {
     setSaveState('dirty')
-    setCaseFile({ ...caseFile, diagnostic_social_financier: diagnosis })
+    setCaseFile((cur) => ({ ...cur, diagnostic }))
   }
 
-  const handleScheduleChange = (next: Schedule) => {
+  function handleScheduleChange(next: Schedule) {
     setSaveState('dirty')
     setScheduleDraft(next)
-    setCaseFile((current) =>
+    setCaseFile((cur) =>
       refreshCaseFile({
-        ...current,
+        ...cur,
         echeancier: applyScheduleChange(
-          current.donnees_communes,
-          current.echeancier ?? next,
+          cur.donnees_communes,
+          cur.echeancier ?? next,
           next,
           new Date(),
           defaultScheduleDay
@@ -216,12 +202,11 @@ export function CaseFileScreen({
     )
   }
 
-  const handleScheduleIncludedChange = (included: boolean) => {
+  function handleScheduleIncludedChange(included: boolean) {
     setSaveState('dirty')
     if (!included) {
       setScheduleDraft(caseFile.echeancier)
-      setCaseFile({ ...caseFile, echeancier: null })
-      return
+      return setCaseFile((cur) => ({ ...cur, echeancier: null }))
     }
     const restored =
       scheduleDraft ??
@@ -235,139 +220,89 @@ export function CaseFileScreen({
     setCaseFile(refreshCaseFile({ ...caseFile, echeancier: restored }))
   }
 
-  const handleChronologyChange = (entries: ChronologyEntry[]) => {
-    setSaveState('dirty')
-    setChronology(entries)
-  }
-
-  const freezeEditablePhases = () => {
-    setChronology((current) =>
-      current.map((entry) =>
-        entry.editable && entry.item.kind === 'phase' ? { ...entry, editable: false } : entry
-      )
+  function markSaved(title: string) {
+    toast.add({ title, type: 'success' })
+    setChronology((cur) =>
+      cur.map((e) => (e.editable && e.item.kind === 'phase' ? { ...e, editable: false } : e))
     )
+    setSaveState('saved')
   }
 
-  const validateCaseFile = (): RepaymentCaseFile | null => {
-    const readable = readRepaymentCaseFile(normalizeCaseFile(caseFile))
+  function validateCaseFile(draft = caseFile): RepaymentCaseFile | null {
+    const readable = readRepaymentCaseFile(normalizeCaseFile(draft))
     if (!readable.ok) {
-      toast.add({ title: readable.error, type: 'error' })
+      errorToast(readable.error)
       return null
     }
     return readable.value
   }
 
-  const save = async (options?: { discuss?: boolean }, prepared?: RepaymentCaseFile) => {
-    const validated = prepared ?? validateCaseFile()
+  async function save(options?: { discuss?: boolean }, prepared?: RepaymentCaseFile) {
+    const chron = prepareChronologyForSave(chronology)
+    if (!chron.ok) return errorToast('Complétez chaque événement de la chronologie')
+    const validated = prepared
+      ? { ...prepared, chronologie: chron.actions }
+      : validateCaseFile({ ...caseFile, chronologie: chron.actions })
     if (!validated) return
-    const clientId = validated.donnees_communes.identification.id_client
-    const tenantId = validated.donnees_communes.identification.id_locataire
-    if (!clientId) {
-      toast.add({ title: 'Indiquez l’identifiant client', type: 'error' })
-      return
-    }
-    if (!tenantId) {
-      toast.add({ title: 'Indiquez l’identifiant locataire', type: 'error' })
-      return
-    }
-    const chronologyPayload = prepareChronologyPayload(chronology)
-    if (!chronologyPayload.ok) {
-      toast.add({ title: 'Complétez chaque événement de la chronologie', type: 'error' })
-      return
-    }
-    const content = repaymentCaseFileContent(validated)
-    if (!url) {
-      toast.add({ title: 'Plan prêt (aperçu local)', type: 'success' })
-      freezeEditablePhases()
-      setSaveState('saved')
-      return
-    }
+    const { id_client: clientId, id_bail: tenantId } = validated.donnees_communes.identification
+    if (!clientId || !tenantId)
+      return errorToast(clientId ? 'Indiquez l’identifiant bail' : 'Indiquez l’identifiant client')
+    if (!url) return markSaved('Plan prêt (aperçu local)')
     setSaving(true)
     try {
-      let activityId = existingActivityId
-      if (existingActivityId) {
-        const response = await serverApi.patchActivity({
-          url,
-          id: existingActivityId,
-          patch: {
-            operation: 'save_repayment_plan',
-            contenu: content,
-            chronologie: chronologyPayload.items
-          }
-        })
-        activityId = response?.data?.id ?? existingActivityId
-        if (!response?.data?.id) {
-          toast.add({ title: "Le plan n'a pas pu être enregistré", type: 'error' })
-          return
-        }
-      } else {
-        const response = await serverApi.createActivity({
-          url,
-          contexte: 'repayment',
-          ref: tenantId,
-          type: 'repayment_plan.created',
-          contenu: content,
-          chronologie: chronologyPayload.items
-        })
-        activityId = response?.data?.id
-        if (!activityId) {
-          toast.add({ title: "Le plan n'a pas pu être enregistré", type: 'error' })
-          return
-        }
+      const payload = {
+        caseFile: validated,
+        historicalStages: chron.historicalStages
       }
-      invalidateRepaymentTimelineCache(
-        url,
-        validated.donnees_communes.identification.id_client ?? tenant.id_client,
-        tenantId
-      )
-      toast.add({ title: 'Plan enregistré', type: 'success' })
-      freezeEditablePhases()
-      setSaveState('saved')
-      if (activityId) {
-        onSaved?.({
-          tenant: tenantFromCaseFile(validated),
-          activityId,
-          ...(options?.discuss ? { composeMode: 'note' as const } : {})
-        })
-      }
+      const response = existingActivityId
+        ? await serverApi.patchActivity({
+            url,
+            id: existingActivityId,
+            patch: { operation: 'saveRepaymentCaseFile', ...payload }
+          })
+        : await serverApi.createActivity({
+            url,
+            module: 'impayes',
+            targetRef: tenantId,
+            type: 'dossier_impayes',
+            ...payload
+          })
+      const activityId = response?.data?.id
+      if (!activityId) return errorToast("Le plan n'a pas pu être enregistré")
+      invalidateRepaymentTimelineCache(url, clientId ?? tenant.id_client, tenantId)
+      markSaved('Plan enregistré')
+      onSaved?.({
+        tenant: tenantFromCaseFile(validated),
+        activityId,
+        ...(options?.discuss ? { composeMode: 'note' as const } : {})
+      })
     } finally {
       setSaving(false)
     }
   }
 
-  const discuss = async () => {
+  async function discuss() {
     const validated = validateCaseFile()
     if (!validated) return
     if (
       existingActivityId &&
-      (saveState === 'pristine' || saveState === 'saved') &&
-      validated.donnees_communes.identification.id_locataire
+      saveState !== 'dirty' &&
+      validated.donnees_communes.identification.id_bail
     ) {
-      onSaved?.({
+      return onSaved?.({
         tenant: tenantFromCaseFile(validated),
         activityId: existingActivityId,
         composeMode: 'note'
       })
-      return
     }
     await save({ discuss: true }, validated)
   }
 
-  const exportDocument = async (
-    kind: (typeof EXPORT_DOCUMENTS)[number]['id'],
-    format: 'docx' | 'pdf'
-  ) => {
-    if (!url || !serverApi.exportRepaymentDocument) {
-      toast.add({ title: 'Export impossible', type: 'error' })
-      return
-    }
+  async function exportDocument(kind: ExportDocumentId, format: 'docx' | 'pdf') {
+    if (!url || !serverApi.exportRepaymentDocument) return errorToast('Export impossible')
     const validated = validateCaseFile()
     if (!validated) return
-    const missing = missingFor(kind)
-    if (missing.length > 0) {
-      setInspectedDocument(kind)
-      return
-    }
+    if (missingFor(kind).length > 0) return setInspectedDocument(kind)
     const result = await serverApi.exportRepaymentDocument({
       url,
       document: kind,
@@ -376,15 +311,8 @@ export function CaseFileScreen({
       chronologie: chronologyRows
     })
     if (result && 'canceled' in result) return
-    if (!result || !('saved' in result)) {
-      toast.add({
-        title:
-          result && 'error' in result
-            ? (result.error?.message ?? 'Export impossible')
-            : 'Export impossible',
-        type: 'error'
-      })
-    }
+    if (!result || !('saved' in result))
+      errorToast((result && 'error' in result && result.error?.message) || 'Export impossible')
   }
 
   return (
@@ -395,13 +323,14 @@ export function CaseFileScreen({
           variant="outline"
           size="icon-sm"
           aria-label="Retour"
-          onClick={onClose}
+          onClick={p.onClose}
         >
           <ArrowLeft />
         </Button>
         <IdentificationSection
           common={common}
-          tenantIdLocked={Boolean(existingActivityId || tenant.id_locataire)}
+          identifiersLocked={Boolean(existingActivityId)}
+          tenantIdLocked={Boolean(existingActivityId || tenant.id_bail)}
           onCommonChange={patchCommon}
         />
         <HouseholdSection
@@ -419,32 +348,34 @@ export function CaseFileScreen({
         <DiagnosisSection
           common={common}
           onCommonChange={patchCommon}
-          diagnosis={caseFile.diagnostic_social_financier}
+          diagnosis={caseFile.diagnostic}
           onDiagnosisChange={patchDiagnosis}
         />
         <ChronologySection
           entries={chronology}
-          columnValues={columnValues}
+          columnValues={p.columnValues}
           phaseDisabled={isDepartedTenantRow(tenant)}
-          onChange={handleChronologyChange}
+          onChange={(entries) => {
+            setSaveState('dirty')
+            setChronology(entries)
+          }}
         />
         <ScheduleSection
           schedule={caseFile.echeancier}
           onScheduleChange={handleScheduleChange}
           onIncludedChange={handleScheduleIncludedChange}
-          assessment={caseFile.diagnostic_social_financier}
-          onAssessmentChange={(assessment) =>
-            patchDiagnosis({ ...caseFile.diagnostic_social_financier, ...assessment })
-          }
+          assessment={caseFile.diagnostic}
+          onAssessmentChange={(a) => patchDiagnosis({ ...caseFile.diagnostic, ...a })}
         />
         {inspectedDocument && inspectedMissing.length > 0 ? (
           <MissingFieldsSection
-            documentLabel={
-              EXPORT_DOCUMENTS.find((document) => document.id === inspectedDocument)?.label ?? ''
-            }
+            documentLabel={EXPORT_DOCUMENTS.find((d) => d.id === inspectedDocument)?.label ?? ''}
             fields={inspectedMissing}
             onClose={() => setInspectedDocument(null)}
-            onJump={jumpToField}
+            onJump={(field) => {
+              setOpenAdultDetail(field.adultPopoverIndex ?? null)
+              setFocusTarget(field.targetId)
+            }}
           />
         ) : null}
         <footer className="flex items-center justify-between gap-2">
@@ -453,11 +384,7 @@ export function CaseFileScreen({
               Enregistrer
             </Button>
             <p className="text-muted-foreground text-xs leading-4" aria-live="polite">
-              {saveState === 'pristine'
-                ? 'Aucune modification'
-                : saveState === 'dirty'
-                  ? 'Modifications à enregistrer'
-                  : 'Version enregistrée'}
+              {SAVE_STATUS[saveState]}
             </p>
           </div>
           <div className="flex gap-2">
@@ -475,37 +402,32 @@ export function CaseFileScreen({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-max">
                 <DropdownMenuGroup>
-                  {EXPORT_DOCUMENTS.map((document) => {
-                    const missing = missingFor(document.id)
-                    if (documentTags[document.id] && missing.length > 0) {
-                      return (
-                        <DropdownMenuItem
-                          key={document.id}
-                          className="justify-between"
-                          onClick={() => setInspectedDocument(document.id)}
-                        >
-                          {document.label}
-                          <span className="text-destructive tabular-nums">
-                            {missing.length} à compléter
-                          </span>
-                        </DropdownMenuItem>
-                      )
-                    }
-                    return (
-                      <DropdownMenuSub key={document.id}>
-                        <DropdownMenuSubTrigger>{document.label}</DropdownMenuSubTrigger>
+                  {EXPORT_DOCUMENTS.map((doc) => {
+                    const missing = missingFor(doc.id)
+                    return documentTags[doc.id] && missing.length > 0 ? (
+                      <DropdownMenuItem
+                        key={doc.id}
+                        className="justify-between"
+                        onClick={() => setInspectedDocument(doc.id)}
+                      >
+                        {doc.label}
+                        <span className="text-destructive tabular-nums">
+                          {missing.length} à compléter
+                        </span>
+                      </DropdownMenuItem>
+                    ) : (
+                      <DropdownMenuSub key={doc.id}>
+                        <DropdownMenuSubTrigger>{doc.label}</DropdownMenuSubTrigger>
                         <DropdownMenuSubContent>
                           <DropdownMenuGroup>
-                            <DropdownMenuItem
-                              onClick={() => void exportDocument(document.id, 'docx')}
-                            >
-                              Word
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => void exportDocument(document.id, 'pdf')}
-                            >
-                              PDF
-                            </DropdownMenuItem>
+                            {EXPORT_FORMATS.map(([fmt, label]) => (
+                              <DropdownMenuItem
+                                key={fmt}
+                                onClick={() => void exportDocument(doc.id, fmt)}
+                              >
+                                {label}
+                              </DropdownMenuItem>
+                            ))}
                           </DropdownMenuGroup>
                         </DropdownMenuSubContent>
                       </DropdownMenuSub>
@@ -520,8 +442,8 @@ export function CaseFileScreen({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-max">
                 <DropdownMenuGroup>
-                  {EXPORT_DOCUMENTS.map((document) => (
-                    <DropdownMenuItem key={document.id}>{document.label}</DropdownMenuItem>
+                  {EXPORT_DOCUMENTS.map((doc) => (
+                    <DropdownMenuItem key={doc.id}>{doc.label}</DropdownMenuItem>
                   ))}
                 </DropdownMenuGroup>
               </DropdownMenuContent>
@@ -533,32 +455,28 @@ export function CaseFileScreen({
   )
 }
 
-export function MissingFieldsSection({
-  documentLabel,
-  fields,
-  onClose,
-  onJump
-}: {
+export function MissingFieldsSection(p: {
   documentLabel: string
   fields: readonly MissingDocumentField[]
   onClose: () => void
   onJump: (field: MissingDocumentField) => void
 }) {
-  const groups = groupMissingFields(fields)
+  const groups = new Map<string, MissingDocumentField[]>()
+  for (const f of p.fields) groups.set(f.section, [...(groups.get(f.section) ?? []), f])
   return (
     <FormSection
       invalid
       id="champs-manquants"
-      title={`À compléter — ${documentLabel}`}
+      title={`À compléter — ${p.documentLabel}`}
       action={
         <div className="flex items-center gap-2">
-          <Badge variant="destructive">{fields.length} à compléter</Badge>
+          <Badge variant="destructive">{p.fields.length} à compléter</Badge>
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
             aria-label="Masquer les champs à compléter"
-            onClick={onClose}
+            onClick={p.onClose}
           >
             <X />
           </Button>
@@ -566,7 +484,7 @@ export function MissingFieldsSection({
       }
     >
       <FieldGroup>
-        {groups.map(([section, items], index) => {
+        {[...groups.entries()].map(([section, items], index) => {
           const headingId = `champs-manquants-section-${index}`
           return (
             <div
@@ -588,9 +506,9 @@ export function MissingFieldsSection({
                     render={
                       <a
                         href={`#${field.targetId}`}
-                        onClick={(event) => {
-                          event.preventDefault()
-                          onJump(field)
+                        onClick={(e) => {
+                          e.preventDefault()
+                          p.onJump(field)
                         }}
                       />
                     }
@@ -608,41 +526,26 @@ export function MissingFieldsSection({
   )
 }
 
-function groupMissingFields(
-  fields: readonly MissingDocumentField[]
-): [string, MissingDocumentField[]][] {
-  const groups = new Map<string, MissingDocumentField[]>()
-  for (const field of fields) {
-    const bucket = groups.get(field.section)
-    if (bucket) bucket.push(field)
-    else groups.set(field.section, [field])
-  }
-  return [...groups.entries()]
-}
-
 export function syncInvalidControls(
   doc: Pick<Document, 'getElementById'>,
   fields: readonly Pick<MissingDocumentField, 'targetId' | 'adultPopoverIndex'>[]
 ): () => void {
   const marked: HTMLElement[] = []
-  for (const field of fields) {
-    const target =
-      doc.getElementById(field.targetId) ??
-      (field.adultPopoverIndex != null
-        ? doc.getElementById(`adult_${field.adultPopoverIndex}_details`)
-        : null)
+  for (const { targetId, adultPopoverIndex } of fields) {
+    const el =
+      doc.getElementById(targetId) ??
+      (adultPopoverIndex != null ? doc.getElementById(`adult_${adultPopoverIndex}_details`) : null)
     if (
-      !target ||
-      target.tagName === 'H2' ||
-      target.tagName === 'SECTION' ||
-      target.getAttribute('aria-invalid') === 'true'
-    ) {
+      !el ||
+      el.tagName === 'H2' ||
+      el.tagName === 'SECTION' ||
+      el.getAttribute('aria-invalid') === 'true'
+    )
       continue
-    }
-    target.setAttribute('aria-invalid', 'true')
-    marked.push(target)
+    el.setAttribute('aria-invalid', 'true')
+    marked.push(el)
   }
   return () => {
-    for (const element of marked) element.removeAttribute('aria-invalid')
+    for (const el of marked) el.removeAttribute('aria-invalid')
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import type { OrgUser } from '@/shared/types/users'
+import type { OrgUser } from '@pierre/shared/users'
 
 import {
   collaboratorFacetMatchesQuery,

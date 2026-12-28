@@ -1,388 +1,263 @@
-export const RECLAMATIONS_PAGE_SIZE = 150
+import { isUiSettingsRecord } from './insurance'
 
-/** Must match `MAX_COLUMN_FILTER_DISTINCT_VALUES` in `utils/tickets-query.ts`. */
-
-export const facetFilterUnavailableMessage = (totalDistinct: number): string =>
-  `Cette colonne compte ${totalDistinct} valeurs distinctes. Saisissez une recherche pour filtrer.`
-
-/** Locked first columns: selection, then the unread notification signal. */
+export const TICKETS_PAGE_SIZE = 150
 export const TICKET_TABLE_SELECTION_COLUMN_ID = '__selection__'
-export const TICKET_TABLE_ALERT_COLUMN_ID = '__alertes__'
+export const TICKET_TABLE_SELECTION_COLUMN_WIDTH = 44
+export const DEFAULT_PINNED_COLUMNS = ['id_reclamation'] as const
 
-export const TICKET_TABLE_SELECTION_COLUMN_WIDTH = 40
-export const TICKET_TABLE_ALERT_COLUMN_WIDTH = 40
-
-const TICKET_TABLE_SYSTEM_COLUMN_IDS = new Set<string>([
-  TICKET_TABLE_SELECTION_COLUMN_ID,
-  TICKET_TABLE_ALERT_COLUMN_ID
-])
-
-export const isTicketTableSystemColumn = (columnId: string): boolean =>
-  TICKET_TABLE_SYSTEM_COLUMN_IDS.has(columnId)
-
-export function ticketServerSort(
-  sort: { id: string; desc: boolean } | undefined
-): string | undefined {
-  if (!sort || isTicketTableSystemColumn(sort.id)) return undefined
-  return sort.desc ? `-${sort.id}` : sort.id
-}
-
-export const stripTicketTableSystemColumns = (columnIds: string[]): string[] =>
-  columnIds.filter((id) => !isTicketTableSystemColumn(id))
-
-export const stripTicketTableSystemColumnWidths = (
-  widths: Record<string, number>
-): Record<string, number> => {
-  const next = { ...widths }
-  for (const id of TICKET_TABLE_SYSTEM_COLUMN_IDS) delete next[id]
-  return next
-}
-
-export const ticketTableSystemColumnSizing = (): Record<string, number> => ({
-  [TICKET_TABLE_SELECTION_COLUMN_ID]: TICKET_TABLE_SELECTION_COLUMN_WIDTH,
-  [TICKET_TABLE_ALERT_COLUMN_ID]: TICKET_TABLE_ALERT_COLUMN_WIDTH
-})
-const COLUMN_WIDTH_MIN = 60
-const COLUMN_WIDTH_MAX = 800
-
-const CORE_TICKET_COLUMN_ORDER = ['id_reclamation', 'id_locataire', 'id_lot'] as const
-
-export type ColumnFilters = Record<string, string[]>
-
-export const parseColumnOrder = (value: unknown): string[] | undefined => {
-  if (!Array.isArray(value)) return undefined
-  const order = value.filter(
-    (item): item is string => typeof item === 'string' && item.trim().length > 0
-  )
-  return order.length > 0 ? order : undefined
-}
-
-export const parseHiddenColumns = (value: unknown): string[] | undefined => {
-  if (!Array.isArray(value)) return undefined
-  const hidden = value.filter(
-    (item): item is string => typeof item === 'string' && item.trim().length > 0
-  )
-  return hidden.length > 0 ? hidden : undefined
-}
-
-export const DEFAULT_PINNED_COLUMNS = [...CORE_TICKET_COLUMN_ORDER]
-
-export const parsePinnedColumns = (value: unknown): string[] | undefined => {
-  if (!Array.isArray(value)) return undefined
-  const pinned = value.filter(
-    (item): item is string => typeof item === 'string' && item.trim().length > 0
-  )
-  return pinned.length > 0 ? pinned : undefined
-}
-
-const parseColumnWidth = (value: unknown): number | undefined => {
-  const n = typeof value === 'number' ? value : Number(value)
-  if (!Number.isInteger(n) || n < COLUMN_WIDTH_MIN || n > COLUMN_WIDTH_MAX) return undefined
-  return n
-}
-
-export const parseColumnWidths = (value: unknown): Record<string, number> | undefined => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const widths: Record<string, number> = {}
-  for (const [key, rawWidth] of Object.entries(value)) {
-    const width = parseColumnWidth(rawWidth)
-    if (width !== undefined) widths[key] = width
-  }
-  return Object.keys(widths).length > 0 ? widths : undefined
-}
-
-export const resolveColumnWidth = (saved: number | undefined, fallback: number): number => {
-  if (saved !== undefined) return saved
-  return fallback
-}
-
-export const parseColumnFilters = (value: unknown): ColumnFilters | undefined => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const filters: ColumnFilters = {}
-  for (const [key, rawValues] of Object.entries(value)) {
-    if (!Array.isArray(rawValues)) continue
-    const values = rawValues.filter((v): v is string => typeof v === 'string')
-    if (values.length > 0) filters[key] = values
-  }
-  return Object.keys(filters).length > 0 ? filters : undefined
-}
-
-export const resolveColumnOrder = (schemaColumnNames: string[], userOrder?: string[]): string[] => {
-  if (!userOrder?.length) {
-    const core = CORE_TICKET_COLUMN_ORDER.filter((name) => schemaColumnNames.includes(name))
-    const rest = schemaColumnNames.filter(
-      (name) =>
-        !CORE_TICKET_COLUMN_ORDER.includes(name as (typeof CORE_TICKET_COLUMN_ORDER)[number])
-    )
-    return [...core, ...rest]
-  }
-
-  const schemaSet = new Set(schemaColumnNames)
-  const ordered = userOrder.filter((name) => schemaSet.has(name))
-  const rest = schemaColumnNames.filter((name) => !ordered.includes(name))
-  return [...ordered, ...rest]
-}
-
-export const resolveVisibleColumnNames = (
-  schemaColumnNames: string[],
-  options?: { columnOrder?: string[]; hiddenColumns?: string[] }
-): string[] => {
-  const ordered = resolveColumnOrder(schemaColumnNames, options?.columnOrder)
-  const hidden = new Set(options?.hiddenColumns ?? [])
-  return ordered.filter((name) => !hidden.has(name))
-}
-
-export type ColumnVisibilityState = Record<string, boolean>
-
-export const hiddenColumnsToColumnVisibility = (
-  schemaColumnNames: string[],
-  hiddenColumns: string[]
-): ColumnVisibilityState => {
-  const hidden = new Set(hiddenColumns)
-  const visibility: ColumnVisibilityState = {}
-  for (const name of schemaColumnNames) {
-    visibility[name] = !hidden.has(name)
-  }
-  return visibility
-}
-
-export const columnVisibilityToHiddenColumns = (
-  schemaColumnNames: string[],
-  visibility: ColumnVisibilityState
-): string[] => schemaColumnNames.filter((name) => visibility[name] === false)
-
-export const resolveUnpinnedColumnOrder = (fullOrder: string[], pinnedLeft: string[]): string[] => {
-  const pinnedSet = new Set(pinnedLeft)
-  return fullOrder.filter((name) => !pinnedSet.has(name))
-}
-
-export const mergeFullColumnOrder = (pinnedLeft: string[], unpinnedOrder: string[]): string[] => [
-  ...pinnedLeft,
-  ...unpinnedOrder
-]
-
-export const resolvePinnedColumns = (
-  visibleColumnNames: string[],
-  userPinned?: string[] | null
-): string[] => {
-  const pinnedSet = new Set(userPinned === undefined ? DEFAULT_PINNED_COLUMNS : userPinned)
-  return visibleColumnNames.filter((name) => pinnedSet.has(name))
-}
-
-export const filtersToQueryParams = (
-  filters: ColumnFilters | undefined
-): Record<string, string[]> => {
-  if (!filters) return {}
-  const params: Record<string, string[]> = {}
-  for (const [key, values] of Object.entries(filters)) {
-    if (values.length > 0) params[key] = values
-  }
-  return params
-}
-
-export const sanitizeColumnFilters = (
-  filters: ColumnFilters | undefined,
-  schemaColumnNames: string[]
-): ColumnFilters => {
-  if (!filters) return {}
-  const allowed = new Set(schemaColumnNames)
-  const cleaned: ColumnFilters = {}
-  for (const [key, values] of Object.entries(filters)) {
-    if (!allowed.has(key)) continue
-    if (values.length > 0) cleaned[key] = values
-  }
-  return cleaned
-}
-
-export const areColumnFiltersEqual = (a: ColumnFilters, b: ColumnFilters): boolean => {
-  const aKeys = Object.keys(a)
-  const bKeys = Object.keys(b)
-  if (aKeys.length !== bKeys.length) return false
-  for (const key of aKeys) {
-    const av = a[key]
-    const bv = b[key]
-    if (!bv || av.length !== bv.length) return false
-    for (let i = 0; i < av.length; i += 1) {
-      if (av[i] !== bv[i]) return false
-    }
-  }
-  return true
-}
-
-export const hasActiveColumnFilters = (filters: ColumnFilters | undefined): boolean =>
-  Object.values(filters ?? {}).some((values) => values.length > 0)
-
-export const clearAllColumnFilters = (): ColumnFilters => ({})
-
-export const formatFacetLabel = (value: string): string => (value === '' ? '(vide)' : value)
-
-export type ColumnValueBadgeDefaults = {
-  fontWeight?: number
-  textColor?: string
-}
-
-export type ColumnValueStyle = {
-  bgColor: string
-  textColor: string
-}
-
-export type ColumnValuesConfig = Record<string, Record<string, ColumnValueStyle>>
-
-export type TicketValueDisplay = {
-  text: string
-  badgeStyle?: {
-    background: string
-    color: string
-    border: string
-    fontWeight?: number
-  }
-}
-
-const DEFAULT_COLUMN_VALUE_BADGE: Required<ColumnValueBadgeDefaults> = {
+const SYSTEM_COLS = new Set<string>([TICKET_TABLE_SELECTION_COLUMN_ID])
+const CORE_ORDER = ['id_reclamation', 'id_bail', 'id_lot'] as const
+const HEX_COLOR = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/
+const DEFAULT_BADGE: Required<ColumnValueBadgeDefaults> = {
   fontWeight: 500,
   textColor: '#FFFFFF'
 }
 
-export const parseBadgeFontWeight = (value: unknown): number | undefined => {
-  if (typeof value === 'number' && Number.isFinite(value) && value >= 100 && value <= 900) {
-    return Math.round(value / 100) * 100
-  }
-  return undefined
+export type ColumnFilters = Record<string, string[]>
+export type ColumnVisibilityState = Record<string, boolean>
+export type ColumnValueBadgeDefaults = {
+  fontWeight?: number
+  textColor?: string
+}
+export type ColumnValueStyle = { bgColor: string; textColor: string }
+export type ColumnValuesConfig = Record<string, Record<string, ColumnValueStyle>>
+export type TicketValueDisplay = {
+  text: string
+  badgeStyle?: { background: string; color: string; fontWeight?: number }
 }
 
-export const parseColumnValueBadgeDefaults = (
-  value: unknown
-): ColumnValueBadgeDefaults | undefined => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const raw = value as Record<string, unknown>
-  const fontWeight = parseBadgeFontWeight(raw.fontWeight)
-  const textColor = parseHexColor(raw.textColor)
-  if (!fontWeight && !textColor) return undefined
+export function facetFilterUnavailableMessage(n: number): string {
+  return `Cette colonne compte ${n} valeurs distinctes. Saisissez une recherche pour filtrer.`
+}
+export function isTicketTableSystemColumn(id: string): boolean {
+  return SYSTEM_COLS.has(id)
+}
+export function ticketServerSort(sort?: { id: string; desc: boolean }): string | undefined {
+  return !sort || isTicketTableSystemColumn(sort.id)
+    ? undefined
+    : sort.desc
+      ? `-${sort.id}`
+      : sort.id
+}
+export function stripTicketTableSystemColumns(ids: string[]): string[] {
+  return ids.filter((id) => !isTicketTableSystemColumn(id))
+}
+export function stripTicketTableSystemColumnWidths(
+  w: Record<string, number>
+): Record<string, number> {
+  return Object.fromEntries(Object.entries(w).filter(([id]) => !isTicketTableSystemColumn(id)))
+}
+export function ticketTableSystemColumnSizing(): Record<string, number> {
   return {
-    ...(fontWeight ? { fontWeight } : {}),
-    ...(textColor ? { textColor } : {})
+    [TICKET_TABLE_SELECTION_COLUMN_ID]: TICKET_TABLE_SELECTION_COLUMN_WIDTH
   }
 }
 
-export const resolveColumnValueBadgeDefaults = (
-  defaults?: ColumnValueBadgeDefaults
-): Required<ColumnValueBadgeDefaults> => ({
-  fontWeight: defaults?.fontWeight ?? DEFAULT_COLUMN_VALUE_BADGE.fontWeight,
-  textColor: defaults?.textColor ?? DEFAULT_COLUMN_VALUE_BADGE.textColor
-})
+function parseStringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items = value.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+  return items.length > 0 ? items : undefined
+}
+export const parseColumnOrder = parseStringArray
+export const parseHiddenColumns = parseStringArray
+export const parsePinnedColumns = parseStringArray
 
-export const colorizeBadgeBorder = (background: string, color: string): string =>
-  `color-mix(in oklch, ${background} 72%, ${color})`
+export function parseColumnWidths(value: unknown): Record<string, number> | undefined {
+  if (!isUiSettingsRecord(value)) return undefined
+  const out: Record<string, number> = {}
+  for (const [k, raw] of Object.entries(value)) {
+    const n = typeof raw === 'number' ? raw : Number(raw)
+    if (Number.isInteger(n) && n >= 60 && n <= 800) out[k] = n
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
 
-export const columnValueStyleToBadge = (
+export function resolveColumnWidth(saved: number | undefined, fallback: number): number {
+  return saved ?? fallback
+}
+
+export function parseColumnFilters(value: unknown): ColumnFilters | undefined {
+  if (!isUiSettingsRecord(value)) return undefined
+  const out: ColumnFilters = {}
+  for (const [k, raw] of Object.entries(value)) {
+    if (!Array.isArray(raw)) continue
+    const vals = raw.filter((v): v is string => typeof v === 'string')
+    if (vals.length > 0) out[k] = vals
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+export function resolveColumnOrder(schema: string[], userOrder?: string[]): string[] {
+  const schemaSet = new Set(schema)
+  const ordered = (userOrder?.length ? userOrder : CORE_ORDER).filter((n) => schemaSet.has(n))
+  const orderedSet = new Set(ordered)
+  return [...ordered, ...schema.filter((n) => !orderedSet.has(n))]
+}
+
+export function resolveVisibleColumnNames(
+  schema: string[],
+  opts?: { columnOrder?: string[]; hiddenColumns?: string[] }
+): string[] {
+  const hidden = new Set(opts?.hiddenColumns ?? [])
+  return resolveColumnOrder(schema, opts?.columnOrder).filter((n) => !hidden.has(n))
+}
+
+export function hiddenColumnsToColumnVisibility(
+  schema: string[],
+  hidden: string[]
+): ColumnVisibilityState {
+  const set = new Set(hidden)
+  return Object.fromEntries(schema.map((n) => [n, !set.has(n)]))
+}
+export function columnVisibilityToHiddenColumns(
+  schema: string[],
+  vis: ColumnVisibilityState
+): string[] {
+  return schema.filter((n) => vis[n] === false)
+}
+export function resolveUnpinnedColumnOrder(full: string[], pinned: string[]): string[] {
+  const set = new Set(pinned)
+  return full.filter((n) => !set.has(n))
+}
+export function mergeFullColumnOrder(pinned: string[], unpinned: string[]): string[] {
+  return [...pinned, ...unpinned]
+}
+export function resolvePinnedColumns(visible: string[], userPinned?: string[] | null): string[] {
+  const set = new Set(userPinned === undefined ? DEFAULT_PINNED_COLUMNS : userPinned)
+  return visible.filter((n) => set.has(n))
+}
+
+export function filtersToQueryParams(filters?: ColumnFilters): Record<string, string[]> {
+  return Object.fromEntries(Object.entries(filters ?? {}).filter(([, v]) => v.length > 0))
+}
+export function sanitizeColumnFilters(
+  filters: ColumnFilters | undefined,
+  schema: string[]
+): ColumnFilters {
+  const allowed = new Set(schema)
+  return Object.fromEntries(
+    Object.entries(filters ?? {}).filter(([k, v]) => allowed.has(k) && v.length > 0)
+  )
+}
+export function areColumnFiltersEqual(a: ColumnFilters, b: ColumnFilters): boolean {
+  const keys = Object.keys(a)
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((k) => {
+      const av = a[k]
+      const bv = b[k]
+      return Boolean(av && bv) && av!.length === bv!.length && av!.every((v, i) => v === bv![i])
+    })
+  )
+}
+export function hasActiveColumnFilters(filters?: ColumnFilters): boolean {
+  return Object.values(filters ?? {}).some((v) => v.length > 0)
+}
+export function clearAllColumnFilters(): ColumnFilters {
+  return {}
+}
+export function formatFacetLabel(value: string): string {
+  return value === '' ? '(vide)' : value
+}
+
+export function parseBadgeFontWeight(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 100 && v <= 900
+    ? Math.round(v / 100) * 100
+    : undefined
+}
+export function parseHexColor(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined
+  const t = v.trim()
+  return HEX_COLOR.test(t) ? t : undefined
+}
+export function parseColumnValueBadgeDefaults(v: unknown): ColumnValueBadgeDefaults | undefined {
+  if (!isUiSettingsRecord(v)) return undefined
+  const fontWeight = parseBadgeFontWeight(v['fontWeight'])
+  const textColor = parseHexColor(v['textColor'])
+  return fontWeight || textColor
+    ? { ...(fontWeight && { fontWeight }), ...(textColor && { textColor }) }
+    : undefined
+}
+export function resolveColumnValueBadgeDefaults(
+  d?: ColumnValueBadgeDefaults
+): Required<ColumnValueBadgeDefaults> {
+  return {
+    fontWeight: d?.fontWeight ?? DEFAULT_BADGE.fontWeight,
+    textColor: d?.textColor ?? DEFAULT_BADGE.textColor
+  }
+}
+export function columnValueStyleToBadge(
   style: ColumnValueStyle,
   defaults: Required<ColumnValueBadgeDefaults>
-): NonNullable<TicketValueDisplay['badgeStyle']> => ({
-  background: style.bgColor,
-  color: style.textColor,
-  border: colorizeBadgeBorder(style.bgColor, style.textColor),
-  fontWeight: defaults.fontWeight
-})
-
-const formatBadgeText = (text: string): string => {
-  if (text === '—') return text
-  const normalized = text.normalize('NFC').trim().toLocaleLowerCase('fr-FR')
-  return normalized.charAt(0).toLocaleUpperCase('fr-FR') + normalized.slice(1)
+): NonNullable<TicketValueDisplay['badgeStyle']> {
+  return {
+    background: style.bgColor,
+    color: style.textColor,
+    fontWeight: defaults.fontWeight
+  }
 }
 
-const HEX_COLOR = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/
-
-export const parseHexColor = (value: unknown): string | undefined => {
-  if (typeof value !== 'string') return undefined
-  const trimmed = value.trim()
-  return HEX_COLOR.test(trimmed) ? trimmed : undefined
+export function normalizeColumnValueKey(value: string): string {
+  return value.trim().normalize('NFC')
 }
 
-/** Normalizes lookup keys so NFC/NFD accents match between API values and JSON config. */
-export const normalizeColumnValueKey = (value: string): string => value.trim().normalize('NFC')
-
-const parseColumnValueStyle = (value: unknown): ColumnValueStyle | undefined => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const raw = value as Record<string, unknown>
-  const bgColor = parseHexColor(raw.bgColor)
-  const textColor = parseHexColor(raw.textColor)
-  if (!bgColor || !textColor) return undefined
-  return { bgColor, textColor }
+export function lookupNormalized<T>(
+  record: Record<string, T> | undefined,
+  key: string
+): T | undefined {
+  if (!record) return undefined
+  const norm = normalizeColumnValueKey(key)
+  if (record[norm] !== undefined) return record[norm]
+  if (record[key] !== undefined) return record[key]
+  const lower = norm.toLowerCase()
+  return Object.entries(record).find(
+    ([k]) => normalizeColumnValueKey(k).toLowerCase() === lower
+  )?.[1]
 }
 
-/** Case-insensitive lookup for column and value keys in columnValues config. */
-export const findColumnValueStyle = (
+export function findColumnValueStyle(
   columnValues: ColumnValuesConfig | undefined,
   column: string,
   valueKey: string
-): ColumnValueStyle | undefined => {
-  if (!columnValues) return undefined
-
-  const columnKey = normalizeColumnValueKey(column)
-  let columnMap = columnValues[column]
-  if (!columnMap) {
-    for (const [name, styles] of Object.entries(columnValues)) {
-      if (normalizeColumnValueKey(name).toLowerCase() === columnKey.toLowerCase()) {
-        columnMap = styles
-        break
-      }
-    }
-  }
-  if (!columnMap) return undefined
-
-  const normalizedValueKey = normalizeColumnValueKey(valueKey)
-  if (columnMap[normalizedValueKey]) return columnMap[normalizedValueKey]
-  if (columnMap[valueKey]) return columnMap[valueKey]
-
-  const valueLower = normalizedValueKey.toLowerCase()
-  for (const [key, style] of Object.entries(columnMap)) {
-    if (normalizeColumnValueKey(key).toLowerCase() === valueLower) return style
-  }
-  return undefined
+): ColumnValueStyle | undefined {
+  return lookupNormalized(lookupNormalized(columnValues, column), valueKey)
 }
 
-export const parseColumnValues = (value: unknown): ColumnValuesConfig | undefined => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+export function parseColumnValues(value: unknown): ColumnValuesConfig | undefined {
+  if (!isUiSettingsRecord(value)) return undefined
   const config: ColumnValuesConfig = {}
   for (const [column, rawValues] of Object.entries(value)) {
-    if (typeof rawValues !== 'object' || rawValues === null || Array.isArray(rawValues)) continue
+    if (!isUiSettingsRecord(rawValues)) continue
     const values: Record<string, ColumnValueStyle> = {}
     for (const [rawKey, rawStyle] of Object.entries(rawValues)) {
-      const style = parseColumnValueStyle(rawStyle)
-      if (style) values[normalizeColumnValueKey(rawKey)] = style
+      if (!isUiSettingsRecord(rawStyle)) continue
+      const bgColor = parseHexColor(rawStyle['bgColor'])
+      const textColor = parseHexColor(rawStyle['textColor'])
+      if (bgColor && textColor) values[normalizeColumnValueKey(rawKey)] = { bgColor, textColor }
     }
     if (Object.keys(values).length > 0) config[normalizeColumnValueKey(column)] = values
   }
   return Object.keys(config).length > 0 ? config : undefined
 }
 
-/** Maps a SQLite cell value to the `columnValues` JSON lookup key. */
-const columnValueLookupKey = (value: unknown): string => {
-  if (value === null || value === undefined) return ''
-  return normalizeColumnValueKey(String(value))
-}
-
-const cellDisplayText = (value: unknown): string => {
-  if (value === null || value === undefined || value === '') return '—'
-  return String(value)
-}
-
-export const resolveTicketValueDisplay = (
+export function resolveTicketValueDisplay(
   column: string,
   value: unknown,
   columnValues?: ColumnValuesConfig,
   badgeDefaults?: ColumnValueBadgeDefaults
-): TicketValueDisplay => {
-  const rawText = cellDisplayText(value)
-  if (rawText === '—') return { text: rawText }
-
-  const style = findColumnValueStyle(columnValues, column, columnValueLookupKey(value))
-  if (!style) return { text: rawText }
-
-  const resolvedDefaults = resolveColumnValueBadgeDefaults(badgeDefaults)
-
-  return {
-    text: formatBadgeText(rawText),
-    badgeStyle: columnValueStyleToBadge(style, resolvedDefaults)
-  }
+): TicketValueDisplay {
+  const raw =
+    typeof value === 'string'
+      ? value
+      : typeof value === 'number' || typeof value === 'boolean'
+        ? String(value)
+        : ''
+  if (raw === '') return { text: '—' }
+  const style = findColumnValueStyle(columnValues, column, normalizeColumnValueKey(raw))
+  return style
+    ? {
+        text: raw,
+        badgeStyle: columnValueStyleToBadge(style, resolveColumnValueBadgeDefaults(badgeDefaults))
+      }
+    : { text: raw }
 }

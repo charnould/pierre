@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
-import { cancelNdjsonStream, runNdjsonStream } from './run-ndjson-stream'
+import { cancelNdjsonStream, runNdjsonStream } from './ndjson-stream'
 
 let didStubWindow = false
 let windowBeforeStub: typeof globalThis.window | undefined

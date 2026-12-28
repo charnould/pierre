@@ -1,15 +1,8 @@
 {
+  "extends": "../config/tsconfig.base.json",
   "compilerOptions": {
-    "target": "ESNext",
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true,
-    "noEmit": true,
     "jsx": "react-jsx",
-    "strict": true,
-    "skipLibCheck": true,
-    "types": ["bun"],
     "paths": {
       "@/*": ["./src/*"],
       "@pierre/shared/*": ["../shared/*"],

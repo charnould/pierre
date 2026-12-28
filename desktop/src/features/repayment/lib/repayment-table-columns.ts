@@ -1,31 +1,41 @@
-import type { ColumnSizingState } from '@tanstack/react-table'
+import type { LedgerColumnMeta, LedgerRow } from '@pierre/shared/ledger'
+import type { ColumnSizingState, SortingState } from '@tanstack/react-table'
 
-import { resolveFieldLabel } from '@/shared/lib/field-label'
-import type { LedgerColumnMeta } from '@/shared/types/ledger'
+import {
+  collectBoardFacetValues,
+  filterBoardRows
+} from '@/shared/hooks/use-board-table-preferences'
+import { formatEuro } from '@/shared/lib/format-fr'
+import { formatOrgCollaboratorLabel } from '@/shared/lib/org-users-cache'
+import { type ColumnFilters, formatFacetLabel } from '@/shared/lib/ui-settings/tickets-table'
 
-const REPAYMENT_UI_COLUMN_IDS = [
+import type { TenantRepaymentRow } from './classify-tenants'
+import { formatDaysSinceLastAction, formatDebtRentRatioMonths } from './format-repayment'
+import { daysSinceToday } from './ledger-date'
+import { getRepaymentActionMeta, type RepaymentActionId } from './repayment-action'
+import { getRepaymentBucketMeta, type RepaymentBucketId } from './repayment-bucket'
+
+export type TenantLastAction = { action: RepaymentActionId; date: string }
+const UI_COLS = [
   'selection',
-  'alertes',
   'bucket',
   'derniere_action_realisee',
   'date_derniere_action_realisee'
 ] as const
-
-export type RepaymentUiColumnId = (typeof REPAYMENT_UI_COLUMN_IDS)[number]
-
-/** Column ids = UI columns + ledger field names from `meta.columns`. */
+export type RepaymentUiColumnId = (typeof UI_COLS)[number]
 export type RepaymentColumnId = RepaymentUiColumnId | (string & {})
+export type RepaymentColumnFilterGetters = {
+  getBucket?: (row: TenantRepaymentRow) => RepaymentBucketId
+  getLastAction?: (row: TenantRepaymentRow) => TenantLastAction | null
+}
 
 export const LOCKED_REPAYMENT_COLUMN_IDS = [
-  'selection',
-  'alertes'
+  'selection'
 ] as const satisfies readonly RepaymentUiColumnId[]
-
-/** Never shown in tables or the Colonnes menu. */
-const ALWAYS_HIDDEN_REPAYMENT_COLUMN_IDS = ['bucket', 'statut', 'evolution_solde'] as const
-
-const CORE_REPAYMENT_LEDGER_COLUMN_IDS = [
-  'id_locataire',
+export const DEFAULT_REPAYMENT_PINNED_COLUMNS = ['id_bail'] as const
+export const ALWAYS_HIDDEN_REPAYMENT_COLUMN_IDS = new Set(['bucket', 'statut', 'evolution_solde'])
+export const CORE_REPAYMENT_LEDGER_COLUMN_IDS = [
+  'id_bail',
   'id_client',
   'solde_locataire',
   'ratio_dette_loyer',
@@ -33,114 +43,178 @@ const CORE_REPAYMENT_LEDGER_COLUMN_IDS = [
   'telephone_status',
   'gestionnaire'
 ] as const
-
-const REPAYMENT_COLUMN_LABELS: Readonly<Record<string, string>> = {
-  alertes: 'Alertes',
-  bucket: 'Phase',
-  derniere_action_realisee: 'Dernière action',
-  date_derniere_action_realisee: 'Date dernière action',
-  id_locataire: 'Locataire',
-  id_client: 'Client',
-  prenom: 'Prénom',
-  nom: 'Nom',
-  solde_locataire: 'Dette',
-  ratio_dette_loyer: 'Dette / loyer',
-  email_status: 'Courriel',
-  telephone_status: 'Téléphone',
-  gestionnaire: 'Référent',
-  categorie: 'Catégorie',
-  montant_en_euros: 'Montant'
-}
-
 export const DEFAULT_LEDGER_COLUMN_WIDTH = 120
-
 export const DEFAULT_REPAYMENT_COLUMN_SIZING: ColumnSizingState = {
-  selection: 40,
-  alertes: 40,
+  selection: 44,
   bucket: 160,
   derniere_action_realisee: 200,
-  date_derniere_action_realisee: 120,
-  solde_locataire: 96,
+  date_derniere_action_realisee: 140,
+  solde_locataire: 112,
   ratio_dette_loyer: 148,
   gestionnaire: 160
 }
 
-const UI_COLUMN_ID_SET = new Set<string>(REPAYMENT_UI_COLUMN_IDS)
-const LOCKED_COLUMN_ID_SET = new Set<string>(LOCKED_REPAYMENT_COLUMN_IDS)
-const ALWAYS_HIDDEN_COLUMN_ID_SET = new Set<string>(ALWAYS_HIDDEN_REPAYMENT_COLUMN_IDS)
-
-const NUMERIC_REPAYMENT_COLUMN_IDS = new Set([
-  'solde_locataire',
-  'montant_en_euros',
+const UI_SET = new Set<string>(UI_COLS)
+const NUMERIC = new Set(['solde_locataire', 'ratio_dette_loyer'])
+const NON_FILTERABLE = new Set(['evolution_solde', 'alertes'])
+const COLORIZABLE = new Set([
+  'derniere_action_realisee',
+  'bucket',
+  'statut',
+  'gestionnaire',
   'ratio_dette_loyer'
 ])
 
 export function isRepaymentUiColumnId(id: string): id is RepaymentUiColumnId {
-  return UI_COLUMN_ID_SET.has(id)
+  return UI_SET.has(id)
 }
-
-export function isRepaymentNumericColumn(id: string): boolean {
-  return NUMERIC_REPAYMENT_COLUMN_IDS.has(id)
+export function isRepaymentNumericColumn(id: string) {
+  return NUMERIC.has(id)
 }
-
 export function isRepaymentColumnId(
   id: string,
-  ledgerColumnIds: readonly string[] = []
+  ledger: readonly string[] = []
 ): id is RepaymentColumnId {
-  return isRepaymentUiColumnId(id) || ledgerColumnIds.includes(id)
+  return UI_SET.has(id) || ledger.includes(id)
+}
+export function ledgerColumnIdsFromMeta(meta?: LedgerColumnMeta[]) {
+  return meta?.map((c) => c.name) ?? []
+}
+export function isRepaymentColorizableColumn(id: string) {
+  return COLORIZABLE.has(id) || id.startsWith('id_')
+}
+export function isRepaymentFilterableColumn(id: string, active?: readonly string[]) {
+  return !NON_FILTERABLE.has(id) && (!active || active.includes(id))
+}
+export function togglableRepaymentColumnIds(active: readonly string[]) {
+  return active.filter((id) => id !== 'selection' && !ALWAYS_HIDDEN_REPAYMENT_COLUMN_IDS.has(id))
 }
 
-export function ledgerColumnIdsFromMeta(meta: LedgerColumnMeta[] | undefined): string[] {
-  return meta?.map((column) => column.name) ?? []
+export function resolveRepaymentTableColumnIds(ledger: readonly string[]): string[] {
+  const ordered = [
+    ...LOCKED_REPAYMENT_COLUMN_IDS,
+    ...CORE_REPAYMENT_LEDGER_COLUMN_IDS.filter((c) => ledger.includes(c)),
+    ...UI_COLS,
+    ...ledger
+  ]
+  return [...new Set(ordered)].filter((id) => !ALWAYS_HIDDEN_REPAYMENT_COLUMN_IDS.has(id))
 }
 
-export function resolveRepaymentColumnLabel(id: string): string {
-  return resolveFieldLabel(id, REPAYMENT_COLUMN_LABELS)
+export function pinLockedRepaymentColumns(order: readonly string[], active?: readonly string[]) {
+  const set = active ? new Set(active) : null
+  return [
+    'selection',
+    ...order.filter((id) => id !== 'selection' && (!set || set.has(id) || UI_SET.has(id)))
+  ]
 }
 
-export function resolveRepaymentTableColumnIds(ledgerColumnIds: readonly string[]): string[] {
-  const ordered: string[] = [...LOCKED_REPAYMENT_COLUMN_IDS]
-  for (const id of CORE_REPAYMENT_LEDGER_COLUMN_IDS) {
-    if (ledgerColumnIds.includes(id) && !ordered.includes(id)) ordered.push(id)
+export function defaultRepaymentColumnSizing(ledger: readonly string[]): ColumnSizingState {
+  return {
+    ...Object.fromEntries(ledger.map((id) => [id, DEFAULT_LEDGER_COLUMN_WIDTH])),
+    ...DEFAULT_REPAYMENT_COLUMN_SIZING
   }
-  for (const id of REPAYMENT_UI_COLUMN_IDS) {
-    if (LOCKED_COLUMN_ID_SET.has(id)) continue
-    if (ALWAYS_HIDDEN_COLUMN_ID_SET.has(id)) continue
-    if (!ordered.includes(id)) ordered.push(id)
-  }
-  for (const id of ledgerColumnIds) {
-    if (ALWAYS_HIDDEN_COLUMN_ID_SET.has(id)) continue
-    if (!ordered.includes(id)) ordered.push(id)
-  }
-  return ordered
 }
 
-export function pinLockedRepaymentColumns(
-  order: readonly string[],
-  activeColumnIds?: readonly string[]
-): string[] {
-  const activeSet = activeColumnIds ? new Set(activeColumnIds) : null
-  const locked = [...LOCKED_REPAYMENT_COLUMN_IDS]
-  const rest = order.filter(
-    (id) =>
-      !LOCKED_COLUMN_ID_SET.has(id) &&
-      (activeSet == null || activeSet.has(id) || isRepaymentUiColumnId(id))
+export function cellValueForColumn(
+  col: string,
+  row: TenantRepaymentRow,
+  g?: RepaymentColumnFilterGetters
+): string {
+  if (col === 'bucket') return g?.getBucket ? getRepaymentBucketMeta(g.getBucket(row)).label : ''
+  if (col === 'derniere_action_realisee')
+    return g?.getLastAction?.(row) ? getRepaymentActionMeta(g.getLastAction(row)!.action).label : ''
+  if (col === 'ratio_dette_loyer')
+    return row.ratio_dette_loyer != null && row.ratio_dette_loyer > 0
+      ? formatDebtRentRatioMonths(row.ratio_dette_loyer)
+      : ''
+  if (col === 'gestionnaire')
+    return typeof row['gestionnaire'] === 'string' && row['gestionnaire']
+      ? formatOrgCollaboratorLabel(row['gestionnaire'])
+      : ''
+  const v = row[col]
+  return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : ''
+}
+
+export function collectDistinctColumnValues(
+  col: string,
+  rows: TenantRepaymentRow[],
+  g?: RepaymentColumnFilterGetters
+) {
+  return isRepaymentColorizableColumn(col)
+    ? collectBoardFacetValues(rows, col, (r, c) => {
+        const v = cellValueForColumn(c, r, g)
+        return v ? [v] : []
+      })
+    : []
+}
+
+export function formatRepaymentFacetLabel(col: string, value: string) {
+  return col === 'date_derniere_action_realisee' && Number.isFinite(Number(value))
+    ? formatDaysSinceLastAction(Number(value))
+    : formatFacetLabel(value)
+}
+
+function filterVal(r: TenantRepaymentRow, c: string, g?: RepaymentColumnFilterGetters): string[] {
+  return c === 'date_derniere_action_realisee'
+    ? [g?.getLastAction?.(r) ? String(daysSinceToday(g.getLastAction(r)!.date)) : '']
+    : [c === 'solde_locataire' ? formatEuro(r.solde_locataire) : cellValueForColumn(c, r, g)]
+}
+
+export function collectFilterFacets(
+  col: string,
+  rows: TenantRepaymentRow[],
+  g?: RepaymentColumnFilterGetters
+) {
+  return isRepaymentFilterableColumn(col)
+    ? collectBoardFacetValues(rows, col, (r, c) => filterVal(r, c, g)).toSorted((a, b) =>
+        formatRepaymentFacetLabel(col, a).localeCompare(formatRepaymentFacetLabel(col, b), 'fr')
+      )
+    : []
+}
+
+export function sanitizeRepaymentColumnFilters(
+  filters?: ColumnFilters,
+  active?: readonly string[]
+): ColumnFilters {
+  return Object.fromEntries(
+    Object.entries(filters ?? {})
+      .filter(([k]) => isRepaymentFilterableColumn(k, active))
+      .map(([k, vals]) => [k, vals.filter((v): v is string => typeof v === 'string')] as const)
+      .filter(([, vals]) => vals.length > 0)
   )
-  return [...locked, ...rest]
 }
 
-export function togglableRepaymentColumnIds(activeColumnIds: readonly string[]): string[] {
-  return activeColumnIds.filter(
-    (id) => !LOCKED_COLUMN_ID_SET.has(id) && !ALWAYS_HIDDEN_COLUMN_ID_SET.has(id)
+export function filterRepaymentRows(
+  rows: TenantRepaymentRow[],
+  filters: ColumnFilters,
+  g?: RepaymentColumnFilterGetters,
+  active?: readonly string[]
+) {
+  return filterBoardRows(rows, sanitizeRepaymentColumnFilters(filters, active), (r, c) =>
+    filterVal(r, c, g)
   )
 }
 
-export function defaultRepaymentColumnSizing(
-  ledgerColumnIds: readonly string[]
-): ColumnSizingState {
-  const sizing: ColumnSizingState = { ...DEFAULT_REPAYMENT_COLUMN_SIZING }
-  for (const id of ledgerColumnIds) {
-    if (sizing[id] == null) sizing[id] = DEFAULT_LEDGER_COLUMN_WIDTH
+export function sanitizeColumnSorting(sorting?: SortingState): SortingState {
+  return sorting?.[0]?.id && sorting[0].id !== 'evolution_solde'
+    ? [{ id: sorting[0].id, desc: sorting[0].desc }]
+    : []
+}
+
+export function mapLedgerRowToTenantRepaymentRow(row: LedgerRow): TenantRepaymentRow {
+  function s(v: unknown) {
+    return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : ''
   }
-  return sizing
+  const solde = Number(row['solde_locataire'])
+  const ratio =
+    row['ratio_dette_loyer'] == null || row['ratio_dette_loyer'] === ''
+      ? null
+      : Number(row['ratio_dette_loyer'])
+  return {
+    ...row,
+    id_bail: s(row['id_bail']),
+    id_client: s(row['id_client']),
+    solde_locataire: Number.isFinite(solde) ? solde : 0,
+    ratio_dette_loyer: ratio != null && Number.isFinite(ratio) ? ratio : null
+  }
 }

@@ -1,78 +1,56 @@
+import type { DictationSettings } from '@/shared/types/settings'
+
 export const DEFAULT_DICTATION_SHORTCUT = 'Alt+Space'
 
-const MODIFIERS = new Set(['Alt', 'Ctrl', 'Meta', 'Shift'])
+const MODS = [
+  ['Ctrl', 'ctrl', 'ctrlKey', 'Control', 'Ctrl'],
+  ['Alt', 'alt', 'altKey', 'Alt', '⌥'],
+  ['Meta', 'meta', 'metaKey', 'Meta', '⌘'],
+  ['Shift', 'shift', 'shiftKey', 'Shift', '⇧']
+] as const
 
-export type ShortcutChord = {
-  alt: boolean
-  ctrl: boolean
-  meta: boolean
-  shift: boolean
-  code: string
+export type ShortcutChord = Record<'alt' | 'ctrl' | 'meta' | 'shift', boolean> & { code: string }
+type KeyEvent = Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'code'>
+
+export function resolveDictationSettings(v?: DictationSettings) {
+  return {
+    enabled: v?.enabled !== false,
+    deviceId: v?.deviceId || 'default',
+    shortcut: v?.shortcut || DEFAULT_DICTATION_SHORTCUT,
+    pushToTalk: v?.pushToTalk !== false
+  }
 }
 
 export function parseShortcut(value: string): ShortcutChord | null {
   const parts = value.split('+').filter(Boolean)
   const code = parts.at(-1)
-  if (!code || MODIFIERS.has(code)) return null
-  const modifiers = new Set(parts.slice(0, -1))
-  if ([...modifiers].some((modifier) => !MODIFIERS.has(modifier))) return null
+  const set = new Set(parts.slice(0, -1))
+  if (!code || MODS.some(([t]) => t === code) || [...set].some((p) => !MODS.some(([t]) => t === p)))
+    return null
   return {
-    alt: modifiers.has('Alt'),
-    ctrl: modifiers.has('Ctrl'),
-    meta: modifiers.has('Meta'),
-    shift: modifiers.has('Shift'),
+    alt: set.has('Alt'),
+    ctrl: set.has('Ctrl'),
+    meta: set.has('Meta'),
+    shift: set.has('Shift'),
     code
   }
 }
 
-export function matchShortcut(
-  event: Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'code'>,
-  chord: ShortcutChord
-): boolean {
-  return (
-    event.altKey === chord.alt &&
-    event.ctrlKey === chord.ctrl &&
-    event.metaKey === chord.meta &&
-    event.shiftKey === chord.shift &&
-    event.code === chord.code
-  )
+export function matchShortcut(e: KeyEvent, c: ShortcutChord) {
+  return e.code === c.code && MODS.every(([, k, ek]) => e[ek] === c[k])
 }
 
-const MODIFIER_CODES = new Set([
-  'AltLeft',
-  'AltRight',
-  'ControlLeft',
-  'ControlRight',
-  'MetaLeft',
-  'MetaRight',
-  'ShiftLeft',
-  'ShiftRight'
-])
-
-export function shortcutFromEvent(
-  event: Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'code'>
-): string | null {
-  if (MODIFIER_CODES.has(event.code)) return null
-  const parts: string[] = []
-  if (event.ctrlKey) parts.push('Ctrl')
-  if (event.altKey) parts.push('Alt')
-  if (event.metaKey) parts.push('Meta')
-  if (event.shiftKey) parts.push('Shift')
-  parts.push(event.code)
-  return parts.join('+')
+export function shortcutFromEvent(e: KeyEvent) {
+  return MODS.some(([, , , p]) => e.code === `${p}Left` || e.code === `${p}Right`)
+    ? null
+    : [...MODS.filter(([, , ek]) => e[ek]).map(([t]) => t), e.code].join('+')
 }
 
-const LABELS: Record<string, string> = {
-  Alt: '⌥',
-  Ctrl: 'Ctrl',
-  Meta: '⌘',
-  Shift: '⇧',
-  Space: 'Espace'
-}
-
-export function shortcutLabels(value: string): string[] {
+export function shortcutLabels(value: string) {
   return value
     .split('+')
     .filter(Boolean)
-    .map((part) => LABELS[part] ?? part.replace(/^Key/, ''))
+    .map((p) =>
+      p === 'Space' ? 'Espace' : (MODS.find(([t]) => t === p)?.[4] ?? p.replace(/^Key/, ''))
+    )
 }

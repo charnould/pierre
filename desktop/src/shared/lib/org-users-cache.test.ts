@@ -9,7 +9,6 @@ import {
   fetchOrgUsers,
   formatOrgCollaboratorLabel,
   getOrgUsersListVersion,
-  resolveOrgUser,
   resolveOrgUserByLoginOrEmail,
   resolveOrgUserDisplayName,
   resolveOrgUsersUrl,
@@ -103,7 +102,7 @@ describe('org-users-cache', () => {
     })
     await first
 
-    expect(resolveOrgUser('amartin')?.displayName).toBe('Serveur deux')
+    expect(resolveOrgUserByLoginOrEmail('amartin')?.displayName).toBe('Serveur deux')
   })
 
   test('fetchOrgUsers retourne [] si getUsers échoue sans mettre en cache', async () => {
@@ -132,7 +131,7 @@ describe('org-users-cache', () => {
       )
       expect(getSettings).not.toHaveBeenCalled()
     } finally {
-      if (hadWindow) globalThis.window.api = prevApi as typeof window.api
+      if (hadWindow) globalThis.window.api = prevApi
       else delete (globalThis as { window?: Window }).window
     }
   })
@@ -146,7 +145,7 @@ describe('org-users-cache', () => {
     try {
       await expect(resolveOrgUsersUrl(undefined)).resolves.toBe('https://from-settings.test')
     } finally {
-      if (hadWindow) globalThis.window.api = prevApi as typeof window.api
+      if (hadWindow) globalThis.window.api = prevApi
       else delete (globalThis as { window?: Window }).window
     }
   })
@@ -157,9 +156,9 @@ describe('org-users-cache', () => {
     await fetchOrgUsers('https://pierre.test')
 
     expect(resolveOrgUserByLoginOrEmail('cdubois@exemple.fr')?.login).toBe('cdubois')
-    expect(resolveOrgUserByLoginOrEmail('user:cdubois@exemple.fr')?.login).toBe('cdubois')
+    expect(resolveOrgUserByLoginOrEmail('@cdubois')?.login).toBe('cdubois')
     expect(formatOrgCollaboratorLabel('cdubois@exemple.fr')).toBe('Camille Dubois')
-    expect(formatOrgCollaboratorLabel('user:cdubois@exemple.fr')).toBe('Camille Dubois')
+    expect(formatOrgCollaboratorLabel('@cdubois')).toBe('Camille Dubois')
     expect(formatOrgCollaboratorLabel('amartin@exemple.fr')).toBe('amartin')
     expect(formatOrgCollaboratorLabel('amartin')).toBe('amartin')
     expect(formatOrgCollaboratorLabel('inconnu@exemple.fr')).toBe('inconnu@exemple.fr')
@@ -218,7 +217,7 @@ describe('org-users-cache', () => {
 
     applyLocalAvatar('cdubois', PHOTO, 'Camille')
     expect(resolveUserAvatar('cdubois')).toBe(PHOTO)
-    expect(resolveOrgUser('cdubois')?.displayName).toBe('Camille')
+    expect(resolveOrgUserByLoginOrEmail('cdubois')?.displayName).toBe('Camille')
   })
 
   test('ensureUserAvatar recharge la photo quand sa version change', async () => {
@@ -247,8 +246,18 @@ describe('org-users-cache', () => {
 
   test('isole les comptes qui partagent le même local-part', async () => {
     const users = [
-      { ...USERS[1]!, login: 'alice', email: 'alice@one.test', avatarVersion: 1 },
-      { ...USERS[1]!, login: 'alice', email: 'alice@two.test', avatarVersion: 2 }
+      {
+        ...USERS[1]!,
+        login: 'alice',
+        email: 'alice@one.test',
+        avatarVersion: 1
+      },
+      {
+        ...USERS[1]!,
+        login: 'alice',
+        email: 'alice@two.test',
+        avatarVersion: 2
+      }
     ]
     const getAvatar = mock(({ email }: { email: string }) =>
       Promise.resolve(new TextEncoder().encode(email).buffer)
@@ -262,7 +271,7 @@ describe('org-users-cache', () => {
     ensureUserAvatar('alice@two.test')
     await Promise.resolve()
 
-    expect(resolveOrgUser('alice')).toBeNull()
+    expect(resolveOrgUserByLoginOrEmail('alice')).toBeNull()
     expect(resolveUserAvatar('alice@one.test')).not.toBe(resolveUserAvatar('alice@two.test'))
     expect(getAvatar).toHaveBeenCalledTimes(2)
   })
@@ -295,24 +304,24 @@ describe('org-users-cache', () => {
 
     applyLocalAvatar('cdubois', PHOTO)
     expect(resolveUserAvatar('cdubois@exemple.fr')).toBe(PHOTO)
-    expect(resolveUserAvatar('user:cdubois@exemple.fr')).toBe(PHOTO)
+    expect(resolveUserAvatar('@cdubois')).toBe(PHOTO)
     expect(resolveUserAvatar('CDubois@Exemple.fr')).toBe(PHOTO)
-    expect(resolveOrgUser('cdubois@exemple.fr')?.login).toBe('cdubois')
+    expect(resolveOrgUserByLoginOrEmail('cdubois@exemple.fr')?.login).toBe('cdubois')
     expect(resolveOrgUserDisplayName('cdubois@exemple.fr')).toBe('Camille Dubois')
-    expect(resolveOrgUserDisplayName('user:cdubois@exemple.fr')).toBe('Camille Dubois')
+    expect(resolveOrgUserDisplayName('@cdubois')).toBe('Camille Dubois')
     expect(resolveOrgUserDisplayName('cdubois')).toBe('Camille Dubois')
     expect(resolveUserAvatar('inconnu@exemple.fr')).toBeNull()
     expect(resolveUserAvatar('')).toBeNull()
   })
 
-  test('applyLocalAvatar reste visible via l’email d’activité (user:email)', async () => {
+  test('applyLocalAvatar reste visible via le jeton d’activité (@login) et l’email', async () => {
     const getUsers = mock(() => Promise.resolve({ data: USERS }))
     stubWindowApi({ getUsers })
     await fetchOrgUsers('https://pierre.test')
 
     applyLocalAvatar('cdubois', PHOTO, 'Camille')
     expect(resolveUserAvatar('cdubois@exemple.fr')).toBe(PHOTO)
-    expect(resolveOrgUser('cdubois@exemple.fr')?.displayName).toBe('Camille')
+    expect(resolveOrgUserByLoginOrEmail('cdubois@exemple.fr')?.displayName).toBe('Camille')
     expect(resolveOrgUserDisplayName('cdubois@exemple.fr')).toBe('Camille')
 
     applyLocalAvatar('cdubois@exemple.fr', 'data:image/webp;base64,Qg==', 'Camille Dubois')

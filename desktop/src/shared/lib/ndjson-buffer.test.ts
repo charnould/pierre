@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { createNdjsonLineBuffer } from './ndjson-buffer'
+import { createNdjsonLineBuffer } from './ndjson-stream'
 
 describe('createNdjsonLineBuffer', () => {
   test('splits across chunk boundaries', () => {

@@ -10,8 +10,8 @@ import {
 describe('reconcilePinnedWithHidden', () => {
   it('removes hidden columns from pinned set', () => {
     const { pinnedColumns, pinnedChanged } = reconcilePinnedWithHidden(
-      ['id_locataire'],
-      ['id_reclamation', 'id_locataire']
+      ['id_bail'],
+      ['id_reclamation', 'id_bail']
     )
     expect(pinnedColumns).toEqual(['id_reclamation'])
     expect(pinnedChanged).toBe(true)
@@ -82,13 +82,13 @@ describe('ticketsTablePreferencesReducer', () => {
         columnOrder: [],
         columnFilters: {},
         hiddenColumns: [],
-        pinnedColumns: ['id_reclamation', 'id_locataire'],
+        pinnedColumns: ['id_reclamation', 'id_bail'],
         columnWidths: {}
       },
-      { type: 'set_hidden', hiddenColumns: ['id_locataire'] }
+      { type: 'set_hidden', hiddenColumns: ['id_bail'] }
     )
 
-    expect(state.hiddenColumns).toEqual(['id_locataire'])
+    expect(state.hiddenColumns).toEqual(['id_bail'])
     expect(state.pinnedColumns).toEqual(['id_reclamation'])
   })
 })

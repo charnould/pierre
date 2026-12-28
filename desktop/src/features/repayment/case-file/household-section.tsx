@@ -11,16 +11,10 @@ import {
   YES_NO
 } from '@pierre/shared/repayment-case-file'
 import { Ellipsis } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import { Button } from '@/shared/components/ui/button'
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSet
-} from '@/shared/components/ui/field'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/shared/components/ui/field'
 import { Input } from '@/shared/components/ui/input'
 import {
   Popover,
@@ -29,25 +23,19 @@ import {
   PopoverTitle,
   PopoverTrigger
 } from '@/shared/components/ui/popover'
-import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/shared/components/ui/table'
+import { TableCell, TableRow } from '@/shared/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/components/ui/tooltip'
 
 import {
-  AddButton,
   bindNullableText,
   CodeSelect,
   DateField,
   FormSection,
   RemoveButton,
-  StringSelect
+  SelectCell,
+  type TableColumn,
+  TableFieldSet,
+  TextCell
 } from './form-controls'
 
 const EMPLOYMENT_TYPES = [
@@ -67,307 +55,260 @@ const EMPLOYMENT_TYPES = [
   'Autre'
 ] as const
 
+const ID_COLS: readonly TableColumn[] = [
+  'Prénom',
+  'Nom',
+  { header: 'Naissance', colClass: 'w-col-date' }
+]
+const ADULT_COLS: readonly TableColumn[] = [
+  ...ID_COLS,
+  'Emploi',
+  'Employeur',
+  'N° CAF',
+  'Situation au bail',
+  { header: 'Détails et retrait', colClass: 'w-col-8', srOnly: true }
+]
+const CHILD_COLS: readonly TableColumn[] = [
+  ...ID_COLS,
+  'À charge',
+  'Résidence',
+  { header: 'Retirer', colClass: 'w-col-8', center: true, srOnly: true }
+]
+const CHILD_RESIDENCE = RESIDENCE_MODES.filter(([code]) => code !== 'non_occupante')
+const NAME_FIELDS = [
+  ['prenom', 'Prénom'],
+  ['nom', 'Nom']
+] as const
+const ADULT_TEXT_FIELDS = [
+  ['employeur', 'Employeur'],
+  ['allocataire_caf', 'N° CAF']
+] as const
+const NOTICE_DATES = [
+  [
+    'date_reception_preavis',
+    'Date de réception du préavis de congé',
+    'Jour où le bailleur a reçu le congé.'
+  ],
+  ['date_effet_conge', 'Date d’effet du congé', 'Jour où le congé prend effet.'],
+  [
+    'date_fin_solidarite',
+    'Date de fin de solidarité',
+    'Dernier jour de solidarité du titulaire parti.'
+  ]
+] as const
+
+function adultDisplayName(a: Adult, i: number) {
+  return (
+    [a.prenom, a.nom]
+      .map((s) => s?.trim() ?? '')
+      .filter(Boolean)
+      .join(' ') || `Adulte ${i + 1}`
+  )
+}
+
 export function patchAdult(adult: Adult, patch: Partial<Adult>): Adult {
   const next = { ...adult, ...patch }
   if (!showsCorrespondenceAddress(next.mode_residence)) next.adresse_correspondance = null
   return next
 }
 
-export function HouseholdSection({
-  household,
-  onChange,
-  openDetailIndex = null,
-  onOpenDetailIndexChange
-}: {
+export function HouseholdSection(p: {
   household: CommonData['foyer']
   onChange: (household: CommonData['foyer']) => void
   openDetailIndex?: number | null
   onOpenDetailIndexChange?: (index: number | null) => void
 }) {
-  const set = onChange
-  const updateAdult = (index: number, patch: Partial<Adult>) =>
-    set({
-      ...household,
-      adultes: household.adultes.map((adult, itemIndex) =>
-        itemIndex === index ? patchAdult(adult, patch) : adult
-      )
+  const { household: h, onChange } = p
+  function setAdult(i: number, patch: Partial<Adult>) {
+    return onChange({
+      ...h,
+      adultes: h.adultes.map((a, idx) => (idx === i ? patchAdult(a, patch) : a))
     })
-  const updateChild = (index: number, patch: Partial<Child>) =>
-    set({
-      ...household,
-      enfants: household.enfants.map((child, itemIndex) =>
-        itemIndex === index ? { ...child, ...patch } : child
-      )
+  }
+  function setChild(i: number, patch: Partial<Child>) {
+    return onChange({
+      ...h,
+      enfants: h.enfants.map((c, idx) => (idx === i ? { ...c, ...patch } : c))
     })
+  }
 
   return (
     <FormSection id="foyer" title="Membres du foyer">
-      <FieldSet>
-        <FieldLegend variant="legend">Adultes</FieldLegend>
-        <FieldDescription>
-          Toutes les personnes majeures du foyer, titulaires ou non.
-        </FieldDescription>
-        <Table className="table-fixed">
-          <colgroup>
-            <col />
-            <col />
-            <col className="w-col-date" />
-            <col />
-            <col />
-            <col />
-            <col />
-            <col className="w-col-8" />
-          </colgroup>
-          <TableCaption className="sr-only">Adultes</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Prénom</TableHead>
-              <TableHead>Nom</TableHead>
-              <TableHead>Naissance</TableHead>
-              <TableHead>Emploi</TableHead>
-              <TableHead>Employeur</TableHead>
-              <TableHead>N° CAF</TableHead>
-              <TableHead>Situation au bail</TableHead>
-              <TableHead>
-                <span className="sr-only">Détails et retrait</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {household.adultes.map((adult, index) => (
-              <TableRow key={adult.id_personne}>
-                <PersonIdentityCells
-                  id={`adult_${index}`}
-                  firstName={adult.prenom}
-                  lastName={adult.nom}
-                  birth={adult.date_naissance}
-                  onFirstName={(prenom) => updateAdult(index, { prenom })}
-                  onLastName={(nom) => updateAdult(index, { nom })}
-                  onBirth={(date_naissance) => updateAdult(index, { date_naissance })}
-                />
-                <TableCell className="min-w-0">
-                  <StringSelect
-                    id={`adult_${index}_type_emploi`}
-                    value={adult.type_emploi}
-                    onValueChange={(type_emploi) => updateAdult(index, { type_emploi })}
-                    options={EMPLOYMENT_TYPES}
-                    placeholder="Type"
-                    ariaLabel="Type d’emploi"
-                    className="w-full"
-                  />
-                </TableCell>
-                <TableCell className="min-w-0">
-                  <Input
-                    id={`adult_${index}_employeur`}
-                    aria-label="Employeur"
-                    placeholder="Employeur"
-                    {...bindNullableText(adult.employeur, (employeur) =>
-                      updateAdult(index, { employeur })
-                    )}
-                  />
-                </TableCell>
-                <TableCell className="min-w-0">
-                  <Input
-                    id={`adult_${index}_allocataire_caf`}
-                    aria-label="N° CAF"
-                    placeholder="N° CAF"
-                    {...bindNullableText(adult.allocataire_caf, (allocataire_caf) =>
-                      updateAdult(index, { allocataire_caf })
-                    )}
-                  />
-                </TableCell>
-                <TableCell>
-                  <CodeSelect
-                    id={`adult_${index}_statut_bail`}
-                    className="w-full"
-                    label="Situation au bail"
-                    value={adult.statut_bail}
-                    options={LEASE_STATUSES}
-                    onValueChange={(statut_bail) => {
-                      if (statut_bail) updateAdult(index, { statut_bail })
-                    }}
-                  />
-                </TableCell>
-                <TableCell>
-                  <div className="flex items-center justify-end gap-1">
-                    <AdultDetailsPopover
-                      index={index}
-                      adult={adult}
-                      open={onOpenDetailIndexChange ? openDetailIndex === index : undefined}
-                      onOpenChange={
-                        onOpenDetailIndexChange
-                          ? (open) => onOpenDetailIndexChange(open ? index : null)
-                          : undefined
-                      }
-                      onChange={(patch) => updateAdult(index, patch)}
-                    />
-                    <RemoveButton
-                      label={`Retirer ${adultDisplayName(adult, index)}`}
-                      disabled={household.adultes.length === 1}
-                      onClick={() =>
-                        set({
-                          ...household,
-                          adultes: household.adultes.filter(
-                            (item) => item.id_personne !== adult.id_personne
-                          )
-                        })
-                      }
-                    />
-                  </div>
-                </TableCell>
-              </TableRow>
+      <TableFieldSet
+        legendVariant="legend"
+        title="Adultes"
+        description="Toutes les personnes majeures du foyer, titulaires ou non."
+        action="Ajouter un adulte"
+        caption="Adultes"
+        columns={ADULT_COLS}
+        onAdd={() =>
+          onChange({
+            ...h,
+            adultes: [...h.adultes, blankAdult(nextPersonId(h))]
+          })
+        }
+      >
+        {h.adultes.map((adult, i) => (
+          <TableRow key={adult.id_personne}>
+            <PersonIdentityCells
+              id={`adult_${i}`}
+              person={adult}
+              onChange={(d) => setAdult(i, d)}
+            />
+            <SelectCell
+              minWidth
+              id={`adult_${i}_type_emploi`}
+              label="Type d’emploi"
+              placeholder="Type"
+              value={adult.type_emploi}
+              options={EMPLOYMENT_TYPES}
+              onValueChange={(employmentType) => setAdult(i, { type_emploi: employmentType })}
+            />
+            {ADULT_TEXT_FIELDS.map(([k, label]) => (
+              <TextCell
+                key={k}
+                id={`adult_${i}_${k}`}
+                label={label}
+                value={adult[k]}
+                onChange={(v) => setAdult(i, { [k]: v })}
+              />
             ))}
-          </TableBody>
-        </Table>
-        <AddButton
-          className="ms-2"
-          onClick={() =>
-            set({
-              ...household,
-              adultes: [...household.adultes, blankAdult(nextPersonId(household))]
-            })
-          }
-        >
-          Ajouter un adulte
-        </AddButton>
-      </FieldSet>
+            <SelectCell
+              id={`adult_${i}_statut_bail`}
+              label="Situation au bail"
+              value={adult.statut_bail}
+              options={LEASE_STATUSES}
+              onValueChange={(leaseStatus) =>
+                leaseStatus && setAdult(i, { statut_bail: leaseStatus })
+              }
+            />
+            <TableCell>
+              <div className="flex items-center justify-end gap-1">
+                <AdultDetailsPopover
+                  index={i}
+                  adult={adult}
+                  open={p.onOpenDetailIndexChange ? (p.openDetailIndex ?? null) === i : undefined}
+                  onOpenChange={
+                    p.onOpenDetailIndexChange
+                      ? (open) => p.onOpenDetailIndexChange?.(open ? i : null)
+                      : undefined
+                  }
+                  onChange={(d) => setAdult(i, d)}
+                />
+                <RemoveButton
+                  label={`Retirer ${adultDisplayName(adult, i)}`}
+                  disabled={h.adultes.length === 1}
+                  onClick={() =>
+                    onChange({
+                      ...h,
+                      adultes: h.adultes.filter((a) => a.id_personne !== adult.id_personne)
+                    })
+                  }
+                />
+              </div>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableFieldSet>
 
-      <FieldSet>
-        <FieldLegend variant="legend">Enfants</FieldLegend>
-        <FieldDescription>Toutes les personnes mineures du foyer.</FieldDescription>
-        <Table className="table-fixed">
-          <colgroup>
-            <col />
-            <col />
-            <col className="w-col-date" />
-            <col />
-            <col />
-            <col className="w-col-8" />
-          </colgroup>
-          <TableCaption className="sr-only">Enfants</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Prénom</TableHead>
-              <TableHead>Nom</TableHead>
-              <TableHead>Naissance</TableHead>
-              <TableHead>À charge</TableHead>
-              <TableHead>Résidence</TableHead>
-              <TableHead className="text-center">
-                <span className="sr-only">Retirer</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {household.enfants.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6}>
-                  <span className="text-muted-foreground">Aucun enfant renseigné.</span>
-                </TableCell>
-              </TableRow>
-            ) : (
-              household.enfants.map((child, index) => (
-                <TableRow key={child.id_personne}>
-                  <PersonIdentityCells
-                    id={`child_${index}`}
-                    firstName={child.prenom}
-                    lastName={child.nom}
-                    birth={child.date_naissance}
-                    onFirstName={(prenom) => updateChild(index, { prenom })}
-                    onLastName={(nom) => updateChild(index, { nom })}
-                    onBirth={(date_naissance) => updateChild(index, { date_naissance })}
-                  />
-                  <TableCell>
-                    <CodeSelect
-                      id={`child_${index}_a_charge`}
-                      className="w-full"
-                      label="À charge"
-                      value={child.a_charge}
-                      options={YES_NO}
-                      onValueChange={(a_charge) => {
-                        if (a_charge) updateChild(index, { a_charge })
-                      }}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <CodeSelect
-                      id={`child_${index}_mode_residence`}
-                      className="w-full"
-                      label="Mode de résidence"
-                      value={child.mode_residence}
-                      options={RESIDENCE_MODES.filter(([code]) => code !== 'non_occupante')}
-                      onValueChange={(mode_residence) => updateChild(index, { mode_residence })}
-                    />
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <RemoveButton
-                      label={`Retirer ${child.prenom ?? ''} ${child.nom ?? ''}`.trim()}
-                      onClick={() =>
-                        set({
-                          ...household,
-                          enfants: household.enfants.filter(
-                            (item) => item.id_personne !== child.id_personne
-                          )
-                        })
-                      }
-                    />
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-        <AddButton
-          className="ms-2"
-          onClick={() =>
-            set({
-              ...household,
-              enfants: [...household.enfants, blankChild(nextPersonId(household))]
-            })
-          }
-        >
-          Ajouter un enfant
-        </AddButton>
-      </FieldSet>
+      <TableFieldSet
+        legendVariant="legend"
+        title="Enfants"
+        description="Toutes les personnes mineures du foyer."
+        action="Ajouter un enfant"
+        caption="Enfants"
+        columns={CHILD_COLS}
+        empty="Aucun enfant renseigné."
+        isEmpty={h.enfants.length === 0}
+        onAdd={() =>
+          onChange({
+            ...h,
+            enfants: [...h.enfants, blankChild(nextPersonId(h))]
+          })
+        }
+      >
+        {h.enfants.map((child, i) => (
+          <TableRow key={child.id_personne}>
+            <PersonIdentityCells
+              id={`child_${i}`}
+              person={child}
+              onChange={(d) => setChild(i, d)}
+            />
+            <SelectCell
+              id={`child_${i}_a_charge`}
+              label="À charge"
+              value={child.a_charge}
+              options={YES_NO}
+              onValueChange={(dependent) => dependent && setChild(i, { a_charge: dependent })}
+            />
+            <SelectCell
+              id={`child_${i}_mode_residence`}
+              label="Mode de résidence"
+              value={child.mode_residence}
+              options={CHILD_RESIDENCE}
+              onValueChange={(residenceMode) => setChild(i, { mode_residence: residenceMode })}
+            />
+            <TableCell className="text-center">
+              <RemoveButton
+                label={`Retirer ${child.prenom ?? ''} ${child.nom ?? ''}`.trim()}
+                onClick={() =>
+                  onChange({
+                    ...h,
+                    enfants: h.enfants.filter((c) => c.id_personne !== child.id_personne)
+                  })
+                }
+              />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableFieldSet>
     </FormSection>
   )
 }
 
-function AdultDetailsPopover({
-  index,
-  adult,
-  open,
-  onOpenChange,
-  onChange
-}: {
+function PopoverField(p: { id: string; label: string; description: string; children: ReactNode }) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={p.id}>{p.label}</FieldLabel>
+      <FieldDescription>{p.description}</FieldDescription>
+      {p.children}
+    </Field>
+  )
+}
+
+function AdultDetailsPopover(p: {
   index: number
   adult: Adult
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onChange: (patch: Partial<Adult>) => void
 }) {
-  const name = adultDisplayName(adult, index)
+  const { index: i, adult, onChange } = p
+  const name = adultDisplayName(adult, i)
   const mail = adult.adresse_correspondance
-  const setMail = (patch: Partial<NonNullable<Adult['adresse_correspondance']>>) => {
-    const address = {
+  function setMail(patch: Partial<NonNullable<Adult['adresse_correspondance']>>) {
+    const addr = {
       adresse: mail?.adresse ?? null,
       code_postal: mail?.code_postal ?? null,
       commune: mail?.commune ?? null,
       ...patch
     }
-    const empty = address.adresse == null && address.code_postal == null && address.commune == null
-    onChange({ adresse_correspondance: empty ? null : address })
+    onChange({
+      adresse_correspondance: !addr.adresse && !addr.code_postal && !addr.commune ? null : addr
+    })
   }
   const notice =
     adult.statut_bail === 'titulaire_actuel' || adult.statut_bail === 'ancien_titulaire'
+
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover open={p.open} onOpenChange={p.onOpenChange}>
       <Tooltip>
         <TooltipTrigger
           render={
             <PopoverTrigger
               render={
                 <Button
-                  id={`adult_${index}_details`}
+                  id={`adult_${i}_details`}
                   type="button"
                   variant="ghost"
                   size="icon"
@@ -386,54 +327,51 @@ function AdultDetailsPopover({
           <PopoverTitle>Détails — {name}</PopoverTitle>
         </PopoverHeader>
         <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor={`adult_${index}_mode_residence`}>Occupation</FieldLabel>
-            <FieldDescription>Présence réelle de la personne dans le logement.</FieldDescription>
+          <PopoverField
+            id={`adult_${i}_mode_residence`}
+            label="Occupation"
+            description="Présence réelle de la personne dans le logement."
+          >
             <CodeSelect
-              id={`adult_${index}_mode_residence`}
+              id={`adult_${i}_mode_residence`}
               label="Occupation"
               value={adult.mode_residence}
               options={RESIDENCE_MODES}
-              onValueChange={(mode_residence) => onChange({ mode_residence })}
+              onValueChange={(residenceMode) => onChange({ mode_residence: residenceMode })}
             />
-          </Field>
+          </PopoverField>
           {showsCorrespondenceAddress(adult.mode_residence) ? (
             <>
-              <Field>
-                <FieldLabel htmlFor={`adult_${index}_correspondance_adresse`}>
-                  Adresse de correspondance
-                </FieldLabel>
-                <FieldDescription>
-                  Adresse postale, distincte de celle du logement.
-                </FieldDescription>
+              <PopoverField
+                id={`adult_${i}_correspondance_adresse`}
+                label="Adresse de correspondance"
+                description="Adresse postale, distincte de celle du logement."
+              >
                 <Input
-                  id={`adult_${index}_correspondance_adresse`}
+                  id={`adult_${i}_correspondance_adresse`}
                   placeholder="12 rue des Lilas"
                   {...bindNullableText(mail?.adresse ?? null, (adresse) => setMail({ adresse }))}
                 />
-              </Field>
+              </PopoverField>
               <FieldGroup className="flex-row">
                 <Field className="w-28 shrink-0">
-                  <FieldLabel
-                    className="sr-only"
-                    htmlFor={`adult_${index}_correspondance_code_postal`}
-                  >
+                  <FieldLabel className="sr-only" htmlFor={`adult_${i}_correspondance_code_postal`}>
                     Code postal
                   </FieldLabel>
                   <Input
-                    id={`adult_${index}_correspondance_code_postal`}
+                    id={`adult_${i}_correspondance_code_postal`}
                     placeholder="Code postal"
-                    {...bindNullableText(mail?.code_postal ?? null, (code_postal) =>
-                      setMail({ code_postal })
+                    {...bindNullableText(mail?.code_postal ?? null, (postalCode) =>
+                      setMail({ code_postal: postalCode })
                     )}
                   />
                 </Field>
                 <Field className="w-auto min-w-0 flex-1">
-                  <FieldLabel className="sr-only" htmlFor={`adult_${index}_correspondance_commune`}>
+                  <FieldLabel className="sr-only" htmlFor={`adult_${i}_correspondance_commune`}>
                     Ville
                   </FieldLabel>
                   <Input
-                    id={`adult_${index}_correspondance_commune`}
+                    id={`adult_${i}_correspondance_commune`}
                     placeholder="Ville"
                     {...bindNullableText(mail?.commune ?? null, (commune) => setMail({ commune }))}
                   />
@@ -441,103 +379,54 @@ function AdultDetailsPopover({
               </FieldGroup>
             </>
           ) : null}
-          {notice ? (
-            <>
-              <Field>
-                <FieldLabel htmlFor={`adult_${index}_date_reception_preavis`}>
-                  Date de réception du préavis de congé
-                </FieldLabel>
-                <FieldDescription>Jour où le bailleur a reçu le congé.</FieldDescription>
-                <DateField
-                  id={`adult_${index}_date_reception_preavis`}
-                  value={adult.date_reception_preavis}
-                  onChange={(date_reception_preavis) => onChange({ date_reception_preavis })}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`adult_${index}_date_effet_conge`}>
-                  Date d’effet du congé
-                </FieldLabel>
-                <FieldDescription>Jour où le congé prend effet.</FieldDescription>
-                <DateField
-                  id={`adult_${index}_date_effet_conge`}
-                  value={adult.date_effet_conge}
-                  onChange={(date_effet_conge) => onChange({ date_effet_conge })}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`adult_${index}_date_fin_solidarite`}>
-                  Date de fin de solidarité
-                </FieldLabel>
-                <FieldDescription>Dernier jour de solidarité du titulaire parti.</FieldDescription>
-                <DateField
-                  id={`adult_${index}_date_fin_solidarite`}
-                  value={adult.date_fin_solidarite}
-                  onChange={(date_fin_solidarite) => onChange({ date_fin_solidarite })}
-                />
-              </Field>
-            </>
-          ) : null}
+          {notice
+            ? NOTICE_DATES.map(([field, label, description]) => (
+                <PopoverField
+                  key={field}
+                  id={`adult_${i}_${field}`}
+                  label={label}
+                  description={description}
+                >
+                  <DateField
+                    id={`adult_${i}_${field}`}
+                    value={adult[field]}
+                    onChange={(value) => onChange({ [field]: value })}
+                  />
+                </PopoverField>
+              ))
+            : null}
         </FieldGroup>
       </PopoverContent>
     </Popover>
   )
 }
 
-function PersonIdentityCells({
-  id,
-  firstName,
-  lastName,
-  birth,
-  onFirstName,
-  onLastName,
-  onBirth
-}: {
+function PersonIdentityCells(p: {
   id: string
-  firstName: string | null
-  lastName: string | null
-  birth: string | null
-  onFirstName: (value: string | null) => void
-  onLastName: (value: string | null) => void
-  onBirth: (value: string | null) => void
+  person: Pick<Adult, 'prenom' | 'nom' | 'date_naissance'>
+  onChange: (patch: Partial<Pick<Adult, 'prenom' | 'nom' | 'date_naissance'>>) => void
 }) {
   return (
     <>
-      <TableCell className="min-w-0">
-        <Input
-          id={`${id}_prenom`}
-          aria-label="Prénom"
-          placeholder="Prénom"
-          {...bindNullableText(firstName, onFirstName)}
+      {NAME_FIELDS.map(([k, label]) => (
+        <TextCell
+          key={k}
+          id={`${p.id}_${k}`}
+          label={label}
+          value={p.person[k]}
+          onChange={(v) => p.onChange({ [k]: v })}
         />
-      </TableCell>
-      <TableCell className="min-w-0">
-        <Input
-          id={`${id}_nom`}
-          aria-label="Nom"
-          placeholder="Nom"
-          {...bindNullableText(lastName, onLastName)}
-        />
-      </TableCell>
+      ))}
       <TableCell className="min-w-0">
         <DateField
-          id={`${id}_date_naissance`}
-          value={birth}
-          onChange={onBirth}
+          id={`${p.id}_date_naissance`}
+          value={p.person.date_naissance}
+          onChange={(birthDate) => p.onChange({ date_naissance: birthDate })}
           label="Date de naissance"
           captionLayout="dropdown"
           className="w-fit justify-self-start"
         />
       </TableCell>
     </>
-  )
-}
-
-function adultDisplayName(adult: Adult, index: number) {
-  return (
-    [adult.prenom, adult.nom]
-      .map((part) => part?.trim() ?? '')
-      .filter(Boolean)
-      .join(' ') || `Adulte ${index + 1}`
   )
 }

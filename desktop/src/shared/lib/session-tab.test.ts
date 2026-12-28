@@ -18,7 +18,7 @@ function mockStorage(): Storage {
     get length() {
       return map.size
     }
-  } as Storage
+  }
 }
 
 describe('session-tab', () => {
@@ -34,10 +34,10 @@ describe('session-tab', () => {
     expect(readStoredTab(s)).toBeNull()
   })
 
-  test('readStoredTab keeps the chat tab', () => {
+  test('readStoredTab rejects retired chat tab id', () => {
     const s = mockStorage()
     s.setItem(ACTIVE_TAB_STORAGE_KEY, 'chat')
-    expect(readStoredTab(s)).toBe('chat')
+    expect(readStoredTab(s)).toBeNull()
   })
 
   test('writeStoredTab persists workflow tab', () => {

@@ -5,7 +5,8 @@ export const CUSTOMIZATION_FIXTURE: InstanceCustomization = {
   tickets: {
     buckets: [{ id: 'non_traitees', label: 'Réclamations' }],
     actions: {
-      dossier: ['Analyser le dossier', 'Joindre le locataire']
+      dossier: ['Analyser le dossier', 'Joindre le locataire'],
+      lot: []
     },
     tags: ['Urgent', 'Sécurité des personnes', 'Attente prestataire'],
     external_application: {
@@ -17,14 +18,16 @@ export const CUSTOMIZATION_FIXTURE: InstanceCustomization = {
   },
   repayments: {
     phases: ['Non traités', 'Recouvrement amiable', 'Contentieux', 'Clients partis'],
-    caseActions: [
-      'Analyser le dossier',
-      'Joindre le locataire',
-      'Visiter à domicile',
-      'Saisir la CTESI',
-      'Saisir la CCPAPEX'
-    ],
-    batchActions: ['Envoyer un RCS de relance'],
+    actions: {
+      dossier: [
+        'Analyser le dossier',
+        'Joindre le locataire',
+        'Visiter à domicile',
+        'Saisir la CTESI',
+        'Saisir la CCPAPEX'
+      ],
+      lot: ['Envoyer un RCS de relance']
+    },
     tags: ['décès', '+65 ans'],
     messages: [],
     schedule: {

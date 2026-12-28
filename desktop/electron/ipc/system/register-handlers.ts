@@ -1,6 +1,6 @@
 import { existsSync } from 'fs'
 import { dirname, join } from 'path'
-import { fileURLToPath } from 'url'
+import { fileURLToPath, pathToFileURL } from 'url'
 
 import { classifyLaunchTarget } from '@pierre/shared/external-application'
 import {
@@ -27,16 +27,17 @@ import {
   centerWindowBounds,
   type WindowStateHandle
 } from '../../services/window-state'
-import { AuthWindowLayoutSwapEvent, IpcChannel } from '../channels'
+import { AUTH_WINDOW_LAYOUT_SWAP_EVENT, IPC_CHANNEL } from '../channels'
 import { buildReportInjectScript } from './automation-report'
 import {
   buildExternalApplicationErrorHtml,
   buildExternalApplicationInjectScript,
   EXTERNAL_APPLICATION_PARTITION
 } from './external-application-inject'
-import { isAllowedExternalUrl } from './external-url'
+import { isAllowedExternalLaunchTarget, isAllowedExternalUrl } from './external-url'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url))
+const AUTH_UI_SWAP_ACK_MS = 250
 
 type SystemHandlersContext = {
   getWindow: () => BW | null
@@ -48,41 +49,74 @@ type SystemHandlersContext = {
 function reportShellPath(): string {
   return app.isPackaged
     ? join(process.resourcesPath, 'report', 'shell.html')
-    : join(__dirname, '../report/shell.html')
+    : join(MODULE_DIR, '../report/shell.html')
 }
 
-const AUTH_UI_SWAP_ACK_MS = 250
-
-/** Ask the renderer to commit login/session UI while the shell is frozen. */
 function waitForAuthWindowUiSwap(wc: WebContents, loggedIn: boolean): Promise<void> {
   return new Promise((resolve) => {
-    if (wc.isDestroyed()) {
-      resolve()
-      return
-    }
-
-    const finish = () => {
+    if (wc.isDestroyed()) return resolve()
+    function finish() {
       clearTimeout(timer)
-      ipcMain.removeListener(IpcChannel.system.authWindowLayoutSwapAck, onAck)
+      ipcMain.removeListener(IPC_CHANNEL.system.authWindowLayoutSwapAck, finish)
       resolve()
     }
-    const onAck = () => finish()
     const timer = setTimeout(finish, AUTH_UI_SWAP_ACK_MS)
-    ipcMain.once(IpcChannel.system.authWindowLayoutSwapAck, onAck)
-    wc.send(AuthWindowLayoutSwapEvent, { loggedIn })
+    ipcMain.once(IPC_CHANNEL.system.authWindowLayoutSwapAck, finish)
+    wc.send(AUTH_WINDOW_LAYOUT_SWAP_EVENT, { loggedIn })
   })
 }
 
-/**
- * Registers system utility IPC handlers (clipboard, shell, window).
- */
+function createModalChild(
+  parent: BW,
+  options: {
+    backgroundColor: string
+    partition?: string
+    framelessOnNonMac?: boolean
+  }
+): BrowserWindow {
+  const [width, height] = parent.getSize()
+  const nonMacOverlay = options.framelessOnNonMac && process.platform !== 'darwin'
+  const child = new BrowserWindow({
+    parent,
+    modal: true,
+    width,
+    height,
+    backgroundColor: options.backgroundColor,
+    ...(nonMacOverlay
+      ? {
+          titleBarStyle: 'hidden' as const,
+          titleBarOverlay: {
+            color: '#ffffff',
+            symbolColor: '#141414',
+            height: 32
+          },
+          minimizable: false,
+          autoHideMenuBar: true
+        }
+      : {}),
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      ...(options.partition ? { partition: options.partition } : {})
+    },
+    show: false
+  })
+  if (nonMacOverlay) child.removeMenu()
+  return child
+}
+
 export function registerSystemHandlers(ctx: SystemHandlersContext): void {
-  ipcMain.handle(IpcChannel.system.writeClipboard, (_, text) => {
-    clipboard.writeText(text)
+  function liveWindow() {
+    const win = ctx.getWindow()
+    return win && !win.isDestroyed() ? win : null
+  }
+
+  ipcMain.handle(IPC_CHANNEL.system.writeClipboard, async (_, text: string) => {
+    await clipboard.writeText(text)
     return true
   })
 
-  ipcMain.handle(IpcChannel.system.openExternal, async (_, url: string) => {
+  ipcMain.handle(IPC_CHANNEL.system.openExternal, async (_, url: string) => {
     if (!isAllowedExternalUrl(url)) return false
     try {
       await shell.openExternal(url.trim())
@@ -93,44 +127,37 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
     }
   })
 
-  ipcMain.handle(IpcChannel.system.setAuthWindowLayout, async (_, { loggedIn }) => {
+  ipcMain.handle(IPC_CHANNEL.system.setAuthWindowLayout, async (_, { loggedIn }) => {
     const nextLoggedIn = Boolean(loggedIn)
     await applyAuthWindowLayout(ctx.getWindow(), {
       loggedIn: nextLoggedIn,
       uiSettingsRaw: ctx.getStore()?.readUiSettingsRaw() ?? {},
       handle: ctx.getWindowStateHandle(),
       beforeAnimate: async () => {
-        const win = ctx.getWindow()
-        if (!win || win.isDestroyed()) return
-        await waitForAuthWindowUiSwap(win.webContents, nextLoggedIn)
+        const win = liveWindow()
+        if (win) await waitForAuthWindowUiSwap(win.webContents, nextLoggedIn)
       }
     })
   })
 
-  ipcMain.handle(IpcChannel.system.resetWindowToFactory, async () => {
-    const win = ctx.getWindow()
-    if (!win || win.isDestroyed()) return false
-
+  ipcMain.handle(IPC_CHANNEL.system.resetWindowToFactory, async () => {
+    const win = liveWindow()
+    if (!win) return false
     const sessionBounds = centerWindowBounds(DEFAULT_WINDOW_BOUNDS)
-    const store = ctx.getStore()
-    if (store) {
-      await store.patchWindowSerialized({
-        width: sessionBounds.width,
-        height: sessionBounds.height,
-        x: sessionBounds.x,
-        y: sessionBounds.y
-      })
-    }
-
-    // Factory reset always logs out. Persist the session factory size, never the
-    // compact login shell — then size the live window for the login form.
+    await ctx.getStore()?.patchWindowSerialized({
+      width: sessionBounds.width,
+      height: sessionBounds.height,
+      x: sessionBounds.x,
+      y: sessionBounds.y
+    })
     const handle = ctx.getWindowStateHandle()
     handle?.setPersistEnabled(false)
     const loginBounds = centerWindowBounds(LOGIN_WINDOW_BOUNDS)
-    const applyLogin = () => {
-      win.setMinimumSize(LOGIN_WINDOW_BOUNDS.width, LOGIN_WINDOW_BOUNDS.height)
-      win.setResizable(false)
-      win.setBounds({
+    const targetWin = win
+    function applyLogin() {
+      targetWin.setMinimumSize(LOGIN_WINDOW_BOUNDS.width, LOGIN_WINDOW_BOUNDS.height)
+      targetWin.setResizable(false)
+      targetWin.setBounds({
         x: loginBounds.x ?? 0,
         y: loginBounds.y ?? 0,
         width: loginBounds.width,
@@ -142,58 +169,47 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
     return true
   })
 
-  ipcMain.handle(IpcChannel.system.getAppVersion, () => app.getVersion())
-
+  ipcMain.handle(IPC_CHANNEL.system.getAppVersion, () => app.getVersion())
   ipcMain.handle(
-    IpcChannel.system.checkForAppUpdates,
+    IPC_CHANNEL.system.checkForAppUpdates,
     () => ctx.getAppUpdater()?.checkForUpdates() ?? false
   )
-
   ipcMain.handle(
-    IpcChannel.system.getAppUpdateState,
+    IPC_CHANNEL.system.getAppUpdateState,
     () => ctx.getAppUpdater()?.getState() ?? { status: 'idle' }
   )
-
   ipcMain.handle(
-    IpcChannel.system.dismissAppUpdateError,
+    IPC_CHANNEL.system.dismissAppUpdateError,
     () => ctx.getAppUpdater()?.dismissError() ?? false
   )
-
-  ipcMain.handle(IpcChannel.system.installAppUpdate, () => ctx.getAppUpdater()?.install() ?? false)
+  ipcMain.handle(IPC_CHANNEL.system.installAppUpdate, () => ctx.getAppUpdater()?.install() ?? false)
 
   ipcMain.handle(
-    IpcChannel.system.findInPage,
-    (
-      _,
-      text: string,
-      options?: {
-        forward?: boolean
-        findNext?: boolean
-        matchCase?: boolean
-      }
-    ) => {
-      const win = ctx.getWindow()
-      if (!win || win.isDestroyed()) return 0
-      if (typeof text !== 'string' || !text) return 0
-      return win.webContents.findInPage(text, options)
+    IPC_CHANNEL.system.findInPage,
+    (_, text: string, options?: { forward?: boolean; findNext?: boolean; matchCase?: boolean }) => {
+      const win = liveWindow()
+      return win && typeof text === 'string' && text ? win.webContents.findInPage(text, options) : 0
     }
   )
 
   ipcMain.handle(
-    IpcChannel.system.stopFindInPage,
+    IPC_CHANNEL.system.stopFindInPage,
     (_, action: 'clearSelection' | 'keepSelection' | 'activateSelection') => {
-      const win = ctx.getWindow()
-      if (!win || win.isDestroyed()) return false
+      const win = liveWindow()
+      if (!win) return false
       win.webContents.stopFindInPage(action)
       return true
     }
   )
 
-  ipcMain.handle(IpcChannel.system.fetchUrl, async (_, url: string) => {
+  ipcMain.handle(IPC_CHANNEL.system.fetchUrl, async (_, url: string) => {
     const trimmed = typeof url === 'string' ? url.trim() : ''
-    const isRaw = trimmed.startsWith('https://raw.githubusercontent.com/charnould/pierre/')
     const isContents = trimmed.startsWith('https://api.github.com/repos/charnould/pierre/contents/')
-    if (!isRaw && !isContents) return null
+    const allowed =
+      isContents ||
+      trimmed.startsWith('https://charnould.github.io/pierre/') ||
+      trimmed.startsWith('https://raw.githubusercontent.com/charnould/pierre/')
+    if (!allowed) return null
     try {
       const response = await fetch(trimmed, {
         headers: isContents
@@ -203,68 +219,41 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
             }
           : undefined
       })
-      if (!response.ok) return null
-      return response.text()
+      return response.ok ? response.text() : null
     } catch (error) {
       logMainError('fetch-url', error)
       return null
     }
   })
 
-  ipcMain.handle(IpcChannel.system.openAutomationReport, (_, { html }: { html: string }) => {
-    const parent = ctx.getWindow()
-    if (!parent || parent.isDestroyed()) return Promise.resolve(false)
-    if (typeof html !== 'string' || !html.trim()) return Promise.resolve(false)
-
+  ipcMain.handle(IPC_CHANNEL.system.openAutomationReport, (_, { html }: { html: string }) => {
+    const parent = liveWindow()
+    if (!parent || typeof html !== 'string' || !html.trim()) return Promise.resolve(false)
     const shellPath = reportShellPath()
     if (!existsSync(shellPath)) {
       logMainError('automation-report-shell-missing', new Error(shellPath))
       return Promise.resolve(false)
     }
 
-    const [w, h] = parent.getSize()
     const isDarwin = process.platform === 'darwin'
-    const child = new BrowserWindow({
-      parent,
-      modal: true,
-      width: w,
-      height: h,
+    const child = createModalChild(parent, {
       backgroundColor: isDarwin ? SURFACE_BASE_HEX : '#ffffff',
-      ...(isDarwin
-        ? {}
-        : {
-            titleBarStyle: 'hidden' as const,
-            titleBarOverlay: { color: '#ffffff', symbolColor: '#141414', height: 32 },
-            minimizable: false,
-            autoHideMenuBar: true
-          }),
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false
-      },
-      show: false
+      framelessOnNonMac: true
     })
-    if (!isDarwin) child.removeMenu()
-
-    attachWindowGuards(child.webContents, { allowedOrigins: ['file:'] })
-
+    attachWindowGuards(child.webContents, {
+      allowedUrls: [pathToFileURL(shellPath).href]
+    })
     child.webContents.on('before-input-event', (event, input) => {
       if (input.type === 'keyDown' && input.key === 'Escape') {
         event.preventDefault()
         child.close()
       }
     })
-
-    child.webContents.on('did-finish-load', () => {
+    child.webContents.once('did-finish-load', () => {
       void child.webContents
         .executeJavaScript(buildReportInjectScript(html, { nativeWindowControls: !isDarwin }))
-        .then(() => {
-          child.show()
-        })
-        .catch((err) => {
-          logMainError('automation-report-inject', err)
-          child.show()
-        })
+        .catch((err) => logMainError('automation-report-inject', err))
+        .finally(() => child.show())
     })
 
     return new Promise<boolean>((resolve) => {
@@ -278,7 +267,7 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
   })
 
   ipcMain.handle(
-    IpcChannel.system.openExternalApplication,
+    IPC_CHANNEL.system.openExternalApplication,
     async (
       _,
       params: {
@@ -298,8 +287,8 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
       if (!target) return false
 
       if (transport === 'external') {
-        if (selector) return false
-        if (clipboardText) clipboard.writeText(clipboardText)
+        if (selector || !isAllowedExternalLaunchTarget(target)) return false
+        if (clipboardText) await clipboard.writeText(clipboardText)
         try {
           if (target.kind === 'path') return (await shell.openPath(target.path)) === ''
           await shell.openExternal(target.href)
@@ -314,29 +303,20 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
       const targetUrl = new URL(target.href)
       if (targetUrl.protocol !== 'http:' && targetUrl.protocol !== 'https:') return false
       if (Boolean(clipboardText) !== Boolean(selector)) return false
-      const parent = ctx.getWindow()
-      if (!parent || parent.isDestroyed()) return false
-      if (clipboardText) clipboard.writeText(clipboardText)
+      const parent = liveWindow()
+      if (!parent) return false
+      if (clipboardText) await clipboard.writeText(clipboardText)
 
-      const [width, height] = parent.getSize()
-      const child = new BrowserWindow({
-        parent,
-        modal: true,
-        width,
-        height,
+      const child = createModalChild(parent, {
         backgroundColor: SURFACE_BASE_HEX,
-        webPreferences: {
-          contextIsolation: true,
-          nodeIntegration: false,
-          partition: EXTERNAL_APPLICATION_PARTITION
-        },
-        show: false
+        partition: EXTERNAL_APPLICATION_PARTITION
       })
-      attachWindowGuards(child.webContents, { allowedOrigins: [targetUrl.origin] })
+      attachWindowGuards(child.webContents, {
+        allowedOrigins: [targetUrl.origin]
+      })
 
       let loadFailed = false
       let ready = !selector
-
       child.webContents.on('did-finish-load', () => {
         if (loadFailed) return
         if (!selector || !clipboardText) {
@@ -348,14 +328,10 @@ export function registerSystemHandlers(ctx: SystemHandlersContext): void {
           .executeJavaScript(buildExternalApplicationInjectScript(clipboardText, selector))
           .then((result) => {
             ready = result === true
-            child.show()
           })
-          .catch((error) => {
-            logMainError('external-application-inject', error)
-            child.show()
-          })
+          .catch((error) => logMainError('external-application-inject', error))
+          .finally(() => child.show())
       })
-
       child.webContents.on(
         'did-fail-load',
         (_event, _code, _description, validatedUrl, isMainFrame) => {

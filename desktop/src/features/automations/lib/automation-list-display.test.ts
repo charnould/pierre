@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 
+import type { AutomationRecord } from '@pierre/shared/automations'
+
 import {
   formatGenerationDate,
   lastGenerationStatusLabel,
   runOutcomeDisplay
 } from '@/features/automations/lib/automation-list-display'
-import type { Automation } from '@/features/automations/lib/automation-types'
 import { COLUMN_VALUE_COLOR_GROUPS } from '@/shared/lib/ui-settings/column-value-palette'
-import { colorizeBadgeBorder } from '@/shared/lib/ui-settings/tickets-table'
 
-function report(overrides: Partial<Automation> = {}): Automation {
+function report(overrides: Partial<AutomationRecord> = {}): AutomationRecord {
   return {
     id: 'a1',
     type: 'report' as const,
@@ -18,14 +18,14 @@ function report(overrides: Partial<Automation> = {}): Automation {
     status: 'scheduled',
     owner: 'alice',
     mentions: [],
-    canManage: true,
     pinned: false,
     schedule: { frequency: 'weekly', days: [1], hour: 8, minute: 0 },
-    prompt: '',
-    maxReports: 6,
-    runs: [],
+    nextRunAt: null,
+    lastRunAt: null,
+    lastRunStatus: null,
+    config: { prompt: '', maxReports: 6, capabilities: [] },
     ...overrides
-  } as Automation
+  }
 }
 
 describe('lastGenerationStatusLabel', () => {
@@ -38,14 +38,13 @@ describe('lastGenerationStatusLabel', () => {
 
 describe('runOutcomeDisplay', () => {
   test('maps outcomes to table colorize pills', () => {
-    const green = COLUMN_VALUE_COLOR_GROUPS.find((group) => group.id === 'green')?.variants[0]
-    const red = COLUMN_VALUE_COLOR_GROUPS.find((group) => group.id === 'red')?.variants[0]
+    const green = COLUMN_VALUE_COLOR_GROUPS.find((group) => group.id === 'emerald')?.variants[0]
+    const red = COLUMN_VALUE_COLOR_GROUPS.find((group) => group.id === 'crimson')?.variants[0]
     expect(runOutcomeDisplay(report({ lastRunStatus: 'success' }))).toEqual({
       text: 'Succès',
       badgeStyle: {
         background: green!.bgColor,
         color: green!.textColor,
-        border: colorizeBadgeBorder(green!.bgColor, green!.textColor),
         fontWeight: 500
       }
     })
@@ -54,7 +53,6 @@ describe('runOutcomeDisplay', () => {
       badgeStyle: {
         background: red!.bgColor,
         color: red!.textColor,
-        border: colorizeBadgeBorder(red!.bgColor, red!.textColor),
         fontWeight: 500
       }
     })

@@ -1,4 +1,4 @@
-import type { HttpRequestParams, HttpResponse } from '../../../src/shared/types/ipc'
+import type { HttpRequestParams, HttpResponse } from '../../../src/shared/types/window-api'
 import { joinServerUrl } from '../http-json'
 
 export type HttpFetcher = (
@@ -43,7 +43,7 @@ export async function performHttpRequest(
 
     if (binaryBody !== undefined && binaryBody.byteLength > 0) {
       headers['Content-Type'] ??= 'application/octet-stream'
-      requestBody = new Uint8Array(binaryBody) as unknown as BodyInit
+      requestBody = new Uint8Array(binaryBody)
     } else if (rawBody !== undefined) {
       headers['Content-Type'] ??= 'text/plain; charset=utf-8'
       requestBody = rawBody
@@ -88,7 +88,13 @@ export async function performHttpRequest(
       deps.logError(label, new Error(`${response.status} ${text.slice(0, 500)}`))
     }
 
-    return { ok: response.ok, status: response.status, etag, contentType, text }
+    return {
+      ok: response.ok,
+      status: response.status,
+      etag,
+      contentType,
+      text
+    }
   } catch (error) {
     deps.logError(label, error)
     return null

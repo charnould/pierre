@@ -4,10 +4,8 @@ import { SESSION_WINDOW_MIN_SIZE } from '../../src/shared/lib/ui-settings/schema
 import {
   mergeSectionPatch,
   mergeTicketsTablePatch,
-  parseAndPatchAutomations,
   parseAndPatchMascot,
   parseAndPatchTicketsTable,
-  parseAndPatchUpdates,
   parseAndPatchWindow,
   parseAndPatchWorkflow
 } from './ui-settings-patch'
@@ -40,9 +38,9 @@ describe('mergeTicketsTablePatch', () => {
       { hiddenColumns: ['new'] }
     )
 
-    expect((result.tickets as { table: { hiddenColumns: string[] } }).table.hiddenColumns).toEqual([
-      'new'
-    ])
+    expect(
+      (result['tickets'] as { table: { hiddenColumns: string[] } }).table.hiddenColumns
+    ).toEqual(['new'])
   })
 })
 
@@ -51,7 +49,7 @@ describe('mergeSectionPatch', () => {
     [
       string,
       Record<string, unknown>,
-      'workflow' | 'automations' | 'updates' | 'window' | 'mascot',
+      'workflow' | 'window' | 'mascot',
       Record<string, unknown>,
       Record<string, unknown>
     ]
@@ -84,28 +82,11 @@ describe('mergeSectionPatch', () => {
       }
     ],
     [
-      'automations without dropping other sections',
-      { tickets: { table: { columnOrder: ['a'] } } },
-      'automations',
-      { panelSplit: { listPercent: 40 } },
-      {
-        tickets: { table: { columnOrder: ['a'] } },
-        automations: { panelSplit: { listPercent: 40 } }
-      }
-    ],
-    [
-      'updates without dropping other sections',
-      { tickets: { table: { columnOrder: ['a'] } } },
-      'updates',
-      { panelSplit: { listPercent: 28 } },
-      {
-        tickets: { table: { columnOrder: ['a'] } },
-        updates: { panelSplit: { listPercent: 28 } }
-      }
-    ],
-    [
       'window without dropping other sections',
-      { tickets: { table: { columnOrder: ['a'] } }, window: { width: 1200, height: 800 } },
+      {
+        tickets: { table: { columnOrder: ['a'] } },
+        window: { width: 1200, height: 800 }
+      },
       'window',
       { width: 1280, x: 10, y: 20 },
       {
@@ -128,40 +109,32 @@ describe('mergeSectionPatch', () => {
 describe('parseAndPatch section normalizers', () => {
   it.each<[string, () => Record<string, unknown>, Record<string, unknown>]>([
     [
-      'updates normalizes invalid split values',
-      () =>
-        parseAndPatchUpdates(
-          { updates: { panelSplit: { listPercent: 5 } } },
-          { panelSplit: { listPercent: 28 } }
-        ),
-      { updates: { panelSplit: { listPercent: 28 } } }
-    ],
-    [
       'window normalizes invalid dimensions while applying patch',
       () =>
         parseAndPatchWindow({ window: { width: 100, height: 200, x: 10, y: 20 } }, { width: 1280 }),
-      { window: { width: 1280, height: SESSION_WINDOW_MIN_SIZE.height, x: 10, y: 20 } }
+      {
+        window: {
+          width: 1280,
+          height: SESSION_WINDOW_MIN_SIZE.height,
+          x: 10,
+          y: 20
+        }
+      }
     ],
     [
       'mascot merges without dropping other sections',
       () =>
         parseAndPatchMascot(
-          { updates: { panelSplit: { listPercent: 28 } }, mascot: { enabled: true, x: 10 } },
+          {
+            workflow: { ticketsOutputSplit: { contextePercent: 28 } },
+            mascot: { enabled: true, x: 10 }
+          },
           { enabled: false, y: 40 }
         ),
       {
-        updates: { panelSplit: { listPercent: 28 } },
+        workflow: { ticketsOutputSplit: { contextePercent: 28 } },
         mascot: { enabled: false, x: 10, y: 40 }
       }
-    ],
-    [
-      'automations normalizes invalid split values',
-      () =>
-        parseAndPatchAutomations(
-          { automations: { panelSplit: { listPercent: 5 } } },
-          { panelSplit: { listPercent: 40 } }
-        ),
-      { automations: { panelSplit: { listPercent: 40 } } }
     ],
     [
       'workflow normalizes invalid split values',
@@ -178,7 +151,7 @@ describe('parseAndPatch section normalizers', () => {
 })
 
 /**
- * Characterization of the six section patch paths, written to pin the current
+ * Characterization of the four section patch paths, written to pin the current
  * behaviour before it is deduplicated. Every expectation below was captured from
  * the code as it stood; none of it is aspirational. If one of these fails, the
  * patcher changed what it persists.
@@ -209,13 +182,16 @@ const CUSTOM_COLUMN_VALUES = {
 const FULL_DOCUMENT: Record<string, unknown> = {
   window: { width: 1400, height: 950, x: 5, y: 6 },
   mascot: { enabled: true, x: 33, y: 44 },
-  tickets: { table: { columnOrder: ['id_reclamation'], columnValues: CUSTOM_COLUMN_VALUES } },
+  tickets: {
+    table: {
+      columnOrder: ['id_reclamation'],
+      columnValues: CUSTOM_COLUMN_VALUES
+    }
+  },
   workflow: {
     ticketsOutputSplit: { contextePercent: 30 },
     aboutOutputSplit: { contextePercent: 31 }
-  },
-  automations: { panelSplit: { listPercent: 32 } },
-  updates: { panelSplit: { listPercent: 34 } }
+  }
 }
 
 /**
@@ -225,12 +201,16 @@ const FULL_DOCUMENT: Record<string, unknown> = {
 const SECTION_CASES: SectionCase[] = [
   {
     owns: 'tickets',
-    read: (doc) => (doc.tickets as { table?: unknown } | undefined)?.table,
+    read: (doc) => (doc['tickets'] as { table?: unknown } | undefined)?.table,
     apply: (raw) => parseAndPatchTicketsTable(raw, { hiddenColumns: ['b'] }),
     fromEmpty: { hiddenColumns: ['b'] },
     existing: {
       tickets: {
-        table: { columnOrder: ['a'], columnValues: CUSTOM_COLUMN_VALUES, legacyKey: 'drop-me' }
+        table: {
+          columnOrder: ['a'],
+          columnValues: CUSTOM_COLUMN_VALUES,
+          legacyKey: 'drop-me'
+        }
       }
     },
     merged: {
@@ -241,11 +221,14 @@ const SECTION_CASES: SectionCase[] = [
   },
   {
     owns: 'workflow',
-    read: (doc) => doc.workflow,
+    read: (doc) => doc['workflow'],
     apply: (raw) => parseAndPatchWorkflow(raw, { aboutOutputSplit: { contextePercent: 55 } }),
     fromEmpty: { aboutOutputSplit: { contextePercent: 55 } },
     existing: {
-      workflow: { ticketsOutputSplit: { contextePercent: 30 }, legacyKey: 'drop-me' }
+      workflow: {
+        ticketsOutputSplit: { contextePercent: 30 },
+        legacyKey: 'drop-me'
+      }
     },
     merged: {
       ticketsOutputSplit: { contextePercent: 30 },
@@ -253,24 +236,8 @@ const SECTION_CASES: SectionCase[] = [
     }
   },
   {
-    owns: 'automations',
-    read: (doc) => doc.automations,
-    apply: (raw) => parseAndPatchAutomations(raw, { panelSplit: { listPercent: 40 } }),
-    fromEmpty: { panelSplit: { listPercent: 40 } },
-    existing: { automations: { panelSplit: { listPercent: 32 }, legacyKey: 'drop-me' } },
-    merged: { panelSplit: { listPercent: 40 } }
-  },
-  {
-    owns: 'updates',
-    read: (doc) => doc.updates,
-    apply: (raw) => parseAndPatchUpdates(raw, { panelSplit: { listPercent: 42 } }),
-    fromEmpty: { panelSplit: { listPercent: 42 } },
-    existing: { updates: { panelSplit: { listPercent: 34 }, legacyKey: 'drop-me' } },
-    merged: { panelSplit: { listPercent: 42 } }
-  },
-  {
     owns: 'window',
-    read: (doc) => doc.window,
+    read: (doc) => doc['window'],
     apply: (raw) => parseAndPatchWindow(raw, { x: 10, y: 20 }),
     fromEmpty: { x: 10, y: 20 },
     existing: { window: { width: 1400, height: 950, legacyKey: 'dropped' } },
@@ -278,7 +245,7 @@ const SECTION_CASES: SectionCase[] = [
   },
   {
     owns: 'mascot',
-    read: (doc) => doc.mascot,
+    read: (doc) => doc['mascot'],
     apply: (raw) => parseAndPatchMascot(raw, { y: 44 }),
     fromEmpty: { y: 44 },
     existing: { mascot: { enabled: true, x: 33, legacyKey: 'dropped' } },
@@ -307,7 +274,7 @@ describe('ui-settings section patch characterization', () => {
 
       it('drops an unknown top-level key', () => {
         expect(
-          testCase.apply({ ...FULL_DOCUMENT, sidebar: { collapsed: true } }).sidebar
+          testCase.apply({ ...FULL_DOCUMENT, sidebar: { collapsed: true } })['sidebar']
         ).toBeUndefined()
       })
 
@@ -327,8 +294,11 @@ describe('ui-settings section patch characterization', () => {
       { columnOrder: ['id_reclamation'] }
     )
 
-    expect(patched.tickets).toEqual({
-      table: { columnValues: CUSTOM_COLUMN_VALUES, columnOrder: ['id_reclamation'] }
+    expect(patched['tickets']).toEqual({
+      table: {
+        columnValues: CUSTOM_COLUMN_VALUES,
+        columnOrder: ['id_reclamation']
+      }
     })
   })
 })
@@ -351,7 +321,7 @@ describe('parseAndPatchTicketsTable', () => {
       { columnOrder: ['id_reclamation'] }
     )
 
-    expect(result.tickets).toEqual({
+    expect(result['tickets']).toEqual({
       table: {
         columnValues: {
           avancement: {
@@ -369,7 +339,7 @@ describe('parseAndPatchTicketsTable', () => {
       { columnOrder: ['id_reclamation'] }
     )
 
-    expect(result.tickets).toEqual({
+    expect(result['tickets']).toEqual({
       table: {
         columnOrder: ['id_reclamation']
       }
@@ -403,7 +373,7 @@ describe('parseAndPatchTicketsTable', () => {
       }
     )
 
-    const tickets = result.tickets as { table?: { columnValues?: unknown } } | undefined
+    const tickets = result['tickets'] as { table?: { columnValues?: unknown } } | undefined
     expect(tickets?.table?.columnValues).toEqual({
       avancement: {
         'en cours': { bgColor: '#0057FF', textColor: '#1D4ED8' }
@@ -425,7 +395,7 @@ describe('parseAndPatchTicketsTable', () => {
       { columnFilters: {} }
     )
 
-    expect(result.tickets).toEqual({
+    expect(result['tickets']).toEqual({
       table: {
         columnOrder: ['avancement']
       }
