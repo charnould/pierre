@@ -1,11 +1,22 @@
 {
   "name": "@pierre/docs",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "bun run scripts/build.ts && cd .. && bun fmt"
+    "dev": "bun site/dev.ts",
+    "build": "bun site/build.ts",
+    "preview": "bun site/dev.ts",
+    "lint:docs": "bun site/lint.ts"
   },
   "dependencies": {
-    "prismjs": "^1.30.0"
+    "@fontsource-variable/geist": "^6.0.2",
+    "@fontsource-variable/geist-mono": "^6.0.2",
+    "@fontsource-variable/merriweather": "^6.0.2",
+    "mermaid": "^13.0.0",
+    "shiki": "^4.8.3"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:"
   }
 }
