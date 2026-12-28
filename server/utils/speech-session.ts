@@ -51,51 +51,66 @@ function armIdle(): void {
 }
 
 function workerCommand(): string[] {
-  const entry = process.argv[1]
+  const entry = Bun.argv[1]
   if (entry && !entry.endsWith('pierre')) return [process.execPath, entry, 'speech-worker']
   return [process.execPath, 'speech-worker']
 }
 
 function spawnProcess(): Worker {
-  const proc = Bun.spawn(workerCommand(), { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
+  const proc = Bun.spawn(workerCommand(), { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' })
   const reader = proc.stdout.getReader()
   const decoder = new TextDecoder()
   let pending = ''
+  let closed = false
   const lines: string[] = []
-  let waiter: ((line: string) => void) | null = null
+  let waiter: { resolve: (line: string) => void; reject: (error: Error) => void } | null = null
   const pushLine = (line: string) => {
     if (!waiter) {
       lines.push(line)
       return
     }
-    const resolve = waiter
+    const current = waiter
     waiter = null
-    resolve(line)
+    current.resolve(line)
   }
   const pull = async () => {
-    while (true) {
-      const chunk = await reader.read()
-      if (chunk.value) pending += decoder.decode(chunk.value, { stream: true })
-      let newline = pending.indexOf('\n')
-      while (newline >= 0) {
-        pushLine(pending.slice(0, newline))
-        pending = pending.slice(newline + 1)
-        newline = pending.indexOf('\n')
+    try {
+      while (true) {
+        const chunk = await reader.read()
+        if (chunk.value) pending += decoder.decode(chunk.value, { stream: true })
+        let newline = pending.indexOf('\n')
+        while (newline >= 0) {
+          pushLine(pending.slice(0, newline))
+          pending = pending.slice(newline + 1)
+          newline = pending.indexOf('\n')
+        }
+        if (chunk.done) {
+          if (pending) pushLine(pending)
+          break
+        }
       }
-      if (chunk.done) {
-        if (pending) pushLine(pending)
-        return
+    } finally {
+      closed = true
+      if (waiter) {
+        const current = waiter
+        waiter = null
+        current.reject(new SpeechFailedError('Le worker de transcription s’est arrêté.'))
       }
     }
   }
   void pull()
   return {
-    write: (frame) => proc.stdin.write(frame),
+    write: (frame) => {
+      void proc.stdin.write(frame)
+    },
     readLine: () => {
       const queued = lines.shift()
       if (queued !== undefined) return Promise.resolve(queued)
-      return new Promise((resolve) => {
-        waiter = resolve
+      if (closed) {
+        return Promise.reject(new SpeechFailedError('Le worker de transcription s’est arrêté.'))
+      }
+      return new Promise((resolve, reject) => {
+        waiter = { resolve, reject }
       })
     },
     kill: () => proc.kill()
@@ -105,15 +120,23 @@ function spawnProcess(): Worker {
 async function runJob(pcm: Uint8Array): Promise<string> {
   worker ??= spawnWorker()
   worker.write(encodePcmFrame(pcm))
+  let timeoutId: ReturnType<typeof setTimeout> | null = null
   const line = await Promise.race([
     worker.readLine(),
     new Promise<string>((_, reject) => {
-      setTimeout(() => reject(new SpeechFailedError('La transcription a expiré.')), TIMEOUT_MS)
+      timeoutId = setTimeout(
+        () => reject(new SpeechFailedError('La transcription a expiré.')),
+        TIMEOUT_MS
+      )
     })
-  ]).catch((error: unknown) => {
-    stopWorker()
-    throw error
-  })
+  ])
+    .catch((error: unknown) => {
+      stopWorker()
+      throw error
+    })
+    .finally(() => {
+      if (timeoutId) clearTimeout(timeoutId)
+    })
   let parsed: unknown
   try {
     parsed = JSON.parse(line)

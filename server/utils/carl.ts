@@ -1,7 +1,7 @@
-import { CARL_MODEL_FILES } from '../../shared/carl-model'
-import { CARL_DIR } from './paths'
+import { MODEL_SPECS } from '../../shared/models'
+import { modelDir } from './paths'
 
-export { CARL_DIR }
+export const CARL_DIR = modelDir('carl')
 const SEQUENCE_LENGTH = 128
 
 export const HEADS = [
@@ -33,7 +33,7 @@ const SPECIAL = new Set(['hors_perimetre', 'inexploitable'])
 
 export async function modelFilesPresent(): Promise<boolean> {
   const present = await Promise.all(
-    CARL_MODEL_FILES.map((name) => Bun.file(`${CARL_DIR}/${name}`).exists())
+    MODEL_SPECS.carl.files.map((name) => Bun.file(`${CARL_DIR}/${name}`).exists())
   )
   return present.every(Boolean)
 }
