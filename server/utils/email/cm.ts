@@ -1,3 +1,4 @@
+import { constantTimeEqual } from '../../../shared/crypto'
 import { readProviders } from '../providers'
 
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i
@@ -6,7 +7,7 @@ const encoder = new TextEncoder()
 
 export const CM_EMAIL_URL = 'https://api.cm.com/email/gateway/v1/transactional?priority=low'
 
-export const cm_email = ():
+export const cmEmail = ():
   { ok: true; token: string; domain: string } | { ok: false; message: string } => {
   const providers = readProviders()
   const token = providers.emailToken
@@ -17,15 +18,8 @@ export const cm_email = ():
   return { ok: true, token, domain }
 }
 
-const bytes_equal = (left: Uint8Array, right: Uint8Array): boolean => {
-  if (left.length !== right.length) return false
-  let diff = 0
-  for (let index = 0; index < left.length; index += 1) diff |= left[index]! ^ right[index]!
-  return diff === 0
-}
-
 /** HMAC-SHA512(svix-id.svix-timestamp.corps), clé UTF-8 brute. */
-export async function cm_signature_valid(
+export async function cmSignatureValid(
   id: string,
   timestamp: string,
   signature: string,
@@ -47,5 +41,5 @@ export async function cm_signature_valid(
   data.set(prefix)
   data.set(body, prefix.length)
   const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, data))
-  return bytes_equal(encoder.encode(digest.toBase64()), encoder.encode(signature))
+  return constantTimeEqual(encoder.encode(digest.toBase64()), encoder.encode(signature))
 }

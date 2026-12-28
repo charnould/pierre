@@ -5,11 +5,10 @@ import { Hono } from 'hono'
 
 import { postRcs as controller } from '../../../../routes/communications/rcs'
 import type { User } from '../../../../utils/_schema'
-import { list_activities } from '../../../../utils/activities/query'
-import { claim_outbound_dispatch, create_outbound } from '../../../../utils/communications/storage'
-import { insert_contact_if_absent } from '../../../../utils/contacts'
+import { listActivities } from '../../../../utils/activities/query'
+import { claimOutboundDispatch, createOutbound } from '../../../../utils/communications/storage'
+import { insertContactIfAbsent } from '../../../../utils/contacts'
 import { emptyProviders, writeProviders } from '../../../../utils/providers'
-import { TELEMETRY_URL } from '../../../../utils/send-telemetry'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 
 const paths = withTestDatastore('rcs_post', {
@@ -37,14 +36,14 @@ app.use('*', async (c, next) => {
 app.post('/communications/rcs', controller)
 
 const validBody = {
-  contexte: 'tickets',
-  ref: 'REQ-RCS',
-  destinataire: '06 11 56 39 59',
-  contenu: {
+  module: 'reclamations',
+  targetRef: 'REQ-RCS',
+  recipient: '06 11 56 39 59',
+  content: {
     action: 'Répondre au locataire',
     body: 'Votre dossier est prêt.',
     sms_fallback: 'Texte SMS',
-    choices: [{ type: 'reply', label: 'Confirmer' }]
+    choices: [{ type: 'reply' as const, label: 'Confirmer' }]
   }
 }
 
@@ -64,11 +63,11 @@ const postRcs = (
   })
 
 const acceptProviderRequest = (async (
-  url: Parameters<typeof fetch>[0],
+  _url: Parameters<typeof fetch>[0],
   init?: Parameters<typeof fetch>[1]
 ) => {
-  if (String(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
-  const reference = JSON.parse(String(init?.body)).messages.msg[0].reference
+  const reference = JSON.parse(typeof init?.body === 'string' ? init.body : '').messages.msg[0]
+    .reference
   return new Response(
     JSON.stringify({
       errorCode: 0,
@@ -77,9 +76,6 @@ const acceptProviderRequest = (async (
     { status: 200, headers: { 'Content-Type': 'application/json' } }
   )
 }) as typeof fetch
-
-const provider_calls = (calls: ReadonlyArray<readonly unknown[]>) =>
-  calls.filter((call) => String(call[0]) !== TELEMETRY_URL)
 
 describe('POST /communications/rcs provider boundary', () => {
   it('rejects users without access to the activity module', async () => {
@@ -90,7 +86,7 @@ describe('POST /communications/rcs provider boundary', () => {
   it('rejects the removed corps payload', async () => {
     const response = await postRcs(Bun.randomUUIDv7(), true, {
       ...validBody,
-      contenu: { corps: 'Ancien contrat' }
+      content: { corps: 'Ancien contrat' }
     })
     expect(response.status).toBe(400)
   })
@@ -98,25 +94,33 @@ describe('POST /communications/rcs provider boundary', () => {
   it('rejects the stored { id, label } reply shape on write', async () => {
     const response = await postRcs(Bun.randomUUIDv7(), true, {
       ...validBody,
-      contenu: { body: 'Choisissez', choices: [{ id: 'rappeler', label: 'Être rappelé' }] }
+      content: { body: 'Choisissez', choices: [{ id: 'rappeler', label: 'Être rappelé' }] }
     })
     expect(response.status).toBe(400)
   })
 
-  it('accepts a body-only RCS payload and stores the body as SMS fallback', async () => {
+  it('accepts a body-only RCS payload and stores the body as SMS fallback in technique', async () => {
     const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(acceptProviderRequest)
     try {
       const response = await postRcs(Bun.randomUUIDv7(), true, {
         ...validBody,
-        contenu: { body: 'Votre dossier est prêt.' }
+        content: { body: 'Votre dossier est prêt.' }
       })
       expect(response.status).toBe(201)
-      const rows = list_activities('alice@example.org', {
-        rattachement: 'tickets:REQ-RCS',
+      const rows = listActivities('alice@example.org', {
+        module: 'reclamations',
+        targetRef: 'REQ-RCS',
         limit: 10
       })
-      const sent = rows.find((row) => row.type === 'communication.sent' && row.channel === 'rcs')
-      expect(JSON.parse(sent!.contenu).sms_fallback).toBe('Votre dossier est prêt.')
+      const sent = rows.find((row) => row.type === 'message_sortant' && row.channel === 'rcs')
+      expect(sent?.status).toBe('envoye')
+      using db = new Database(paths.database, { readonly: true })
+      const row = db
+        .query<{ technique: string }, [number]>(
+          'SELECT technique FROM activites WHERE id_activite = ?'
+        )
+        .get(sent!.id)
+      expect(JSON.parse(row!.technique).secours_sms).toBe('Votre dossier est prêt.')
     } finally {
       fetchSpy.mockRestore()
     }
@@ -130,21 +134,24 @@ describe('POST /communications/rcs provider boundary', () => {
       expect(response.status).toBe(201)
       expect((await response.json()) as unknown).toMatchObject({
         data: {
-          auteur: 'user:alice@example.org',
-          destinataire: '+33611563959',
-          type: 'communication.sent',
+          author: '@alice',
+          recipient: '+33611563959',
+          type: 'message_sortant',
+          status: 'envoye',
           channel: 'rcs'
         }
       })
-      expect(provider_calls(fetchSpy.mock.calls)).toHaveLength(1)
-      const [url, init] = provider_calls(fetchSpy.mock.calls)[0] as [string, RequestInit]
+      expect(fetchSpy.mock.calls).toHaveLength(1)
+      const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit]
       expect(url).toBe('https://gw.messaging.cm.com/v1.0/message')
       expect(init).toBeDefined()
       const requestInit = init
       expect((requestInit.headers as Record<string, string>)['X-CM-PRODUCTTOKEN']).toBe(
         'product-token-test'
       )
-      expect(JSON.parse(String(requestInit.body))).toMatchObject({
+      expect(
+        JSON.parse(typeof requestInit.body === 'string' ? requestInit.body : '')
+      ).toMatchObject({
         messages: {
           msg: [
             {
@@ -161,16 +168,18 @@ describe('POST /communications/rcs provider boundary', () => {
           ]
         }
       })
-      const rows = list_activities('alice@example.org', {
-        rattachement: 'tickets:REQ-RCS',
+      const rows = listActivities('alice@example.org', {
+        module: 'reclamations',
+        targetRef: 'REQ-RCS',
         limit: 10
       })
       expect(rows.some((row) => row.channel === 'sms')).toBe(false)
-      const sent = rows.find((row) => row.type === 'communication.sent' && row.channel === 'rcs')
-      expect(JSON.parse(sent!.contenu).choices).toEqual([{ type: 'reply', label: 'Confirmer' }])
-      expect(JSON.parse(sent!.contenu).sms_fallback).toBe('Texte SMS')
-      expect((await postRcs(idempotencyKey)).status).toBe(201)
-      expect(provider_calls(fetchSpy.mock.calls)).toHaveLength(1)
+      const sent = rows.find((row) => row.type === 'message_sortant' && row.channel === 'rcs')
+      expect(sent?.type === 'message_sortant' ? sent.details.choix_rcs : null).toEqual([
+        { type: 'reply', label: 'Confirmer' }
+      ])
+      expect((await postRcs(idempotencyKey)).status).toBe(200)
+      expect(fetchSpy.mock.calls).toHaveLength(1)
     } finally {
       fetchSpy.mockRestore()
     }
@@ -178,16 +187,19 @@ describe('POST /communications/rcs provider boundary', () => {
 
   it('retourne une erreur rejouable quand le dispatch est déjà réservé', async () => {
     const idempotencyKey = Bun.randomUUIDv7()
-    const activity = create_outbound({
+    const { activity } = createOutbound({
       actor: 'alice@example.org',
-      contexte: 'tickets',
-      ref: validBody.ref,
-      type: 'rcs',
-      destinataire: validBody.destinataire,
-      contenu: JSON.stringify(validBody.contenu),
-      idempotency_key: idempotencyKey
+      module: 'reclamations',
+      targetRef: validBody.targetRef,
+      channel: 'rcs',
+      recipient: validBody.recipient,
+      body: validBody.content.body,
+      action: validBody.content.action,
+      choices: validBody.content.choices,
+      smsFallback: validBody.content.sms_fallback,
+      idempotencyKey
     })
-    expect(claim_outbound_dispatch(activity.id)).toBe('claimed')
+    expect(claimOutboundDispatch(activity.id)).toBe('claimed')
     const fetchSpy = spyOn(globalThis, 'fetch')
     try {
       const response = await postRcs(idempotencyKey)
@@ -204,35 +216,33 @@ describe('POST /communications/rcs provider boundary', () => {
   })
 
   it('ne déclasse pas le numéro sur un rejet synchrone du gateway', async () => {
-    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (
-      url: Parameters<typeof fetch>[0],
-      _init?: Parameters<typeof fetch>[1]
-    ) => {
-      if (String(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
-      return new Response(JSON.stringify({ message: 'Rejected by provider' }), { status: 422 })
-    }) as typeof fetch)
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
+      Object.assign(
+        async () =>
+          new Response(JSON.stringify({ message: 'Rejected by provider' }), { status: 422 }),
+        { preconnect: () => {} }
+      )
+    )
     try {
       const response = await postRcs()
       expect(response.status).toBe(502)
       expect((await response.json()) as unknown).toMatchObject({
         error: { code: 'cm_rejected' },
-        data: { type: 'communication.failed', channel: 'rcs' }
+        data: { type: 'message_sortant', status: 'echoue', channel: 'rcs' }
       })
-      const rows = list_activities('alice@example.org', {
-        rattachement: 'tickets:REQ-RCS',
+      const rows = listActivities('alice@example.org', {
+        module: 'reclamations',
+        targetRef: 'REQ-RCS',
         limit: 10
       })
       expect(rows.some((row) => row.channel === 'sms')).toBe(false)
       expect(
-        rows.find(
-          (row) =>
-            row.type === 'communication.failed' && JSON.parse(row.contenu).reason === 'failed'
-        )
+        rows.find((row) => row.type === 'message_sortant' && row.status === 'echoue')
       ).toBeDefined()
-      expect(provider_calls(fetchSpy.mock.calls)).toHaveLength(1)
+      expect(fetchSpy.mock.calls).toHaveLength(1)
       const db = new Database(paths.database, { readonly: true })
       const contact = db
-        .query<{ status: string }, [string]>('SELECT status FROM contacts WHERE value = ?')
+        .query<{ status: string }, [string]>('SELECT status FROM contacts WHERE address = ?')
         .get('+33611563959')
       db.close()
       expect(contact?.status).not.toBe('sms_compatible')
@@ -247,7 +257,6 @@ describe('POST /communications/rcs provider boundary', () => {
       url: Parameters<typeof fetch>[0],
       init?: Parameters<typeof fetch>[1]
     ) => {
-      if (String(url) === TELEMETRY_URL) return new Response(null, { status: 204 })
       attempts += 1
       if (attempts === 1) throw new TypeError('network unavailable')
       return acceptProviderRequest(url, init)
@@ -259,17 +268,18 @@ describe('POST /communications/rcs provider boundary', () => {
       expect(failed.headers.get('retry-after')).toBe('30')
       expect(await failed.json()).toMatchObject({
         error: { code: 'cm_unavailable' },
-        data: { type: 'communication.sent', channel: 'rcs' }
+        data: { type: 'message_sortant', status: 'soumis', channel: 'rcs' }
       })
       expect(
-        list_activities('alice@example.org', {
-          rattachement: 'tickets:REQ-RCS',
+        listActivities('alice@example.org', {
+          module: 'reclamations',
+          targetRef: 'REQ-RCS',
           limit: 10
-        }).some((row) => row.type === 'communication.failed')
+        }).some((row) => row.status === 'echoue')
       ).toBe(false)
 
-      expect((await postRcs(idempotencyKey)).status).toBe(201)
-      expect(provider_calls(fetchSpy.mock.calls)).toHaveLength(2)
+      expect((await postRcs(idempotencyKey)).status).toBe(200)
+      expect(fetchSpy.mock.calls).toHaveLength(2)
     } finally {
       fetchSpy.mockRestore()
     }
@@ -277,28 +287,29 @@ describe('POST /communications/rcs provider boundary', () => {
 
   it('envoie un SMS quand le numéro est déjà sms_compatible', async () => {
     const db = new Database(paths.database)
-    insert_contact_if_absent(db, '+33611563959', 'sms_compatible')
+    insertContactIfAbsent(db, '+33611563959', 'sms_compatible')
     db.close()
     const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(acceptProviderRequest)
     try {
       const response = await postRcs()
       expect(response.status).toBe(201)
       expect((await response.json()) as unknown).toMatchObject({
-        data: { channel: 'sms', type: 'communication.sent' }
+        data: { channel: 'sms', type: 'message_sortant', status: 'envoye' }
       })
-      const calls = provider_calls(fetchSpy.mock.calls)
+      const calls = fetchSpy.mock.calls
       expect(calls).toHaveLength(1)
-      const message = JSON.parse(String((calls[0] as [string, RequestInit])[1].body)).messages
-        .msg[0]
+      const body = (calls[0] as [string, RequestInit])[1].body
+      const message = JSON.parse(typeof body === 'string' ? body : '').messages.msg[0]
       expect(message.allowedChannels).toEqual(['SMS'])
       expect(message.body).toEqual({ type: 'auto', content: 'Texte SMS' })
       expect(message.richContent).toBeUndefined()
-      const rows = list_activities('alice@example.org', {
-        rattachement: 'tickets:REQ-RCS',
+      const rows = listActivities('alice@example.org', {
+        module: 'reclamations',
+        targetRef: 'REQ-RCS',
         limit: 10
       })
-      const sent = rows.find((row) => row.type === 'communication.sent')
-      expect(JSON.parse(sent!.contenu).choices).toBeUndefined()
+      const sent = rows.find((row) => row.type === 'message_sortant')
+      expect(sent?.type === 'message_sortant' ? sent.details.choix_rcs : null).toBeUndefined()
     } finally {
       fetchSpy.mockRestore()
     }
@@ -309,7 +320,7 @@ describe('POST /communications/rcs provider boundary', () => {
     try {
       const response = await postRcs()
       expect(response.status).toBe(201)
-      expect(provider_calls(fetchSpy.mock.calls)).toHaveLength(1)
+      expect(fetchSpy.mock.calls).toHaveLength(1)
     } finally {
       fetchSpy.mockRestore()
     }

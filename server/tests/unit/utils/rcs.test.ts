@@ -1,13 +1,8 @@
 import { describe, expect, it, spyOn } from 'bun:test'
 
 import { emptyProviders, writeProviders } from '../../../utils/providers'
-import { RcsSendError, send_rcs_message } from '../../../utils/rcs/send'
-import {
-  new_rcs_reference,
-  to_cm_number,
-  to_cm_suggestions,
-  wrap_rcs_message
-} from '../../../utils/rcs/wrap'
+import { RcsSendError, sendRcsMessage } from '../../../utils/rcs/send'
+import { toCmNumber, toCmSuggestions } from '../../../utils/rcs/wrap'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const PHONE_NATIONAL = '0621804969'
@@ -17,44 +12,25 @@ const PHONE_CM = '0033621804969'
 
 describe('wrap', () => {
   it('normalizes national FR mobile to CM 00 prefix', () => {
-    expect(to_cm_number(PHONE_NATIONAL)).toBe(PHONE_CM)
-    expect(to_cm_number(PHONE_SPACED)).toBe(PHONE_CM)
+    expect(toCmNumber(PHONE_NATIONAL)).toBe(PHONE_CM)
+    expect(toCmNumber(PHONE_SPACED)).toBe(PHONE_CM)
   })
 
   it('converts E.164 + to 00', () => {
-    expect(to_cm_number(PHONE_E164)).toBe(PHONE_CM)
+    expect(toCmNumber(PHONE_E164)).toBe(PHONE_CM)
   })
 
   it('accepts already-CM 00 prefix', () => {
-    expect(to_cm_number(PHONE_CM)).toBe(PHONE_CM)
+    expect(toCmNumber(PHONE_CM)).toBe(PHONE_CM)
   })
 
   it('rejects a landline', () => {
-    expect(to_cm_number('01 42 00 00 00')).toBe('')
-  })
-
-  it('wraps richContent without stripping fields', () => {
-    const richContent = { conversation: [{ text: 'hello', extra: true }] }
-    const payload = wrap_rcs_message({
-      from: 'PIERRE',
-      phone: PHONE_CM,
-      richContent,
-      body: { content: 'fallback' },
-      reference: 'jabc'
-    })
-    expect(payload.messages.msg[0]).toMatchObject({
-      from: 'PIERRE',
-      to: [{ number: PHONE_CM }],
-      allowedChannels: ['RCS'],
-      body: { type: 'auto', content: 'fallback' },
-      richContent,
-      reference: 'jabc'
-    })
+    expect(toCmNumber('01 42 00 00 00')).toBe('')
   })
 
   it('maps choices to CM suggestions', () => {
     expect(
-      to_cm_suggestions([
+      toCmSuggestions([
         { type: 'reply', label: 'OK' },
         { type: 'dial', label: 'Appeler', phone: '01 02 03 04 05' },
         { type: 'url', label: 'Site', url: 'https://bailleur.fr' }
@@ -69,12 +45,6 @@ describe('wrap', () => {
       },
       { action: 'Openurl', label: 'Site', postbackdata: 'Site', url: 'https://bailleur.fr' }
     ])
-  })
-
-  it('builds an alphanumeric reference of at most 32 chars', () => {
-    const reference = new_rcs_reference()
-    expect(reference.length).toBeLessThanOrEqual(32)
-    expect(reference).toMatch(/^[a-zA-Z0-9]+$/)
   })
 })
 
@@ -107,7 +77,7 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
   it('throws not_configured when the product token is empty', async () => {
     await writeProviders(emptyProviders())
     await expect(
-      send_rcs_message({
+      sendRcsMessage({
         phone: PHONE_CM,
         richContent: { conversation: [{ text: 'hello' }] },
         reference: 'jtest'
@@ -119,7 +89,7 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
   it('marks network failures as retryable', async () => {
     fetchSpy.mockRejectedValue(new TypeError('network unavailable'))
     await expect(
-      send_rcs_message({
+      sendRcsMessage({
         phone: PHONE_CM,
         richContent: { conversation: [{ text: 'hello' }] },
         reference: 'jtest'
@@ -137,7 +107,7 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
         { status: 200 }
       )
     )
-    const result = await send_rcs_message({
+    const result = await sendRcsMessage({
       phone: PHONE_CM,
       richContent: { conversation: [{ text: 'hello' }] },
       body: { content: 'fallback' },
@@ -148,7 +118,7 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
     expect(url).toBe('https://gw.messaging.cm.com/v1.0/message')
     expect(init.method).toBe('POST')
     expect((init.headers as Record<string, string>)['X-CM-PRODUCTTOKEN']).toBe('test-token')
-    expect(JSON.parse(String(init.body))).toMatchObject({
+    expect(JSON.parse(typeof init.body === 'string' ? init.body : '')).toMatchObject({
       messages: {
         msg: [{ to: [{ number: PHONE_CM }], allowedChannels: ['RCS'], reference: 'jtest' }]
       }
@@ -161,7 +131,7 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
       new Response(JSON.stringify({ details: 'Unknown recipient' }), { status: 400 })
     )
     try {
-      await send_rcs_message({
+      await sendRcsMessage({
         phone: PHONE_CM,
         richContent: { conversation: [{ text: 'hello' }] },
         reference: 'jtest'
@@ -191,7 +161,7 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
       )
     )
     await expect(
-      send_rcs_message({
+      sendRcsMessage({
         phone: PHONE_CM,
         richContent: { conversation: [{ text: 'hello' }] },
         reference: 'jtest'
@@ -212,7 +182,7 @@ describe('send_rcs_message (fetch mocked, no live send)', () => {
       )
     )
     await expect(
-      send_rcs_message({
+      sendRcsMessage({
         phone: PHONE_CM,
         richContent: { conversation: [{ text: 'hello' }] },
         reference: 'jtest'

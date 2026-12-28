@@ -5,9 +5,9 @@ import {
   type BulkOperationDefinition,
   emptyBulkOperationDefinition
 } from '../../../../../shared/bulk-operations'
-import { preview_message, preview_query } from '../../../../utils/bulk/preview'
-import { select_fallback_route } from '../../../../utils/bulk/route-policy'
-import { insert_contact_if_absent } from '../../../../utils/contacts'
+import { previewMessage, previewQuery } from '../../../../utils/bulk/preview'
+import { selectFallbackRoute } from '../../../../utils/bulk/route-policy'
+import { insertContactIfAbsent } from '../../../../utils/contacts'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 
 withTestDatastore('bulk_operations_preview', {
@@ -15,28 +15,33 @@ withTestDatastore('bulk_operations_preview', {
   afterInit: (p) => {
     const db = new Database(p.database)
     db.run(`
-      CREATE TABLE comptes (
-        id_locataire TEXT, id_client TEXT, id_lot TEXT, date_exigibilite TEXT,
-        date_extraction TEXT, montant_en_euros REAL
+      CREATE TABLE ecritures_locataires (
+        id_bail TEXT, exigible_le TEXT, variation_dette_ttc_en_euros REAL
       )
     `)
     db.run(`
       CREATE TABLE baux (
-        id_locataire TEXT, id_client TEXT, id_lot TEXT, nom_locataire TEXT,
-        email_locataire TEXT, telephone_locataire TEXT
+        id_bail TEXT, id_client TEXT, id_lot_principal TEXT, noms_titulaires TEXT,
+        emails_titulaires TEXT, telephones_titulaires TEXT
       )
     `)
     db.run(`
       CREATE TABLE patrimoine (
-        id_lot TEXT, id_locataire TEXT, adresse TEXT,
+        id_lot TEXT, id_bail_occupant TEXT, adresse_voie TEXT,
         loyer_mensuel_hors_charges_en_euros REAL, charges_mensuelles_en_euros REAL
       )
     `)
     db.run(
-      `INSERT INTO comptes VALUES
-        ('RCS', 'C1', 'L1', '2026-01-01', '2026-01-31', 100),
-        ('EMAIL', 'C2', 'L2', '2026-01-01', '2026-01-31', 50),
-        ('NONE', 'C3', 'L3', '2026-01-01', '2026-01-31', 20)`
+      `INSERT INTO ecritures_locataires VALUES
+        ('RCS', '2026-01-01', 100),
+        ('EMAIL', '2026-01-01', 50),
+        ('NONE', '2026-01-01', 20)`
+    )
+    db.run(
+      `INSERT INTO lease_balances VALUES
+        ('RCS', 10000),
+        ('EMAIL', 5000),
+        ('NONE', 2000)`
     )
     db.run(
       `INSERT INTO baux VALUES
@@ -50,9 +55,9 @@ withTestDatastore('bulk_operations_preview', {
         ('L2', 'EMAIL', '2 rue B', 80, 20),
         ('L3', 'NONE', NULL, 80, 20)`
     )
-    insert_contact_if_absent(db, '+33611111111', 'rcs_compatible')
-    insert_contact_if_absent(db, 'ada@example.org', 'ok')
-    insert_contact_if_absent(db, 'bob@example.org', 'ok')
+    insertContactIfAbsent(db, '+33611111111', 'rcs_compatible')
+    insertContactIfAbsent(db, 'ada@example.org', 'ok')
+    insertContactIfAbsent(db, 'bob@example.org', 'ok')
     db.close()
   }
 })
@@ -66,14 +71,14 @@ const fallback = (): BulkOperationDefinition => ({
         medium: 'rcs',
         action: 'RCS',
         body: 'Bonjour {{nom}}',
-        placeholderBindings: { nom: 'nom_locataire' }
+        placeholderBindings: { nom: 'noms_titulaires' }
       },
       {
         medium: 'email',
         action: 'Courriel',
         subject: 'Relance {{id}}',
         body: 'Bonjour {{nom}}',
-        placeholderBindings: { id: 'id_locataire', nom: 'nom_locataire' }
+        placeholderBindings: { id: 'id_bail', nom: 'noms_titulaires' }
       }
     ]
   }
@@ -81,38 +86,38 @@ const fallback = (): BulkOperationDefinition => ({
 
 describe('bulk preview', () => {
   it('resolves fallback routes without copying content into rows', () => {
-    const preview = preview_query({ definition: fallback() })
-    expect(preview.rows.find((row) => row.id_locataire === 'RCS')?.route).toEqual({
+    const preview = previewQuery({ definition: fallback() })
+    expect(preview.rows.find((row) => row.id_bail === 'RCS')?.route).toEqual({
       kind: 'fallback',
       medium: 'rcs',
       stepIndex: 0
     })
-    expect(preview.rows.find((row) => row.id_locataire === 'EMAIL')?.route).toEqual({
+    expect(preview.rows.find((row) => row.id_bail === 'EMAIL')?.route).toEqual({
       kind: 'fallback',
       medium: 'email',
       stepIndex: 1
     })
-    expect(preview.rows.find((row) => row.id_locataire === 'EMAIL')?.skippedSteps[0]).toEqual({
+    expect(preview.rows.find((row) => row.id_bail === 'EMAIL')?.skippedSteps[0]).toEqual({
       medium: 'rcs',
       stepIndex: 0,
       reasons: [{ code: 'missing_destination' }]
     })
-    expect(preview.rows.find((row) => row.id_locataire === 'NONE')?.route).toBeNull()
+    expect(preview.rows.find((row) => row.id_bail === 'NONE')?.route).toBeNull()
   })
 
   it('uses the same route policy for preview and execution', () => {
     const definition = fallback()
-    const preview = preview_query({ definition })
+    const preview = previewQuery({ definition })
     if (definition.delivery.kind !== 'fallback') throw new Error('fallback attendu')
     for (const row of preview.rows) {
-      const executionSelection = select_fallback_route(row, definition.delivery.steps)
+      const executionSelection = selectFallbackRoute(row, definition.delivery.steps)
       expect(row.route).toEqual(executionSelection.route)
       expect(executionSelection.skippedSteps).toEqual(row.skippedSteps)
     }
   })
 
   it('renders inline text through explicit bindings', async () => {
-    const result = await preview_message({ definition: fallback(), id_locataire: 'EMAIL' })
+    const result = await previewMessage({ definition: fallback(), id_bail: 'EMAIL' })
     expect(result).toMatchObject({
       kind: 'text',
       medium: 'email',
@@ -128,7 +133,7 @@ describe('bulk preview', () => {
         kind: 'rich_rcs',
         action: 'Relancer',
         replyTimeoutHours: 72,
-        placeholderBindings: { nom: 'nom_locataire' },
+        placeholderBindings: { nom: 'noms_titulaires' },
         nodes: [
           {
             id: 'message_1',
@@ -152,19 +157,19 @@ describe('bulk preview', () => {
         ]
       }
     }
-    expect(preview_query({ definition }).totals).toEqual({
+    expect(previewQuery({ definition }).totals).toEqual({
       total: 3,
       eligible: 1,
       noUsableRoute: 2,
       channels: { rcs: 1 }
     })
-    const page = preview_query({ definition, offset: 2 })
+    const page = previewQuery({ definition, offset: 2 })
     expect(page.rows).toHaveLength(1)
     expect(page.totals.total).toBe(3)
     expect(page.offset).toBe(2)
-    const result = await preview_message({
+    const result = await previewMessage({
       definition,
-      id_locataire: 'RCS',
+      id_bail: 'RCS',
       nodeId: 'message_2'
     })
     expect(result).toMatchObject({

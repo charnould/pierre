@@ -1,25 +1,24 @@
 import { describe, expect, it } from 'bun:test'
 
 import type { PreviewRow, SimpleDeliveryStep } from '../../../../../shared/bulk-operations'
-import { fallback_outbound_contenu, render_fallback_step } from '../../../../utils/bulk/outbound'
+import { bulkStepDestination, renderFallbackStep } from '../../../../utils/bulk/outbound'
 
 const row = (): PreviewRow => ({
-  id_locataire: 'LOC-1',
+  id_bail: 'LOC-1',
   id_client: 'CLI-1',
   nom: 'Ada',
   email: 'ada@example.org',
   telephone: '0612345678',
   adresse: '1 rue A',
   gestionnaire: null,
-  gestionnaire_email: null,
   values: {},
   status: 'eligible',
   route: { kind: 'fallback', medium: 'courrier', stepIndex: 0 },
   skippedSteps: []
 })
 
-describe('bulk outbound contenu', () => {
-  it('stores a Word summary as the canonical body', () => {
+describe('bulk outbound rendering', () => {
+  it('renders a Word step with filename and postal address destination', () => {
     const step: SimpleDeliveryStep = {
       medium: 'courrier',
       action: 'R1',
@@ -29,17 +28,12 @@ describe('bulk outbound contenu', () => {
       placeholderBindings: {},
       summary: 'Relance amiable du solde.'
     }
-    const rendered = render_fallback_step(row(), '2026-08-29T08:00:00.000Z', step)
-    expect(rendered.body).toBe('')
-    expect(JSON.parse(fallback_outbound_contenu(step, rendered))).toEqual({
-      version: 1,
-      action: 'R1',
-      body: 'Relance amiable du solde.',
-      purpose: 'bulk'
-    })
+    const rendered = renderFallbackStep(row(), '2026-08-29T08:00:00.000Z', step)
+    expect(rendered).toEqual({ rendered: 'R1.docx', body: '' })
+    expect(bulkStepDestination(row(), step)).toBe('1 rue A')
   })
 
-  it('keeps rendered text in the canonical body for a message step', () => {
+  it('keeps rendered subject and body for a message step', () => {
     const step: SimpleDeliveryStep = {
       medium: 'email',
       action: 'Courriel',
@@ -47,13 +41,12 @@ describe('bulk outbound contenu', () => {
       body: 'Bonjour',
       placeholderBindings: {}
     }
-    const rendered = render_fallback_step(row(), '2026-08-29T08:00:00.000Z', step)
-    expect(JSON.parse(fallback_outbound_contenu(step, rendered))).toEqual({
-      version: 1,
-      action: 'Courriel',
+    const rendered = renderFallbackStep(row(), '2026-08-29T08:00:00.000Z', step)
+    expect(rendered).toEqual({
+      rendered: { subject: 'Relance', body: 'Bonjour' },
       subject: 'Relance',
-      body: 'Bonjour',
-      purpose: 'bulk'
+      body: 'Bonjour'
     })
+    expect(bulkStepDestination(row(), step)).toBe('ada@example.org')
   })
 })

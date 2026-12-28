@@ -41,14 +41,13 @@ const RouteSchema = z
 
 const RowSchema = z
   .object({
-    id_locataire: z.string(),
+    id_bail: z.string(),
     id_client: z.string().nullable(),
     nom: z.string().nullable(),
     email: z.string().nullable(),
     telephone: z.string().nullable(),
     adresse: z.string().nullable(),
     gestionnaire: z.string().nullable(),
-    gestionnaire_email: z.string().nullable(),
     values: z.record(z.string(), z.unknown()),
     status: z.enum(['eligible', 'no_usable_route']),
     route: RouteSchema,
@@ -86,7 +85,7 @@ const PayloadSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('fallback'),
       row: RowSchema,
-      stage: z.enum(['attempt', 'status']),
+      stage: z.enum(['attempt', 'status', 'awaiting_delivery']),
       step_index: z.number(),
       remaining_statuses: z.array(DeliveryStatusSchema).optional(),
       previous_activity_id: z.number().optional(),
@@ -183,14 +182,13 @@ const appSkipped = (step: z.infer<typeof SkippedStepSchema>): SkippedDeliverySte
 })
 
 const storedRow = (row: PreviewRow): StoredRow => ({
-  id_locataire: row.id_locataire,
+  id_bail: row.id_bail,
   id_client: row.id_client,
   nom: row.nom,
   email: row.email,
   telephone: row.telephone,
   adresse: row.adresse,
   gestionnaire: row.gestionnaire,
-  gestionnaire_email: row.gestionnaire_email,
   values: row.values,
   status: row.status,
   route:
@@ -203,14 +201,13 @@ const storedRow = (row: PreviewRow): StoredRow => ({
 })
 
 const appRow = (row: StoredRow): PreviewRow => ({
-  id_locataire: row.id_locataire,
+  id_bail: row.id_bail,
   id_client: row.id_client,
   nom: row.nom,
   email: row.email,
   telephone: row.telephone,
   adresse: row.adresse,
   gestionnaire: row.gestionnaire,
-  gestionnaire_email: row.gestionnaire_email,
   values: row.values,
   status: row.status,
   route:
@@ -351,7 +348,7 @@ export const storedOutcome = (outcome: BulkOutcome): StoredOutcome => {
       activity_id: outcome.activityId
     })
   }
-  throw new Error(`Unsupported bulk outcome: ${outcome.code}`)
+  throw new Error(`Unsupported bulk outcome: ${JSON.stringify(outcome)}`)
 }
 
 export const parseStoredOutcome = (raw: unknown): BulkOutcome => {
@@ -410,5 +407,5 @@ export const parseStoredOutcome = (raw: unknown): BulkOutcome => {
       activityId: outcome.activity_id
     }
   }
-  throw new Error(`Unsupported stored bulk outcome: ${outcome.code}`)
+  throw new Error(`Unsupported stored bulk outcome: ${JSON.stringify(outcome)}`)
 }

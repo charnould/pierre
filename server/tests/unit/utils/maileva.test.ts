@@ -4,18 +4,15 @@ import { Hono } from 'hono'
 
 import { postMaileva } from '../../../routes/communications/maileva'
 import type { User } from '../../../utils/_schema'
-import { create_outbound } from '../../../utils/communications/storage'
+import { createOutbound } from '../../../utils/communications/storage'
 import { openDatastore } from '../../../utils/datastore-db'
 import {
-  clear_maileva_sessions_for_tests,
-  set_maileva_transport_for_tests
+  clearMailevaSessionsForTests,
+  setMailevaTransportForTests
 } from '../../../utils/maileva/http'
-import {
-  clear_maileva_sender_sessions_for_tests,
-  dispatchMaileva
-} from '../../../utils/maileva/send'
+import { clearMailevaSenderSessionsForTests, dispatchMaileva } from '../../../utils/maileva/send'
 import { totpCode } from '../../../utils/maileva/totp'
-import { mailevaResourceStatus } from '../../../utils/maileva/track'
+import { mailevaResourceStatus, reconcileMaileva } from '../../../utils/maileva/track'
 import {
   emptyProviders,
   mailevaLines,
@@ -41,14 +38,14 @@ app.post('/lre', postMaileva('lre'))
 
 withTestDatastore('maileva', {
   beforeCleanup: () => {
-    set_maileva_transport_for_tests(null)
+    setMailevaTransportForTests(null)
   }
 })
 
 beforeEach(async () => {
-  clear_maileva_sessions_for_tests()
-  clear_maileva_sender_sessions_for_tests()
-  set_maileva_transport_for_tests(null)
+  clearMailevaSessionsForTests()
+  clearMailevaSenderSessionsForTests()
+  setMailevaTransportForTests(null)
   await writeProviders(emptyProviders())
 })
 
@@ -65,10 +62,10 @@ describe('Maileva', () => {
     const db = openDatastore({ readonly: true })
     try {
       const row = db
-        .query<{ content: Uint8Array }, [string]>('SELECT content FROM setup WHERE id = ?')
+        .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
         .get(PROVIDERS_SETUP_ID)
-      const stored = new TextDecoder().decode(row?.content ?? new Uint8Array())
-      expect(stored.startsWith('v1.')).toBe(true)
+      const stored = new TextDecoder().decode(row?.value ?? new Uint8Array())
+      expect(stored.startsWith('v2.k1.')).toBe(true)
       expect(stored).not.toContain('maileva-password')
       expect(stored).not.toContain('client-secret')
     } finally {
@@ -115,7 +112,7 @@ describe('Maileva', () => {
     const transport = installTransport()
     await configure('sandbox.pierre')
     const activity = outbound('courrier')
-    const input = dispatchInput(activity.id, activity.threadId ?? '')
+    const input = dispatchInput(activity.id, String(activity.threadId ?? activity.id))
     await expect(dispatchMaileva(input)).resolves.toBeTruthy()
     await expect(dispatchMaileva(input)).resolves.toBeTruthy()
     expect(transport.submits).toBe(1)
@@ -127,8 +124,8 @@ describe('Maileva', () => {
     const first = outbound('lre')
     const second = outbound('lre')
     await Promise.all([
-      dispatchMaileva(electronicInput(first.id, first.threadId ?? '')),
-      dispatchMaileva(electronicInput(second.id, second.threadId ?? ''))
+      dispatchMaileva(electronicInput(first.id, String(first.threadId ?? first.id))),
+      dispatchMaileva(electronicInput(second.id, String(second.threadId ?? second.id)))
     ])
     expect(transport.authentications).toBe(1)
   })
@@ -138,47 +135,47 @@ describe('Maileva', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
       body: JSON.stringify({
-        contexte: 'tickets',
-        ref: 'R-1',
-        destinataire: { line6: '75001 Paris', country: 'FR' },
+        module: 'reclamations',
+        targetRef: 'R-1',
+        recipient: { line6: '75001 Paris', country: 'FR' },
         document: {
           name: 'lettre.pdf',
           mediaType: 'application/pdf',
           contentBase64: btoa('%PDF-1.7')
         },
-        contenu: { body: 'Bonjour' }
+        content: { body: 'Bonjour' }
       })
     })
     expect(response.status).toBe(400)
   })
 
   it('lit les statuts réels et exige le consentement d’un particulier', async () => {
-    expect(mailevaResourceStatus('electronic_registered_letter', { status: 'ACCEPTED' })).toBe(
+    expect(mailevaResourceStatus('lettre_recommandee_electronique', { status: 'ACCEPTED' })).toBe(
       'delivered'
     )
-    expect(mailevaResourceStatus('electronic_registered_delivery', { status: 'ACCEPTED' })).toBe(
+    expect(mailevaResourceStatus('envoi_recommande_electronique', { status: 'ACCEPTED' })).toBe(
       null
     )
     expect(
-      mailevaResourceStatus('electronic_registered_delivery', { delivery_status: 'DELIVERED' })
+      mailevaResourceStatus('envoi_recommande_electronique', { delivery_status: 'DELIVERED' })
     ).toBe('opened')
     expect(
-      mailevaResourceStatus('electronic_registered_delivery', {
+      mailevaResourceStatus('envoi_recommande_electronique', {
         delivery_status: 'UNDELIVERED',
         delivery_status_detail: 'REFUSED'
       })
     ).toBe('refused')
-    expect(mailevaResourceStatus('postal_letter', { undelivered_mail_date: '2026-01-01' })).toBe(
+    expect(mailevaResourceStatus('courrier_simple', { undelivered_mail_date: '2026-01-01' })).toBe(
       'returned'
     )
-    expect(mailevaResourceStatus('postal_letter', { status: 'BLOCKED' })).toBe(null)
+    expect(mailevaResourceStatus('courrier_simple', { status: 'BLOCKED' })).toBe(null)
     const response = await app.request('/lre', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
       body: JSON.stringify({
-        contexte: 'tickets',
-        ref: 'R-1',
-        destinataire: {
+        module: 'reclamations',
+        targetRef: 'R-1',
+        recipient: {
           email: 'ada@example.org',
           legalStatus: 'INDIVIDUAL',
           firstName: 'Ada',
@@ -189,10 +186,50 @@ describe('Maileva', () => {
           mediaType: 'application/pdf',
           contentBase64: btoa('%PDF-1.7')
         },
-        contenu: { body: 'Bonjour' }
+        content: { body: 'Bonjour' }
       })
     })
     expect(response.status).toBe(400)
+  })
+
+  it('réconcilie les envois Maileva soumis et fait passer l’activité à distribue', async () => {
+    installTransport()
+    await configure('sandbox.pierre', true)
+    const activity = outbound('courrier')
+    await dispatchMaileva({
+      activityId: activity.id,
+      threadId: String(activity.threadId ?? activity.id),
+      product: 'courrier',
+      name: 'Relance',
+      message: 'Bonjour',
+      document: {
+        name: 'lettre.pdf',
+        mediaType: 'application/pdf',
+        bytes: new TextEncoder().encode('%PDF-1.7')
+      },
+      delivery: {
+        kind: 'postal',
+        lines: ['Ada', '', '', '10 rue A', '', '75001 Paris'],
+        country: 'FR'
+      }
+    })
+
+    setMailevaTransportForTests(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.endsWith('/token')) return Response.json({ access_token: 'token', expires_in: 3600 })
+      if (url.endsWith('/recipients')) {
+        return Response.json({ recipients: [{ delivery_status: 'DISTRIBUTED' }] })
+      }
+      return Response.json({ status: 'PROCESSED' })
+    })
+
+    await reconcileMaileva()
+
+    using db = openDatastore()
+    const status = db
+      .query<{ statut: string }, [number]>('SELECT statut FROM activites WHERE id_activite = ?')
+      .get(activity.id)?.statut
+    expect(status).toBe('distribue')
   })
 })
 
@@ -200,8 +237,8 @@ function installTransport(): { calls: string[]; submits: number; authentications
   const calls: string[] = []
   const threads = new Map<string, string>()
   const state = { submits: 0, authentications: 0 }
-  set_maileva_transport_for_tests(async (input, init) => {
-    const url = String(input)
+  setMailevaTransportForTests(async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     calls.push(url)
     if (url.endsWith('/token')) return Response.json({ access_token: 'token', expires_in: 3600 })
     if (url.includes('/authenticate_by_otp')) {
@@ -217,7 +254,9 @@ function installTransport(): { calls: string[]; submits: number; authentications
     if (url.includes('/recipients')) return Response.json({ id: crypto.randomUUID() })
     if (init?.method === 'POST' && url.endsWith('/sendings')) {
       const id = crypto.randomUUID()
-      const body = JSON.parse(String(init.body)) as { custom_id: string }
+      const body = JSON.parse(typeof init.body === 'string' ? init.body : '') as {
+        custom_id: string
+      }
       threads.set(id, body.custom_id)
       return Response.json({ id })
     }
@@ -237,10 +276,11 @@ function installTransport(): { calls: string[]; submits: number; authentications
 
 async function send(product: 'courrier' | 'lre'): Promise<string> {
   const activity = outbound(product)
+  const threadId = String(activity.threadId ?? activity.id)
   return dispatchMaileva(
     product === 'courrier'
-      ? dispatchInput(activity.id, activity.threadId ?? '')
-      : electronicInput(activity.id, activity.threadId ?? '')
+      ? dispatchInput(activity.id, threadId)
+      : electronicInput(activity.id, threadId)
   )
 }
 
@@ -258,9 +298,9 @@ async function configure(username: string, electronic = false): Promise<void> {
   const db = openDatastore({ readonly: true })
   try {
     const row = db
-      .query<{ content: Uint8Array }, [string]>('SELECT content FROM setup WHERE id = ?')
+      .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
       .get(PROVIDERS_SETUP_ID)
-    expect(new TextDecoder().decode(row?.content ?? new Uint8Array())).not.toContain(
+    expect(new TextDecoder().decode(row?.value ?? new Uint8Array())).not.toContain(
       'maileva-password'
     )
   } finally {
@@ -270,22 +310,17 @@ async function configure(username: string, electronic = false): Promise<void> {
 }
 
 function outbound(type: 'courrier' | 'lre') {
-  return create_outbound({
+  return createOutbound({
     actor: user.email,
-    contexte: 'tickets',
-    ref: crypto.randomUUID(),
-    type,
-    destinataire: type === 'lre' ? 'ada@example.org' : '75001 Paris',
-    contenu: JSON.stringify({
-      version: 1,
-      sender: 'user:ada@example.org',
-      subject: 'Courrier',
-      body: 'Bonjour',
-      provider: 'Maileva',
-      document: { name: 'lettre.pdf', sha256: 'a'.repeat(64) }
-    }),
-    idempotency_key: crypto.randomUUID()
-  })
+    module: 'reclamations',
+    targetRef: crypto.randomUUID(),
+    channel: type === 'lre' ? 'lettre_recommandee_electronique' : 'courrier_simple',
+    recipient: type === 'lre' ? 'ada@example.org' : '75001 Paris',
+    subject: 'Courrier',
+    body: 'Bonjour',
+    document: { nom: 'lettre.pdf', sha256: 'a'.repeat(64) },
+    idempotencyKey: crypto.randomUUID()
+  }).activity
 }
 
 function dispatchInput(activityId: number, threadId: string) {

@@ -1,68 +1,114 @@
 import { Database } from 'bun:sqlite'
 
-import type { ActivityType } from '../../../shared/activities'
-import { activityTimestamp } from '../../../shared/activities'
-import type { PreviewRow } from '../../../shared/bulk-operations'
-import { latest_repayment_states } from '../activities/repayment'
-import { insert_activity_row, login_from_email, user_destinataire } from '../activities/rows'
+import {
+  activityTimestamp,
+  actorToken,
+  type CommunicationChannel
+} from '../../../shared/activities'
+import type { PreviewRow, SimpleDeliveryStep } from '../../../shared/bulk-operations'
+import {
+  buildInteractions,
+  currentCaseFieldValue,
+  currentCaseReferents,
+  insertActiviteRow
+} from '../activities/rows'
+import { createOutboundWithDb } from '../communications/storage'
 import { resolveStoredRepaymentPhase } from '../setup-store'
 
-export type BulkVisibleActivityInput = {
-  actor: string
-  bulkId: string
-  executionId: string
-  row: PreviewRow
-  type: Extract<ActivityType, 'case.group_changed' | 'bulk.applied' | 'bulk.no_route'>
-  content: Record<string, unknown>
-  idempotencyKey: string
-  notifyManager: boolean
+export const bulkMediumToChannel = (medium: SimpleDeliveryStep['medium']): CommunicationChannel => {
+  switch (medium) {
+    case 'rcs':
+    case 'sms':
+    case 'email':
+      return medium
+    case 'courrier':
+      return 'courrier_simple'
+    case 'lrar':
+      return 'lettre_recommandee_avec_accuse_de_reception'
+    case 'lre':
+      return 'lettre_recommandee_electronique'
+  }
 }
 
-const current_manager = (db: Database, idLocataire: string): string | null =>
-  latest_repayment_states(db, [idLocataire]).get(idLocataire)?.gestionnaire_email ?? null
+const toActor = (actor: string): string => (actor.startsWith('@') ? actor : actorToken(actor))
 
-export const insert_bulk_visible_activity = (
+export const recordBulkNoRoute = (
   db: Database,
-  input: BulkVisibleActivityInput
+  input: {
+    actor: string
+    executionId: string
+    row: PreviewRow
+    canauxTentes: CommunicationChannel[]
+    action?: string | null
+    notifyManager: boolean
+    idempotencyKey: string
+  }
+): number | null => {
+  try {
+    const { activity } = createOutboundWithDb(db, {
+      actor: toActor(input.actor),
+      module: 'impayes',
+      targetRef: input.row.id_bail,
+      channel: null,
+      allowMissingRecipient: true,
+      status: 'impossible',
+      destinataire: 'locataire',
+      action: input.action ?? null,
+      motifEchec: 'aucune_coordonnee_valide',
+      canauxTentes: input.canauxTentes.length > 0 ? input.canauxTentes : ['email'],
+      notifyCurrentManagers: input.notifyManager,
+      idempotencyKey: input.idempotencyKey
+    })
+    return activity.id
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (message.includes('conflict') || message.includes('UNIQUE')) {
+      const existing = db
+        .query<{ id_activite: number }, [string]>(
+          'SELECT id_activite FROM activites WHERE cle_idempotence = ? LIMIT 1'
+        )
+        .get(input.idempotencyKey)
+      return existing?.id_activite ?? null
+    }
+    throw error
+  }
+}
+
+export const applyBucketEffect = (
+  db: Database,
+  input: {
+    actor: string
+    executionId: string
+    row: PreviewRow
+    bucketId: string
+    notifyManager: boolean
+  }
 ): boolean => {
-  const manager = input.notifyManager ? current_manager(db, input.row.id_locataire) : null
+  const prevRaw = currentCaseFieldValue(db, 'impayes', input.row.id_bail, 'etape')
+  const previous = resolveStoredRepaymentPhase(typeof prevRaw === 'string' ? prevRaw : null)
+  const referents = input.notifyManager
+    ? currentCaseReferents(db, 'impayes', input.row.id_bail)
+    : []
+  const interactions = buildInteractions(db, '', referents)
   const now = activityTimestamp()
   try {
-    insert_activity_row(db, {
-      date_creation: now,
-      rattachement: `repayment:${input.row.id_locataire}`,
-      auteur: user_destinataire(input.actor),
+    insertActiviteRow(db, {
+      module: 'impayes',
+      type: 'changement',
+      id_dossier: input.row.id_bail,
       facets: {
         id_client: input.row.id_client,
-        id_locataire: input.row.id_locataire,
-        id_lot: typeof input.row.values['id_lot'] === 'string' ? input.row.values['id_lot'] : null
+        id_bail: input.row.id_bail,
+        id_lot: typeof input.row.values['id_lot'] === 'string' ? input.row.values['id_lot'] : null,
+        id_reclamation: null
       },
-      type: input.type,
-      mentions: manager ? [{ destinataire: user_destinataire(manager) }] : [],
-      contenu:
-        input.type === 'case.group_changed'
-          ? JSON.stringify({
-              version: 1,
-              before: input.content['before'] ?? null,
-              after: input.content['after'] ?? input.content['bucket'],
-              ...(manager ? { note: `Référent notifié : @${login_from_email(manager)}` } : {})
-            })
-          : JSON.stringify({
-              version: 1,
-              title:
-                typeof input.content['title'] === 'string'
-                  ? input.content['title']
-                  : typeof input.content['action'] === 'string'
-                    ? input.content['action']
-                    : 'Traitement de masse',
-              values: {
-                ...input.content,
-                ...(manager ? { referent: `@${login_from_email(manager)}` } : {})
-              }
-            }),
-      bulk_id: input.bulkId,
-      execution_id: input.executionId,
-      idempotency_key: input.idempotencyKey
+      date_heure: now,
+      auteur: toActor(input.actor),
+      objet: 'etape',
+      contenu: referents.length > 0 ? `Référent notifié : ${referents.join(', ')}` : null,
+      details: { avant: previous, apres: input.bucketId },
+      cle_idempotence: `bulk:${input.executionId}:recipient:${input.row.id_bail}:effect:bucket`,
+      technique: Object.keys(interactions).length > 0 ? { interactions } : undefined
     })
     return true
   } catch (error) {
@@ -71,30 +117,3 @@ export const insert_bulk_visible_activity = (
     throw error
   }
 }
-
-export const apply_bucket_effect = (
-  db: Database,
-  input: {
-    actor: string
-    bulkId: string
-    executionId: string
-    row: PreviewRow
-    bucketId: string
-    notifyManager: boolean
-  }
-): boolean => {
-  const previous = current_manager_state_bucket(db, input.row.id_locataire)
-  return insert_bulk_visible_activity(db, {
-    ...input,
-    type: 'case.group_changed',
-    content: {
-      title: 'Groupe',
-      before: previous,
-      after: input.bucketId
-    },
-    idempotencyKey: `bulk:${input.executionId}:recipient:${input.row.id_locataire}:effect:bucket`
-  })
-}
-
-const current_manager_state_bucket = (db: Database, idLocataire: string): string =>
-  resolveStoredRepaymentPhase(latest_repayment_states(db, [idLocataire]).get(idLocataire)?.bucket)

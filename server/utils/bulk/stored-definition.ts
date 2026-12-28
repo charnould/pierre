@@ -100,7 +100,7 @@ type StoredDelivery = z.infer<typeof DeliverySchema>
 type StoredDefinition = z.infer<typeof DefinitionSchema>
 
 const storedStep = (step: SimpleDeliveryStep): StoredStep => {
-  const placeholder_bindings = step.placeholderBindings
+  const placeholderBindings = step.placeholderBindings
   if ('fileBase64' in step) {
     return {
       medium: step.medium,
@@ -108,7 +108,7 @@ const storedStep = (step: SimpleDeliveryStep): StoredStep => {
       filename: step.filename,
       file_base64: step.fileBase64,
       placeholders: step.placeholders,
-      placeholder_bindings,
+      placeholder_bindings: placeholderBindings,
       summary: step.summary
     }
   }
@@ -118,10 +118,15 @@ const storedStep = (step: SimpleDeliveryStep): StoredStep => {
       action: step.action,
       subject: step.subject,
       body: step.body,
-      placeholder_bindings
+      placeholder_bindings: placeholderBindings
     }
   }
-  return { medium: step.medium, action: step.action, body: step.body, placeholder_bindings }
+  return {
+    medium: step.medium,
+    action: step.action,
+    body: step.body,
+    placeholder_bindings: placeholderBindings
+  }
 }
 
 const appStep = (step: StoredStep): SimpleDeliveryStep => {

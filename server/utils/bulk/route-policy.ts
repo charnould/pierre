@@ -5,10 +5,10 @@ import type {
   SimpleDeliveryStep,
   SkippedDeliveryStep
 } from '../../../shared/bulk-operations'
-import { normalize_email } from '../contacts'
-import { step_placeholders, validate_bindings } from './placeholders'
+import { normalizeEmail } from '../contacts'
+import { stepPlaceholders, validateBindings } from './placeholders'
 
-export const contact_issues = (medium: BulkMedium, row: PreviewRow): PreviewStepReason[] => {
+export const contactIssues = (medium: BulkMedium, row: PreviewRow): PreviewStepReason[] => {
   if (medium === 'rcs' || medium === 'sms') {
     if (!row.telephone) return [{ code: 'missing_destination' }]
     const status = row.values['telephone_status']
@@ -18,11 +18,18 @@ export const contact_issues = (medium: BulkMedium, row: PreviewRow): PreviewStep
       medium === 'rcs'
         ? status === 'rcs_compatible'
         : status === 'sms_compatible' || status === 'rcs_compatible'
-    return compatible ? [] : [{ code: 'incompatible_contact', status: String(status) }]
+    return compatible
+      ? []
+      : [
+          {
+            code: 'incompatible_contact',
+            status: typeof status === 'string' ? status : JSON.stringify(status)
+          }
+        ]
   }
   if (medium === 'email' || medium === 'lre') {
     if (!row.email) return [{ code: 'missing_destination' }]
-    if (normalize_email(row.email).status === 'invalid') return [{ code: 'invalid_contact' }]
+    if (normalizeEmail(row.email).status === 'invalid') return [{ code: 'invalid_contact' }]
     const status = row.values['email_status']
     if (status == null || status === '') return [{ code: 'unverified_contact' }]
     return status === 'ok' || status === 'soft_bounce' ? [] : [{ code: 'invalid_contact' }]
@@ -30,8 +37,8 @@ export const contact_issues = (medium: BulkMedium, row: PreviewRow): PreviewStep
   return row.adresse ? [] : [{ code: 'missing_destination' }]
 }
 
-const fallback_step_issues = (step: SimpleDeliveryStep, row: PreviewRow): PreviewStepReason[] => {
-  const reasons = contact_issues(step.medium, row)
+const fallbackStepIssues = (step: SimpleDeliveryStep, row: PreviewRow): PreviewStepReason[] => {
+  const reasons = contactIssues(step.medium, row)
   if ((step.medium === 'rcs' || step.medium === 'sms') && step.body.trim() === '') {
     reasons.push({ code: 'missing_content' })
   } else if (
@@ -46,25 +53,22 @@ const fallback_step_issues = (step: SimpleDeliveryStep, row: PreviewRow): Previe
     reasons.push({ code: 'missing_file' })
   }
   try {
-    validate_bindings(
-      step_placeholders(step),
+    validateBindings(
+      stepPlaceholders(step),
       step.placeholderBindings,
       new Set(Object.keys(row.values))
     )
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     const placeholders = [
-      ...step_placeholders(step),
+      ...stepPlaceholders(step),
       ...Object.keys(step.placeholderBindings)
-    ].filter(
-      (key, index, all) =>
-        all.indexOf(key) === index &&
-        (!(key in step.placeholderBindings) ||
-          !(
-            step.placeholderBindings[key] === 'date_du_jour' ||
-            step.placeholderBindings[key]! in row.values
-          ))
-    )
+    ].filter((key, index, all) => {
+      if (all.indexOf(key) !== index) return false
+      const binding = step.placeholderBindings[key]
+      if (binding === undefined) return true
+      return binding !== 'date_du_jour' && !(binding in row.values)
+    })
     reasons.push({
       code: 'missing_placeholders',
       placeholders: placeholders.length ? placeholders.sort() : [message]
@@ -73,7 +77,7 @@ const fallback_step_issues = (step: SimpleDeliveryStep, row: PreviewRow): Previe
   return reasons
 }
 
-export const select_fallback_route = (
+export const selectFallbackRoute = (
   row: PreviewRow,
   steps: readonly SimpleDeliveryStep[],
   startIndex = 0
@@ -84,7 +88,7 @@ export const select_fallback_route = (
   const skippedSteps: SkippedDeliveryStep[] = []
   for (let stepIndex = startIndex; stepIndex < steps.length; stepIndex += 1) {
     const step = steps[stepIndex]!
-    const reasons = fallback_step_issues(step, row)
+    const reasons = fallbackStepIssues(step, row)
     if (reasons.length === 0) {
       return {
         route: { kind: 'fallback', medium: step.medium, stepIndex },

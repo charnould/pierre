@@ -2,28 +2,27 @@ import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
 import { emptyBulkOperationDefinition } from '../../../../../shared/bulk-operations'
-import { get_activity_by_idempotency_key } from '../../../../utils/activities/rows'
+import { getActivityByIdempotencyKey } from '../../../../utils/activities/rows'
 import {
-  aggregate_bulk_run_with_db,
-  get_bulk_report,
-  list_bulk_reports
+  aggregateBulkRunWithDb,
+  getBulkReport,
+  listBulkReports
 } from '../../../../utils/bulk/reports'
 import {
-  drain_bulk_jobs,
-  set_bulk_clock_for_tests,
-  stop_bulk_scheduler
+  drainBulkJobs,
+  setBulkClockForTests,
+  stopBulkScheduler
 } from '../../../../utils/bulk/scheduler/queue'
-import { set_bulk_transport_for_tests } from '../../../../utils/bulk/scheduler/transport'
-import { execute_bulk_operation } from '../../../../utils/bulk/send'
+import { setBulkTransportForTests } from '../../../../utils/bulk/scheduler/transport'
+import { executeBulkOperation } from '../../../../utils/bulk/send'
 import {
-  create_bulk_operation,
-  delete_bulk_operation,
-  get_bulk_operation,
-  update_bulk_operation
+  createBulkOperation,
+  deleteBulkOperation,
+  getBulkOperation,
+  updateBulkOperation
 } from '../../../../utils/bulk/store'
-import { create_outbound } from '../../../../utils/communications/storage'
-import { insert_contact_if_absent } from '../../../../utils/contacts'
-import { update_status } from '../../../../utils/delivery-status'
+import { insertContactIfAbsent } from '../../../../utils/contacts'
+import { updateStatus } from '../../../../utils/delivery-status'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 
@@ -32,13 +31,13 @@ const paths = withTestDatastore('bulk_reports', {
   scope: 'each',
   afterInit: async () => {
     now = new Date(Date.now() - 60_000)
-    set_bulk_clock_for_tests({ now: () => now })
+    setBulkClockForTests({ now: () => now })
     await seedInstanceSetup()
   },
   beforeCleanup: () => {
-    stop_bulk_scheduler()
-    set_bulk_transport_for_tests(null)
-    set_bulk_clock_for_tests(null)
+    stopBulkScheduler()
+    setBulkTransportForTests(null)
+    setBulkClockForTests(null)
   }
 })
 const DB_PATH = paths.database
@@ -46,13 +45,13 @@ const DB_PATH = paths.database
 const drainAll = async (): Promise<void> => {
   for (let index = 0; index < 8; index += 1) {
     now = new Date(now.getTime() + 60_000)
-    await drain_bulk_jobs()
-    stop_bulk_scheduler()
+    await drainBulkJobs()
+    stopBulkScheduler()
   }
 }
 
 const operation = (reportsToKeep = 10) =>
-  create_bulk_operation('alice', {
+  createBulkOperation('alice', {
     name: 'Rapports',
     reportsToKeep,
     definition: {
@@ -76,34 +75,38 @@ const operation = (reportsToKeep = 10) =>
 const seed = (withRows: boolean): void => {
   const db = new Database(DB_PATH)
   db.run(`
-    CREATE TABLE comptes (
-      id_locataire TEXT,
+    CREATE TABLE ecritures_locataires (
+      id_bail TEXT,
       id_client TEXT,
-      montant_en_euros REAL,
-      date_exigibilite TEXT,
-      date_extraction TEXT
+      variation_dette_ttc_en_euros REAL,
+      exigible_le TEXT
     )
   `)
   db.run(`
     CREATE TABLE baux (
-      id_locataire TEXT,
+      id_bail TEXT,
       id_client TEXT,
-      email_locataire TEXT,
-      telephone_locataire TEXT
+      emails_titulaires TEXT,
+      telephones_titulaires TEXT
     )
   `)
   if (withRows) {
     db.run(
-      `INSERT INTO comptes VALUES
-       ('LOC-OK', 'CLI-1', 40, '2026-01-01', '2026-01-31'),
-       ('LOC-NONE', 'CLI-2', 30, '2026-01-01', '2026-01-31')`
+      `INSERT INTO ecritures_locataires VALUES
+       ('LOC-OK', 'CLI-1', 40, '2026-01-01'),
+       ('LOC-NONE', 'CLI-2', 30, '2026-01-01')`
+    )
+    db.run(
+      `INSERT INTO lease_balances VALUES
+       ('LOC-OK', 4000),
+       ('LOC-NONE', 3000)`
     )
     db.run(
       `INSERT INTO baux VALUES
        ('LOC-OK', 'CLI-1', 'ok@example.org', NULL),
        ('LOC-NONE', 'CLI-2', NULL, NULL)`
     )
-    insert_contact_if_absent(db, 'ok@example.org', 'ok')
+    insertContactIfAbsent(db, 'ok@example.org', 'ok')
   }
   db.close()
 }
@@ -112,34 +115,34 @@ describe('bulk reports', () => {
   it('conserve un rapport vide terminal sans item', async () => {
     seed(false)
     const bulk = operation()
-    const result = await execute_bulk_operation('alice@example.org', bulk.id, {
+    const result = await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'send',
       clientCommandId: 'empty'
     })
-    const reports = list_bulk_reports(bulk.id)
+    const reports = listBulkReports(bulk.id)
     expect(reports).toHaveLength(1)
     expect(reports[0]?.report.status).toBe('ok')
     expect(reports[0]?.report.counts).toEqual({ total: 0, inProgress: 0, ok: 0, ko: 0 })
     expect(reports[0]?.items).toEqual([])
-    expect(get_bulk_report(bulk.id, result.executionId)?.items).toEqual([])
+    expect(getBulkReport(bulk.id, result.executionId)?.items).toEqual([])
   })
 
   it('agrège un rapport mixte et expose tous ses items', async () => {
     seed(true)
     const bulk = operation()
-    set_bulk_transport_for_tests(async () => 'accepted')
-    const result = await execute_bulk_operation('alice@example.org', bulk.id, {
+    setBulkTransportForTests(async () => 'accepted')
+    const result = await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'send',
       clientCommandId: 'mixed'
     })
-    stop_bulk_scheduler()
+    stopBulkScheduler()
     await drainAll()
-    const detail = get_bulk_report(bulk.id, result.executionId)
+    const detail = getBulkReport(bulk.id, result.executionId)
     expect(detail?.report.status).toBe('partial')
     expect(detail?.report.counts).toEqual({ total: 2, inProgress: 0, ok: 1, ko: 1 })
     expect(detail?.items).toHaveLength(2)
     expect(detail?.items.every((item) => item.runAt === null)).toBe(true)
-    const listed = list_bulk_reports(bulk.id)
+    const listed = listBulkReports(bulk.id)
     expect(listed).toHaveLength(1)
     expect(listed[0]?.items).toHaveLength(2)
     expect(listed[0]?.report.executionId).toBe(result.executionId)
@@ -148,7 +151,7 @@ describe('bulk reports', () => {
   it('retourne tous les items sans limite fonctionnelle', async () => {
     seed(false)
     const bulk = operation()
-    const result = await execute_bulk_operation('alice@example.org', bulk.id, {
+    const result = await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'send',
       clientCommandId: 'large-report'
     })
@@ -161,17 +164,17 @@ describe('bulk reports', () => {
          id, bulk_operation_id, execution_id, item_id, source, mode,
          report_status, outcome, completed_at, run_at, payload
        )
-       SELECT 'item-' || n, ?, ?, 'LOC-' || n, 'comptes',
+       SELECT 'item-' || n, ?, ?, 'LOC-' || n, 'ecritures_locataires',
               'apply_without_send', 'ok',
               json_object('code', 'applied', 'activity_id', n, 'created', json('true')),
               '2026-08-28T12:00:00Z', NULL,
-              '{"kind":"fallback","row":{"id_locataire":"LOC","id_client":null,"nom":null,"email":null,"telephone":null,"adresse":null,"gestionnaire":null,"gestionnaire_email":null,"values":{},"status":"eligible","route":null,"skipped_steps":[]},"stage":"attempt","step_index":0}'
+              '{"kind":"fallback","row":{"id_bail":"LOC","id_client":null,"nom":null,"email":null,"telephone":null,"adresse":null,"gestionnaire":null,"values":{},"status":"eligible","route":null,"skipped_steps":[]},"stage":"attempt","step_index":0}'
        FROM ids`,
       [bulk.id, result.executionId]
     )
-    aggregate_bulk_run_with_db(db, result.executionId, '2026-08-28T12:00:00Z')
+    aggregateBulkRunWithDb(db, result.executionId, '2026-08-28T12:00:00Z')
     db.close()
-    const detail = get_bulk_report(bulk.id, result.executionId)
+    const detail = getBulkReport(bulk.id, result.executionId)
     expect(detail?.items).toHaveLength(2501)
     expect(detail?.report.counts.ok).toBe(2501)
   })
@@ -179,22 +182,22 @@ describe('bulk reports', () => {
   it('conserve les runs append-only et rejoue durablement une clé idempotente', async () => {
     seed(true)
     const bulk = operation(2)
-    const first = await execute_bulk_operation('alice@example.org', bulk.id, {
+    const first = await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'apply_without_send',
       clientCommandId: 'first'
     })
-    const second = await execute_bulk_operation('alice@example.org', bulk.id, {
+    const second = await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'apply_without_send',
       clientCommandId: 'second'
     })
-    const third = await execute_bulk_operation('alice@example.org', bulk.id, {
+    const third = await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'apply_without_send',
       clientCommandId: 'third'
     })
-    expect(list_bulk_reports(bulk.id).map((detail) => detail.report.executionId)).toEqual(
-      [first.executionId, second.executionId, third.executionId].sort().reverse()
+    expect(listBulkReports(bulk.id).map((detail) => detail.report.executionId)).toEqual(
+      [first.executionId, second.executionId, third.executionId].sort().toReversed()
     )
-    expect(get_bulk_report(bulk.id, first.executionId)).not.toBeNull()
+    expect(getBulkReport(bulk.id, first.executionId)).not.toBeNull()
     const db = new Database(DB_PATH, { readonly: true })
     expect(
       db
@@ -205,32 +208,32 @@ describe('bulk reports', () => {
     ).toBe(0)
     db.close()
 
-    const replay = await execute_bulk_operation('alice@example.org', bulk.id, {
+    const replay = await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'apply_without_send',
       clientCommandId: 'first'
     })
     expect(replay.executionId).toBe(first.executionId)
-    expect(list_bulk_reports(bulk.id)).toHaveLength(3)
+    expect(listBulkReports(bulk.id)).toHaveLength(3)
   })
 
   it('ne supprime pas le journal après réduction de rétention', async () => {
     seed(true)
     const bulk = operation(3)
-    const inProgress = await execute_bulk_operation('alice@example.org', bulk.id, {
+    const inProgress = await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'send',
       clientCommandId: 'in-progress'
     })
-    stop_bulk_scheduler()
-    await execute_bulk_operation('alice@example.org', bulk.id, {
+    stopBulkScheduler()
+    await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'apply_without_send',
       clientCommandId: 'done-1'
     })
-    await execute_bulk_operation('alice@example.org', bulk.id, {
+    await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'apply_without_send',
       clientCommandId: 'done-2'
     })
-    update_bulk_operation(bulk.id, 'alice', { reportsToKeep: 1 })
-    const reports = list_bulk_reports(bulk.id)
+    updateBulkOperation(bulk.id, 'alice', { reportsToKeep: 1 })
+    const reports = listBulkReports(bulk.id)
     expect(reports.filter((detail) => detail.report.status !== 'in_progress')).toHaveLength(2)
     expect(
       reports.find((detail) => detail.report.executionId === inProgress.executionId)?.report.status
@@ -240,80 +243,56 @@ describe('bulk reports', () => {
   it('supprime transactionnellement rapports et travaux mais conserve les activités visibles', async () => {
     seed(true)
     const bulk = operation()
-    const result = await execute_bulk_operation('alice@example.org', bulk.id, {
+    setBulkTransportForTests(async () => 'accepted')
+    const result = await executeBulkOperation('alice@example.org', bulk.id, {
       mode: 'send',
       clientCommandId: 'delete'
     })
-    stop_bulk_scheduler()
+    stopBulkScheduler()
     const queuedKey = `bulk:${result.executionId}:recipient:LOC-OK:attempt:0`
-    let queued: ReturnType<typeof get_activity_by_idempotency_key> = null
+    let queued: ReturnType<typeof getActivityByIdempotencyKey> = null
     for (let attempt = 0; attempt < 5 && !queued; attempt += 1) {
       now = new Date(Date.now() + 1_000)
-      await drain_bulk_jobs()
-      stop_bulk_scheduler()
-      queued = get_activity_by_idempotency_key(queuedKey)
+      await drainBulkJobs()
+      stopBulkScheduler()
+      queued = getActivityByIdempotencyKey(queuedKey)
     }
     expect(queued).not.toBeNull()
     if (!queued) throw new Error('Bulk attempt was not queued')
-    update_status({
+    updateStatus({
       activity_id: queued.id,
       type: 'email',
       statut: 'sent',
       occurred_at: new Date(Date.now() + 60_000).toISOString()
     })
-    const second = create_outbound({
-      actor: 'alice@example.org',
-      contexte: 'repayment',
-      ref: 'LOC-NONE',
-      type: 'email',
-      destinataire: 'none@example.org',
-      contenu: JSON.stringify({
-        version: 1,
-        sender: 'user:alice@example.org',
-        body: 'queued'
-      }),
-      bulk_id: bulk.id,
-      execution_id: result.executionId,
-      idempotency_key: `bulk:${result.executionId}:manual-queued`
-    })
 
-    delete_bulk_operation(bulk.id)
+    deleteBulkOperation(bulk.id)
 
-    expect(get_bulk_operation(bulk.id)).toBeNull()
+    expect(getBulkOperation(bulk.id)).toBeNull()
     const db = new Database(DB_PATH, { readonly: true })
     expect(db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM bulk_jobs').get()?.n).toBe(0)
     expect(
       db
-        .query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM activites WHERE type = 'bulk.ran'`)
+        .query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM activites WHERE type = 'campagne'`)
         .get()?.n
     ).toBe(1)
-    const queuedRows = db
-      .query<{ type: string; contenu: string }, [string]>(
-        'SELECT type, contenu FROM activites WHERE thread_id = ? ORDER BY revision'
+    const queuedRow = db
+      .query<{ type: string; statut: string; details: string }, [number]>(
+        'SELECT type, statut, details FROM activites WHERE id_activite = ?'
       )
-      .all(queued.threadId!)
-    const cancelledRows = db
-      .query<{ type: string; contenu: string }, [string]>(
-        'SELECT type, contenu FROM activites WHERE thread_id = ? ORDER BY revision'
-      )
-      .all(second.threadId!)
+      .get(queued.id)
     db.close()
-    expect(queuedRows.map((row) => row.type)).toEqual([
-      'communication.sent',
-      'communication.ok',
-      'communication.failed'
+    expect(queuedRow?.type).toBe('message_sortant')
+    expect(queuedRow?.statut).toBe('echoue')
+    const details = JSON.parse(queuedRow!.details) as {
+      motif_echec?: string
+      historique_statuts?: Array<{ statut: string }>
+    }
+    expect(details.motif_echec).toBe('Opération bulk supprimée')
+    expect(details.historique_statuts?.map((entry) => entry.statut)).toEqual([
+      'soumis',
+      'envoye',
+      'echoue'
     ])
-    expect(cancelledRows.map((row) => row.type)).toEqual([
-      'communication.sent',
-      'communication.failed'
-    ])
-    expect(JSON.parse(queuedRows.at(-1)!.contenu)).toEqual({
-      version: 1,
-      reason: 'bulk_operation_deleted'
-    })
-    expect(JSON.parse(cancelledRows.at(-1)!.contenu)).toEqual({
-      version: 1,
-      reason: 'bulk_operation_deleted'
-    })
   })
 })

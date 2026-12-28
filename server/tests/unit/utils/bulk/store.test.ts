@@ -7,11 +7,11 @@ import {
 } from '../../../../../shared/bulk-operations'
 import {
   BulkOperationsError,
-  create_bulk_operation,
-  delete_bulk_operation,
-  get_bulk_operation,
-  list_bulk_operations,
-  update_bulk_operation
+  createBulkOperation,
+  deleteBulkOperation,
+  getBulkOperation,
+  listBulkOperations,
+  updateBulkOperation
 } from '../../../../utils/bulk/store'
 import { writeSetup } from '../../../../utils/setup-store'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
@@ -28,23 +28,23 @@ const paths = withTestDatastore('bulk_operations_store', {
 function seed_mouvements() {
   const db = new Database(`${paths.root}/datastore.sqlite`)
   db.run(`
-    CREATE TABLE comptes (
-      id_locataire TEXT,
+    CREATE TABLE ecritures_locataires (
+      id_bail TEXT,
       id_client TEXT,
-      montant_en_euros REAL,
-      date_exigibilite TEXT,
-      date_extraction TEXT
+      variation_dette_ttc_en_euros REAL,
+      exigible_le TEXT
     )
   `)
   db.run(`
     CREATE TABLE baux (
-      id_locataire TEXT,
+      id_bail TEXT,
       id_client TEXT,
-      email_locataire TEXT,
-      telephone_locataire TEXT
+      emails_titulaires TEXT,
+      telephones_titulaires TEXT
     )
   `)
-  db.run(`INSERT INTO comptes VALUES ('LOC-1', 'CLI-1', 120, '2026-01-01', '2026-01-31')`)
+  db.run(`INSERT INTO ecritures_locataires VALUES ('LOC-1', 'CLI-1', 120, '2026-01-01')`)
+  db.run(`INSERT INTO lease_balances VALUES ('LOC-1', 12000)`)
   db.run(`INSERT INTO baux VALUES ('LOC-1', 'CLI-1', 'ada@exemple.fr', '+33612345678')`)
   db.close()
 }
@@ -54,7 +54,7 @@ const insert_job = (bulkOperationId: string, status = 'in_progress') => {
   db.run(
     `INSERT INTO bulk_jobs (
        id, bulk_operation_id, execution_id, item_id, source, mode, report_status, payload
-     ) VALUES (?, ?, ?, ?, 'comptes', 'send', ?, '{}')`,
+     ) VALUES (?, ?, ?, ?, 'ecritures_locataires', 'send', ?, '{}')`,
     [Bun.randomUUIDv7(), bulkOperationId, Bun.randomUUIDv7(), Bun.randomUUIDv7(), status]
   )
 }
@@ -66,8 +66,8 @@ const definition = {
     steps: [
       {
         medium: 'sms' as const,
-        body: 'Bonjour {{id_locataire}}',
-        placeholderBindings: { id_locataire: 'id_locataire' },
+        body: 'Bonjour {{id_bail}}',
+        placeholderBindings: { id_bail: 'id_bail' },
         action: 'Relancer par SMS'
       }
     ]
@@ -82,18 +82,18 @@ const body = {
 
 describe('bulk store', () => {
   it('crée, liste, met à jour et supprime', () => {
-    const created = create_bulk_operation('alice', body)
+    const created = createBulkOperation('alice', body)
     expect(created.name).toBe('Relance SMS')
     expect(created.definition.delivery.kind).toBe('fallback')
     expect(created.reportsToKeep).toBe(10)
     expect(created.edits).toHaveLength(1)
     expect(created.edits[0]?.by).toBe('alice')
     expect(created.lastRunAt).toBeNull()
-    expect(list_bulk_operations()).toEqual([
+    expect(listBulkOperations()).toEqual([
       expect.not.objectContaining({ definition: expect.anything() })
     ])
 
-    const updated = update_bulk_operation(created.id, 'bob', {
+    const updated = updateBulkOperation(created.id, 'bob', {
       name: 'Relance mise à jour',
       definition: { ...definition, amountRange: { from: '10' } },
       reportsToKeep: 3
@@ -103,19 +103,19 @@ describe('bulk store', () => {
     expect(updated.reportsToKeep).toBe(3)
     expect(updated.edits).toHaveLength(2)
     expect(updated.edits[1]?.by).toBe('bob')
-    expect(get_bulk_operation(created.id)?.name).toBe('Relance mise à jour')
+    expect(getBulkOperation(created.id)?.name).toBe('Relance mise à jour')
 
-    delete_bulk_operation(created.id)
-    expect(list_bulk_operations()).toHaveLength(0)
-    expect(get_bulk_operation(created.id)).toBeNull()
+    deleteBulkOperation(created.id)
+    expect(listBulkOperations()).toHaveLength(0)
+    expect(getBulkOperation(created.id)).toBeNull()
   })
 
   it('refuse reportsToKeep inférieur à un', () => {
-    expect(() => create_bulk_operation('alice', { ...body, reportsToKeep: 0 })).toThrow()
+    expect(() => createBulkOperation('alice', { ...body, reportsToKeep: 0 })).toThrow()
   })
 
   it('enregistre un courrier sans fichier', () => {
-    const created = create_bulk_operation('alice', {
+    const created = createBulkOperation('alice', {
       name: 'Relance courrier',
       definition: {
         ...emptyBulkOperationDefinition(),
@@ -152,12 +152,12 @@ describe('bulk store', () => {
   })
 
   it('verrouille seulement une modification réelle de définition pendant un run actif', () => {
-    const created = create_bulk_operation('alice', body)
+    const created = createBulkOperation('alice', body)
     insert_job(created.id)
 
     let conflict: unknown
     try {
-      update_bulk_operation(created.id, 'bob', {
+      updateBulkOperation(created.id, 'bob', {
         definition: { ...definition, amountRange: { from: '10' } }
       })
     } catch (error) {
@@ -166,15 +166,13 @@ describe('bulk store', () => {
     expect(conflict).toBeInstanceOf(BulkOperationsError)
     expect((conflict as BulkOperationsError).code).toBe('conflict')
 
-    expect(update_bulk_operation(created.id, 'bob', { name: 'Nouveau nom' }).name).toBe(
-      'Nouveau nom'
-    )
-    expect(update_bulk_operation(created.id, 'bob', { definition }).definition).toEqual(definition)
+    expect(updateBulkOperation(created.id, 'bob', { name: 'Nouveau nom' }).name).toBe('Nouveau nom')
+    expect(updateBulkOperation(created.id, 'bob', { definition }).definition).toEqual(definition)
 
     using db = new Database(paths.database)
     db.run("UPDATE bulk_jobs SET report_status = 'ok' WHERE bulk_operation_id = ?", [created.id])
     expect(
-      update_bulk_operation(created.id, 'bob', {
+      updateBulkOperation(created.id, 'bob', {
         definition: { ...definition, amountRange: { from: '10' } }
       }).definition.amountRange
     ).toEqual({ from: '10' })
@@ -182,7 +180,7 @@ describe('bulk store', () => {
 
   it('relit une définition valide après une évolution du catalogue', async () => {
     const taggedDefinition = { ...definition, requiredTags: ['décès'] }
-    const created = create_bulk_operation('alice', {
+    const created = createBulkOperation('alice', {
       ...body,
       definition: taggedDefinition
     })
@@ -192,17 +190,19 @@ describe('bulk store', () => {
       new TextEncoder().encode(
         JSON.stringify({
           phases: ['Non traités', 'Amiable', 'Partis'],
-          caseActions: ['Analyser le dossier'],
-          batchActions: ['Envoyer un RCS de relance'],
+          actions: {
+            dossier: ['Analyser le dossier'],
+            lot: ['Envoyer un RCS de relance']
+          },
           tags: ['+65 ans', 'Redémarrage APL'],
           schedule: repaymentSchedule
         })
       )
     )
 
-    expect(get_bulk_operation(created.id)?.definition.requiredTags).toEqual(['décès'])
+    expect(getBulkOperation(created.id)?.definition.requiredTags).toEqual(['décès'])
     expect(() =>
-      update_bulk_operation(created.id, 'bob', {
+      updateBulkOperation(created.id, 'bob', {
         definition: { ...taggedDefinition, requiredTags: ['tag_inconnu'] }
       })
     ).toThrow()
