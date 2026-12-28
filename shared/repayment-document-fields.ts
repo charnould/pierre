@@ -1,4 +1,3 @@
-import type { CaseFileChronologyItem } from './activities'
 import {
   type CommonData,
   type Installment,
@@ -14,7 +13,7 @@ export const REPAYMENT_DOCUMENT_TAGS = [
   'DATE',
   'EMAIL',
   'ID_CLIENT',
-  'ID_LOCATAIRE',
+  'ID_BAIL',
   'ID_LOT',
   'ADRESSE',
   'CODE_POSTAL',
@@ -167,7 +166,7 @@ const SCHEDULE = 'Proposition d’échéancier'
 
 export type DocumentChronologyRow = {
   key: string
-  kind: CaseFileChronologyItem['kind']
+  kind: 'action' | 'phase'
   label: string
   date: string
   commentaire: string | null
@@ -182,18 +181,6 @@ export type MissingDocumentField = {
 
 export function isRepaymentDocumentTag(tag: string): boolean {
   return TAGS.has(tag)
-}
-
-export function documentChronologyRows(
-  entries: readonly { key: string; item: CaseFileChronologyItem }[]
-): DocumentChronologyRow[] {
-  return entries.map((entry) => ({
-    key: entry.key,
-    kind: entry.item.kind,
-    label: entry.item.kind === 'action' ? entry.item.action : entry.item.phase,
-    date: entry.item.date_realisation,
-    commentaire: entry.item.commentaire
-  }))
 }
 
 export function repaymentDocumentStage(
@@ -236,8 +223,8 @@ export function missingRepaymentDocumentFields(
   if (has('ID_CLIENT') && !common.identification.id_client) {
     add({ targetId: 'id_client', section: IDENTIFICATION, label: 'Identifiant client' })
   }
-  if (has('ID_LOCATAIRE') && !common.identification.id_locataire) {
-    add({ targetId: 'id_locataire', section: IDENTIFICATION, label: 'Identifiant locataire' })
+  if (has('ID_BAIL') && !common.identification.id_bail) {
+    add({ targetId: 'id_bail', section: IDENTIFICATION, label: 'Identifiant bail' })
   }
   if (has('ID_LOT') && !common.identification.id_lot) {
     add({ targetId: 'id_lot', section: IDENTIFICATION, label: 'Identifiant logement' })
@@ -438,8 +425,8 @@ export function missingRepaymentDocumentFields(
 
   const lease = common.bail
   const account = common.compte_locataire
-  if (has('DEBUT_BAIL') && !lease.debut_bail) {
-    add({ targetId: 'debut_bail', section: LEASE, label: 'Début du bail' })
+  if (has('DEBUT_BAIL') && !lease.debut_bail_le) {
+    add({ targetId: 'debut_bail_le', section: LEASE, label: 'Début du bail' })
   }
   if (lease.garant && has('GARANT_NOM') && !lease.garant.prenom_et_nom) {
     add({ targetId: 'garant_prenom_et_nom', section: LEASE, label: 'Prénom et nom du garant' })
@@ -525,9 +512,9 @@ export function missingRepaymentDocumentFields(
   budgetLines(common.budget.charges_mensuelles, 'charge_mensuelle', 'charge', has, add)
   oneOffLines(common.budget.charges_ponctuelles, 'charge_ponctuelle', 'charge ponctuelle', has, add)
 
-  const diagnosis = current.diagnostic_social_financier
-  if (has('CONSENTEMENT_DSF') && diagnosis.consentement_recherche_pour_dsf === 'non_renseigne') {
-    add({ targetId: 'consentement_recherche_pour_dsf', section: DIAGNOSIS, label: 'Consentement' })
+  const diagnosis = current.diagnostic
+  if (has('CONSENTEMENT_DSF') && diagnosis.consentement_dsf === 'non_renseigne') {
+    add({ targetId: 'consentement_dsf', section: DIAGNOSIS, label: 'Consentement' })
   }
   const social = common.travailleur_social
   if (social && has('TRAVAILLEUR_SOCIAL') && !social.prenom_et_nom) {
@@ -554,7 +541,7 @@ export function missingRepaymentDocumentFields(
       label: 'Première rencontre'
     })
   }
-  if (has('POSITION_MENAGE') && !diagnosis.position_et_solutions_proposees_par_menage) {
+  if (has('POSITION_MENAGE') && !diagnosis.position_menage) {
     add({ targetId: 'position_menage', section: DIAGNOSIS, label: 'Position du ménage' })
   }
   if (has('OBSERVATIONS_BAILLEUR') && !diagnosis.observations_bailleur) {
@@ -564,7 +551,7 @@ export function missingRepaymentDocumentFields(
       label: 'Observations du bailleur'
     })
   }
-  if (has('ORIENTATION_LOGEMENT') && diagnosis.orientation_logement.orientation === 'a_evaluer') {
+  if (has('ORIENTATION_LOGEMENT') && diagnosis.orientation_logement === 'a_evaluer') {
     add({ targetId: 'orientation', section: DIAGNOSIS, label: 'Orientation' })
   }
 

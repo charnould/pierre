@@ -5,57 +5,17 @@ import {
   HIERARCHY_CONVENTION,
   hierarchyLeaf,
   hierarchySegmentSql,
-  HierarchyValueError,
-  isHierarchyColumn,
-  normalizeHierarchyValue
+  isHierarchyColumn
 } from './hierarchy'
 
-describe('normalizeHierarchyValue', () => {
-  it('canonicalizes case and spacing without erasing meaning', () => {
-    expect(normalizeHierarchyValue('R+1')).toBe('r+1')
-    expect(normalizeHierarchyValue('R-1')).toBe('r-1')
-    expect(normalizeHierarchyValue('A/B')).toBe('a/b')
-    expect(normalizeHierarchyValue('A-B')).toBe('a-b')
-    expect(normalizeHierarchyValue('Côté')).toBe('cote')
-    expect(normalizeHierarchyValue('Cote')).toBe('cote')
-    expect(normalizeHierarchyValue('Œuvre')).toBe('oeuvre')
-    expect(
-      normalizeHierarchyValue('Direction Relation Client > Service Proximité > Agence 5 - Mansart')
-    ).toBe('direction_relation_client > service_proximite > agence_5_-_mansart')
-    expect(normalizeHierarchyValue('  Service   Proximité  ')).toBe('service_proximite')
-  })
-
-  it('keeps variable depth and omitted levels', () => {
-    expect(normalizeHierarchyValue('technique')).toBe('technique')
-    expect(normalizeHierarchyValue('Technique > Fuite de lavabo')).toBe(
-      'technique > fuite_de_lavabo'
-    )
-    expect(normalizeHierarchyValue(null)).toBeNull()
-    expect(normalizeHierarchyValue('   ')).toBeNull()
-  })
-
-  it('is idempotent', () => {
-    const canonical = 'direction_relation_client > service_proximite > agence_5_-_mansart'
-    expect(normalizeHierarchyValue(canonical)).toBe(canonical)
-  })
-
-  it('rejects an ambiguous separator', () => {
-    for (const value of ['a>b', 'a >b', 'a> b', '> a', 'a >', 'a > > b', 'a >  > b']) {
-      expect(() => normalizeHierarchyValue(value)).toThrow(HierarchyValueError)
-    }
-  })
-
-  it('rejects a non-text value', () => {
-    expect(() => normalizeHierarchyValue(12)).toThrow(HierarchyValueError)
-  })
-})
-
 describe('hierarchy readers', () => {
-  it('reads the most specific segment', () => {
+  it('reads the most specific segment of canonical hierarchy values', () => {
     expect(hierarchyLeaf('technique > plomberie > fuite_de_lavabo')).toBe('fuite_de_lavabo')
     expect(hierarchyLeaf('technique')).toBe('technique')
     expect(hierarchyLeaf(null)).toBeNull()
+    expect(hierarchyLeaf('   ')).toBeNull()
     expect(hierarchyLeaf('a>b')).toBeNull()
+    expect(hierarchyLeaf('a > > b')).toBeNull()
   })
 
   it('recognizes hierarchy columns only by their suffix', () => {

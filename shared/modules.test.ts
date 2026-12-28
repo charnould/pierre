@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import {
   BUSINESS_MODULE_IDS,
-  businessModuleForActivityContext,
+  businessModuleForActivityModule,
   businessModuleForSkillId,
   isBusinessModuleId
 } from './modules'
@@ -16,9 +16,12 @@ describe('business module registry', () => {
     expect(isBusinessModuleId('chat')).toBe(false)
   })
 
-  test('maps transversal activity and workflow contexts', () => {
-    expect(businessModuleForActivityContext('tickets')).toBe('tickets')
-    expect(businessModuleForActivityContext('a_qualifier')).toBe('tickets')
+  test('maps transversal activity and workflow modules', () => {
+    expect(businessModuleForActivityModule('reclamations')).toBe('tickets')
+    expect(businessModuleForActivityModule('a_qualifier')).toBe('tickets')
+    expect(businessModuleForActivityModule('impayes')).toBe('repayment')
+    expect(businessModuleForActivityModule('campagnes')).toBe('bulk')
+    expect(businessModuleForActivityModule('bail')).toBeNull()
     expect(businessModuleForSkillId('about')).toBe('about')
     expect(businessModuleForSkillId('report')).toBe('automations')
     expect(businessModuleForSkillId('replies')).toBe('tickets')

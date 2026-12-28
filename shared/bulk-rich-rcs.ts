@@ -1,4 +1,9 @@
-import type { BulkRichRcsNode } from './bulk-operations'
+export type BulkRichRcsNode = {
+  id: string
+  body: string
+  richContent: Record<string, unknown>
+  transitions: Record<string, string | null>
+}
 
 export type BulkRichRcsReply = {
   postbackdata: string
@@ -7,12 +12,12 @@ export type BulkRichRcsReply = {
 
 const PLACEHOLDER_RE = /\{\{\s*[A-Za-z_][A-Za-z0-9_]*\s*\}\}/
 
-export const collect_rich_rcs_replies = (
+export const collectRichRcsReplies = (
   input: unknown,
   replies: BulkRichRcsReply[] = []
 ): BulkRichRcsReply[] => {
   if (Array.isArray(input)) {
-    for (const item of input) collect_rich_rcs_replies(item, replies)
+    for (const item of input) collectRichRcsReplies(item, replies)
     return replies
   }
   if (!input || typeof input !== 'object') return replies
@@ -24,17 +29,17 @@ export const collect_rich_rcs_replies = (
   ) {
     replies.push({ postbackdata: value['postbackdata'], label: value['label'] })
   }
-  for (const child of Object.values(value)) collect_rich_rcs_replies(child, replies)
+  for (const child of Object.values(value)) collectRichRcsReplies(child, replies)
   return replies
 }
 
-const rich_rcs_node_issues = (
+const richRcsNodeIssues = (
   node: BulkRichRcsNode,
   nodeIndex: number,
   nodes: readonly BulkRichRcsNode[]
 ): string[] => {
   const issues: string[] = []
-  const replies = collect_rich_rcs_replies(node.richContent)
+  const replies = collectRichRcsReplies(node.richContent)
   const postbacks = replies.map((reply) => reply.postbackdata)
   if (postbacks.some((postback) => !postback.trim())) {
     issues.push('Reply.postbackdata must not be empty')
@@ -64,14 +69,15 @@ const rich_rcs_node_issues = (
   return issues
 }
 
-export const rich_rcs_graph_issues = (nodes: readonly BulkRichRcsNode[]): string[] => {
-  if (nodes.length === 0) return ['At least one node is required']
+export const richRcsGraphIssues = (nodes: readonly BulkRichRcsNode[]): string[] => {
+  const firstNode = nodes[0]
+  if (!firstNode) return ['At least one node is required']
   const issues: string[] = []
   const ids = nodes.map((node) => node.id)
   if (new Set(ids).size !== ids.length) issues.push('Node ids must be unique')
-  nodes.forEach((node, index) => issues.push(...rich_rcs_node_issues(node, index, nodes)))
+  nodes.forEach((node, index) => issues.push(...richRcsNodeIssues(node, index, nodes)))
 
-  const reachable = new Set<string>([nodes[0]!.id])
+  const reachable = new Set<string>([firstNode.id])
   for (const node of nodes) {
     if (!reachable.has(node.id)) continue
     for (const target of Object.values(node.transitions)) {

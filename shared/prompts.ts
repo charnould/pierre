@@ -1,27 +1,39 @@
 export const PROMPTS = [
   {
     id: 'about',
-    label: 'Générer une synthèse',
+    label: 'Synthèses',
     access: 'about',
-    publish: 'about'
+    autonomous: false
   },
   {
     id: 'report',
-    label: 'Générer un rapport',
+    label: 'Automatisations',
     access: 'automations',
-    publish: null
+    autonomous: true
   },
   {
     id: 'replies',
-    label: 'Répondre à une réclamation',
+    label: 'Réclamations',
     access: 'tickets',
-    publish: null
+    autonomous: false
   },
   {
     id: 'repayment',
-    label: 'Assister sur un dossier d’impayés',
+    label: 'Impayés',
     access: 'repayment',
-    publish: 'repayment'
+    autonomous: false
+  },
+  {
+    id: 'relocation',
+    label: 'Relocation',
+    access: 'relocation',
+    autonomous: false
+  },
+  {
+    id: 'insurance',
+    label: 'Assurances',
+    access: 'insurance',
+    autonomous: false
   }
 ] as const
 

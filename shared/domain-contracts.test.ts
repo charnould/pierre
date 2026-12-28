@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 
-import { parseCommunicationOpenedContent } from './activity-content'
-import { type BulkDelivery, bulkDeliveryError } from './bulk-operations'
 import {
-  isNotificationDeliveryStatus,
-  type NotificationDeliveryStatus,
-  notificationDeliveryStatusBadgeVariant,
-  notificationDeliveryStatusLabel
-} from './notification-delivery'
+  ACTIVITY_DETAILS_SCHEMAS,
+  actorToken,
+  isHumanActor,
+  isValidActor,
+  isValidUserLogin
+} from './activities'
+import { type BulkDelivery, bulkDeliveryError } from './bulk-operations'
 import {
   DEFAULT_AUTOMATION_SCHEDULE,
   formatScheduleSummary,
@@ -47,97 +47,49 @@ describe('schedule contracts', () => {
   })
 })
 
-describe('notification delivery contracts', () => {
-  test('maps every provider delivery status to its canonical French label', () => {
-    const labels: Record<NotificationDeliveryStatus, string> = {
-      queued: 'En file d’attente',
-      sent: 'Envoyé',
-      delivered: 'Délivré',
-      read: 'Lu',
-      opened: 'Ouvert',
-      received: 'Reçu',
-      failed: 'Échec',
-      undelivered: 'Non délivré',
-      rejected: 'Rejeté',
-      bounced: 'Rebond',
-      returned: 'Retourné',
-      signed: 'Signé',
-      refused: 'Refusé',
-      unclaimed: 'Non réclamé',
-      expired: 'Expiré'
-    }
-
-    for (const [status, label] of Object.entries(labels)) {
-      expect(notificationDeliveryStatusLabel(status as NotificationDeliveryStatus)).toBe(label)
-    }
+describe('activities Zod contracts & actor tokens', () => {
+  test('validates prefix-free actor tokens strictly', () => {
+    expect(actorToken('Alice.Martin@bailleur.fr')).toBe('@alice.martin')
+    expect(isValidUserLogin('alice.martin')).toBe(true)
+    expect(isValidUserLogin('agent')).toBe(false)
+    expect(isValidUserLogin('alice+tag')).toBe(false)
+    expect(isHumanActor('@alice')).toBe(true)
+    expect(isHumanActor('@agent')).toBe(false)
+    expect(isValidActor('locataire')).toBe(true)
+    expect(isValidActor('erp')).toBe(true)
+    expect(isValidActor('campagne')).toBe(true)
+    expect(isValidActor('user:alice@bailleur.fr')).toBe(false)
   })
 
-  test('recognizes terminal provider failures as delivery statuses', () => {
-    for (const status of ['undelivered', 'rejected', 'bounced', 'unclaimed'] as const) {
-      expect(isNotificationDeliveryStatus(status)).toBe(true)
-      expect(notificationDeliveryStatusBadgeVariant(status)).toBe('danger')
-    }
-  })
-})
-
-describe('communication content contracts', () => {
-  test('stores RCS choices as typed buttons', () => {
-    const base = { version: 1, sender: 'alice@example.org', body: 'Choisissez' }
+  test('enforces strict Zod details schemas with zero legacy keys', () => {
     expect(
-      parseCommunicationOpenedContent(
-        JSON.stringify({
-          ...base,
-          sms_fallback: 'SMS',
-          choices: [{ type: 'reply', label: 'Être rappelé' }]
-        })
-      )
-    ).toMatchObject({
-      sms_fallback: 'SMS',
-      choices: [{ type: 'reply', label: 'Être rappelé' }]
-    })
-    expect(parseCommunicationOpenedContent(JSON.stringify({ ...base, choices: [] }))).toEqual({
-      version: 1,
-      sender: 'alice@example.org',
-      body: 'Choisissez'
-    })
+      ACTIVITY_DETAILS_SCHEMAS.message_sortant.safeParse({
+        destinataire: 'locataire',
+        choix_rcs: [{ type: 'reply', label: 'Être rappelé' }]
+      }).success
+    ).toBe(true)
     expect(
-      parseCommunicationOpenedContent(JSON.stringify({ ...base, choices: ['Être rappelé'] }))
-    ).toBeNull()
-    // `{ id, label }` was the stored reply shape before typed buttons.
+      ACTIVITY_DETAILS_SCHEMAS.message_sortant.safeParse({
+        destinataire: 'locataire',
+        version: 1
+      }).success
+    ).toBe(false)
     expect(
-      parseCommunicationOpenedContent(
-        JSON.stringify({ ...base, choices: [{ id: 'rappeler', label: 'Être rappelé' }] })
-      )?.choices
-    ).toEqual([{ type: 'reply', label: 'Être rappelé' }])
+      ACTIVITY_DETAILS_SCHEMAS.tache.safeParse({
+        assignes: ['@charnould']
+      }).success
+    ).toBe(true)
     expect(
-      parseCommunicationOpenedContent(
-        JSON.stringify({
-          ...base,
-          choices: [{ type: 'reply', label: 'Être rappelé', id: 'legacy' }]
-        })
-      )?.choices
-    ).toEqual([{ type: 'reply', label: 'Être rappelé' }])
+      ACTIVITY_DETAILS_SCHEMAS.tache.safeParse({
+        assignes: []
+      }).success
+    ).toBe(true)
     expect(
-      parseCommunicationOpenedContent(
-        JSON.stringify({
-          ...base,
-          choices: [
-            { type: 'reply', label: 'Transmettre le justificatif' },
-            { type: 'reply', label: 'Transmettre le justificatif' }
-          ]
-        })
-      )?.body
-    ).toBe('Choisissez')
-    expect(
-      parseCommunicationOpenedContent(
-        JSON.stringify({
-          ...base,
-          choices: Array.from({ length: 12 }, (_, index) => ({
-            type: 'reply',
-            label: `B${index}`
-          }))
-        })
-      )?.choices
-    ).toHaveLength(12)
+      ACTIVITY_DETAILS_SCHEMAS.tache.safeParse({
+        assignes: ['user:charnould']
+      }).success
+    ).toBe(false)
+    expect(ACTIVITY_DETAILS_SCHEMAS.note.safeParse(null).success).toBe(true)
+    expect(ACTIVITY_DETAILS_SCHEMAS.note.safeParse({ texte: 'non' }).success).toBe(false)
   })
 })

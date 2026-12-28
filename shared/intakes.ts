@@ -1,5 +1,5 @@
 import { DATASTORE_TABLES } from './core-data'
-import { normalize_knowledge_name } from './knowledge'
+import { normalizeKnowledgeName } from './knowledge'
 import { validateTransparentPng as validatePngBytes } from './png'
 import type { IntakeNotificationSchedule } from './schedule'
 
@@ -23,6 +23,9 @@ export const INTAKE_ALLOWED_MIMES = [
   'image/webp'
 ] as const
 
+export const INTAKE_LIFECYCLE_ACTIONS = ['publish', 'revoke', 'close', 'reopen', 'purge'] as const
+export type IntakeLifecycleAction = (typeof INTAKE_LIFECYCLE_ACTIONS)[number]
+
 export type IntakeAllowedMime = (typeof INTAKE_ALLOWED_MIMES)[number]
 
 export const INTAKE_MIME_LABELS: Record<IntakeAllowedMime, string> = {
@@ -37,7 +40,7 @@ const INTAKE_RESERVED_COLUMNS = [
   'date_creation',
   'rattachement',
   'id_client',
-  'id_locataire',
+  'id_bail',
   'id_lot',
   '_files'
 ] as const
@@ -246,13 +249,13 @@ export function isIntakeInputField(field: IntakeField): field is IntakeInputFiel
 }
 
 export function intakeFieldColumnName(label: string): string {
-  return normalize_knowledge_name(label)
+  return normalizeKnowledgeName(label)
 }
 
 const RESERVED_INTAKE_TABLE_NAMES = new Set<string>(['documents', 'communes', ...DATASTORE_TABLES])
 
 export function validateIntakeTableName(raw: string): string | null {
-  const normalized = normalize_knowledge_name(raw)
+  const normalized = normalizeKnowledgeName(raw)
   if (
     !normalized ||
     normalized.startsWith('sqlite_') ||

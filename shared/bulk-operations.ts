@@ -1,19 +1,21 @@
-import { rich_rcs_graph_issues } from './bulk-rich-rcs'
+import { type BulkRichRcsNode, richRcsGraphIssues } from './bulk-rich-rcs'
+
+export type { BulkRichRcsNode }
 
 export const BULK_MEDIA = ['rcs', 'sms', 'email', 'courrier', 'lrar', 'lre'] as const
 export type BulkMedium = (typeof BULK_MEDIA)[number]
 
 export const BULK_SOURCES = [
-  'comptes',
+  'ecritures_locataires',
   'patrimoine',
   'baux',
   'candidatures',
-  'reclamations'
+  'reclamations',
+  'bons_travaux'
 ] as const
 export type BulkSource = (typeof BULK_SOURCES)[number]
 
-const BULK_EXECUTION_MODES = ['send', 'apply_without_send'] as const
-export type BulkExecutionMode = (typeof BULK_EXECUTION_MODES)[number]
+export type BulkExecutionMode = 'send' | 'apply_without_send'
 
 type AmountRange = {
   from?: string
@@ -45,13 +47,6 @@ export type SimpleDeliveryStep =
       placeholderBindings: PlaceholderBindings
       summary: string
     }
-
-export type BulkRichRcsNode = {
-  id: string
-  body: string
-  richContent: Record<string, unknown>
-  transitions: Record<string, string | null>
-}
 
 export type BulkDelivery =
   | {
@@ -91,7 +86,7 @@ export type BulkOperationQueryDefinition = Pick<
 >
 
 export const emptyBulkOperationQueryDefinition = (): BulkOperationQueryDefinition => ({
-  source: 'comptes',
+  source: 'ecritures_locataires',
   requiredBuckets: [],
   requiredActions: [],
   requiredTags: [],
@@ -99,7 +94,7 @@ export const emptyBulkOperationQueryDefinition = (): BulkOperationQueryDefinitio
 })
 
 export const emptyBulkOperationDefinition = (): BulkOperationDefinition => ({
-  source: 'comptes',
+  source: 'ecritures_locataires',
   bucketId: 'Non traités',
   delivery: {
     kind: 'fallback',
@@ -150,8 +145,7 @@ export type PatchBulkOperationBody = {
   reportsToKeep?: number
 }
 
-const PREVIEW_ROW_STATUSES = ['eligible', 'no_usable_route'] as const
-type PreviewRowStatus = (typeof PREVIEW_ROW_STATUSES)[number]
+type PreviewRowStatus = 'eligible' | 'no_usable_route'
 
 export type PreviewStepReason =
   | { code: 'missing_destination' }
@@ -172,14 +166,13 @@ type PreviewRoute =
   { kind: 'fallback'; medium: BulkMedium; stepIndex: number } | { kind: 'rich_rcs'; medium: 'rcs' }
 
 export type PreviewRow = {
-  id_locataire: string
+  id_bail: string
   id_client: string | null
   nom: string | null
   email: string | null
   telephone: string | null
   adresse: string | null
   gestionnaire: string | null
-  gestionnaire_email: string | null
   values: Record<string, unknown>
   status: PreviewRowStatus
   route: PreviewRoute | null
@@ -209,11 +202,9 @@ export type BulkOperationExecuteResult = {
   }
 }
 
-const BULK_ITEM_REPORT_STATUSES = ['in_progress', 'ok', 'ko'] as const
-export type BulkItemReportStatus = (typeof BULK_ITEM_REPORT_STATUSES)[number]
+export type BulkItemReportStatus = 'in_progress' | 'ok' | 'ko'
 
-const BULK_RUN_REPORT_STATUSES = ['in_progress', 'ok', 'ko', 'partial'] as const
-export type BulkRunReportStatus = (typeof BULK_RUN_REPORT_STATUSES)[number]
+export type BulkRunReportStatus = 'in_progress' | 'ok' | 'ko' | 'partial'
 
 export type BulkReportCounts = {
   total: number
@@ -306,7 +297,7 @@ export type BulkJobPayload =
   | {
       kind: 'fallback'
       row: PreviewRow
-      stage: 'attempt' | 'status'
+      stage: 'attempt' | 'status' | 'awaiting_delivery'
       stepIndex: number
       remainingStatuses?: BulkDeliveryStatus[]
       previousActivityId?: number
@@ -379,7 +370,10 @@ export function collectBulkPlaceholders(values: unknown[]): string[] {
   const placeholders = new Set<string>()
   for (const value of values) {
     const source = typeof value === 'string' ? value : JSON.stringify(value)
-    for (const match of source.matchAll(PLACEHOLDER_RE)) placeholders.add(match[1]!)
+    for (const match of source.matchAll(PLACEHOLDER_RE)) {
+      const key = match[1]
+      if (key) placeholders.add(key)
+    }
   }
   return [...placeholders].sort((left, right) => left.localeCompare(right))
 }
@@ -399,8 +393,8 @@ export function bulkDeliveryError(delivery: BulkDelivery): string | null {
     ) {
       return 'Le délai de réponse doit être un nombre entier entre 1 et 720 heures.'
     }
-    const graphIssues = rich_rcs_graph_issues(delivery.nodes)
-    if (graphIssues.length > 0) return graphIssues[0]!
+    const firstIssue = richRcsGraphIssues(delivery.nodes)[0]
+    if (firstIssue) return firstIssue
     const placeholders = collectBulkPlaceholders(
       delivery.nodes.flatMap((node) => [node.body, node.richContent])
     )

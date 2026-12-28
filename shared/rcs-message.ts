@@ -1,10 +1,17 @@
+import { z } from 'zod'
+
 export const RCS_CHOICES_MAX = 11
 const RCS_LABEL_MAX = 25
 
-export type RcsChoice =
-  | { type: 'reply'; label: string }
-  | { type: 'dial'; label: string; phone: string }
-  | { type: 'url'; label: string; url: string }
+const nonEmptyTrimmed = z.string().trim().min(1)
+
+export const RcsChoiceSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('reply'), label: nonEmptyTrimmed }).strict(),
+  z.object({ type: z.literal('dial'), label: nonEmptyTrimmed, phone: nonEmptyTrimmed }).strict(),
+  z.object({ type: z.literal('url'), label: nonEmptyTrimmed, url: nonEmptyTrimmed }).strict()
+])
+
+export type RcsChoice = z.infer<typeof RcsChoiceSchema>
 
 export type RcsContenu = {
   body: string
@@ -20,55 +27,52 @@ export type RcsComposeValue = {
   choices: RcsChoice[]
 }
 
-export function empty_rcs_compose(destinataire = ''): RcsComposeValue {
+export function emptyRcsCompose(destinataire = ''): RcsComposeValue {
   return { destinataire, body: '', sms_fallback: '', choices: [] }
 }
 
-function trim_text(value: unknown): string | null {
+function trimText(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const text = value.trim()
   return text || null
 }
 
-/** Shape only — no CM send limits. `legacy` keeps old `{ id, label }` replies. */
-function read_choice(raw: unknown, legacy: boolean): RcsChoice | null {
+function readChoice(raw: unknown): RcsChoice | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const entry = raw as Record<string, unknown>
-  const label = trim_text(entry['label'])
+  const label = trimText(entry['label'])
   if (!label) return null
   switch (entry['type']) {
     case 'reply':
       return { type: 'reply', label }
     case 'dial': {
-      const phone = trim_text(entry['phone'])
+      const phone = trimText(entry['phone'])
       return phone ? { type: 'dial', label, phone } : null
     }
     case 'url': {
-      const url = trim_text(entry['url'])
+      const url = trimText(entry['url'])
       return url ? { type: 'url', label, url } : null
     }
-    case undefined:
-      return legacy && trim_text(entry['id']) ? { type: 'reply', label } : null
     default:
       return null
   }
 }
 
-export function parse_choice(raw: unknown): RcsChoice | null {
-  const choice = read_choice(raw, false)
+export function parseRcsChoice(raw: unknown): RcsChoice | null {
+  const choice = readChoice(raw)
   if (!choice) return null
-  if ([...choice.label].length > RCS_LABEL_MAX) return null
+  if (Array.from(choice.label).length > RCS_LABEL_MAX) return null
   if (choice.type === 'url' && !choice.url.startsWith('https://')) return null
   return choice
 }
 
-export function parse_choices(raw: unknown): RcsChoice[] | null {
+export function parseRcsChoices(raw: unknown): RcsChoice[] | null {
   if (raw === undefined) return []
   if (!Array.isArray(raw) || raw.length > RCS_CHOICES_MAX) return null
   const choices: RcsChoice[] = []
   const labels = new Set<string>()
   for (const entry of raw) {
-    const choice = parse_choice(entry)
+    const choice = parseRcsChoice(entry)
     if (!choice || labels.has(choice.label)) return null
     labels.add(choice.label)
     choices.push(choice)
@@ -76,37 +80,36 @@ export function parse_choices(raw: unknown): RcsChoice[] | null {
   return choices
 }
 
-/** History: typed buttons + old `{ id, label }`. No CM send limits. */
-export function parse_stored_choices(raw: unknown): RcsChoice[] | null {
+export function parseStoredRcsChoices(raw: unknown): RcsChoice[] | null {
   if (raw === undefined) return []
   if (!Array.isArray(raw)) return null
   const choices: RcsChoice[] = []
   for (const entry of raw) {
-    const choice = read_choice(entry, true)
-    if (!choice) return null
-    choices.push(choice)
+    const parsed = RcsChoiceSchema.safeParse(entry)
+    if (!parsed.success) return null
+    choices.push(parsed.data)
   }
   return choices
 }
 
-export function parse_rcs_contenu(raw: unknown): RcsContenu | null {
+export function parseRcsContent(raw: unknown): RcsContenu | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const value = raw as Record<string, unknown>
-  const body = trim_text(value['body'])
+  const body = trimText(value['body'])
   if (!body) return null
-  const choices = parse_choices(value['choices'])
+  const choices = parseRcsChoices(value['choices'])
   if (!choices) return null
-  const sms_fallback = trim_text(value['sms_fallback'])
-  const action = trim_text(value['action'])
+  const smsFallback = trimText(value['sms_fallback'])
+  const action = trimText(value['action'])
   return {
     body,
     choices,
-    ...(sms_fallback ? { sms_fallback } : {}),
+    ...(smsFallback ? { sms_fallback: smsFallback } : {}),
     ...(action ? { action } : {})
   }
 }
 
-export function with_sms_fallback(parsed: RcsContenu): RcsContenu & { sms_fallback: string } {
+export function withSmsFallback(parsed: RcsContenu): RcsContenu & { sms_fallback: string } {
   return {
     body: parsed.body,
     sms_fallback: parsed.sms_fallback ?? parsed.body,
@@ -115,16 +118,16 @@ export function with_sms_fallback(parsed: RcsContenu): RcsContenu & { sms_fallba
   }
 }
 
-export function rcs_compose_payload(value: RcsComposeValue): {
+export function rcsComposePayload(value: RcsComposeValue): {
   destinataire: string
   contenu: RcsContenu
 } | null {
   const destinataire = value.destinataire.trim()
-  const parsed = parse_rcs_contenu(value)
+  const parsed = parseRcsContent(value)
   if (!destinataire || !parsed) return null
-  return { destinataire, contenu: with_sms_fallback(parsed) }
+  return { destinataire, contenu: withSmsFallback(parsed) }
 }
 
-export function rcs_compose_ready(value: RcsComposeValue): boolean {
-  return rcs_compose_payload(value) !== null
+export function rcsComposeReady(value: RcsComposeValue): boolean {
+  return rcsComposePayload(value) !== null
 }
