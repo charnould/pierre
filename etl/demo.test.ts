@@ -27,7 +27,7 @@ const data = generateCoreData(TODAY)
 const lotById = new Map(data.patrimoine.map((row) => [row['id_lot'] ?? '', row]))
 const bailById = new Map(data.baux.map((row) => [row['id_bail'] ?? '', row]))
 
-const cents = (value: string): number => {
+function cents(value: string): number {
   if (!value) return 0
   const negative = value.startsWith('-')
   const [whole, fraction = '0'] = value.replace('-', '').split('.')
@@ -46,10 +46,14 @@ for (const row of data.ecritures_locataires) {
   }
 }
 
-const exigible = (bail: string): number => exigibleByBail.get(bail) ?? 0
-const accounting = (bail: string): number => accountingByBail.get(bail) ?? 0
+function exigible(bail: string): number {
+  return exigibleByBail.get(bail) ?? 0
+}
+function accounting(bail: string): number {
+  return accountingByBail.get(bail) ?? 0
+}
 
-const rentCents = (idLot: string): number => {
+function rentCents(idLot: string): number {
   const row = lotById.get(idLot)!
   return (
     cents(row['loyer_mensuel_hors_charges_en_euros'] ?? '') +
@@ -61,11 +65,18 @@ describe('conformité Core Data HLM v1.0 et archive (demo)', () => {
   it('passe audit en mode strict avec 0 ERROR et 0 WARNING sur plusieurs dates clés', async () => {
     for (const date of [TODAY, '2026-01-01', '2026-03-29', '2026-10-25', '2028-02-29']) {
       const sample = date === TODAY ? data : generateCoreData(date)
-      const report = await auditBundle(serializeCoreData(sample), { strict: true })
+      const report = await auditBundle(serializeCoreData(sample), {
+        strict: true
+      })
       expect(report.issues).toEqual([])
       expect(report.valid).toBe(true)
       expect(report.specVersion).toBe(SPEC_VERSION)
-      expect(report.summary).toEqual({ errors: 0, warnings: 0, errorRules: 0, warningRules: 0 })
+      expect(report.summary).toEqual({
+        errors: 0,
+        warnings: 0,
+        errorRules: 0,
+        warningRules: 0
+      })
       expect(report.metrics.communes).toBe(13)
     }
   })
@@ -96,7 +107,7 @@ describe('conformité Core Data HLM v1.0 et archive (demo)', () => {
     const names = zip.entries
       .filter((entry) => !entry.dir)
       .map((entry) => entry.name)
-      .sort()
+      .toSorted()
     expect(names).toEqual([
       'core.baux.csv',
       'core.bons_travaux.csv',
@@ -234,8 +245,9 @@ describe('conformité Core Data HLM v1.0 et archive (demo)', () => {
 
 describe('couverture exhaustive des 5 énumérations, 118 colonnes et invariants métier HLM', () => {
   it('couvre les 5 énumérations, les 118 colonnes normatives, les 17 catégories recommandées et les hiérarchies', () => {
-    const valuesOf = (rows: Row[], col: string) =>
-      new Set(rows.map((r) => r[col] ?? '').filter(Boolean))
+    function valuesOf(rows: Row[], col: string) {
+      return new Set(rows.map((r) => r[col] ?? '').filter(Boolean))
+    }
 
     for (const v of NATURE_DU_LOT) {
       expect(valuesOf(data.patrimoine, 'nature_du_lot').has(v)).toBe(true)
@@ -296,20 +308,25 @@ describe('couverture exhaustive des 5 énumérations, 118 colonnes et invariants
 
   it('scelle les archives core-data-hlm.zip publiées (docs/src et docs/site) contre generateCoreData et audit --strict', async () => {
     const expectedFiles = serializeCoreData(data)
-    const expectedNames = [...expectedFiles.keys()].sort()
+    const expectedNames = [...expectedFiles.keys()].toSorted()
 
     for (const zipPath of PUBLISHED_DEMO_ZIPS) {
       const report = await auditBundle(zipPath, { strict: true })
       expect(report.issues).toEqual([])
       expect(report.valid).toBe(true)
       expect(report.specVersion).toBe(SPEC_VERSION)
-      expect(report.summary).toEqual({ errors: 0, warnings: 0, errorRules: 0, warningRules: 0 })
+      expect(report.summary).toEqual({
+        errors: 0,
+        warnings: 0,
+        errorRules: 0,
+        warningRules: 0
+      })
 
       const zip = readZip(new Uint8Array(await Bun.file(zipPath).arrayBuffer()))
       const actualNames = zip.entries
         .filter((entry) => !entry.dir)
         .map((entry) => entry.name)
-        .sort()
+        .toSorted()
       expect(actualNames).toEqual(expectedNames)
       for (const name of expectedNames) {
         expect(zip.get(name)?.text()).toBe(expectedFiles.get(name))
@@ -335,7 +352,7 @@ describe('couverture exhaustive des 5 énumérations, 118 colonnes et invariants
     for (const r of oldHousings) expect(['e', 'f', 'g']).toContain(r['classe_dpe'] ?? '')
     for (const r of newHousings) expect(['a', 'b']).toContain(r['classe_dpe'] ?? '')
 
-    const avgPerSqm = (funding: string): number => {
+    function avgPerSqm(funding: string): number {
       const subset = data.patrimoine.filter(
         (r) => r['mode_financement'] === funding && r['loyer_mensuel_hors_charges_en_euros'] !== ''
       )

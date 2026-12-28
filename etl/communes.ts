@@ -19,7 +19,7 @@ export type CommuneRecord = {
   est_frr_zrr: string
 }
 
-const dataBoundsOf = (csv: string): [start: number, end: number] => {
+function dataBoundsOf(csv: string): [start: number, end: number] {
   const nl = csv.indexOf('\n')
   if (nl === -1) return [0, -1]
   const start = nl + 1
@@ -31,12 +31,12 @@ const [COMMUNES_START, COMMUNES_END] = dataBoundsOf(communesCsv)
 const [FORMER_START, FORMER_END] = dataBoundsOf(formerCogCsv)
 
 /** Recherche dichotomique directe sur un CSV trié ascendant par sa 1re colonne (séparateur `,`, LF). */
-const binarySearchCsvLine = (
+function binarySearchCsvLine(
   csv: string,
   dataStart: number,
   dataEnd: number,
   target: string
-): string | null => {
+): string | null {
   if (!target || dataStart >= dataEnd) return null
   let lo = dataStart
   let hi = dataEnd - 1
@@ -59,7 +59,7 @@ const binarySearchCsvLine = (
   return null
 }
 
-const parseCommaLine = (line: string): string[] => {
+function parseCommaLine(line: string): string[] {
   if (!line.includes('"')) return line.split(',')
   const fields: string[] = []
   let field = ''
@@ -93,7 +93,7 @@ const parseCommaLine = (line: string): string[] => {
 const communeCache = new Map<string, CommuneRecord | null>()
 const formerCogCache = new Map<string, string | null>()
 
-export const lookupCommune = (codeInsee: string): CommuneRecord | undefined => {
+export function lookupCommune(codeInsee: string): CommuneRecord | undefined {
   if (!codeInsee) return undefined
   const cached = communeCache.get(codeInsee)
   if (cached !== undefined) return cached ?? undefined
@@ -120,7 +120,7 @@ export const lookupCommune = (codeInsee: string): CommuneRecord | undefined => {
   return record
 }
 
-export const resolveFormerCog = (codeInsee: string): string | undefined => {
+export function resolveFormerCog(codeInsee: string): string | undefined {
   if (!codeInsee) return undefined
   const cached = formerCogCache.get(codeInsee)
   if (cached !== undefined) return cached ?? undefined
@@ -150,7 +150,7 @@ const DEPARTMENT_TIMEZONES: Readonly<Record<string, string>> = {
   '988': 'Pacific/Noumea'
 }
 
-export const majorityDepartment = (departments: Iterable<string>): string => {
+export function majorityDepartment(departments: Iterable<string>): string {
   const counts = new Map<string, number>()
   for (const dep of departments) {
     if (!dep) continue
@@ -167,24 +167,26 @@ export const majorityDepartment = (departments: Iterable<string>): string => {
   return best
 }
 
-export const inferTimeZoneFromDepartments = (departments: Iterable<string>): string =>
-  DEPARTMENT_TIMEZONES[majorityDepartment(departments)] ?? 'Europe/Paris'
+export function inferTimeZoneFromDepartments(departments: Iterable<string>): string {
+  return DEPARTMENT_TIMEZONES[majorityDepartment(departments)] ?? 'Europe/Paris'
+}
 
-const collectSortedCommunes = (inseeCodes: Iterable<string>): CommuneRecord[] => {
+function collectSortedCommunes(inseeCodes: Iterable<string>): CommuneRecord[] {
   const uniqueCodes = new Set<string>()
   for (const code of inseeCodes) {
     if (code && lookupCommune(code)) uniqueCodes.add(code)
   }
   return [...uniqueCodes]
-    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+    .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
     .map((code) => lookupCommune(code)!)
 }
 
-export const buildCommunesRows = (inseeCodes: Iterable<string>): Row[] =>
-  collectSortedCommunes(inseeCodes).map((record) => ({ ...record }))
+export function buildCommunesRows(inseeCodes: Iterable<string>): Row[] {
+  return collectSortedCommunes(inseeCodes).map((record) => ({ ...record }))
+}
 
-export const buildCommunesTuples = (inseeCodes: Iterable<string>): string[][] =>
-  collectSortedCommunes(inseeCodes).map((r) => [
+export function buildCommunesTuples(inseeCodes: Iterable<string>): string[][] {
+  return collectSortedCommunes(inseeCodes).map((r) => [
     r.code_commune_insee,
     r.nom_commune,
     r.nom_epci,
@@ -196,3 +198,4 @@ export const buildCommunesTuples = (inseeCodes: Iterable<string>): string[][] =>
     r.est_zone_tendue,
     r.est_frr_zrr
   ])
+}

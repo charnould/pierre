@@ -22,13 +22,16 @@ type MockReceiverOptions = {
   expectedToken?: string | null
 }
 
-const startMockReceiver = (options: MockReceiverOptions = {}) => {
+function startMockReceiver(options: MockReceiverOptions = {}) {
   const encoding = options.encoding ?? 'zstd'
   const storedByHash = new Map<string, Uint8Array>()
   let lastSnapshot: Record<string, string> | null = null
   const sessions = new Map<
     string,
-    { files: Record<string, { sha256: string; bytes: number }>; received: Set<string> }
+    {
+      files: Record<string, { sha256: string; bytes: number }>
+      received: Set<string>
+    }
   >()
   const log: Array<{
     method: string
@@ -146,14 +149,15 @@ const startMockReceiver = (options: MockReceiverOptions = {}) => {
   }
 }
 
-const makeMinimalBundle = (stamp: string): BundleData => {
+function makeMinimalBundle(stamp: string): BundleData {
   const tables = new Map<CoreTableName, TableData>()
   const communesCols = SCHEMA_BY_TABLE.get('communes')!.columns.map((c) => c.name)
   const patCols = SCHEMA_BY_TABLE.get('patrimoine')!.columns.map((c) => c.name)
   const bauxCols = SCHEMA_BY_TABLE.get('baux')!.columns.map((c) => c.name)
 
-  const blankRow = (cols: readonly string[], values: Row): string[] =>
-    cols.map((c) => values[c] ?? '')
+  function blankRow(cols: readonly string[], values: Row): string[] {
+    return cols.map((c) => values[c] ?? '')
+  }
 
   tables.set('communes', {
     columns: communesCols,
@@ -250,7 +254,10 @@ describe('sécurité URL et authentification push', () => {
 describe('protocole ouvert PLAN -> PUT (zstd/gzip) -> COMMIT', () => {
   it('pousse en zstd depuis dossier, .zip et .sqlite avec hashes canoniques identiques, déduplique partiellement puis 304', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'otto-push-'))
-    const receiver = startMockReceiver({ encoding: 'zstd', expectedToken: 'tok-abc' })
+    const receiver = startMockReceiver({
+      encoding: 'zstd',
+      expectedToken: 'tok-abc'
+    })
     try {
       const bundleV1 = makeMinimalBundle('2026-12-02T06:00:00')
       const dirPath = join(dir, 'bundle-dir')
@@ -339,7 +346,10 @@ describe('protocole ouvert PLAN -> PUT (zstd/gzip) -> COMMIT', () => {
 
   it('supporte le repli gzip et l’envoi sans jeton Authorization', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'otto-push-gzip-'))
-    const receiver = startMockReceiver({ encoding: 'gzip', expectedToken: null })
+    const receiver = startMockReceiver({
+      encoding: 'gzip',
+      expectedToken: null
+    })
     try {
       const zipPath = join(dir, 'demo.zip')
       await writeCoreData(zipPath, generateCoreData('2026-12-02'))
@@ -362,7 +372,7 @@ describe('protocole ouvert PLAN -> PUT (zstd/gzip) -> COMMIT', () => {
   it('gatekeeper local : bloque sur ERROR (ou WARNING avec --strict) avec 0 appel HTTP', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'otto-push-gate-'))
     let fetchCalls = 0
-    const spyFetch = async (): Promise<Response> => {
+    async function spyFetch(): Promise<Response> {
       fetchCalls++
       return new Response(null, { status: 204 })
     }
@@ -559,7 +569,11 @@ describe('protocole ouvert PLAN -> PUT (zstd/gzip) -> COMMIT', () => {
           deps: {
             fetch: async (url) => {
               if (url.endsWith('/commit')) return new Response('db fail', { status: 500 })
-              return Response.json({ id: 's1', missing: [], encoding: 'identity' })
+              return Response.json({
+                id: 's1',
+                missing: [],
+                encoding: 'identity'
+              })
             }
           }
         })
@@ -587,12 +601,17 @@ describe('protocole ouvert PLAN -> PUT (zstd/gzip) -> COMMIT', () => {
 
   it('pousse un fichier ou dossier annexe (.md, .csv, .docx, .xlsx) en Zstd/SHA-256 et bloque les entrées invalides', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'otto-push-annex-'))
-    const receiver = startMockReceiver({ encoding: 'zstd', expectedToken: 'tok-annex' })
+    const receiver = startMockReceiver({
+      encoding: 'zstd',
+      expectedToken: 'tok-annex'
+    })
     try {
       const mdPath = join(dir, 'procedure.md')
       await Bun.write(mdPath, '# Procédure CALEOL\n\nContenu.\n')
 
-      const single = await pushBundle(mdPath, receiver.url, { env: { OTTO_TOKEN: 'tok-annex' } })
+      const single = await pushBundle(mdPath, receiver.url, {
+        env: { OTTO_TOKEN: 'tok-annex' }
+      })
       expect(single.pushed).toBe(true)
       expect(single.mode).toBe('files')
       expect(single.report).toBeUndefined()
@@ -607,7 +626,9 @@ describe('protocole ouvert PLAN -> PUT (zstd/gzip) -> COMMIT', () => {
       ).toBe(true)
 
       // Déduplication 304 sur le même fichier
-      const again = await pushBundle(mdPath, receiver.url, { env: { OTTO_TOKEN: 'tok-annex' } })
+      const again = await pushBundle(mdPath, receiver.url, {
+        env: { OTTO_TOKEN: 'tok-annex' }
+      })
       expect(again.pushed).toBe(true)
       expect(again.unchanged).toBe(true)
       expect(again.filesSent).toBe(0)
@@ -647,7 +668,10 @@ describe('protocole ouvert PLAN -> PUT (zstd/gzip) -> COMMIT', () => {
       await expect(pushBundle(emptyFile, receiver.url, { env: {} })).rejects.toThrow(/Fichier vide/)
 
       await expect(
-        pushBundle(mdPath, receiver.url, { noPii: true, env: { OTTO_TOKEN: 'tok-annex' } })
+        pushBundle(mdPath, receiver.url, {
+          noPii: true,
+          env: { OTTO_TOKEN: 'tok-annex' }
+        })
       ).rejects.toThrow(/--no-pii/)
     } finally {
       await receiver.stop()

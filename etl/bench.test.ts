@@ -33,7 +33,7 @@ import { writeZip } from './zip'
 const BENCHMARK_DOC_PATH = join(import.meta.dir, '../docs/content/core-data-hlm/benchmark.md')
 const REF_DATE = BENCHMARK_SPEC.dataset.reference_date
 
-const runCaptured = async (argv: string[], options: Omit<CliIo, 'stdout' | 'stderr'> = {}) => {
+async function runCaptured(argv: string[], options: Omit<CliIo, 'stdout' | 'stderr'> = {}) {
   let out = ''
   let err = ''
   const code = await runCli(argv, {
@@ -48,7 +48,7 @@ const runCaptured = async (argv: string[], options: Omit<CliIo, 'stdout' | 'stde
   return { code, out, err }
 }
 
-const makePiJsonl = (opts: {
+function makePiJsonl(opts: {
   text: string
   model?: string
   provider?: string
@@ -58,7 +58,7 @@ const makePiJsonl = (opts: {
   output?: number
   cost?: number
   errorMessage?: string
-}): string => {
+}): string {
   const lines: string[] = []
   const tools = opts.tools ?? 2
   const turns = opts.turns ?? 3
@@ -76,7 +76,11 @@ const makePiJsonl = (opts: {
         model: opts.model ?? 'claude-sonnet-4-6',
         provider: opts.provider ?? 'anthropic',
         ...(opts.errorMessage
-          ? { stopReason: 'error', errorMessage: opts.errorMessage, content: [] }
+          ? {
+              stopReason: 'error',
+              errorMessage: opts.errorMessage,
+              content: []
+            }
           : { content: [{ type: 'text', text: opts.text }] }),
         usage: {
           input: opts.input ?? 1500,
@@ -127,10 +131,11 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
       await writeCoreData(sqlitePath, generateCoreData(REF_DATE))
       db = new Database(sqlitePath, { readonly: true })
 
-      const queryRows = (sql: string): Array<Array<string | number | null>> =>
-        db!.query(sql).values() as Array<Array<string | number | null>>
+      function queryRows(sql: string): Array<Array<string | number | null>> {
+        return db!.query(sql).values() as Array<Array<string | number | null>>
+      }
 
-      const check = (id: string, answer: unknown) => {
+      function check(id: string, answer: unknown) {
         const q = BENCHMARK_SPEC.questions.find((item) => item.id === id)!
         const grade = gradeAnswer(q, answer)
         expect(grade).toEqual(expect.objectContaining({ id, passed: true }))
@@ -395,7 +400,9 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
           if (lotOccupant.get(annex) !== row.id_bail) restitues.push(annex)
         }
       }
-      check('Q15', { row: [activeHousingWithAnnex.length, totalAnnexes, restitues[0] ?? ''] })
+      check('Q15', {
+        row: [activeHousingWithAnnex.length, totalAnnexes, restitues[0] ?? '']
+      })
 
       // Q16 — Vacance longue durée (> 90 jours)
       check('Q16', {
@@ -891,10 +898,13 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
   })
 
   it('prépare un gabarit CSV ou SQLite sans manifeste et gère les sources externes', async () => {
-    const csvTpl = await prepareBenchTemplate({ referenceDate: REF_DATE, format: 'csv' })
+    const csvTpl = await prepareBenchTemplate({
+      referenceDate: REF_DATE,
+      format: 'csv'
+    })
     try {
       expect(csvTpl.datasetFormat).toBe('core_data_hlm_csv')
-      expect((await readdir(csvTpl.templateDir)).sort()).toEqual([
+      expect((await readdir(csvTpl.templateDir)).toSorted()).toEqual([
         'core.baux.csv',
         'core.bons_travaux.csv',
         'core.candidatures.csv',
@@ -907,7 +917,10 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
       await csvTpl.cleanup()
     }
 
-    const sqliteTpl = await prepareBenchTemplate({ referenceDate: REF_DATE, format: 'sqlite' })
+    const sqliteTpl = await prepareBenchTemplate({
+      referenceDate: REF_DATE,
+      format: 'sqlite'
+    })
     try {
       expect(sqliteTpl.datasetFormat).toBe('core_data_hlm_sqlite')
       expect(sqliteTpl.files).toEqual(['core-data-hlm.sqlite'])
@@ -943,12 +956,17 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
     try {
       const extSqlite = join(extDir, 'erp.sqlite')
       await writeCoreData(extSqlite, generateCoreData('2026-11-15'))
-      const extTpl = await prepareBenchTemplate({ referenceDate: REF_DATE, source: extSqlite })
+      const extTpl = await prepareBenchTemplate({
+        referenceDate: REF_DATE,
+        source: extSqlite
+      })
       try {
         expect(extTpl.datasetFormat).toBe('custom_sqlite')
         expect(extTpl.files).toEqual(['erp.sqlite'])
         expect(extTpl.meta.extractions['core.patrimoine.csv']).toBe('2026-11-15T06:00:00')
-        const db = new Database(join(extTpl.templateDir, 'erp.sqlite'), { readonly: true })
+        const db = new Database(join(extTpl.templateDir, 'erp.sqlite'), {
+          readonly: true
+        })
         try {
           const metaRow = db
             .query<{ name: string }, []>(
@@ -966,7 +984,10 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
       // Source externe fichier autonome (.duckdb, .json…) : copié tel quel + fallback <session>
       const extDuck = join(extDir, 'hco.duckdb')
       await Bun.write(extDuck, 'dummy-duckdb')
-      const duckTpl = await prepareBenchTemplate({ referenceDate: REF_DATE, source: extDuck })
+      const duckTpl = await prepareBenchTemplate({
+        referenceDate: REF_DATE,
+        source: extDuck
+      })
       try {
         expect(duckTpl.datasetFormat).toBe('custom_duckdb')
         expect(duckTpl.files).toEqual(['hco.duckdb'])
@@ -977,7 +998,9 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
 
       // Source externe dossier imbriqué : préserve les sous-dossiers, ignore dotfiles et retire core.meta.json
       const nestedDir = join(extDir, 'nested')
-      await mkdir(join(nestedDir, 'parquet', 'patrimoine'), { recursive: true })
+      await mkdir(join(nestedDir, 'parquet', 'patrimoine'), {
+        recursive: true
+      })
       await mkdir(join(nestedDir, '.git'), { recursive: true })
       await Bun.write(join(nestedDir, '.git', 'HEAD'), 'ref: refs/heads/main\n')
       await Bun.write(join(nestedDir, '.hidden'), 'skip')
@@ -990,7 +1013,10 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
           extractions: { data: '2026-12-02T06:00:00' }
         })
       )
-      const nestedTpl = await prepareBenchTemplate({ referenceDate: REF_DATE, source: nestedDir })
+      const nestedTpl = await prepareBenchTemplate({
+        referenceDate: REF_DATE,
+        source: nestedDir
+      })
       try {
         expect(nestedTpl.datasetFormat).toBe('custom_dir')
         expect(nestedTpl.files).toEqual(['parquet/patrimoine/part-0.parquet'])
@@ -1011,7 +1037,10 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
           { name: 'core.meta.json', data: '{}' }
         ])
       )
-      const zipTpl = await prepareBenchTemplate({ referenceDate: REF_DATE, source: nestedZip })
+      const zipTpl = await prepareBenchTemplate({
+        referenceDate: REF_DATE,
+        source: nestedZip
+      })
       try {
         expect(zipTpl.datasetFormat).toBe('custom_zip')
         expect(zipTpl.files).toEqual(['tables/lots.json'])
@@ -1337,7 +1366,11 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
   })
 
   it('exécute `otto bench` de bout en bout (SQLite, lecture seule 0444, --thinking, --json, erreur pi absent)', async () => {
-    const seenWorkspaces: Array<{ files: string[]; modes: number[]; args: readonly string[] }> = []
+    const seenWorkspaces: Array<{
+      files: string[]
+      modes: number[]
+      args: readonly string[]
+    }> = []
 
     const res = await runCaptured(
       [
@@ -1358,7 +1391,7 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
         benchDeps: {
           detectPiVersion: async () => '0.74.0',
           runPi: async ({ cwd, args }) => {
-            const files = (await readdir(cwd)).sort()
+            const files = (await readdir(cwd)).toSorted()
             const modes = await Promise.all(
               files.map(async (f) => (await stat(join(cwd, f))).mode & 0o777)
             )
@@ -1447,7 +1480,12 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
         {
           benchDeps: {
             detectPiVersion: async () => '0.74.0',
-            runPi: async () => ({ exitCode: 137, stdout: '', stderr: '', timedOut: true })
+            runPi: async () => ({
+              exitCode: 137,
+              stdout: '',
+              stderr: '',
+              timedOut: true
+            })
           }
         }
       )
@@ -1464,12 +1502,19 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
         {
           benchDeps: {
             detectPiVersion: async () => '0.74.0',
-            runPi: async () => ({ exitCode: 1, stdout: '', stderr: 'crash', timedOut: false })
+            runPi: async () => ({
+              exitCode: 1,
+              stdout: '',
+              stderr: 'crash',
+              timedOut: false
+            })
           }
         }
       )
       expect(errExit.code).toBe(0)
-      const errJson = JSON.parse(errExit.out) as { failed: Array<{ reason: string }> }
+      const errJson = JSON.parse(errExit.out) as {
+        failed: Array<{ reason: string }>
+      }
       expect(errJson.failed[0]?.reason).toContain('pi exit 1')
 
       // Dossier imbriqué cloné en lecture seule 0444 avec son arborescence

@@ -84,12 +84,15 @@ type DatasetResource = {
 
 // ── Utilitaires communs ──────────────────────────────────────────────────────
 
-const compareAsc = (left: string, right: string): number =>
-  left < right ? -1 : left > right ? 1 : 0
+function compareAsc(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
 
-const nfc = (value: string): string => value.normalize('NFC').trim()
+function nfc(value: string): string {
+  return value.normalize('NFC').trim()
+}
 
-const unique = (codes: string[]): string[] => {
+function unique(codes: string[]): string[] {
   const seen = new Set<string>()
   const result: string[] = []
   for (const code of codes) {
@@ -100,7 +103,7 @@ const unique = (codes: string[]): string[] => {
   return result
 }
 
-const put = <T>(map: Map<string, T>, code: string, value: T, source: string): void => {
+function put<T>(map: Map<string, T>, code: string, value: T, source: string): void {
   const previous = map.get(code)
   if (previous === undefined) {
     map.set(code, value)
@@ -109,21 +112,24 @@ const put = <T>(map: Map<string, T>, code: string, value: T, source: string): vo
   if (previous !== value) throw new Error(`${source}: conflicting values for ${code}`)
 }
 
-const cell = (row: string[], index: number): string => row[index] ?? ''
+function cell(row: string[], index: number): string {
+  return row[index] ?? ''
+}
 
-const columnIndex = (header: string[], name: string): number => {
+function columnIndex(header: string[], name: string): number {
   const index = header.indexOf(name)
   if (index < 0) throw new Error(`missing column ${name} in [${header.join(' | ')}]`)
   return index
 }
 
-const matchingColumns = (header: string[], pattern: RegExp): number[] =>
-  header.flatMap((name, index) => (pattern.test(name) ? [index] : []))
+function matchingColumns(header: string[], pattern: RegExp): number[] {
+  return header.flatMap((name, index) => (pattern.test(name) ? [index] : []))
+}
 
-const parseCsvTable = async (
+async function parseCsvTable(
   text: string,
   delimiter: string
-): Promise<{ header: string[]; rows: string[][] }> => {
+): Promise<{ header: string[]; rows: string[][] }> {
   let header: string[] | null = null
   const rows: string[][] = []
   await parseCsvStream(
@@ -145,28 +151,28 @@ const parseCsvTable = async (
 
 // ── Normaliseurs ─────────────────────────────────────────────────────────────
 
-export const canonicalInsee = (value: string, source: string): string => {
+export function canonicalInsee(value: string, source: string): string {
   const code = value.trim()
   if (/^\d{1,5}$/.test(code)) return code.padStart(5, '0')
   if (/^2[AB]\d{3}$/.test(code)) return code
   throw new Error(`${source}: invalid INSEE code "${value}"`)
 }
 
-export const normalizeAbc = (value: string, code: string): AbcZone => {
+export function normalizeAbc(value: string, code: string): AbcZone {
   const zone = nfc(value).replaceAll(/\s+/gu, ' ')
   if (/^abis$/iu.test(zone)) return 'A bis'
   if (ABC_ZONE_SET.has(zone)) return zone as AbcZone
   throw new Error(`zonage ABC: unexpected value "${value}" for ${code}`)
 }
 
-export const normalizeZone123 = (value: string, code: string): NumericZone => {
+export function normalizeZone123(value: string, code: string): NumericZone {
   const zone = nfc(value).replaceAll(/\s+/gu, ' ')
   if (zone === '1bis') return '1 bis'
   if (NUMERIC_ZONE_SET.has(zone)) return zone as NumericZone
   throw new Error(`zonage 123: unexpected value "${value}" for ${code}`)
 }
 
-export const normalizeTlv = (value: string, code: string): boolean => {
+export function normalizeTlv(value: string, code: string): boolean {
   const zone = value.trim()
   if (zone.startsWith('1.') || zone.startsWith('2.')) return true
   if (zone.startsWith('3.')) return false
@@ -175,36 +181,42 @@ export const normalizeTlv = (value: string, code: string): boolean => {
 
 // ── Découverte et téléchargement en mémoire ──────────────────────────────────
 
-const fetchRaw = (url: string, init?: RequestInit): Promise<Response> =>
-  fetch(url, {
+function fetchRaw(url: string, init?: RequestInit): Promise<Response> {
+  return fetch(url, {
     redirect: 'follow',
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     ...init
   })
+}
 
-const fetchChecked = async (url: string): Promise<Response> => {
+async function fetchChecked(url: string): Promise<Response> {
   const response = await fetchRaw(url)
   if (!response.ok) throw new Error(`${response.status} ${url}`)
   return response
 }
 
-const fetchBytes = async (url: string): Promise<Uint8Array> =>
-  new Uint8Array(await (await fetchChecked(url)).arrayBuffer())
+async function fetchBytes(url: string): Promise<Uint8Array> {
+  return new Uint8Array(await (await fetchChecked(url)).arrayBuffer())
+}
 
-const fetchText = async (url: string): Promise<string> => (await fetchChecked(url)).text()
+async function fetchText(url: string): Promise<string> {
+  return (await fetchChecked(url)).text()
+}
 
-const epciUrl = (year: number): string =>
-  `https://www.collectivites-locales.gouv.fr/files/files/Etudes-et-statistiques/DESL/${year}/EPCI/epcicom${year}.xlsx`
+function epciUrl(year: number): string {
+  return `https://www.collectivites-locales.gouv.fr/files/files/Etudes-et-statistiques/DESL/${year}/EPCI/epcicom${year}.xlsx`
+}
 
-const frrUrl = (year: number): string =>
-  `https://www.observatoire-des-territoires.gouv.fr/outils/cartographie-interactive/api/v1/functions/GC_API_download.php?lang=fr&type=stat&dataset=frr&indic=codefrr&nivgeo=com${year}&format=csv`
+function frrUrl(year: number): string {
+  return `https://www.observatoire-des-territoires.gouv.fr/outils/cartographie-interactive/api/v1/functions/GC_API_download.php?lang=fr&type=stat&dataset=frr&indic=codefrr&nivgeo=com${year}&format=csv`
+}
 
-const probeYears = (): number[] => {
+function probeYears(): number[] {
   const currentYear = new Date().getFullYear()
   return [currentYear + 1, currentYear, currentYear - 1, currentYear - 2]
 }
 
-const readResource = (value: unknown): DatasetResource | undefined => {
+function readResource(value: unknown): DatasetResource | undefined {
   if (!value || typeof value !== 'object') return undefined
   const format = 'format' in value && typeof value.format === 'string' ? value.format : ''
   const title = 'title' in value && typeof value.title === 'string' ? value.title : ''
@@ -214,7 +226,7 @@ const readResource = (value: unknown): DatasetResource | undefined => {
   return url ? { format, title, url, lastModified } : undefined
 }
 
-const discoverCog = async (): Promise<{ year: string; url: string }> => {
+async function discoverCog(): Promise<{ year: string; url: string }> {
   const cogPage = await fetchText(COG_CATALOG_URL)
   const vintages: Array<{ year: string; href: string }> = []
   for (const match of cogPage.matchAll(
@@ -241,7 +253,7 @@ const discoverCog = async (): Promise<{ year: string; url: string }> => {
   return { year: latest.year, url: new URL(zipHref, detailUrl).href }
 }
 
-const discoverEpci = async (): Promise<{ year: number; url: string }> => {
+async function discoverEpci(): Promise<{ year: number; url: string }> {
   const probes = await Promise.all(
     probeYears().map(async (year) => {
       const url = epciUrl(year)
@@ -258,11 +270,11 @@ const discoverEpci = async (): Promise<{ year: number; url: string }> => {
   return found
 }
 
-const discoverDataGouvCsv = async (
+async function discoverDataGouvCsv(
   datasetUrl: string,
   accept: (resource: DatasetResource) => boolean,
   label: string
-): Promise<DatasetResource> => {
+): Promise<DatasetResource> {
   const payload: unknown = await (await fetchChecked(datasetUrl)).json()
   if (
     !payload ||
@@ -276,7 +288,7 @@ const discoverDataGouvCsv = async (
     .map(readResource)
     .filter((resource): resource is DatasetResource => resource !== undefined)
     .filter((resource) => resource.format === 'csv' && accept(resource))
-    .sort((left, right) => {
+    .toSorted((left, right) => {
       const byDate = compareAsc(right.lastModified, left.lastModified)
       return byDate === 0 ? compareAsc(left.url, right.url) : byDate
     })
@@ -285,13 +297,13 @@ const discoverDataGouvCsv = async (
   return selected
 }
 
-const isValidFrrCsv = (text: string): boolean => {
+function isValidFrrCsv(text: string): boolean {
   const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
   const lines = source.split(/\r?\n/u).filter((line) => line.length > 0)
   return lines.length > MIN_COMMUNES && lines[0] === 'codgeo;libgeo;codefrr'
 }
 
-const discoverFrr = async (): Promise<{ year: number; body: string }> => {
+async function discoverFrr(): Promise<{ year: number; body: string }> {
   for (const year of probeYears()) {
     try {
       const response = await fetchRaw(frrUrl(year))
@@ -307,7 +319,7 @@ const discoverFrr = async (): Promise<{ year: number; body: string }> => {
 
 // ── Parseurs ─────────────────────────────────────────────────────────────────
 
-const oneZipEntry = (zip: ZipArchive, pattern: RegExp, label: string): string => {
+function oneZipEntry(zip: ZipArchive, pattern: RegExp, label: string): string {
   const matches = zip.entries
     .filter((entry) => !entry.dir && pattern.test(entry.name.split('/').at(-1) ?? entry.name))
     .map((entry) => entry.name)
@@ -318,18 +330,18 @@ const oneZipEntry = (zip: ZipArchive, pattern: RegExp, label: string): string =>
   return match
 }
 
-const readZipUtf8 = (zip: ZipArchive, entry: string): string => {
+function readZipUtf8(zip: ZipArchive, entry: string): string {
   const file = zip.get(entry)
   if (!file) throw new Error(`missing zip entry ${entry}`)
   return file.text()
 }
 
-const parseCogMap = async (
+async function parseCogMap(
   csv: string,
   codeColumn: string,
   labelColumn: string,
   label: string
-): Promise<Map<string, string>> => {
+): Promise<Map<string, string>> {
   const map = new Map<string, string>()
   const table = await parseCsvTable(csv, ',')
   const codeIndex = columnIndex(table.header, codeColumn)
@@ -340,12 +352,15 @@ const parseCogMap = async (
   return map
 }
 
-const parseInseeCsvMap = async <T>(
+async function parseInseeCsvMap<T>(
   text: string,
   label: string,
-  selectColumns: (header: string[]) => { codeIndex: number; valueIndex: number },
+  selectColumns: (header: string[]) => {
+    codeIndex: number
+    valueIndex: number
+  },
   parseValue: (raw: string, code: string) => T
-): Promise<Map<string, T>> => {
+): Promise<Map<string, T>> {
   const table = await parseCsvTable(text, ';')
   const { codeIndex, valueIndex } = selectColumns(table.header)
   const map = new Map<string, T>()
@@ -357,7 +372,7 @@ const parseInseeCsvMap = async <T>(
   return map
 }
 
-const parseCog = async (bytes: Uint8Array): Promise<CogData> => {
+async function parseCog(bytes: Uint8Array): Promise<CogData> {
   const zip = readZip(bytes)
   const communeEntry = oneZipEntry(zip, /^v_commune_\d{4}\.csv$/u, 'COG')
   const departmentEntry = oneZipEntry(zip, /^v_departement_\d{4}\.csv$/u, 'COG')
@@ -445,13 +460,17 @@ const parseCog = async (bytes: Uint8Array): Promise<CogData> => {
   return { communes, comerCommunes, departments, regions, movements }
 }
 
-const parseEpci = (bytes: Uint8Array): Map<string, string> => {
+function parseEpci(bytes: Uint8Array): Map<string, string> {
   const workbook = XLSX.read(bytes, { type: 'array' })
   const sheetName = workbook.SheetNames[0]
   const sheet = sheetName ? workbook.Sheets[sheetName] : undefined
   if (!sheet) throw new Error('EPCI workbook has no worksheet')
 
-  const rows = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, raw: false, defval: '' })
+  const rows = XLSX.utils.sheet_to_json<string[]>(sheet, {
+    header: 1,
+    raw: false,
+    defval: ''
+  })
   const header = (rows[0] ?? []).map((value) => value.trim())
   const inseeIndex = columnIndex(header, 'insee')
   const nameIndex = columnIndex(header, 'raison_sociale')
@@ -468,8 +487,8 @@ const parseEpci = (bytes: Uint8Array): Map<string, string> => {
   return epci
 }
 
-const parseAbc = (text: string): Promise<Map<string, AbcZone>> =>
-  parseInseeCsvMap(
+function parseAbc(text: string): Promise<Map<string, AbcZone>> {
+  return parseInseeCsvMap(
     text,
     'zonage ABC',
     (header) => {
@@ -483,8 +502,9 @@ const parseAbc = (text: string): Promise<Map<string, AbcZone>> =>
     },
     normalizeAbc
   )
+}
 
-const parseZone123 = (text: string): Map<string, NumericZone> => {
+function parseZone123(text: string): Map<string, NumericZone> {
   const payload: unknown = JSON.parse(text)
   if (
     !payload ||
@@ -512,8 +532,8 @@ const parseZone123 = (text: string): Map<string, NumericZone> => {
   return zones
 }
 
-const parseTlv = (text: string): Promise<Map<string, boolean>> =>
-  parseInseeCsvMap(
+function parseTlv(text: string): Promise<Map<string, boolean>> {
+  return parseInseeCsvMap(
     text,
     'zonage TLV',
     (header) => {
@@ -528,9 +548,10 @@ const parseTlv = (text: string): Promise<Map<string, boolean>> =>
     },
     normalizeTlv
   )
+}
 
-const parseFrr = (text: string): Promise<Map<string, boolean>> =>
-  parseInseeCsvMap(
+function parseFrr(text: string): Promise<Map<string, boolean>> {
+  return parseInseeCsvMap(
     text,
     'FRR',
     (header) => ({
@@ -543,12 +564,13 @@ const parseFrr = (text: string): Promise<Map<string, boolean>> =>
       return classification !== '-9999'
     }
   )
+}
 
 // ── Résolution COG et assemblage ─────────────────────────────────────────────
 
 // On the latest day, the absorbing commune is the COM/ARM target with another code.
 // A same-day commune déléguée is not a successor. A rétablissement can point at several communes.
-export const absorbingCommunes = (moves: Movement[], code: string): string[] => {
+export function absorbingCommunes(moves: Movement[], code: string): string[] {
   let latest = ''
   for (const move of moves) if (move.date > latest) latest = move.date
   return unique(
@@ -561,7 +583,7 @@ export const absorbingCommunes = (moves: Movement[], code: string): string[] => 
   )
 }
 
-const buildFormers = (movements: Map<string, Movement[]>): Map<string, string[]> => {
+function buildFormers(movements: Map<string, Movement[]>): Map<string, string[]> {
   const formers = new Map<string, string[]>()
   for (const [code, moves] of movements) {
     for (const target of absorbingCommunes(moves, code)) {
@@ -574,11 +596,11 @@ const buildFormers = (movements: Map<string, Movement[]>): Map<string, string[]>
   return formers
 }
 
-export const activeFromMovements = (
+export function activeFromMovements(
   movements: Map<string, Movement[]>,
   communes: Map<string, Commune>,
   code: string
-): string | undefined => {
+): string | undefined {
   const seen = new Set<string>()
   let current = code
   while (!communes.has(current)) {
@@ -598,7 +620,7 @@ export const activeFromMovements = (
   return current
 }
 
-const firstHit = <T>(map: Map<string, T>, codes: string[]): T | undefined => {
+function firstHit<T>(map: Map<string, T>, codes: string[]): T | undefined {
   for (const code of codes) {
     if (map.has(code)) return map.get(code)
   }
@@ -606,11 +628,11 @@ const firstHit = <T>(map: Map<string, T>, codes: string[]): T | undefined => {
 }
 
 // A merged commune missing from an older source inherits true when any former commune is true.
-export const boolHit = (
+export function boolHit(
   map: Map<string, boolean>,
   primary: string[],
   formers: string[]
-): boolean | undefined => {
+): boolean | undefined {
   const direct = firstHit(map, primary)
   if (direct !== undefined) return direct
   let seen = false
@@ -624,14 +646,14 @@ export const boolHit = (
   return seen ? matched : undefined
 }
 
-export const buildCoreCommuneRows = (
+export function buildCoreCommuneRows(
   cog: CogData,
   epci: Map<string, string>,
   abc: Map<string, string>,
   zone123: Map<string, string>,
   tendue: Map<string, boolean>,
   frr: Map<string, boolean>
-): CommuneRecord[] => {
+): CommuneRecord[] {
   const formersByActive = buildFormers(cog.movements)
   const rows: CommuneRecord[] = []
 
@@ -682,7 +704,7 @@ export const buildCoreCommuneRows = (
   return rows
 }
 
-export const buildFormerCogRows = (cog: CogData): FormerCogRow[] => {
+export function buildFormerCogRows(cog: CogData): FormerCogRow[] {
   const active = new Map<string, Commune>()
   for (const [code, commune] of cog.communes) {
     if (commune.typecom === 'COM' || commune.typecom === 'ARM') active.set(code, commune)
@@ -710,25 +732,32 @@ export const buildFormerCogRows = (cog: CogData): FormerCogRow[] => {
   }
 
   return [...mapping.entries()]
-    .map(([ancien_code, code_commune_insee]) => ({ ancien_code, code_commune_insee }))
-    .sort((left, right) => compareAsc(left.ancien_code, right.ancien_code))
+    .map(([formerCode, inseeCode]) => ({
+      ancien_code: formerCode,
+      code_commune_insee: inseeCode
+    }))
+    .toSorted((left, right) => compareAsc(left.ancien_code, right.ancien_code))
 }
 
-export const encodeCommunesCsv = (rows: readonly CommuneRecord[]): string =>
-  toCsv(COMMUNES_COLUMNS, rows)
+export function encodeCommunesCsv(rows: readonly CommuneRecord[]): string {
+  return toCsv(COMMUNES_COLUMNS, rows)
+}
 
-export const encodeFormerCogCsv = (rows: readonly FormerCogRow[]): string =>
-  toCsv(FORMER_COG_COLUMNS, rows)
+export function encodeFormerCogCsv(rows: readonly FormerCogRow[]): string {
+  return toCsv(FORMER_COG_COLUMNS, rows)
+}
 
 // ── Validation ───────────────────────────────────────────────────────────────
 
-const isOptionalBoolText = (value: string): boolean =>
-  value === '' || value === 'true' || value === 'false'
+function isOptionalBoolText(value: string): boolean {
+  return value === '' || value === 'true' || value === 'false'
+}
 
-const formatCommune = (row: CommuneRecord): string =>
-  COMMUNES_COLUMNS.map((column) => row[column as keyof CommuneRecord]).join(',')
+function formatCommune(row: CommuneRecord): string {
+  return COMMUNES_COLUMNS.map((column) => row[column as keyof CommuneRecord]).join(',')
+}
 
-export const validateCommuneFields = (rows: readonly CommuneRecord[]): Set<string> => {
+export function validateCommuneFields(rows: readonly CommuneRecord[]): Set<string> {
   const seen = new Set<string>()
 
   for (const [offset, row] of rows.entries()) {
@@ -775,10 +804,10 @@ export const validateCommuneFields = (rows: readonly CommuneRecord[]): Set<strin
   return seen
 }
 
-export const validateFormerCogFields = (
+export function validateFormerCogFields(
   rows: readonly FormerCogRow[],
   activeCodes: ReadonlySet<string>
-): void => {
+): void {
   const seen = new Set<string>()
   for (const [offset, row] of rows.entries()) {
     const line = offset + 2
@@ -806,11 +835,11 @@ export const validateFormerCogFields = (
   }
 }
 
-const assertRowMatches = (
+function assertRowMatches(
   row: CommuneRecord | undefined,
   label: string,
   expected: Partial<CommuneRecord>
-): CommuneRecord => {
+): CommuneRecord {
   if (!row) throw new Error(`missing ${label}`)
   for (const [key, value] of Object.entries(expected)) {
     if (row[key as keyof CommuneRecord] !== value) {
@@ -820,10 +849,10 @@ const assertRowMatches = (
   return row
 }
 
-export const validateDatasets = (
+export function validateDatasets(
   communes: readonly CommuneRecord[],
   formerCog: readonly FormerCogRow[]
-): void => {
+): void {
   const activeCodes = validateCommuneFields(communes)
   if (communes.length <= 34_000) throw new Error(`only ${communes.length} communes`)
   validateFormerCogFields(formerCog, activeCodes)
@@ -935,7 +964,7 @@ export const validateDatasets = (
 
 // ── Point d’entrée ───────────────────────────────────────────────────────────
 
-const writeAtomic = async (path: string, data: string): Promise<void> => {
+async function writeAtomic(path: string, data: string): Promise<void> {
   const temp = join(dirname(path), `.tmp-${Bun.randomUUIDv7()}`)
   try {
     await Bun.write(temp, data)
@@ -946,7 +975,7 @@ const writeAtomic = async (path: string, data: string): Promise<void> => {
   }
 }
 
-const main = async (): Promise<void> => {
+async function main(): Promise<void> {
   const unexpected = Bun.argv.slice(2)
   if (unexpected.length > 0) throw new Error(`unknown argument ${unexpected.join(' ')}`)
 

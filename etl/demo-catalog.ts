@@ -67,7 +67,13 @@ export const RESIDENCES: readonly ResidenceDef[] = [
     municipality: 'dijon',
     qpv: false
   },
-  { id: 'SIT-03', name: 'Résidence du Lac', sector: 'dijonSud', municipality: 'dijon', qpv: true },
+  {
+    id: 'SIT-03',
+    name: 'Résidence du Lac',
+    sector: 'dijonSud',
+    municipality: 'dijon',
+    qpv: true
+  },
   {
     id: 'SIT-04',
     name: 'Résidence Montchapet',
@@ -159,7 +165,13 @@ export const RESIDENCES: readonly ResidenceDef[] = [
     municipality: 'beaune',
     qpv: false
   },
-  { id: 'SIT-17', name: 'Foyer Darcy', sector: 'dijonNord', municipality: 'dijon', qpv: false },
+  {
+    id: 'SIT-17',
+    name: 'Foyer Darcy',
+    sector: 'dijonNord',
+    municipality: 'dijon',
+    qpv: false
+  },
   {
     id: 'SIT-18',
     name: 'Résidence Hyacinthe',
@@ -896,7 +908,11 @@ export const PROVIDERS: readonly ProviderDef[] = [
   { id: '751902344', name: 'Bourgogne Hygiène 3D', trades: ['NUI'] },
   { id: '328901145', name: 'Propreté Dijonnaise', trades: ['NET'] },
   { id: '609123450', name: 'Thermic Est', trades: ['CHAU', 'PLO', 'GRO'] },
-  { id: '019843210', name: 'Diagimmo 21', trades: ['AMI', 'PLB', 'DPE', 'DEL', 'DGZ', 'DDT'] }
+  {
+    id: '019843210',
+    name: 'Diagimmo 21',
+    trades: ['AMI', 'PLB', 'DPE', 'DEL', 'DGZ', 'DDT']
+  }
 ] as const
 
 export const TRADE_SPECS: Record<

@@ -46,7 +46,7 @@ const TIMEZONE = 'Europe/Paris'
 
 const ACCESSIBILITE_LEVELS = ['accessible', 'adaptable', 'adapte'] as const
 
-const accessibiliteOf = (id: string, pmr: boolean | null): string => {
+function accessibiliteOf(id: string, pmr: boolean | null): string {
   if (pmr === null) return ''
   if (!pmr) return 'non_accessible'
   const n = Number(id.slice(4))
@@ -98,8 +98,9 @@ type TravauxContexte = (typeof CONTEXTE_INTERVENTION)[number]
 const HOUSED = new Set<Nature>(['logement', 'logement_fonction', 'logement_foyer'])
 const ANNEXES = new Set<Nature>(['garage', 'parking', 'box', 'cave'])
 
-const rentCategory = (nature: Nature): 'loyer_principal' | 'loyer_annexe' =>
-  ANNEXES.has(nature) ? 'loyer_annexe' : 'loyer_principal'
+function rentCategory(nature: Nature): 'loyer_principal' | 'loyer_annexe' {
+  return ANNEXES.has(nature) ? 'loyer_annexe' : 'loyer_principal'
+}
 
 type Profile =
   | 'current'
@@ -264,37 +265,48 @@ export type CoreData = {
   bons_travaux: Row[]
 }
 
-const pad2 = (value: number): string => String(value).padStart(2, '0')
-const pad4 = (value: number): string => String(value).padStart(4, '0')
+function pad2(value: number): string {
+  return String(value).padStart(2, '0')
+}
+function pad4(value: number): string {
+  return String(value).padStart(4, '0')
+}
 
-const createRng = (seed: number) => {
+function createRng(seed: number) {
   let state = seed >>> 0
-  const next = (): number => {
+  function next(): number {
     state = (state + 0x6d2b79f5) >>> 0
     let t = Math.imul(state ^ (state >>> 15), 1 | state)
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
     return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
   }
-  const int = (min: number, max: number): number => min + Math.floor(next() * (max - min + 1))
-  const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!
-  const chance = (probability: number): boolean => next() < probability
+  function int(min: number, max: number): number {
+    return min + Math.floor(next() * (max - min + 1))
+  }
+  function pick<T>(items: readonly T[]): T {
+    return items[Math.floor(next() * items.length)]!
+  }
+  function chance(probability: number): boolean {
+    return next() < probability
+  }
   return { next, int, pick, chance }
 }
 
-const slug = (value: string): string =>
-  value
+function slug(value: string): string {
+  return value
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .replace(/[^a-z]/gi, '')
     .toLowerCase()
+}
 
-const euros = (cents: number): string => {
+function euros(cents: number): string {
   const sign = cents < 0 ? '-' : ''
   const absolute = Math.abs(cents)
   return `${sign}${Math.floor(absolute / 100)}.${String(absolute % 100).padStart(2, '0')}`
 }
 
-const toCents = (value: string): number => {
+function toCents(value: string): number {
   if (!value) return 0
   const negative = value.startsWith('-')
   const [whole, fraction = '0'] = value.replace('-', '').split('.')
@@ -302,13 +314,13 @@ const toCents = (value: string): number => {
   return negative ? -cents : cents
 }
 
-const blank = (columns: readonly string[], values: Row): Row => {
+function blank(columns: readonly string[], values: Row): Row {
   const row: Row = {}
   for (const column of columns) row[column] = values[column] ?? ''
   return row
 }
 
-const monthsOf = (from: string, to: string): string[] => {
+function monthsOf(from: string, to: string): string[] {
   const months: string[] = []
   let cursor = from.slice(0, 7)
   const end = to.slice(0, 7)
@@ -319,7 +331,7 @@ const monthsOf = (from: string, to: string): string[] => {
   return months
 }
 
-const dpeForYear = (year: number, rng: ReturnType<typeof createRng>): string => {
+function dpeForYear(year: number, rng: ReturnType<typeof createRng>): string {
   if (year < 1960) return rng.pick(['e', 'f', 'f', 'g'] as const)
   if (year <= 1985) return rng.pick(['d', 'e', 'e', 'f', 'g'] as const)
   if (year <= 2005) return rng.pick(['c', 'd', 'd', 'e'] as const)
@@ -327,7 +339,7 @@ const dpeForYear = (year: number, rng: ReturnType<typeof createRng>): string => 
   return rng.pick(['a', 'b'] as const)
 }
 
-const paidPercent = (profile: Profile, index: number, count: number): number => {
+function paidPercent(profile: Profile, index: number, count: number): number {
   const fromEnd = count - 1 - index
   if (profile === 'low') return fromEnd === 0 ? 55 : 100
   if (profile === 'mid') {
@@ -343,18 +355,20 @@ const paidPercent = (profile: Profile, index: number, count: number): number => 
   return 100
 }
 
-const paymentDay = (
+function paymentDay(
   label: (typeof PAYMENT_LABELS)[number],
   rng: ReturnType<typeof createRng>
-): number => {
+): number {
   if (label === 'Prélèvement SEPA') return 5
   if (label === 'Virement bancaire') return rng.int(7, 10)
   return rng.int(11, 15)
 }
 
-const clampDate = (iso: string, max: string): string => (iso > max ? max : iso)
+function clampDate(iso: string, max: string): string {
+  return iso > max ? max : iso
+}
 
-export const generateCoreData = (today: string): CoreData => {
+export function generateCoreData(today: string): CoreData {
   const rng = createRng(20260401)
   const residenceById = new Map(RESIDENCES.map((residence) => [residence.id, residence]))
   const extractionStamp = `${today}T06:00:00`
@@ -382,7 +396,7 @@ export const generateCoreData = (today: string): CoreData => {
   let lotSeq = 1
   let rplsSeq = 1042
 
-  const makeLot = (lot: Lot) => {
+  function makeLot(lot: Lot) {
     lots.push(lot)
     lotById.set(lot.id, lot)
   }
@@ -548,7 +562,7 @@ export const generateCoreData = (today: string): CoreData => {
   let workSeq = 1
   let sneSeq = 4128
 
-  const nextPerson = () => {
+  function nextPerson() {
     const n = personSeq++
     const first = FIRST_NAMES[(n * 7 + rng.int(0, 3)) % FIRST_NAMES.length]!
     const last = LAST_NAMES[(n * 11 + Math.floor(n / 15)) % LAST_NAMES.length]!
@@ -559,9 +573,15 @@ export const generateCoreData = (today: string): CoreData => {
     }
   }
 
-  const nextSne = (): string => `0210000${String(sneSeq++).padStart(5, '0')}`
-  const nextClientId = (): string => `CLI-${pad4(clientSeq++)}`
-  const nextBailId = (): string => `BAIL-${pad4(leaseSeq++)}`
+  function nextSne(): string {
+    return `0210000${String(sneSeq++).padStart(5, '0')}`
+  }
+  function nextClientId(): string {
+    return `CLI-${pad4(clientSeq++)}`
+  }
+  function nextBailId(): string {
+    return `BAIL-${pad4(leaseSeq++)}`
+  }
 
   const baux: Bail[] = []
   const candidatures: Cand[] = []
@@ -598,7 +618,7 @@ export const generateCoreData = (today: string): CoreData => {
     spice?: boolean
   }
 
-  const addLease = (opts: LeaseOpts): Bail => {
+  function addLease(opts: LeaseOpts): Bail {
     const p = opts.nom !== undefined ? null : nextPerson()
     const id = nextBailId()
     const defaultSig = clampDate(addDays(opts.debut, -rng.int(7, 21)), today)
@@ -651,9 +671,11 @@ export const generateCoreData = (today: string): CoreData => {
       list.push(provider)
     }
   }
-  const pickProvider = (code: string) => rng.pick(providersByTrade.get(code) ?? PROVIDERS)
+  function pickProvider(code: string) {
+    return rng.pick(providersByTrade.get(code) ?? PROVIDERS)
+  }
 
-  const addWork = (opts: {
+  function addWork(opts: {
     building: BuildingPlace
     lot?: Lot
     residenceOnly?: boolean
@@ -670,7 +692,7 @@ export const generateCoreData = (today: string): CoreData => {
     finReelle?: string
     engageHtCents?: number
     billingState?: 'unbilled' | 'partial' | 'settled'
-  }): Work => {
+  }): Work {
     const spec = TRADE_SPECS[opts.code] ?? TRADE_SPECS['PLO']!
     const provider = pickProvider(opts.code)
     const engageHtCents = opts.engageHtCents ?? rng.int(spec.minEuros * 100, spec.maxEuros * 100)
@@ -726,10 +748,10 @@ export const generateCoreData = (today: string): CoreData => {
     return work
   }
 
-  const addCandidate = (
+  function addCandidate(
     lot: Lot,
     overrides: Partial<Omit<Cand, 'id' | 'lot'>> & { cree: string }
-  ): Cand => {
+  ): Cand {
     const p = nextPerson()
     const autoCo =
       overrides.nom === undefined && overrides.coNames === undefined && rng.chance(0.25)
@@ -761,25 +783,26 @@ export const generateCoreData = (today: string): CoreData => {
 
   // --- Pools de lots disponibles ---
   const usedLots = new Set<string>()
-  const take = (predicate: (lot: Lot) => boolean): Lot => {
+  function take(predicate: (lot: Lot) => boolean): Lot {
     const found = lots.find((lot) => !usedLots.has(lot.id) && predicate(lot))
     if (!found) throw new Error('plus assez de lots dans le pool')
     usedLots.add(found.id)
     return found
   }
-  const isStandardHousing = (lot: Lot) =>
-    lot.nature === 'logement' && lot.statut === 'en_exploitation'
+  function isStandardHousing(lot: Lot) {
+    return lot.nature === 'logement' && lot.statut === 'en_exploitation'
+  }
 
   // =========================================================================
   // SCÉNARIOS RELOCATION (vacants, préavis, baux signés, OSDT, CALEOL)
   // =========================================================================
 
-  const makeOutgoing = (
+  function makeOutgoing(
     lot: Lot,
     finDaysOffset: number,
     profile: Profile = 'ex_settled',
     extra?: Partial<LeaseOpts>
-  ): Bail => {
+  ): Bail {
     const fin = addDays(today, finDaysOffset)
     const duration = rng.int(750, 3200)
     const noticeDays = rng.chance(0.4) ? 30 : 90
@@ -798,12 +821,12 @@ export const generateCoreData = (today: string): CoreData => {
     })
   }
 
-  const addRelocationWorks = (
+  function addRelocationWorks(
     lot: Lot,
     outgoing: Bail,
     mode: 'mixed' | 'all_states' | 'conflict' | 'diagnostics',
     inDebut?: string
-  ) => {
+  ) {
     const year = lot.building.def.year
     if (mode === 'all_states') {
       addWork({
@@ -1406,7 +1429,7 @@ export const generateCoreData = (today: string): CoreData => {
   // =========================================================================
   // SCÉNARIOS IMPAYÉS SPÉCIFIQUES (toutes catégories, tendances, ratios)
   // =========================================================================
-  const safeDebut = (): string => {
+  function safeDebut(): string {
     for (let attempt = 0; attempt < 40; attempt++) {
       const d = addDays(today, -rng.int(420, 5200))
       if (nearestAnniversaryOffset(d, today) === null) return d
@@ -1499,7 +1522,7 @@ export const generateCoreData = (today: string): CoreData => {
   const remainingStandard = lots.filter((l) => !usedLots.has(l.id) && isStandardHousing(l))
   const activeOccupiedBails: Bail[] = []
 
-  const pickBackgroundProfile = (): Profile => {
+  function pickBackgroundProfile(): Profile {
     const r = rng.next()
     if (r < 0.65) return 'current'
     if (r < 0.76) return 'apl'
@@ -1547,7 +1570,12 @@ export const generateCoreData = (today: string): CoreData => {
   const venteLots = lots.filter((l) => !usedLots.has(l.id) && l.statut === 'a_vendre')
   venteLots.forEach((lot, i) => {
     usedLots.add(lot.id)
-    if (i < 12) addLease({ lot, debut: safeDebut(), profile: i === 0 ? 'low' : 'current' })
+    if (i < 12)
+      addLease({
+        lot,
+        debut: safeDebut(),
+        profile: i === 0 ? 'low' : 'current'
+      })
     else makeOutgoing(lot, -rng.int(40, 140), 'ex_settled')
   })
 
@@ -1679,13 +1707,17 @@ export const generateCoreData = (today: string): CoreData => {
         }
       }
     } else {
-      const b = addLease({ lot: annex, debut: safeDebut(), profile: 'current' })
+      const b = addLease({
+        lot: annex,
+        debut: safeDebut(),
+        profile: 'current'
+      })
       bailById.set(b.id, b)
     }
   }
 
   // --- Historique de baux clôturés + 15 mutations internes ---
-  const sortedByRecentDebut = [...activeOccupiedBails].sort((a, b) =>
+  const sortedByRecentDebut = [...activeOccupiedBails].toSorted((a, b) =>
     b.debut.localeCompare(a.debut)
   )
   const mutatedClients = sortedByRecentDebut.slice(0, 15)
@@ -1820,7 +1852,7 @@ export const generateCoreData = (today: string): CoreData => {
   for (const b of baux) bailById.set(b.id, b)
   let claimSeq = 1
 
-  const addClaim = (template: (typeof CLAIM_TEMPLATES)[number], ageDays: number, open: boolean) => {
+  function addClaim(template: (typeof CLAIM_TEMPLATES)[number], ageDays: number, open: boolean) {
     const id = `REC-${today.slice(0, 4)}-${pad4(claimSeq++)}`
     const creeDay = clampDate(addDays(today, -Math.max(1, ageDays)), yesterday)
     const hour = pad2(rng.int(8, 18))
@@ -2170,7 +2202,7 @@ export const generateCoreData = (today: string): CoreData => {
         : bail.profile === 'ex_debt' || bail.profile === 'ex_settled'
           ? '4116'
           : '411'
-    const push = (entry: Omit<Entry, 'compte'> & { compte?: string }) => {
+    function push(entry: Omit<Entry, 'compte'> & { compte?: string }) {
       if (entry.cents !== 0) entries.push({ ...entry, compte: entry.compte ?? bailAccount })
     }
     const lot = lotById.get(bail.lot)!
@@ -2606,16 +2638,17 @@ export const generateCoreData = (today: string): CoreData => {
   // =========================================================================
   // CALIBRATION DÉMO « PIERRE HABITAT » : COORDONNÉES & ASSURANCE MRH
   // =========================================================================
-  const DEMO_EMAIL = 'charnould@pierre-ia.org'
-  const DEMO_MOBILE = '+33621804969'
-  const hasMobilePhone = (phones: readonly string[]): boolean =>
-    phones.some((phone) => phone.startsWith('+336') || phone.startsWith('+337'))
-  const unifyContacts = (record: { emails: string[]; phones: string[] }): void => {
+  const demoEmail = 'charnould@pierre-ia.org'
+  const demoMobile = '+33621804969'
+  function hasMobilePhone(phones: readonly string[]): boolean {
+    return phones.some((phone) => phone.startsWith('+336') || phone.startsWith('+337'))
+  }
+  function unifyContacts(record: { emails: string[]; phones: string[] }): void {
     const hadEmail = record.emails.length > 0
     const hadMobile = hasMobilePhone(record.phones)
-    if (hadEmail) record.emails = [DEMO_EMAIL]
+    if (hadEmail) record.emails = [demoEmail]
     if (hadMobile || (hadEmail && record.phones.length > 0)) {
-      record.phones = [DEMO_MOBILE]
+      record.phones = [demoMobile]
     } else if (record.phones.length > 0) {
       record.phones = [...new Set(record.phones)]
     }
@@ -2720,8 +2753,9 @@ export const generateCoreData = (today: string): CoreData => {
 
   const communes = buildCommunesRows(lots.map((lot) => lot.building.inseeCode))
 
-  const splitDate = (date: string): [prevu: string, realise: string] =>
-    !date ? ['', ''] : date > today ? [date, ''] : ['', date]
+  function splitDate(date: string): [prevu: string, realise: string] {
+    return !date ? ['', ''] : date > today ? [date, ''] : ['', date]
+  }
 
   return {
     meta,
@@ -2881,7 +2915,7 @@ const TABLES: ReadonlyArray<readonly [CoreTableName, readonly string[]]> = [
   ['bons_travaux', BONS_TRAVAUX_COLUMNS]
 ]
 
-const toBundle = (data: CoreData): BundleData => {
+function toBundle(data: CoreData): BundleData {
   const tables = new Map<CoreTableName, TableData>()
   for (const [tableName, columns] of TABLES) {
     const rawRows = data[tableName]
@@ -2898,10 +2932,14 @@ const toBundle = (data: CoreData): BundleData => {
   return { meta: data.meta, tables }
 }
 
-export const serializeCoreData = (data: CoreData): Map<string, string> =>
-  serializeBundleToFiles(toBundle(data))
+export function serializeCoreData(data: CoreData): Map<string, string> {
+  return serializeBundleToFiles(toBundle(data))
+}
 
-export const toZipBytes = (data: CoreData): Uint8Array => bundleToZipBytes(toBundle(data))
+export function toZipBytes(data: CoreData): Uint8Array {
+  return bundleToZipBytes(toBundle(data))
+}
 
-export const writeCoreData = async (outputPath: string, data: CoreData): Promise<OutputFormat> =>
-  writeBundle(outputPath, toBundle(data))
+export async function writeCoreData(outputPath: string, data: CoreData): Promise<OutputFormat> {
+  return writeBundle(outputPath, toBundle(data))
+}

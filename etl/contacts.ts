@@ -13,8 +13,9 @@ const DEPARTMENT_PHONE_REGIONS: Readonly<Record<string, FrenchPhoneRegion>> = {
   '976': 'YT'
 }
 
-export const phoneRegionForDepartment = (department: string): FrenchPhoneRegion =>
-  DEPARTMENT_PHONE_REGIONS[department] ?? 'FR'
+export function phoneRegionForDepartment(department: string): FrenchPhoneRegion {
+  return DEPARTMENT_PHONE_REGIONS[department] ?? 'FR'
+}
 
 const REGION_ORDERS: Readonly<Record<FrenchPhoneRegion, readonly CountryCode[]>> = {
   FR: ['FR', 'RE', 'GP', 'MQ', 'GF', 'YT'],
@@ -31,10 +32,12 @@ for (const ch of "abcdefghijklmnopqrstuvwxyz0123456789.!#$%&'*+/=?^_`{|}~-") {
   EMAIL_LOCAL_OK[ch.charCodeAt(0)] = 1
 }
 
-const isLowerAlnum = (c: number): boolean => (c >= 97 && c <= 122) || (c >= 48 && c <= 57)
+function isLowerAlnum(c: number): boolean {
+  return (c >= 97 && c <= 122) || (c >= 48 && c <= 57)
+}
 
 /** Valide strictement un courriel canonique Core Data HLM en une passe charCodeAt (zéro allocation). */
-export const isValidCanonicalEmail = (value: string): boolean => {
+export function isValidCanonicalEmail(value: string): boolean {
   const len = value.length
   if (len < 6 || len > 254) return false
 
@@ -92,12 +95,12 @@ export const isValidCanonicalEmail = (value: string): boolean => {
 }
 
 /** Normalise un courriel brut en minuscules ; retourne `null` s’il est invalide. */
-export const normalizeEmail = (raw: string): string | null => {
+export function normalizeEmail(raw: string): string | null {
   const cleaned = raw.trim().toLowerCase()
   return isValidCanonicalEmail(cleaned) ? cleaned : null
 }
 
-const isE164Syntax = (value: string): boolean => {
+function isE164Syntax(value: string): boolean {
   const len = value.length
   if (len < 8 || len > 16 || value.charCodeAt(0) !== 43) return false
   const first = value.charCodeAt(1)
@@ -112,7 +115,7 @@ const isE164Syntax = (value: string): boolean => {
 const phoneValidCache = new Map<string, boolean>()
 
 /** Valide strictement un téléphone canonique Core Data HLM (E.164 valide selon libphonenumber-js/min). */
-export const isValidCanonicalPhone = (value: string): boolean => {
+export function isValidCanonicalPhone(value: string): boolean {
   if (!isE164Syntax(value)) return false
   const cached = phoneValidCache.get(value)
   if (cached !== undefined) return cached
@@ -123,7 +126,7 @@ export const isValidCanonicalPhone = (value: string): boolean => {
   return valid
 }
 
-const detectDromRegion = (national10: string): FrenchPhoneRegion | null => {
+function detectDromRegion(national10: string): FrenchPhoneRegion | null {
   const p4 = national10.slice(0, 4)
   if (p4 === '0262' || p4 === '0263' || p4 === '0692' || p4 === '0693') return 'RE'
   if (p4 === '0590' || p4 === '0690' || p4 === '0691') return 'GP'
@@ -140,10 +143,10 @@ const detectDromRegion = (national10: string): FrenchPhoneRegion | null => {
  * - résout international (`+`/`00`) ou FR + DROM (`['FR', 'RE', 'GP', 'MQ', 'GF', 'YT']`)
  * - retourne `null` si invalide (zéro fausse coordonnée).
  */
-export const normalizePhone = (
+export function normalizePhone(
   raw: string,
   defaultRegion: FrenchPhoneRegion = 'FR'
-): string | null => {
+): string | null {
   let cleaned = raw.trim()
   if (!cleaned) return null
   if (isE164Syntax(cleaned)) {

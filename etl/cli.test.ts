@@ -19,7 +19,7 @@ import {
   sha256Bytes
 } from './update'
 
-const runCaptured = async (argv: string[], options: Omit<CliIo, 'stdout' | 'stderr'> = {}) => {
+async function runCaptured(argv: string[], options: Omit<CliIo, 'stdout' | 'stderr'> = {}) {
   let out = ''
   let err = ''
   const code = await runCli(argv, {
@@ -34,7 +34,9 @@ const runCaptured = async (argv: string[], options: Omit<CliIo, 'stdout' | 'stde
   return { code, out, err }
 }
 
-const hasAnsi = (text: string): boolean => text.includes('\u001b[')
+function hasAnsi(text: string): boolean {
+  return text.includes('\u001b[')
+}
 
 describe('OTTO (7 verbes)', () => {
   it('affiche l’aide, la version de l’exécutable (otto-x.y.z), rejette les anciens verbes et erreurs d’usage (code 2)', async () => {
@@ -236,7 +238,10 @@ describe('OTTO (7 verbes)', () => {
       expect(genSqlite.code).toBe(0)
 
       // Audit couleur TTY sur .zip
-      const valColor = await runCaptured(['audit', zipOut, '--strict'], { tty: true, env: {} })
+      const valColor = await runCaptured(['audit', zipOut, '--strict'], {
+        tty: true,
+        env: {}
+      })
       expect(valColor.code).toBe(0)
       expect(valColor.out).toContain('CONFORME')
       expect(hasAnsi(valColor.out)).toBe(true)
@@ -281,7 +286,10 @@ describe('OTTO (7 verbes)', () => {
         '--json'
       ])
       expect(buildRes.code).toBe(0)
-      const buildJson = JSON.parse(buildRes.out) as { published: boolean; format: string }
+      const buildJson = JSON.parse(buildRes.out) as {
+        published: boolean
+        format: string
+      }
       expect(buildJson.published).toBe(true)
       expect(buildJson.format).toBe('sqlite')
       expect((await runCaptured(['audit', builtSqlite, '--strict'])).code).toBe(0)
@@ -307,7 +315,12 @@ describe('OTTO (7 verbes)', () => {
               loadReleasePage: async () => ({
                 status: 200,
                 body: JSON.stringify([
-                  { tag_name: 'otto-9.9.9', draft: false, prerelease: false, assets: [] }
+                  {
+                    tag_name: 'otto-9.9.9',
+                    draft: false,
+                    prerelease: false,
+                    assets: []
+                  }
                 ])
               })
             }
@@ -316,7 +329,10 @@ describe('OTTO (7 verbes)', () => {
         expect(pushRes.code).toBe(0)
         expect(pushRes.err).toBe('')
         expect(hasAnsi(pushRes.out)).toBe(false)
-        const pushJson = JSON.parse(pushRes.out) as { pushed: boolean; unchanged: boolean }
+        const pushJson = JSON.parse(pushRes.out) as {
+          pushed: boolean
+          unchanged: boolean
+        }
         expect(pushJson.pushed).toBe(true)
         expect(pushJson.unchanged).toBe(true)
       } finally {
@@ -348,7 +364,7 @@ describe('auto-update SHA-256 et notification passive 24 h', () => {
       let fetchCalls = 0
       let currentTime = 1_700_000_000_000
 
-      const loadReleasePage = async () => {
+      async function loadReleasePage() {
         fetchCalls++
         return {
           status: 200,

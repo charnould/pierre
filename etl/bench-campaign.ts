@@ -21,7 +21,11 @@ type CampaignModel = {
 }
 
 const CAMPAIGN_MODELS: readonly CampaignModel[] = [
-  { model: 'anthropic/claude-sonnet-5-5', tier: 'equilibre', thinking: 'medium' },
+  {
+    model: 'anthropic/claude-sonnet-5-5',
+    tier: 'equilibre',
+    thinking: 'medium'
+  },
   { model: 'openai/gpt-6.2-sol', tier: 'equilibre', thinking: 'medium' },
   { model: 'mistral/mistral-large-4', tier: 'equilibre', thinking: 'medium' },
   { model: 'mistral/zai-glm-5-4', tier: 'equilibre', thinking: 'medium' }
@@ -30,14 +34,15 @@ const CAMPAIGN_MODELS: readonly CampaignModel[] = [
 const BENCH_JSON_PATH = join(import.meta.dir, '../docs/public/core-data-hlm/otto-bench.json')
 const BENCH_MD_PATH = join(import.meta.dir, '../docs/content/core-data-hlm/benchmark.md')
 
-const splitModel = (spec: string): [string, string] => {
+function splitModel(spec: string): [string, string] {
   const slash = spec.indexOf('/')
   return slash === -1 ? ['', spec] : [spec.slice(0, slash), spec.slice(slash + 1)]
 }
 
-const selectTargets = (
-  args: readonly string[]
-): { models: CampaignModel[]; formats: BenchFormat[] } => {
+function selectTargets(args: readonly string[]): {
+  models: CampaignModel[]
+  formats: BenchFormat[]
+} {
   const formatArgs = args.filter((a): a is BenchFormat =>
     (BENCH_FORMATS as readonly string[]).includes(a)
   )
@@ -63,7 +68,7 @@ const selectTargets = (
   return { models, formats }
 }
 
-const toResultEntry = (target: CampaignModel, report: BenchRunReport): BenchmarkResultEntry => {
+function toResultEntry(target: CampaignModel, report: BenchRunReport): BenchmarkResultEntry {
   const [providerPrefix, modelId] = splitModel(target.model)
   return {
     dataset_format: report.dataset_format,
@@ -88,13 +93,13 @@ const toResultEntry = (target: CampaignModel, report: BenchRunReport): Benchmark
   }
 }
 
-const formatDatasetLabel = (fmt: string): string => {
+function formatDatasetLabel(fmt: string): string {
   if (fmt === 'core_data_hlm_csv') return 'CSV'
   if (fmt === 'core_data_hlm_sqlite') return 'SQLite'
   return fmt
 }
 
-const renderBaselineSection = (spec: BenchmarkSpec): string => {
+function renderBaselineSection(spec: BenchmarkSpec): string {
   const header = [
     `## Baseline OTTO-bench (v${spec.benchmark_version})`,
     '',
@@ -130,7 +135,7 @@ const renderBaselineSection = (spec: BenchmarkSpec): string => {
 
 let saveQueue = Promise.resolve()
 
-const persistResult = (entry: BenchmarkResultEntry): Promise<void> => {
+function persistResult(entry: BenchmarkResultEntry): Promise<void> {
   saveQueue = saveQueue.then(async () => {
     const spec = (await Bun.file(BENCH_JSON_PATH).json()) as BenchmarkSpec
     const idx = spec.results.findIndex(
@@ -166,7 +171,7 @@ const persistResult = (entry: BenchmarkResultEntry): Promise<void> => {
   return saveQueue
 }
 
-const main = async (): Promise<void> => {
+async function main(): Promise<void> {
   const { models, formats } = selectTargets(Bun.argv.slice(2))
   const byProvider = new Map<string, CampaignModel[]>()
   for (const target of models) {

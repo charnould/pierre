@@ -36,17 +36,19 @@ export type UpdateDeps = {
   verifyBinaryVersion?: (binaryPath: string) => Promise<string | null>
 }
 
-const execBasename = (execPath: string): string => execPath.split(/[\\/]/u).at(-1) ?? execPath
+function execBasename(execPath: string): string {
+  return execPath.split(/[\\/]/u).at(-1) ?? execPath
+}
 
-export const isCompiledBinary = (execPath: string = process.execPath): boolean => {
+export function isCompiledBinary(execPath: string = process.execPath): boolean {
   const name = execBasename(execPath).toLowerCase()
   return name !== 'bun' && name !== 'bun.exe'
 }
 
-export const assetNameFor = (
+export function assetNameFor(
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch
-): string | null => {
+): string | null {
   if (platform === 'linux' && arch === 'x64') return 'otto-linux-x64'
   if (platform === 'linux' && arch === 'arm64') return 'otto-linux-arm64'
   if (platform === 'darwin' && arch === 'arm64') return 'otto-macos-arm64'
@@ -54,7 +56,7 @@ export const assetNameFor = (
   return null
 }
 
-export const parseChecksumFor = (checksums: string, assetName: string): string | null => {
+export function parseChecksumFor(checksums: string, assetName: string): string | null {
   for (const raw of checksums.split(/\r?\n/u)) {
     const line = raw.trim()
     if (!line) continue
@@ -66,16 +68,16 @@ export const parseChecksumFor = (checksums: string, assetName: string): string |
   return null
 }
 
-export const sha256Bytes = (bytes: Uint8Array): string => {
+export function sha256Bytes(bytes: Uint8Array): string {
   const hasher = new Bun.CryptoHasher('sha256')
   hasher.update(bytes)
   return hasher.digest('hex')
 }
 
-const defaultCachePath = (
+function defaultCachePath(
   platform: NodeJS.Platform = process.platform,
   env: Record<string, string | undefined> = Bun.env
-): string => {
+): string {
   if (platform === 'win32') {
     const localAppData = env['LOCALAPPDATA'] || join(homedir(), 'AppData', 'Local')
     return join(localAppData, 'otto', 'update.json')
@@ -84,7 +86,7 @@ const defaultCachePath = (
   return join(cacheHome, 'otto', 'update.json')
 }
 
-export const cleanupOldBinary = (execPath: string = process.execPath): void => {
+export function cleanupOldBinary(execPath: string = process.execPath): void {
   if (!isCompiledBinary(execPath)) return
   try {
     rmSync(`${execPath}.old`, { force: true })
@@ -93,10 +95,10 @@ export const cleanupOldBinary = (execPath: string = process.execPath): void => {
   }
 }
 
-const defaultLoadReleasePage = async (
+async function defaultLoadReleasePage(
   url: string,
   timeoutMs: number
-): Promise<{ status: number; body: string }> => {
+): Promise<{ status: number; body: string }> {
   const response = await fetch(url, {
     headers: { 'user-agent': OTTO_VERSION },
     redirect: 'follow',
@@ -105,7 +107,7 @@ const defaultLoadReleasePage = async (
   return { status: response.status, body: await response.text() }
 }
 
-const defaultDownloadBytes = async (url: string, timeoutMs: number): Promise<Uint8Array> => {
+async function defaultDownloadBytes(url: string, timeoutMs: number): Promise<Uint8Array> {
   const response = await fetch(url, {
     headers: { 'user-agent': OTTO_VERSION },
     redirect: 'follow',
@@ -115,19 +117,22 @@ const defaultDownloadBytes = async (url: string, timeoutMs: number): Promise<Uin
   return new Uint8Array(await response.arrayBuffer())
 }
 
-const defaultDownloadText = async (url: string, timeoutMs: number): Promise<string> => {
+async function defaultDownloadText(url: string, timeoutMs: number): Promise<string> {
   const bytes = await defaultDownloadBytes(url, timeoutMs)
   return new TextDecoder().decode(bytes)
 }
 
-const defaultVerifyBinaryVersion = async (binaryPath: string): Promise<string | null> => {
-  const proc = Bun.spawn([binaryPath, '--version'], { stdout: 'pipe', stderr: 'pipe' })
+async function defaultVerifyBinaryVersion(binaryPath: string): Promise<string | null> {
+  const proc = Bun.spawn([binaryPath, '--version'], {
+    stdout: 'pipe',
+    stderr: 'pipe'
+  })
   const [stdout, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited])
   if (exitCode !== 0) return null
   return stdout.trim().split(/\s+/u)[0] ?? null
 }
 
-const readCache = (path: string): UpdateCache | null => {
+function readCache(path: string): UpdateCache | null {
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown
     if (!parsed || typeof parsed !== 'object') return null
@@ -141,7 +146,7 @@ const readCache = (path: string): UpdateCache | null => {
   }
 }
 
-const writeCache = (path: string, cache: UpdateCache): void => {
+function writeCache(path: string, cache: UpdateCache): void {
   try {
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, `${JSON.stringify(cache)}\n`, 'utf8')
@@ -150,12 +155,12 @@ const writeCache = (path: string, cache: UpdateCache): void => {
   }
 }
 
-export const checkPassiveUpdate = async (options: {
+export async function checkPassiveUpdate(options: {
   tty: boolean
   env: Record<string, string | undefined>
   color?: boolean
   deps?: UpdateDeps
-}): Promise<string | null> => {
+}): Promise<string | null> {
   const { tty, env, color = false, deps = {} } = options
   if (!tty) return null
   if (env['CI'] || env['OTTO_NO_UPDATE_CHECK']) return null
@@ -193,14 +198,14 @@ export const checkPassiveUpdate = async (options: {
   return `${yellow}Mise à jour disponible : ${latestTag}${reset} ${dim}(installée : ${currentVersion}) — lancer « otto update »${reset}\n`
 }
 
-export const runUpdate = async (options: {
+export async function runUpdate(options: {
   checkOnly: boolean
   color?: boolean
   env?: Record<string, string | undefined>
   stdout: (text: string) => void
   stderr: (text: string) => void
   deps?: UpdateDeps
-}): Promise<number> => {
+}): Promise<number> {
   const { checkOnly, color = false, env = Bun.env, stdout, stderr, deps = {} } = options
   const currentVersion = deps.currentVersion ?? OTTO_VERSION
   const execPath = deps.execPath ?? process.execPath

@@ -149,13 +149,14 @@ const SENTINEL_MAX_LEN = rawSchema.wire_format.sentinels.reduce(
   0
 )
 
-export const isSentinel = (value: string): boolean =>
-  value.length <= SENTINEL_MAX_LEN && SENTINEL_VALUES.has(value.toLowerCase())
+export function isSentinel(value: string): boolean {
+  return value.length <= SENTINEL_MAX_LEN && SENTINEL_VALUES.has(value.toLowerCase())
+}
 
 export const CANONICAL_TOKEN_RE = /^[a-z0-9]+(?:_[a-z0-9]+)*$/u
 
-export const toCanonicalToken = (raw: string): string =>
-  raw
+export function toCanonicalToken(raw: string): string {
+  return raw
     .normalize('NFC')
     .trim()
     .toLowerCase()
@@ -165,13 +166,15 @@ export const toCanonicalToken = (raw: string): string =>
     .replaceAll(/[\u0300-\u036f]/gu, '')
     .replaceAll(/[^a-z0-9]+/gu, '_')
     .replaceAll(/^_+|_+$/gu, '')
+}
 
-export const normalizeHierarchy = (raw: string): string =>
-  raw
+export function normalizeHierarchy(raw: string): string {
+  return raw
     .split('>')
     .map(toCanonicalToken)
     .filter((segment) => segment.length > 0)
     .join(' > ')
+}
 
 export const CORE_DATA_SCHEMA: readonly TableSchema[] = (
   rawSchema.tables as readonly RawTable[]

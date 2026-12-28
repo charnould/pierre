@@ -25,11 +25,15 @@ const ERP_TABLE_DOCS = [
   ['bons_travaux', 'tables/bons-travaux.md']
 ] as const
 
-const readSpec = (name: string): Promise<string> => Bun.file(join(SPEC_DIR, name)).text()
+function readSpec(name: string): Promise<string> {
+  return Bun.file(join(SPEC_DIR, name)).text()
+}
 
-const stripTicks = (cell: string): string => cell.trim().replace(/^`|`$/gu, '')
+function stripTicks(cell: string): string {
+  return cell.trim().replace(/^`|`$/gu, '')
+}
 
-const parseMarkdownTable = (section: string): string[][] => {
+function parseMarkdownTable(section: string): string[][] {
   const rows: string[][] = []
   let inTable = false
   for (const rawLine of section.split('\n')) {
@@ -51,7 +55,7 @@ const parseMarkdownTable = (section: string): string[][] => {
   return rows
 }
 
-const sectionAfter = (md: string, headingPrefix: string): string => {
+function sectionAfter(md: string, headingPrefix: string): string {
   const idx = md.indexOf(headingPrefix)
   if (idx === -1) throw new Error(`Section introuvable : ${headingPrefix}`)
   const level = /^#+/u.exec(headingPrefix)?.[0].length ?? 2
@@ -61,17 +65,19 @@ const sectionAfter = (md: string, headingPrefix: string): string => {
   return nextMatch ? rest.slice(0, nextMatch.index) : rest
 }
 
-const extractBackticks = (text: string): string[] =>
-  [...text.matchAll(/`([^`]+)`/gu)].map((match) => match[1]!)
+function extractBackticks(text: string): string[] {
+  return [...text.matchAll(/`([^`]+)`/gu)].map((match) => match[1]!)
+}
 
-const colSignature = (col: { name: string; type: string; required: boolean }): string =>
-  `${col.name}:${col.type}:${col.required}`
+function colSignature(col: { name: string; type: string; required: boolean }): string {
+  return `${col.name}:${col.type}:${col.required}`
+}
 
-const assertTableColumns = (
+function assertTableColumns(
   tableName: CoreTableName,
   section: string,
   headingPrefix: '##' | '####'
-): number => {
+): number {
   const schema = SCHEMA_BY_TABLE.get(tableName)!
   const colsHeading = new RegExp(`${headingPrefix} Colonnes \\((\\d+)\\)`, 'u').exec(section)
   expect(colsHeading).not.toBeNull()
@@ -203,10 +209,10 @@ describe('synchronisation core-data-hlm.json ↔ spécification Markdown', () =>
     expect(schemaObserved).toHaveLength(17)
     expect(schemaScheduled).toHaveLength(12)
     const observedSet = new Set(observedTokens.map((t) => t.split('.').at(-1)!))
-    expect([...observedSet].sort()).toEqual([...new Set(schemaObserved)].sort())
+    expect([...observedSet].toSorted()).toEqual([...new Set(schemaObserved)].toSorted())
 
     const scheduledSet = new Set(scheduledTokens.map((t) => t.split('.').at(-1)!))
-    expect([...scheduledSet].sort()).toEqual([...new Set(schemaScheduled)].sort())
+    expect([...scheduledSet].toSorted()).toEqual([...new Set(schemaScheduled)].toSorted())
 
     const openRefs = CORE_DATA_SCHEMA.flatMap((t) =>
       t.columns.filter((c) => c.openReference).map((c) => `${t.table}.${c.name}`)
@@ -245,11 +251,11 @@ describe('synchronisation core-data-hlm.json ↔ spécification Markdown', () =>
     const closedEnums = Object.entries(CORE_DATA_RAW.enums)
       .filter(([, def]) => !def.extensible)
       .map(([name]) => name)
-      .sort()
+      .toSorted()
     const extensibleEnums = Object.entries(CORE_DATA_RAW.enums)
       .filter(([, def]) => def.extensible)
       .map(([name]) => name)
-      .sort()
+      .toSorted()
     expect(closedEnums).toEqual(['classe_dpe', 'decision_caleol', 'statut_patrimonial'])
     expect(extensibleEnums).toEqual(['contexte_intervention', 'nature_du_lot'])
 

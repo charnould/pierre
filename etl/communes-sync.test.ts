@@ -22,19 +22,21 @@ import {
   validateFormerCogFields
 } from './communes-sync'
 
-const sampleCommune = (overrides: Partial<CommuneRecord> = {}): CommuneRecord => ({
-  code_commune_insee: '75101',
-  nom_commune: 'Paris 1er Arrondissement',
-  nom_epci: 'Métropole du Grand Paris',
-  code_departement: '75',
-  nom_departement: 'Paris',
-  nom_region: 'Île-de-France',
-  zonage_abc: 'A bis',
-  zonage_123: '1 bis',
-  est_zone_tendue: 'true',
-  est_frr_zrr: 'false',
-  ...overrides
-})
+function sampleCommune(overrides: Partial<CommuneRecord> = {}): CommuneRecord {
+  return {
+    code_commune_insee: '75101',
+    nom_commune: 'Paris 1er Arrondissement',
+    nom_epci: 'Métropole du Grand Paris',
+    code_departement: '75',
+    nom_departement: 'Paris',
+    nom_region: 'Île-de-France',
+    zonage_abc: 'A bis',
+    zonage_123: '1 bis',
+    est_zone_tendue: 'true',
+    est_frr_zrr: 'false',
+    ...overrides
+  }
+}
 
 describe('normalizers', () => {
   it('normalizes INSEE codes and rejects malformed values', () => {
@@ -63,7 +65,16 @@ describe('normalizers', () => {
 describe('COG movement resolution and lookups', () => {
   it('follows fusion chains and rejects cycles or ambiguity', () => {
     const communes = new Map([
-      ['01003', { typecom: 'COM', reg: '84', dep: '01', libelle: 'Nouvelle', comparent: '' }]
+      [
+        '01003',
+        {
+          typecom: 'COM',
+          reg: '84',
+          dep: '01',
+          libelle: 'Nouvelle',
+          comparent: ''
+        }
+      ]
     ])
     const movements = new Map([
       [
@@ -112,7 +123,16 @@ describe('Core Data HLM communes & former-cog builders', () => {
   it('builds active communes (including PLM mother + COM) and former-cog table in RFC 4180 comma UTF-8 no-BOM LF', () => {
     const cog: CogData = {
       communes: new Map([
-        ['75056', { typecom: 'COM', reg: '11', dep: '75', libelle: 'Paris', comparent: '' }],
+        [
+          '75056',
+          {
+            typecom: 'COM',
+            reg: '11',
+            dep: '75',
+            libelle: 'Paris',
+            comparent: ''
+          }
+        ],
         [
           '75101',
           {
@@ -125,15 +145,34 @@ describe('Core Data HLM communes & former-cog builders', () => {
         ],
         [
           '01053',
-          { typecom: 'COM', reg: '84', dep: '01', libelle: 'Bourg-en-Bresse', comparent: '' }
+          {
+            typecom: 'COM',
+            reg: '84',
+            dep: '01',
+            libelle: 'Bourg-en-Bresse',
+            comparent: ''
+          }
         ],
         [
           '01999',
-          { typecom: 'COMD', reg: '84', dep: '01', libelle: 'Ancienne', comparent: '01053' }
+          {
+            typecom: 'COMD',
+            reg: '84',
+            dep: '01',
+            libelle: 'Ancienne',
+            comparent: '01053'
+          }
         ]
       ]),
       comerCommunes: new Map([
-        ['97701', { libelle: 'Saint-Barthélemy', comer: '977', comerLibelle: 'Saint-Barthélemy' }]
+        [
+          '97701',
+          {
+            libelle: 'Saint-Barthélemy',
+            comer: '977',
+            comerLibelle: 'Saint-Barthélemy'
+          }
+        ]
       ]),
       departments: new Map([
         ['75', 'Paris'],

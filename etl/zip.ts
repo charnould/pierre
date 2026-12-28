@@ -49,7 +49,7 @@ export type ZipLayout = {
   readonly entries: readonly ZipLayoutEntry[]
 }
 
-const encodeDosDateTime = (mtimeMs: number): [dosTime: number, dosDate: number] => {
+function encodeDosDateTime(mtimeMs: number): [dosTime: number, dosDate: number] {
   const d = new Date(mtimeMs)
   const year = Math.min(2107, Math.max(1980, d.getFullYear()))
   const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)
@@ -57,7 +57,7 @@ const encodeDosDateTime = (mtimeMs: number): [dosTime: number, dosDate: number] 
   return [dosTime, dosDate]
 }
 
-const decodeDosDateTime = (dosTime: number, dosDate: number): number => {
+function decodeDosDateTime(dosTime: number, dosDate: number): number {
   if (dosDate === 0 && dosTime === 0) return 0
   const year = ((dosDate >>> 9) & 0x7f) + 1980
   const month = ((dosDate >>> 5) & 0x0f) - 1
@@ -70,7 +70,7 @@ const decodeDosDateTime = (dosTime: number, dosDate: number): number => {
 }
 
 /** Construit une archive ZIP standard (UTF-8, DEFLATE natif ou STORE) en un seul buffer contigu. */
-export const writeZip = (input: Iterable<ZipWriteEntry>): Uint8Array<ArrayBuffer> => {
+export function writeZip(input: Iterable<ZipWriteEntry>): Uint8Array<ArrayBuffer> {
   const nowMs = Date.now()
   const prepared: Array<{
     nameBytes: Uint8Array
@@ -189,7 +189,7 @@ export const writeZip = (input: Iterable<ZipWriteEntry>): Uint8Array<ArrayBuffer
   return out
 }
 
-const findEocd = (bytes: Uint8Array, view: DataView): number => {
+function findEocd(bytes: Uint8Array, view: DataView): number {
   const minOffset = Math.max(0, bytes.byteLength - 65557)
   for (let i = bytes.byteLength - 22; i >= minOffset; i--) {
     if (view.getUint32(i, true) === SIG_EOCD) {
@@ -200,20 +200,20 @@ const findEocd = (bytes: Uint8Array, view: DataView): number => {
   return -1
 }
 
-const readUint64Safe = (view: DataView, offset: number): number => {
+function readUint64Safe(view: DataView, offset: number): number {
   const lo = view.getUint32(offset, true)
   const hi = view.getUint32(offset + 4, true)
   return hi * 4_294_967_296 + lo
 }
 
-const parseZip64Extra = (
+function parseZip64Extra(
   view: DataView,
   extraStart: number,
   extraLen: number,
   uncompressedSize: number,
   compressedSize: number,
   localHeaderOffset: number
-): [uncompressedSize: number, compressedSize: number, localHeaderOffset: number] => {
+): [uncompressedSize: number, compressedSize: number, localHeaderOffset: number] {
   let pos = extraStart
   const end = extraStart + extraLen
   while (pos + 4 <= end) {
@@ -241,7 +241,7 @@ const parseZip64Extra = (
   return [uncompressedSize, compressedSize, localHeaderOffset]
 }
 
-const decodeEntryName = (slice: Uint8Array, utf8: boolean): string => {
+function decodeEntryName(slice: Uint8Array, utf8: boolean): string {
   if (utf8) {
     try {
       return textDecoder.decode(slice)
@@ -255,7 +255,7 @@ const decodeEntryName = (slice: Uint8Array, utf8: boolean): string => {
 }
 
 /** Ouvre une archive ZIP en mémoire sans décompresser les entrées tant qu’elles ne sont pas lues. */
-export const readZip = (bytes: Uint8Array): ZipArchive => {
+export function readZip(bytes: Uint8Array): ZipArchive {
   if (bytes.byteLength < 22) throw new Error('Archive ZIP tronquée ou invalide.')
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const eocdOffset = findEocd(bytes, view)
@@ -336,7 +336,7 @@ export const readZip = (bytes: Uint8Array): ZipArchive => {
     const capturedUncompSize = uncompressedSize
     const capturedOffset = localHeaderOffset
 
-    const readEntryBytes = (): Uint8Array<ArrayBuffer> => {
+    function readEntryBytes(): Uint8Array<ArrayBuffer> {
       if (capturedOffset + 30 > bytes.byteLength) {
         throw new Error(`En-tête local ZIP tronqué pour « ${name} ».`)
       }
@@ -406,7 +406,7 @@ export const readZip = (bytes: Uint8Array): ZipArchive => {
  * Filtre les artefacts macOS (`__MACOSX`, `.DS_Store`), détecte un éventuel dossier racine unique
  * enveloppant tous les fichiers et renvoie les chemins normalisés.
  */
-export const inspectZipLayout = (archive: ZipArchive): ZipLayout => {
+export function inspectZipLayout(archive: ZipArchive): ZipLayout {
   const filtered: Array<{ entry: ZipEntry; path: string }> = []
   for (const entry of archive.entries) {
     if (entry.dir) continue

@@ -218,13 +218,15 @@ const BUSINESS_FILENAMES: ReadonlySet<string> = new Set(CORE_DATA_SCHEMA.map((t)
 const DEFAULT_CONCURRENCY = 4
 const DEFAULT_TIMEOUT_MS = 240_000
 
-const fallbackMeta = (referenceDate: string): CoreMeta => ({
-  version_standard: BENCHMARK_SPEC.spec_version,
-  fuseau_horaire_iana: 'Europe/Paris',
-  extractions: { data: `${referenceDate}T06:00:00` }
-})
+function fallbackMeta(referenceDate: string): CoreMeta {
+  return {
+    version_standard: BENCHMARK_SPEC.spec_version,
+    fuseau_horaire_iana: 'Europe/Paris',
+    extractions: { data: `${referenceDate}T06:00:00` }
+  }
+}
 
-const parseCoreMetaSafe = (raw: string): CoreMeta | null => {
+function parseCoreMetaSafe(raw: string): CoreMeta | null {
   try {
     const parsed = JSON.parse(raw.replace(/^\uFEFF/u, '')) as Partial<CoreMeta>
     if (
@@ -245,7 +247,7 @@ const parseCoreMetaSafe = (raw: string): CoreMeta | null => {
   }
 }
 
-const normalizeCell = (value: unknown): CellValue => {
+function normalizeCell(value: unknown): CellValue {
   if (value === null || value === undefined) return null
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
   if (typeof value === 'bigint') return Number(value)
@@ -256,7 +258,7 @@ const normalizeCell = (value: unknown): CellValue => {
 
 const STRICT_TEXT_RE = /^(?:\d+|\d{4}-\d{2}(?:-\d{2})?)$/u
 
-const cellsEqual = (actual: CellValue, expected: CellValue, tolerance: number): boolean => {
+function cellsEqual(actual: CellValue, expected: CellValue, tolerance: number): boolean {
   if (actual === null || expected === null) return actual === expected
   if (typeof expected === 'number') {
     const num = typeof actual === 'number' ? actual : Number(actual)
@@ -271,11 +273,11 @@ const cellsEqual = (actual: CellValue, expected: CellValue, tolerance: number): 
   return toCanonicalToken(actualText) === expectedToken
 }
 
-const rowsEqual = (
+function rowsEqual(
   actual: readonly CellValue[],
   expected: readonly CellValue[],
   tolerance: number
-): boolean => {
+): boolean {
   if (actual.length !== expected.length) return false
   for (let i = 0; i < expected.length; i++) {
     if (!cellsEqual(actual[i]!, expected[i]!, tolerance)) return false
@@ -283,12 +285,12 @@ const rowsEqual = (
   return true
 }
 
-export const compareQueryResults = (
+export function compareQueryResults(
   actual: { rows: CellValue[][] },
   expectedRows: readonly (readonly CellValue[])[],
   comparison: OutputShape,
   tolerance: number
-): { ok: boolean; reason?: string } => {
+): { ok: boolean; reason?: string } {
   if (comparison === 'scalar_number' || comparison === 'scalar_text') {
     if (actual.rows.length !== 1 || actual.rows[0]!.length !== 1) {
       return {
@@ -299,14 +301,20 @@ export const compareQueryResults = (
     const exp = expectedRows[0]![0]!
     const got = actual.rows[0]![0]!
     if (!cellsEqual(got, exp, tolerance)) {
-      return { ok: false, reason: `Attendu ${JSON.stringify(exp)}, obtenu ${JSON.stringify(got)}.` }
+      return {
+        ok: false,
+        reason: `Attendu ${JSON.stringify(exp)}, obtenu ${JSON.stringify(got)}.`
+      }
     }
     return { ok: true }
   }
 
   if (comparison === 'single_row') {
     if (actual.rows.length !== 1) {
-      return { ok: false, reason: `Attendu 1 ligne, obtenu ${actual.rows.length} ligne(s).` }
+      return {
+        ok: false,
+        reason: `Attendu 1 ligne, obtenu ${actual.rows.length} ligne(s).`
+      }
     }
     const exp = expectedRows[0]!
     const got = actual.rows[0]!
@@ -354,20 +362,26 @@ export const compareQueryResults = (
   return { ok: true }
 }
 
-const isCellScalar = (value: unknown): boolean =>
-  value === null ||
-  typeof value === 'string' ||
-  typeof value === 'number' ||
-  typeof value === 'boolean'
+function isCellScalar(value: unknown): boolean {
+  return (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  )
+}
 
-const isImpossibleAnswer = (value: unknown): boolean =>
-  value !== null &&
-  typeof value === 'object' &&
-  !Array.isArray(value) &&
-  (value as Record<string, unknown>)['impossible'] === true
+function isImpossibleAnswer(value: unknown): boolean {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    (value as Record<string, unknown>)['impossible'] === true
+  )
+}
 
 /** Normalise une réponse JSON (`{value}`, `{row}`, `{rows}` ou valeur directe) en matrice de cellules. */
-export const normalizeAnswerToRows = (value: unknown, comparison: OutputShape): CellValue[][] => {
+export function normalizeAnswerToRows(value: unknown, comparison: OutputShape): CellValue[][] {
   if (value === undefined) throw new Error('Réponse manquante.')
 
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
@@ -416,7 +430,7 @@ export const normalizeAnswerToRows = (value: unknown, comparison: OutputShape): 
 }
 
 /** Extrait la valeur JSON finale produite par un agent (tolère fences Markdown ou texte introductif). */
-export const parseAgentAnswer = (rawOutput: string): unknown => {
+export function parseAgentAnswer(rawOutput: string): unknown {
   const trimmed = rawOutput.trim()
   if (!trimmed) throw new Error('Sortie vide de l’agent.')
 
@@ -471,7 +485,7 @@ export const parseAgentAnswer = (rawOutput: string): unknown => {
   )
 }
 
-export const gradeAnswer = (question: BenchmarkQuestion, answer: unknown): QuestionGrade => {
+export function gradeAnswer(question: BenchmarkQuestion, answer: unknown): QuestionGrade {
   if (answer === undefined) {
     return { id: question.id, passed: false, reason: 'Réponse manquante.' }
   }
@@ -519,10 +533,10 @@ export const gradeAnswer = (question: BenchmarkQuestion, answer: unknown): Quest
   }
 }
 
-export const evaluateResults = (
+export function evaluateResults(
   spec: BenchmarkSpec,
   answers: Readonly<Record<string, unknown>>
-): EvalReport => {
+): EvalReport {
   const grades = spec.questions.map((q) => gradeAnswer(q, answers[q.id]))
   const score = grades.filter((g) => g.passed).length
   const abstentionQuestions = spec.questions.filter((q) => q.comparison === 'impossible')
@@ -539,11 +553,11 @@ export const evaluateResults = (
 }
 
 /** Projette `core.meta.json` et l’horloge courante dans `<session>` sans révéler de schéma lorsque tous les éléments partagent le même horodatage. */
-export const buildBenchmarkSessionTag = (
+export function buildBenchmarkSessionTag(
   meta: CoreMeta,
   referenceDate: string,
   currentDateTime = `${referenceDate}T09:00:00`
-): string => {
+): string {
   const timeZone = meta.fuseau_horaire_iana.trim() || 'Europe/Paris'
   const byStamp = new Map<string, string[]>()
 
@@ -572,7 +586,7 @@ export const buildBenchmarkSessionTag = (
   return lines.join('\n')
 }
 
-const jsonFormatContract = (shape: OutputShape): string => {
+function jsonFormatContract(shape: OutputShape): string {
   if (shape === 'scalar_number') {
     return 'Retourne UNIQUEMENT un objet JSON valide de la forme `{"value": <nombre>}` (sans unité ni texte autour).'
   }
@@ -586,11 +600,11 @@ const jsonFormatContract = (shape: OutputShape): string => {
 }
 
 /** Construit le prompt 100 % agnostique du schéma et du format (`system` + `user`) pour une question indépendante. */
-export const buildQuestionPrompt = (
+export function buildQuestionPrompt(
   spec: BenchmarkSpec,
   questionId: string,
   meta: CoreMeta = fallbackMeta(spec.dataset.reference_date)
-): BenchmarkPrompt => {
+): BenchmarkPrompt {
   const question = spec.questions.find((q) => q.id === questionId)
   if (!question) {
     throw new Error(`Question inconnue dans otto-bench.json : ${questionId}`)
@@ -623,7 +637,7 @@ export const buildQuestionPrompt = (
   return { system, user }
 }
 
-export const verifyBenchmarkSpec = (spec: BenchmarkSpec): string[] => {
+export function verifyBenchmarkSpec(spec: BenchmarkSpec): string[] {
   const errors: string[] = []
   if (!spec.benchmark?.trim()) errors.push('Identifiant de benchmark manquant.')
   if (spec.questions.length === 0) errors.push('La liste des questions est vide.')
@@ -717,7 +731,7 @@ type PreparedTemplate = {
   cleanup: () => Promise<void>
 }
 
-const stripSqliteMetaTable = (sqlitePath: string): CoreMeta | null => {
+function stripSqliteMetaTable(sqlitePath: string): CoreMeta | null {
   const db = new Database(sqlitePath)
   try {
     const exists = db
@@ -736,14 +750,14 @@ const stripSqliteMetaTable = (sqlitePath: string): CoreMeta | null => {
   }
 }
 
-const sanitizeRelativePath = (raw: string): string | null => {
+function sanitizeRelativePath(raw: string): string | null {
   const segments = raw.split(/[/\\]+/u).filter((s) => s.length > 0)
   if (segments.length === 0) return null
   if (segments.some((s) => s === '.' || s === '..' || s.startsWith('.'))) return null
   return segments.join('/')
 }
 
-const collectDirFiles = async (rootDir: string, relDir = ''): Promise<string[]> => {
+async function collectDirFiles(rootDir: string, relDir = ''): Promise<string[]> {
   const dir = relDir ? join(rootDir, relDir) : rootDir
   const entries = (await readdir(dir, { withFileTypes: true })).toSorted((a, b) =>
     a.name.localeCompare(b.name)
@@ -762,13 +776,15 @@ const collectDirFiles = async (rootDir: string, relDir = ''): Promise<string[]> 
 }
 
 /** Prépare une seule fois le gabarit de données sans manifeste (baseline CSV/SQLite ou source externe). */
-export const prepareBenchTemplate = async (opts: {
+export async function prepareBenchTemplate(opts: {
   referenceDate: string
   source?: string
   format?: BenchFormat
-}): Promise<PreparedTemplate> => {
+}): Promise<PreparedTemplate> {
   const templateDir = await mkdtemp(join(tmpdir(), 'otto-bench-tpl-'))
-  const cleanup = () => rm(templateDir, { recursive: true, force: true })
+  function cleanup() {
+    return rm(templateDir, { recursive: true, force: true })
+  }
 
   try {
     if (!opts.source) {
@@ -905,7 +921,7 @@ export const prepareBenchTemplate = async (opts: {
 }
 
 /** Extrait la réponse texte et la télémétrie complète (tours, outils, tokens, coût) du flux JSONL de Pi. */
-export const parsePiJsonl = (stdout: string): PiParsedMetrics => {
+export function parsePiJsonl(stdout: string): PiParsedMetrics {
   let turnEnds = 0
   let assistantMessages = 0
   let toolCalls = 0
@@ -1016,7 +1032,7 @@ export const parsePiJsonl = (stdout: string): PiParsedMetrics => {
   }
 }
 
-const defaultDetectPiVersion = async (): Promise<string> => {
+async function defaultDetectPiVersion(): Promise<string> {
   try {
     const proc = Bun.spawn(['pi', '--version'], {
       stdin: 'ignore',
@@ -1046,12 +1062,12 @@ const defaultDetectPiVersion = async (): Promise<string> => {
   }
 }
 
-const defaultRunPi = async (opts: {
+async function defaultRunPi(opts: {
   cwd: string
   args: readonly string[]
   env: Record<string, string | undefined>
   timeoutMs: number
-}): Promise<PiExecResult> => {
+}): Promise<PiExecResult> {
   const proc = Bun.spawn(['pi', ...opts.args], {
     cwd: opts.cwd,
     env: opts.env,
@@ -1075,37 +1091,43 @@ const defaultRunPi = async (opts: {
   return { exitCode, stdout, stderr, timedOut }
 }
 
-const buildPiArgs = (opts: {
+function buildPiArgs(opts: {
   system: string
   user: string
   model: string
   thinking?: PiThinking
-}): string[] => [
-  '-p',
-  '--no-session',
-  '--no-extensions',
-  '--no-skills',
-  '--no-prompt-templates',
-  '--no-themes',
-  '--no-context-files',
-  '--offline',
-  '--tools',
-  'read,bash,grep,find,ls',
-  '--mode',
-  'json',
-  '--system-prompt',
-  opts.system,
-  '--model',
-  opts.model,
-  ...(opts.thinking ? ['--thinking', opts.thinking] : []),
-  opts.user
-]
+}): string[] {
+  return [
+    '-p',
+    '--no-session',
+    '--no-extensions',
+    '--no-skills',
+    '--no-prompt-templates',
+    '--no-themes',
+    '--no-context-files',
+    '--offline',
+    '--tools',
+    'read,bash,grep,find,ls',
+    '--mode',
+    'json',
+    '--system-prompt',
+    opts.system,
+    '--model',
+    opts.model,
+    ...(opts.thinking ? ['--thinking', opts.thinking] : []),
+    opts.user
+  ]
+}
 
-const round1 = (value: number): number => Math.round(value * 10) / 10
-const round4 = (value: number): number => Math.round(value * 10_000) / 10_000
+function round1(value: number): number {
+  return Math.round(value * 10) / 10
+}
+function round4(value: number): number {
+  return Math.round(value * 10_000) / 10_000
+}
 
 /** Exécute le benchmark Core Data HLM via Pi en sessions vierges isolées et renvoie le rapport complet. */
-export const runBenchmark = async (opts: BenchRunOptions): Promise<BenchRunReport> => {
+export async function runBenchmark(opts: BenchRunOptions): Promise<BenchRunReport> {
   const spec = BENCHMARK_SPEC
   const concurrency = opts.concurrency ?? DEFAULT_CONCURRENCY
   if (!Number.isInteger(concurrency) || concurrency < 1) {
@@ -1144,7 +1166,7 @@ export const runBenchmark = async (opts: BenchRunOptions): Promise<BenchRunRepor
 
   try {
     let cursor = 0
-    const worker = async () => {
+    async function worker() {
       while (cursor < questions.length) {
         const question = questions[cursor++]!
         const started = Date.now()
@@ -1325,12 +1347,11 @@ export const runBenchmark = async (opts: BenchRunOptions): Promise<BenchRunRepor
   }
 }
 
-const formatCost = (usd: number): string => `$${usd < 0.01 ? usd.toFixed(4) : usd.toFixed(3)}`
+function formatCost(usd: number): string {
+  return `$${usd < 0.01 ? usd.toFixed(4) : usd.toFixed(3)}`
+}
 
-export const formatProgressLine = (
-  outcome: QuestionOutcome,
-  opts?: { color?: boolean }
-): string => {
+export function formatProgressLine(outcome: QuestionOutcome, opts?: { color?: boolean }): string {
   const color = opts?.color ?? false
   const green = color ? '\u001b[32m' : ''
   const red = color ? '\u001b[31m' : ''
@@ -1346,7 +1367,7 @@ export const formatProgressLine = (
   return `  ${mark} ${outcome.id} ${dim}(${metaParts.join(', ')})${reset}${detail}\n`
 }
 
-export const formatBenchReport = (report: BenchRunReport, opts?: { color?: boolean }): string => {
+export function formatBenchReport(report: BenchRunReport, opts?: { color?: boolean }): string {
   const color = opts?.color ?? false
   const bold = color ? '\u001b[1m' : ''
   const dim = color ? '\u001b[2m' : ''

@@ -24,17 +24,23 @@ export type OutputFormat = 'dir' | 'zip' | 'sqlite'
 
 export const SQLITE_META_TABLE = '_core_meta'
 
-export const serializeMetaJson = (meta: CoreMeta): string => `${JSON.stringify(meta, null, 2)}\n`
+export function serializeMetaJson(meta: CoreMeta): string {
+  return `${JSON.stringify(meta, null, 2)}\n`
+}
 
-const detectOutputFormat = (outputPath: string): OutputFormat => {
+function detectOutputFormat(outputPath: string): OutputFormat {
   const lower = outputPath.toLowerCase()
   if (lower.endsWith('.sqlite')) return 'sqlite'
   if (lower.endsWith('.zip')) return 'zip'
   return 'dir'
 }
 
-const makeTempSibling = (targetPath: string): string =>
-  join(dirname(targetPath), `.${basename(targetPath)}.${process.pid}-${Bun.randomUUIDv7()}.tmp`)
+function makeTempSibling(targetPath: string): string {
+  return join(
+    dirname(targetPath),
+    `.${basename(targetPath)}.${process.pid}-${Bun.randomUUIDv7()}.tmp`
+  )
+}
 
 const KIND_TEXT = 0
 const KIND_NUM = 1
@@ -44,7 +50,7 @@ const META_SQLITE_DDL = `CREATE TABLE IF NOT EXISTS ${SQLITE_META_TABLE} (
   manifest TEXT NOT NULL
 );`
 
-const writeSqliteBundle = async (outputPath: string, bundle: BundleData): Promise<void> => {
+async function writeSqliteBundle(outputPath: string, bundle: BundleData): Promise<void> {
   await mkdir(dirname(outputPath), { recursive: true })
   const tmpPath = makeTempSibling(outputPath)
   let db: Database | null = null
@@ -165,7 +171,7 @@ const writeSqliteBundle = async (outputPath: string, bundle: BundleData): Promis
   }
 }
 
-export const serializeBundleToFiles = (bundle: BundleData): Map<string, string> => {
+export function serializeBundleToFiles(bundle: BundleData): Map<string, string> {
   const files = new Map<string, string>()
   files.set(MANIFEST_FILENAME, serializeMetaJson(bundle.meta))
   for (const tableName of DDL_TABLE_ORDER) {
@@ -177,7 +183,7 @@ export const serializeBundleToFiles = (bundle: BundleData): Map<string, string> 
   return files
 }
 
-export const bundleToZipBytes = (bundle: BundleData): Uint8Array<ArrayBuffer> => {
+export function bundleToZipBytes(bundle: BundleData): Uint8Array<ArrayBuffer> {
   const entries: ZipWriteEntry[] = [
     { name: MANIFEST_FILENAME, data: serializeMetaJson(bundle.meta) }
   ]
@@ -185,12 +191,15 @@ export const bundleToZipBytes = (bundle: BundleData): Uint8Array<ArrayBuffer> =>
     const data = bundle.tables.get(tableName)
     if (!data) continue
     const schema = SCHEMA_BY_TABLE.get(tableName)!
-    entries.push({ name: schema.filename, data: toCsvTuples(data.columns, data.rows) })
+    entries.push({
+      name: schema.filename,
+      data: toCsvTuples(data.columns, data.rows)
+    })
   }
   return writeZip(entries)
 }
 
-const writeZipBundle = async (outputPath: string, bundle: BundleData): Promise<void> => {
+async function writeZipBundle(outputPath: string, bundle: BundleData): Promise<void> {
   await mkdir(dirname(outputPath), { recursive: true })
   const tmpPath = makeTempSibling(outputPath)
   try {
@@ -202,7 +211,7 @@ const writeZipBundle = async (outputPath: string, bundle: BundleData): Promise<v
   }
 }
 
-const writeDirBundle = async (outputPath: string, bundle: BundleData): Promise<void> => {
+async function writeDirBundle(outputPath: string, bundle: BundleData): Promise<void> {
   const existing = await stat(outputPath).catch(() => null)
   if (existing && !existing.isDirectory()) {
     throw new Error(`La sortie existe déjà et n’est pas un dossier : ${outputPath}`)
@@ -238,10 +247,7 @@ const writeDirBundle = async (outputPath: string, bundle: BundleData): Promise<v
 }
 
 /** Écrit un lot Core Data HLM vers un dossier, une archive `.zip` ou une base `.sqlite` de façon atomique. */
-export const writeBundle = async (
-  outputPath: string,
-  bundle: BundleData
-): Promise<OutputFormat> => {
+export async function writeBundle(outputPath: string, bundle: BundleData): Promise<OutputFormat> {
   const format = detectOutputFormat(outputPath)
   if (format === 'sqlite') await writeSqliteBundle(outputPath, bundle)
   else if (format === 'zip') await writeZipBundle(outputPath, bundle)

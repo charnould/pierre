@@ -137,8 +137,9 @@ const OPTIONAL_MODULES: readonly CoreTableName[] = [
   'bons_travaux'
 ]
 
-const truncateValue = (value: string): string =>
-  value.length > 80 ? `${value.slice(0, 77)}...` : value
+function truncateValue(value: string): string {
+  return value.length > 80 ? `${value.slice(0, 77)}...` : value
+}
 
 class Collector {
   readonly #groups = new Map<string, AuditIssueGroup>()
@@ -198,34 +199,38 @@ class Collector {
   piiSummary(): AuditPiiSummary {
     return {
       cells: this.piiCells,
-      columns: [...this.#piiColumns].sort(),
-      extraColumns: [...this.#extraColumns].sort()
+      columns: [...this.#piiColumns].toSorted(),
+      extraColumns: [...this.#extraColumns].toSorted()
     }
   }
 
   issues(): AuditIssueGroup[] {
-    return [...this.#groups.values()].sort((a, b) => {
+    return [...this.#groups.values()].toSorted((a, b) => {
       if (a.severity !== b.severity) return a.severity === 'ERROR' ? -1 : 1
       return a.code.localeCompare(b.code)
     })
   }
 }
 
-const isCoreLikeName = (name: string): boolean => name.toLowerCase().startsWith('core.')
-const isNormativeFilename = (name: string): boolean =>
-  name === MANIFEST_FILENAME || SCHEMA_BY_FILENAME.has(name)
+function isCoreLikeName(name: string): boolean {
+  return name.toLowerCase().startsWith('core.')
+}
+function isNormativeFilename(name: string): boolean {
+  return name === MANIFEST_FILENAME || SCHEMA_BY_FILENAME.has(name)
+}
 
-const isTrimChar = (c: number): boolean =>
-  c <= 32 || c === 0xa0 || c === 0xfeff || (c >= 0x2000 && c <= 0x202f) || c === 0x3000
+function isTrimChar(c: number): boolean {
+  return c <= 32 || c === 0xa0 || c === 0xfeff || (c >= 0x2000 && c <= 0x202f) || c === 0x3000
+}
 
-const fastTrim = (raw: string): string => {
+function fastTrim(raw: string): string {
   const len = raw.length
   if (len === 0) return raw
   if (isTrimChar(raw.charCodeAt(0)) || isTrimChar(raw.charCodeAt(len - 1))) return raw.trim()
   return raw
 }
 
-const isValidIntegerText = (s: string): boolean => {
+function isValidIntegerText(s: string): boolean {
   const len = s.length
   if (len === 0) return false
   let i = 0
@@ -243,7 +248,7 @@ const isValidIntegerText = (s: string): boolean => {
 }
 
 /** Retourne l’index du `.` (ou -1 si entier) si `s` respecte REAL_RE, ou -2 si invalide. */
-const scanRealDot = (s: string): number => {
+function scanRealDot(s: string): number {
   const len = s.length
   if (len === 0) return -2
   let i = 0
@@ -278,7 +283,7 @@ const scanRealDot = (s: string): number => {
   return dot
 }
 
-const isValidCodeInseeSyntax = (s: string): boolean => {
+function isValidCodeInseeSyntax(s: string): boolean {
   if (s.length !== 5) return false
   const c0 = s.charCodeAt(0)
   const c1 = s.charCodeAt(1)
@@ -290,7 +295,7 @@ const isValidCodeInseeSyntax = (s: string): boolean => {
   return c0 >= 48 && c0 <= 57 && c1 >= 48 && c1 <= 57
 }
 
-const isValidMoisConcerne = (s: string): boolean => {
+function isValidMoisConcerne(s: string): boolean {
   if (s.length !== 7 || s.charCodeAt(4) !== 45) return false
   for (let i = 0; i < 4; i++) {
     const c = s.charCodeAt(i)
@@ -303,7 +308,7 @@ const isValidMoisConcerne = (s: string): boolean => {
   return month >= 1 && month <= 12
 }
 
-const normalizeLfBytes = (bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> => {
+function normalizeLfBytes(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
   if (!bytes.includes(0x0d)) return bytes
   const out = new Uint8Array(bytes.length)
   let written = 0
@@ -383,7 +388,7 @@ class LfSha256Hasher {
 
 const CR_BYTE = new Uint8Array([0x0d])
 
-const readRawSourceBytes = async (source: CsvStreamSource): Promise<Uint8Array<ArrayBuffer>> => {
+async function readRawSourceBytes(source: CsvStreamSource): Promise<Uint8Array<ArrayBuffer>> {
   const value = await source()
   if (typeof value === 'string') return textEncoder.encode(value)
   if (value instanceof Uint8Array) {
@@ -409,7 +414,7 @@ const readRawSourceBytes = async (source: CsvStreamSource): Promise<Uint8Array<A
   return merged
 }
 
-const sqlCellToString = (value: unknown, isBool: boolean): string => {
+function sqlCellToString(value: unknown, isBool: boolean): string {
   if (value === null || value === undefined) return ''
   if (isBool) {
     if (value === 1 || value === true) return 'true'
@@ -422,7 +427,7 @@ const sqlCellToString = (value: unknown, isBool: boolean): string => {
   return ''
 }
 
-const formatCsvRowLine = (fields: readonly string[]): string => {
+function formatCsvRowLine(fields: readonly string[]): string {
   const len = fields.length
   if (len === 0) return '\n'
   let line = csvField(fields[0] ?? '')
@@ -432,7 +437,7 @@ const formatCsvRowLine = (fields: readonly string[]): string => {
   return `${line}\n`
 }
 
-const sqliteTableToCsvBytes = (db: Database, tableName: CoreTableName): Uint8Array<ArrayBuffer> => {
+function sqliteTableToCsvBytes(db: Database, tableName: CoreTableName): Uint8Array<ArrayBuffer> {
   const schema = SCHEMA_BY_TABLE.get(tableName)!
   const stmt = db.query<Record<string, unknown>, []>(`SELECT * FROM "${tableName}"`)
   const columns = stmt.columnNames
@@ -457,7 +462,7 @@ const sqliteTableToCsvBytes = (db: Database, tableName: CoreTableName): Uint8Arr
   return textEncoder.encode(`${lines.join('\n')}\n`)
 }
 
-const resolveFromMemory = (input: MemoryBundle, collector: Collector): ResolvedBundle => {
+function resolveFromMemory(input: MemoryBundle, collector: Collector): ResolvedBundle {
   let meta: MetaInput | null = null
   const tables = new Map<string, TableInput>()
   const allFilenames = new Set<string>()
@@ -479,7 +484,7 @@ const resolveFromMemory = (input: MemoryBundle, collector: Collector): ResolvedB
   return { target: '<memory>', meta, tables, allFilenames, close: () => {} }
 }
 
-const resolveFromBundleData = (bundle: BundleData): ResolvedBundle => {
+function resolveFromBundleData(bundle: BundleData): ResolvedBundle {
   const tables = new Map<string, TableInput>()
   const allFilenames = new Set<string>([MANIFEST_FILENAME])
   for (const [tableName, table] of bundle.tables) {
@@ -498,17 +503,17 @@ const resolveFromBundleData = (bundle: BundleData): ResolvedBundle => {
 
 const DIRECT_READ_MAX_BYTES = 32 * 1024 * 1024
 
-const fileReadSource =
-  (fullPath: string): CsvStreamSource =>
-  () => {
+function fileReadSource(fullPath: string): CsvStreamSource {
+  return () => {
     const file = Bun.file(fullPath)
     return file.size <= DIRECT_READ_MAX_BYTES ? file.bytes() : file.stream()
   }
+}
 
-const resolveFromDirectory = async (
+async function resolveFromDirectory(
   dirPath: string,
   collector: Collector
-): Promise<ResolvedBundle> => {
+): Promise<ResolvedBundle> {
   let meta: MetaInput | null = null
   const tables = new Map<string, TableInput>()
   const allFilenames = new Set<string>()
@@ -525,7 +530,10 @@ const resolveFromDirectory = async (
       if (entry.name === MANIFEST_FILENAME) {
         meta = { kind: 'bytes', source: fileReadSource(fullPath) }
       } else {
-        tables.set(entry.name, { kind: 'csv', source: fileReadSource(fullPath) })
+        tables.set(entry.name, {
+          kind: 'csv',
+          source: fileReadSource(fullPath)
+        })
       }
     } else if (isCoreLikeName(entry.name)) {
       collector.error('ERR_UNKNOWN_CORE_FILE', {
@@ -549,7 +557,7 @@ const resolveFromDirectory = async (
   }
 }
 
-const resolveFromZip = async (zipPath: string, collector: Collector): Promise<ResolvedBundle> => {
+async function resolveFromZip(zipPath: string, collector: Collector): Promise<ResolvedBundle> {
   const bytes = new Uint8Array(await Bun.file(zipPath).arrayBuffer())
   let archive
   try {
@@ -613,7 +621,7 @@ const resolveFromZip = async (zipPath: string, collector: Collector): Promise<Re
   }
 }
 
-const resolveFromSqlite = (sqlitePath: string): ResolvedBundle => {
+function resolveFromSqlite(sqlitePath: string): ResolvedBundle {
   let db: Database
   try {
     db = new Database(sqlitePath, { readonly: true })
@@ -646,7 +654,11 @@ const resolveFromSqlite = (sqlitePath: string): ResolvedBundle => {
 
       const schema = SCHEMA_BY_TABLE.get(name as CoreTableName)
       if (!schema) continue
-      tables.set(schema.filename, { kind: 'sqlite', db, tableName: schema.table })
+      tables.set(schema.filename, {
+        kind: 'sqlite',
+        db,
+        tableName: schema.table
+      })
       allFilenames.add(schema.filename)
     }
   } catch (error) {
@@ -658,7 +670,7 @@ const resolveFromSqlite = (sqlitePath: string): ResolvedBundle => {
   }
 
   let closed = false
-  const close = () => {
+  function close() {
     if (!closed) {
       closed = true
       db.close()
@@ -683,10 +695,10 @@ const resolveFromSqlite = (sqlitePath: string): ResolvedBundle => {
   }
 }
 
-const resolveInput = async (
+async function resolveInput(
   input: string | MemoryBundle,
   collector: Collector
-): Promise<ResolvedBundle> => {
+): Promise<ResolvedBundle> {
   if (typeof input !== 'string') return resolveFromMemory(input, collector)
   const info = await stat(input)
   if (info.isDirectory()) return resolveFromDirectory(input, collector)
@@ -717,11 +729,11 @@ type HeaderPlan = {
   }>
 }
 
-const validateHeader = (
+function validateHeader(
   schema: TableSchema,
   header: readonly string[],
   collector: Collector
-): HeaderPlan => {
+): HeaderPlan {
   const seen = new Set<string>()
   const presentNormative = new Set<string>()
   const schemaIndexByName = new Map<string, number>()
@@ -816,7 +828,12 @@ const validateHeader = (
   }
 
   const observedDateCols: Array<{ idx: number; name: string }> = []
-  const warningFkSpecs: Array<{ idx: number; name: string; list: boolean; targetKey: string }> = []
+  const warningFkSpecs: Array<{
+    idx: number
+    name: string
+    list: boolean
+    targetKey: string
+  }> = []
   let pkIdx = -1
 
   for (let i = 0; i < schema.columns.length; i++) {
@@ -855,13 +872,13 @@ const validateHeader = (
   }
 }
 
-const parseReal = (
+function parseReal(
   value: string,
   col: ColumnSchema,
   file: string,
   line: number,
   collector: Collector
-): number => {
+): number {
   const dot = scanRealDot(value)
   if (dot === -2) {
     collector.error('ERR_INVALID_REAL', {
@@ -926,13 +943,13 @@ const parseReal = (
   return num === 0 ? 0 : num
 }
 
-const parseStructuredList = (
+function parseStructuredList(
   raw: string,
   col: ColumnSchema,
   file: string,
   line: number,
   collector: Collector
-): string[] | null => {
+): string[] | null {
   if (raw.length === 0) return null
   const trimmedWhole = fastTrim(raw)
   if (trimmedWhole.length === 0) {
@@ -1029,13 +1046,13 @@ const parseStructuredList = (
   return items.length > 0 ? items : null
 }
 
-const checkNumericBounds = (
+function checkNumericBounds(
   value: number,
   col: ColumnSchema,
   file: string,
   line: number,
   collector: Collector
-): void => {
+): void {
   if (col.min !== undefined && value < col.min) {
     collector.warn('WARN_INVALID_BOUND', {
       file,
@@ -1056,7 +1073,7 @@ const checkNumericBounds = (
   }
 }
 
-const parseCellInto = (
+function parseCellInto(
   raw: string,
   col: ColumnSchema,
   idx: number,
@@ -1066,7 +1083,7 @@ const parseCellInto = (
   file: string,
   line: number,
   collector: Collector
-): void => {
+): void {
   // Listes structurées (\n) : traitement dédié.
   if (col.listKind === 'structured') {
     const items = parseStructuredList(raw, col, file, line, collector)
@@ -1397,17 +1414,17 @@ type RowView = {
   items: Array<string[] | null>
 }
 
-const schemaIndexOf = (schema: TableSchema, colName: string): number => {
+function schemaIndexOf(schema: TableSchema, colName: string): number {
   for (let i = 0; i < schema.columns.length; i++) {
     if (schema.columns[i]!.name === colName) return i
   }
   return -1
 }
 
-const wrapHashingStream = (
+function wrapHashingStream(
   source: AsyncIterable<Uint8Array> | Uint8Array | string,
   hasher: LfSha256Hasher
-): AsyncIterable<Uint8Array> | Uint8Array | string => {
+): AsyncIterable<Uint8Array> | Uint8Array | string {
   if (typeof source === 'string') {
     hasher.updateText(source)
     return source
@@ -1426,7 +1443,7 @@ const wrapHashingStream = (
   }
 }
 
-const streamTable = async (
+async function streamTable(
   schema: TableSchema,
   input: TableInput,
   dateRef: string | null,
@@ -1434,7 +1451,7 @@ const streamTable = async (
   collector: Collector,
   digests: Map<string, FileDigest> | null,
   onRow: (view: RowView, line: number) => void
-): Promise<AuditedFileSummary> => {
+): Promise<AuditedFileSummary> {
   const schemaCols = schema.columns
   const schemaLen = schemaCols.length
   const texts: Array<string | null> = Array.from({ length: schemaLen }, () => null)
@@ -1453,19 +1470,24 @@ const streamTable = async (
   let rows = 0
   const seenPk = new Set<string>()
 
-  const initHeader = (header: readonly string[]) => {
+  function initHeader(header: readonly string[]) {
     plan = validateHeader(schema, header, collector)
     columnCount = plan.columnCount
     resolvedFks = []
     for (const spec of plan.warningFkSpecs) {
       const lookup = fkTargets.get(spec.targetKey)
       if (lookup) {
-        resolvedFks.push({ idx: spec.idx, name: spec.name, list: spec.list, lookup })
+        resolvedFks.push({
+          idx: spec.idx,
+          name: spec.name,
+          list: spec.list,
+          lookup
+        })
       }
     }
   }
 
-  const processFields = (fields: readonly string[], line: number) => {
+  function processFields(fields: readonly string[], line: number) {
     rows++
     const currentPlan = plan!
     if (fields.length !== currentPlan.columnCount) {
@@ -1706,7 +1728,7 @@ type BailIndex = {
   idCandidature: string | null
 }
 
-const checkSpatialDrift = (
+function checkSpatialDrift(
   file: string,
   line: number,
   idLot: string | null,
@@ -1718,7 +1740,7 @@ const checkSpatialDrift = (
   knownBatimentEntrees: ReadonlySet<string>,
   batimentResidence: ReadonlyMap<string, string | null>,
   collector: Collector
-): void => {
+): void {
   if (idLot !== null) {
     const lot = lots.get(idLot)
     if (!lot) return
@@ -1786,12 +1808,12 @@ const checkSpatialDrift = (
   }
 }
 
-const runAuditResolved = async (
+async function runAuditResolved(
   bundle: ResolvedBundle,
   collector: Collector,
   strict: boolean,
   digests: Map<string, FileDigest> | null
-): Promise<AuditReport> => {
+): Promise<AuditReport> {
   const fileSummaries: AuditedFileSummary[] = []
 
   // Vérification des 4 fichiers socles requis (`core.meta.json` + 3 CSV socles).
@@ -1852,7 +1874,10 @@ const runAuditResolved = async (
         payloadBytes = payloadBytes.subarray(3)
       }
       try {
-        text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(payloadBytes)
+        text = new TextDecoder('utf-8', {
+          fatal: true,
+          ignoreBOM: true
+        }).decode(payloadBytes)
       } catch (error) {
         collector.error('ERR_META_INVALID_JSON', {
           file: MANIFEST_FILENAME,
@@ -2043,7 +2068,9 @@ const runAuditResolved = async (
     }
   }
 
-  const dateRefOf = (filename: string): string | null => metaEntries.get(filename)?.dateRef ?? null
+  function dateRefOf(filename: string): string | null {
+    return metaEntries.get(filename)?.dateRef ?? null
+  }
   const socleDateRef = dateRefOf('core.patrimoine.csv') ?? dateRefOf('core.baux.csv')
 
   // --- Passe 2 : core.communes.csv ---
@@ -2230,7 +2257,10 @@ const runAuditResolved = async (
       }
     )
     fileSummaries.push(summary)
-    fkTargets.set('patrimoine.id_lot', { filename: schema.filename, has: (v) => lots.has(v) })
+    fkTargets.set('patrimoine.id_lot', {
+      filename: schema.filename,
+      has: (v) => lots.has(v)
+    })
     fkTargets.set('patrimoine.batiment', {
       filename: schema.filename,
       has: (v) => batimentResidence.has(v)
@@ -2342,12 +2372,22 @@ const runAuditResolved = async (
         }
 
         if (idBail !== null && !baux.has(idBail)) {
-          baux.set(idBail, { line, idLot, debut, liberation, annexes, idCandidature })
+          baux.set(idBail, {
+            line,
+            idLot,
+            debut,
+            liberation,
+            annexes,
+            idCandidature
+          })
         }
       }
     )
     fileSummaries.push(summary)
-    fkTargets.set('baux.id_bail', { filename: schema.filename, has: (v) => baux.has(v) })
+    fkTargets.set('baux.id_bail', {
+      filename: schema.filename,
+      has: (v) => baux.has(v)
+    })
   }
 
   // --- Contrôles croisés patrimoine ↔ baux ---
@@ -2953,10 +2993,10 @@ const runAuditResolved = async (
 
 const EMPTY_STRINGS: string[] = []
 
-export const auditBundle = async (
+export async function auditBundle(
   input: string | MemoryBundle,
   options: AuditOptions = {}
-): Promise<AuditReport> => {
+): Promise<AuditReport> {
   const strict = options.strict ?? false
   const collector = new Collector(options.noPii ?? false)
   const bundle = await resolveInput(input, collector)
@@ -2968,10 +3008,10 @@ export const auditBundle = async (
 }
 
 /** Auto-audit interne direct sur `BundleData` en mémoire (zéro sérialisation/re-parse CSV). */
-export const auditBundleData = async (
+export async function auditBundleData(
   bundleData: BundleData,
   options: AuditOptions = {}
-): Promise<AuditReport> => {
+): Promise<AuditReport> {
   const strict = options.strict ?? false
   const collector = new Collector(options.noPii ?? false)
   const bundle = resolveFromBundleData(bundleData)
@@ -2982,10 +3022,10 @@ export const auditBundleData = async (
  * Audit + calcul SHA-256 canonique UTF-8 LF en une seule passe streaming pour `otto push`.
  * Les octets complets d’un fichier ne sont lus qu’à la demande (uniquement pour `plan.missing`).
  */
-export const auditBundleForPush = async (
+export async function auditBundleForPush(
   sourcePath: string,
   options: AuditOptions = {}
-): Promise<PushAuditResult> => {
+): Promise<PushAuditResult> {
   const strict = options.strict ?? false
   const collector = new Collector(options.noPii ?? false)
   const bundle = await resolveInput(sourcePath, collector)
@@ -2994,7 +3034,7 @@ export const auditBundleForPush = async (
   try {
     const report = await runAuditResolved(bundle, collector, strict, digests)
     const sorted = new Map<string, FileDigest>(
-      [...digests.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      [...digests.entries()].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     )
     if (!report.valid) {
       bundle.close()
@@ -3017,8 +3057,8 @@ export const auditBundleForPush = async (
   }
 }
 
-const palette = (color: boolean) =>
-  color
+function palette(color: boolean) {
+  return color
     ? {
         bold: '\u001b[1m',
         dim: '\u001b[2m',
@@ -3028,9 +3068,18 @@ const palette = (color: boolean) =>
         cyan: '\u001b[36m',
         reset: '\u001b[0m'
       }
-    : { bold: '', dim: '', red: '', green: '', yellow: '', cyan: '', reset: '' }
+    : {
+        bold: '',
+        dim: '',
+        red: '',
+        green: '',
+        yellow: '',
+        cyan: '',
+        reset: ''
+      }
+}
 
-export const formatReport = (report: AuditReport, options?: { color?: boolean }): string => {
+export function formatReport(report: AuditReport, options?: { color?: boolean }): string {
   const c = palette(options?.color ?? false)
   const lines: string[] = []
   const status = report.valid ? 'CONFORME' : 'NON CONFORME'

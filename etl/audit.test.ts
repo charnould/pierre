@@ -14,18 +14,19 @@ import { writeZip } from './zip'
 const DATE_REF = '2026-12-02'
 const STAMP = `${DATE_REF}T06:00:00`
 
-const metaJson = (
+function metaJson(
   files: readonly string[],
   overrides: Partial<Omit<CoreMeta, 'extractions'>> & {
     extractions?: Record<string, string>
   } = {}
-): string =>
-  serializeMetaJson({
+): string {
+  return serializeMetaJson({
     version_standard: overrides.version_standard ?? '1.0',
     fuseau_horaire_iana: overrides.fuseau_horaire_iana ?? 'Europe/Paris',
     extractions:
       overrides.extractions ?? Object.fromEntries(files.map((fichier) => [fichier, STAMP]))
   })
+}
 
 const COMMUNES_COLS = [
   'code_commune_insee',
@@ -151,47 +152,49 @@ const BONS_TRAV_COLS = [
   'facturation_soldee_le'
 ]
 
-const minimalSocle = (inseeCodes: string[] = ['21231']): Record<string, string> => ({
-  'core.meta.json': metaJson(['core.patrimoine.csv', 'core.baux.csv', 'core.communes.csv']),
-  'core.communes.csv': toCsv(COMMUNES_COLS, buildCommunesRows(inseeCodes)),
-  'core.patrimoine.csv': toCsv(PAT_COLS, [
-    {
-      id_lot: 'LOT-1',
-      id_bail_occupant: 'BAIL-1',
-      statut_patrimonial: 'en_exploitation',
-      nature_du_lot: 'logement',
-      adresse_voie: '1 rue de Test',
-      code_commune_insee: '21231',
-      residence: 'Résidence Test',
-      batiment: 'Immeuble Test A',
-      entree: 'A',
-      numero_etage: '1',
-      gestion_hierarchie: 'agence_nord > secteur_centre',
-      nombre_de_pieces: '3',
-      surface_en_m2: '65',
-      classe_dpe: 'c',
-      dpe_realise_le: '2024-05-10',
-      est_en_qpv: 'false',
-      loyer_mensuel_hors_charges_en_euros: '450.00',
-      charges_mensuelles_en_euros: '80.00'
-    }
-  ]),
-  'core.baux.csv': toCsv(BAUX_COLS, [
-    {
-      id_bail: 'BAIL-1',
-      id_client: 'CLI-1',
-      id_lot_principal: 'LOT-1',
-      type_titulaire: 'personne_physique',
-      noms_titulaires: 'DUPONT Jean\nDUPONT Claire',
-      emails_titulaires: 'jean.dupont@exemple.fr',
-      telephones_titulaires: '+33612345678',
-      signature_bail_le: '2022-12-15',
-      debut_bail_le: '2023-01-01'
-    }
-  ])
-})
+function minimalSocle(inseeCodes: string[] = ['21231']): Record<string, string> {
+  return {
+    'core.meta.json': metaJson(['core.patrimoine.csv', 'core.baux.csv', 'core.communes.csv']),
+    'core.communes.csv': toCsv(COMMUNES_COLS, buildCommunesRows(inseeCodes)),
+    'core.patrimoine.csv': toCsv(PAT_COLS, [
+      {
+        id_lot: 'LOT-1',
+        id_bail_occupant: 'BAIL-1',
+        statut_patrimonial: 'en_exploitation',
+        nature_du_lot: 'logement',
+        adresse_voie: '1 rue de Test',
+        code_commune_insee: '21231',
+        residence: 'Résidence Test',
+        batiment: 'Immeuble Test A',
+        entree: 'A',
+        numero_etage: '1',
+        gestion_hierarchie: 'agence_nord > secteur_centre',
+        nombre_de_pieces: '3',
+        surface_en_m2: '65',
+        classe_dpe: 'c',
+        dpe_realise_le: '2024-05-10',
+        est_en_qpv: 'false',
+        loyer_mensuel_hors_charges_en_euros: '450.00',
+        charges_mensuelles_en_euros: '80.00'
+      }
+    ]),
+    'core.baux.csv': toCsv(BAUX_COLS, [
+      {
+        id_bail: 'BAIL-1',
+        id_client: 'CLI-1',
+        id_lot_principal: 'LOT-1',
+        type_titulaire: 'personne_physique',
+        noms_titulaires: 'DUPONT Jean\nDUPONT Claire',
+        emails_titulaires: 'jean.dupont@exemple.fr',
+        telephones_titulaires: '+33612345678',
+        signature_bail_le: '2022-12-15',
+        debut_bail_le: '2023-01-01'
+      }
+    ])
+  }
+}
 
-const codesOf = async (bundle: MemoryBundle, strict = false) => {
+async function codesOf(bundle: MemoryBundle, strict = false) {
   const report = await auditBundle(bundle, { strict })
   return {
     valid: report.valid,
@@ -231,7 +234,11 @@ describe('audit : socle minimal (4 fichiers), format filaire durci, ZIP et SQLit
       'ext_custom.csv': 'foo,bar\n1,2\n'
     }
 
-    expect(await codesOf(day1, true)).toEqual({ valid: true, errors: [], warnings: [] })
+    expect(await codesOf(day1, true)).toEqual({
+      valid: true,
+      errors: [],
+      warnings: []
+    })
 
     // Une colonne Requis absente de l’en-tête reste une ERROR bloquante
     const missingRequired = {
@@ -258,7 +265,10 @@ describe('audit : socle minimal (4 fichiers), format filaire durci, ZIP et SQLit
     try {
       const base = minimalSocle()
       const wrappedBytes = writeZip([
-        ...Object.entries(base).map(([name, csv]) => ({ name: `export_2026/${name}`, data: csv })),
+        ...Object.entries(base).map(([name, csv]) => ({
+          name: `export_2026/${name}`,
+          data: csv
+        })),
         { name: '__MACOSX/export_2026/._core.meta.json', data: 'junk' }
       ])
       const wrappedPath = join(dir, 'wrapped.zip')
@@ -279,7 +289,12 @@ describe('audit : socle minimal (4 fichiers), format filaire durci, ZIP et SQLit
 
       const report = await auditBundle(sqlitePath, { strict: true })
       expect(report.valid).toBe(true)
-      expect(report.summary).toEqual({ errors: 0, warnings: 0, errorRules: 0, warningRules: 0 })
+      expect(report.summary).toEqual({
+        errors: 0,
+        warnings: 0,
+        errorRules: 0,
+        warningRules: 0
+      })
       expect(report.metrics.communes).toBe(13)
       expect(report.metrics.modules).toEqual([
         'ecritures_locataires',
@@ -458,7 +473,11 @@ describe('audit : règles durcies en ERROR et conservation des 22 WARNING ERP', 
         code_commune_insee: '75101'
       }
     ])
-    expect(await codesOf(b, true)).toEqual({ valid: true, errors: [], warnings: [] })
+    expect(await codesOf(b, true)).toEqual({
+      valid: true,
+      errors: [],
+      warnings: []
+    })
   })
 
   it('conserve exclusivement les anomalies métier historiques ERP en WARNING', async () => {
@@ -663,7 +682,11 @@ describe('audit : règles durcies en ERROR et conservation des 22 WARNING ERP', 
         bon_emis_le: '2026-11-12'
       }
     ])
-    expect(await codesOf(ok, true)).toEqual({ valid: true, errors: [], warnings: [] })
+    expect(await codesOf(ok, true)).toEqual({
+      valid: true,
+      errors: [],
+      warnings: []
+    })
 
     // Rejette une valeur inconnue sur contexte_intervention et signale (batiment, entree) inconnu + entree sans batiment
     const ko = { ...ok }
@@ -913,13 +936,15 @@ describe('audit : règles durcies en ERROR et conservation des 22 WARNING ERP', 
         auditBundle(outSqlite, { strict: true })
       ])
 
-      const stripTarget = (r: typeof rDir) => ({
-        valid: r.valid,
-        specVersion: r.specVersion,
-        metrics: r.metrics,
-        summary: r.summary,
-        issues: r.issues
-      })
+      function stripTarget(r: typeof rDir) {
+        return {
+          valid: r.valid,
+          specVersion: r.specVersion,
+          metrics: r.metrics,
+          summary: r.summary,
+          issues: r.issues
+        }
+      }
       expect(stripTarget(rZip)).toEqual(stripTarget(rDir))
       expect(stripTarget(rSqlite)).toEqual(stripTarget(rDir))
       expect(rDir.valid).toBe(false)

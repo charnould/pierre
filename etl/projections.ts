@@ -182,7 +182,7 @@ const DIALECT_PROFILES: Record<SqlDialect, DialectProfile> = {
   }
 }
 
-const sqlType = (col: ColumnSchema, profile: DialectProfile): string => {
+function sqlType(col: ColumnSchema, profile: DialectProfile): string {
   if (col.type === 'INTEGER') return profile.integer
   if (col.type === 'REAL') return col.format === 'euros' ? profile.euros : profile.real
   if (col.type === 'DATE') return profile.date
@@ -191,7 +191,7 @@ const sqlType = (col: ColumnSchema, profile: DialectProfile): string => {
   return profile.text(col)
 }
 
-const sqlColumnDef = (col: ColumnSchema, table: TableSchema, profile: DialectProfile): string => {
+function sqlColumnDef(col: ColumnSchema, table: TableSchema, profile: DialectProfile): string {
   const parts = [col.name, sqlType(col, profile)]
   if (col.required) parts.push('NOT NULL')
   if (col.name === table.primaryKey) parts.push('PRIMARY KEY')
@@ -212,7 +212,7 @@ const sqlColumnDef = (col: ColumnSchema, table: TableSchema, profile: DialectPro
 }
 
 /** DDL SQLite des tables uniquement (sans index, pour chargement massif rapide suivi de `generateSqliteIndexDdl`). */
-export const generateSqliteTableDdl = (presentTables: ReadonlySet<CoreTableName>): string => {
+export function generateSqliteTableDdl(presentTables: ReadonlySet<CoreTableName>): string {
   const profile = DIALECT_PROFILES.sqlite
   const lines: string[] = []
   for (const name of DDL_TABLE_ORDER) {
@@ -226,7 +226,7 @@ export const generateSqliteTableDdl = (presentTables: ReadonlySet<CoreTableName>
 }
 
 /** DDL SQLite des index secondaires pour les tables présentes (exécuté après INSERT massif). */
-export const generateSqliteIndexDdl = (presentTables: ReadonlySet<CoreTableName>): string => {
+export function generateSqliteIndexDdl(presentTables: ReadonlySet<CoreTableName>): string {
   const profile = DIALECT_PROFILES.sqlite
   const lines: string[] = []
   for (const [indexName, table, columns] of DDL_INDEXES) {
@@ -237,7 +237,7 @@ export const generateSqliteIndexDdl = (presentTables: ReadonlySet<CoreTableName>
 }
 
 /** Génère un script DDL SQL exécutable pour les 7 dialectes pris en charge. */
-const generateDdl = (dialect: SqlDialect): string => {
+function generateDdl(dialect: SqlDialect): string {
   const profile = DIALECT_PROFILES[dialect]
   const lines: string[] = [
     `-- Core Data HLM v${SPEC_VERSION} (${SPEC_RELEASE}) — DDL ${dialect}`,
@@ -304,7 +304,7 @@ const FRICTIONLESS_PATTERNS: Partial<Record<NonNullable<ColumnSchema['format']>,
   mois_concerne: '^\\d{4}-(0[1-9]|1[0-2])$'
 }
 
-const toFrictionlessField = (col: ColumnSchema): Record<string, unknown> => {
+function toFrictionlessField(col: ColumnSchema): Record<string, unknown> {
   let type: string
   let format: string | undefined
   let trueValues: string[] | undefined
@@ -359,57 +359,59 @@ const toFrictionlessField = (col: ColumnSchema): Record<string, unknown> => {
 }
 
 /** Projette `core-data-hlm.json` en Frictionless Data Package v2 (`datapackage.json`). */
-const toFrictionlessDataPackage = (): Record<string, unknown> => ({
-  $schema: 'https://datapackage.org/profiles/2.0/datapackage.json',
-  name: 'core-data-hlm',
-  title: 'Core Data HLM',
-  version: SPEC_RELEASE,
-  licenses: [
-    {
-      name: CORE_DATA_RAW.license,
-      path: 'https://www.apache.org/licenses/LICENSE-2.0'
-    }
-  ],
-  recommended_ecriture_signs: RECOMMENDED_ECRITURE_SIGNS,
-  resources: CORE_DATA_SCHEMA.map((table) => {
-    const foreignKeys = table.columns
-      .filter((col) => col.foreignKey && !col.listKind)
-      .map((col) => ({
-        fields: [col.name],
-        reference: {
-          resource: col.foreignKey!.table,
-          fields: [col.foreignKey!.column]
-        },
-        severity: col.foreignKey!.severity
-      }))
-
-    return {
-      name: table.table,
-      path: table.filename,
-      title: table.entity,
-      scheme: 'file',
-      format: 'csv',
-      mediatype: 'text/csv',
-      encoding: CORE_DATA_RAW.wire_format.encoding,
-      required: table.required,
-      dialect: {
-        delimiter: CORE_DATA_RAW.wire_format.delimiter,
-        quoteChar: '"',
-        doubleQuote: true,
-        lineTerminator: '\n',
-        header: true
-      },
-      schema: {
-        missingValues: [CORE_DATA_RAW.wire_format.null_value],
-        primaryKey: [table.primaryKey],
-        ...(foreignKeys.length > 0 ? { foreignKeys } : {}),
-        fields: table.columns.map(toFrictionlessField)
+function toFrictionlessDataPackage(): Record<string, unknown> {
+  return {
+    $schema: 'https://datapackage.org/profiles/2.0/datapackage.json',
+    name: 'core-data-hlm',
+    title: 'Core Data HLM',
+    version: SPEC_RELEASE,
+    licenses: [
+      {
+        name: CORE_DATA_RAW.license,
+        path: 'https://www.apache.org/licenses/LICENSE-2.0'
       }
-    }
-  })
-})
+    ],
+    recommended_ecriture_signs: RECOMMENDED_ECRITURE_SIGNS,
+    resources: CORE_DATA_SCHEMA.map((table) => {
+      const foreignKeys = table.columns
+        .filter((col) => col.foreignKey && !col.listKind)
+        .map((col) => ({
+          fields: [col.name],
+          reference: {
+            resource: col.foreignKey!.table,
+            fields: [col.foreignKey!.column]
+          },
+          severity: col.foreignKey!.severity
+        }))
 
-export const formatSchemaTarget = (target: SchemaTarget): string => {
+      return {
+        name: table.table,
+        path: table.filename,
+        title: table.entity,
+        scheme: 'file',
+        format: 'csv',
+        mediatype: 'text/csv',
+        encoding: CORE_DATA_RAW.wire_format.encoding,
+        required: table.required,
+        dialect: {
+          delimiter: CORE_DATA_RAW.wire_format.delimiter,
+          quoteChar: '"',
+          doubleQuote: true,
+          lineTerminator: '\n',
+          header: true
+        },
+        schema: {
+          missingValues: [CORE_DATA_RAW.wire_format.null_value],
+          primaryKey: [table.primaryKey],
+          ...(foreignKeys.length > 0 ? { foreignKeys } : {}),
+          fields: table.columns.map(toFrictionlessField)
+        }
+      }
+    })
+  }
+}
+
+export function formatSchemaTarget(target: SchemaTarget): string {
   if (target === 'core') return `${JSON.stringify(CORE_DATA_RAW, null, 2)}\n`
   if (target === 'datapackage') return `${JSON.stringify(toFrictionlessDataPackage(), null, 2)}\n`
   return generateDdl(target)

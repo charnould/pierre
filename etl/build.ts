@@ -95,29 +95,31 @@ type LoadedSource = {
   metaBytes: Uint8Array | null
 }
 
-const emptyStats = (): TransformStats => ({
-  filesRead: 0,
-  encodingConverted: 0,
-  bomStripped: 0,
-  semicolonConverted: 0,
-  headersNormalized: 0,
-  sentinelsCleared: 0,
-  boolsNormalized: 0,
-  numbersNormalized: 0,
-  datesNormalized: 0,
-  inseeNormalized: 0,
-  cogMigrated: 0,
-  emailsNormalized: 0,
-  emailsPurged: 0,
-  phonesNormalized: 0,
-  phonesPurged: 0,
-  listsCleaned: 0,
-  hierarchiesCleaned: 0,
-  openRefsNormalized: 0,
-  columnsReordered: 0,
-  piiCleared: 0,
-  communesGenerated: 0
-})
+function emptyStats(): TransformStats {
+  return {
+    filesRead: 0,
+    encodingConverted: 0,
+    bomStripped: 0,
+    semicolonConverted: 0,
+    headersNormalized: 0,
+    sentinelsCleared: 0,
+    boolsNormalized: 0,
+    numbersNormalized: 0,
+    datesNormalized: 0,
+    inseeNormalized: 0,
+    cogMigrated: 0,
+    emailsNormalized: 0,
+    emailsPurged: 0,
+    phonesNormalized: 0,
+    phonesPurged: 0,
+    listsCleaned: 0,
+    hierarchiesCleaned: 0,
+    openRefsNormalized: 0,
+    columnsReordered: 0,
+    piiCleared: 0,
+    communesGenerated: 0
+  }
+}
 
 const TABLE_MATCHERS: ReadonlyMap<string, CoreTableName> = (() => {
   const map = new Map<string, CoreTableName>()
@@ -128,15 +130,16 @@ const TABLE_MATCHERS: ReadonlyMap<string, CoreTableName> = (() => {
   return map
 })()
 
-const matchTableName = (filename: string): CoreTableName | undefined =>
-  TABLE_MATCHERS.get(filename.toLowerCase())
+function matchTableName(filename: string): CoreTableName | undefined {
+  return TABLE_MATCHERS.get(filename.toLowerCase())
+}
 
-const isMetaJsonName = (filename: string): boolean => {
+function isMetaJsonName(filename: string): boolean {
   const lower = filename.toLowerCase()
   return lower === MANIFEST_FILENAME || lower === 'meta.json'
 }
 
-const loadFromDirectory = async (dirPath: string): Promise<LoadedSource> => {
+async function loadFromDirectory(dirPath: string): Promise<LoadedSource> {
   const entries = await readdir(dirPath, { withFileTypes: true })
   const selectedTables = new Map<
     CoreTableName,
@@ -161,7 +164,11 @@ const loadFromDirectory = async (dirPath: string): Promise<LoadedSource> => {
     // Préfère `core.<table>.csv` si les deux formes coexistent dans le dossier source.
     const prefixed = entry.name.toLowerCase().startsWith('core.')
     if (selectedTables.has(table) && !prefixed) continue
-    selectedTables.set(table, { name: entry.name, fullPath: join(dirPath, entry.name), prefixed })
+    selectedTables.set(table, {
+      name: entry.name,
+      fullPath: join(dirPath, entry.name),
+      prefixed
+    })
   }
 
   const [metaBytes, loadedEntries] = await Promise.all([
@@ -192,7 +199,7 @@ const loadFromDirectory = async (dirPath: string): Promise<LoadedSource> => {
   return { tables: new Map(loadedEntries), metaBytes }
 }
 
-const loadFromZip = async (zipPath: string): Promise<LoadedSource> => {
+async function loadFromZip(zipPath: string): Promise<LoadedSource> {
   const [zipInfo, buffer] = await Promise.all([stat(zipPath), Bun.file(zipPath).arrayBuffer()])
   let archive
   try {
@@ -235,14 +242,14 @@ const loadFromZip = async (zipPath: string): Promise<LoadedSource> => {
   return { tables, metaBytes }
 }
 
-const loadSourceFiles = async (sourcePath: string): Promise<LoadedSource> => {
+async function loadSourceFiles(sourcePath: string): Promise<LoadedSource> {
   const info = await stat(sourcePath)
   if (info.isDirectory()) return loadFromDirectory(sourcePath)
   if (sourcePath.toLowerCase().endsWith('.zip')) return loadFromZip(sourcePath)
   throw new Error(`Source non prise en charge pour build (dossier ou .zip attendu) : ${sourcePath}`)
 }
 
-const isPureAscii = (bytes: Uint8Array): boolean => {
+function isPureAscii(bytes: Uint8Array): boolean {
   for (let i = 0; i < bytes.byteLength; i++) {
     if (bytes[i]! >= 0x80) return false
   }
@@ -252,7 +259,7 @@ const isPureAscii = (bytes: Uint8Array): boolean => {
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const win1252Decoder = new TextDecoder('windows-1252')
 
-const decodeRawText = (bytes: Uint8Array, stats: TransformStats): string => {
+function decodeRawText(bytes: Uint8Array, stats: TransformStats): string {
   let slice = bytes
   if (slice.length >= 3 && slice[0] === 0xef && slice[1] === 0xbb && slice[2] === 0xbf) {
     slice = slice.subarray(3)
@@ -282,7 +289,7 @@ const decodeRawText = (bytes: Uint8Array, stats: TransformStats): string => {
   return ascii ? text : text.normalize('NFC')
 }
 
-const detectDelimiter = (text: string): ',' | ';' => {
+function detectDelimiter(text: string): ',' | ';' {
   let inQuotes = false
   let commas = 0
   let semis = 0
@@ -299,7 +306,7 @@ const detectDelimiter = (text: string): ',' | ';' => {
   return semis > commas ? ';' : ','
 }
 
-const normalizeRealString = (raw: string, isEuros: boolean, isPercent = false): string | null => {
+function normalizeRealString(raw: string, isEuros: boolean, isPercent = false): string | null {
   let s = raw
     .trim()
     .replaceAll(/[\s\u00A0\u202F']/gu, '')
@@ -342,10 +349,15 @@ const normalizeRealString = (raw: string, isEuros: boolean, isPercent = false): 
   return fracPart !== '' ? `${sign}${intPart}.${fracPart}` : `${sign}${intPart}`
 }
 
-const inferExtraColumnSchema = (name: string): ColumnSchema => {
+function inferExtraColumnSchema(name: string): ColumnSchema {
   const base = { name, required: false, description: '' } as const
   if (name.endsWith('_hierarchie')) {
-    return { ...base, type: 'TEXT', cleanliness: 'short_label', format: 'hierarchy' }
+    return {
+      ...base,
+      type: 'TEXT',
+      cleanliness: 'short_label',
+      format: 'hierarchy'
+    }
   }
   if (name.startsWith('extra_est_')) {
     return { ...base, type: 'BOOL', cleanliness: 'structured' }
@@ -357,35 +369,46 @@ const inferExtraColumnSchema = (name: string): ColumnSchema => {
     return { ...base, type: 'DATE', cleanliness: 'structured' }
   }
   if (name.endsWith('_en_euros')) {
-    return { ...base, type: 'REAL', cleanliness: 'structured', format: 'euros' }
+    return {
+      ...base,
+      type: 'REAL',
+      cleanliness: 'structured',
+      format: 'euros'
+    }
   }
   if (name.endsWith('_en_m2') || name.endsWith('_en_pourcent')) {
     return { ...base, type: 'REAL', cleanliness: 'structured' }
   }
   if (name.startsWith('extra_ids_')) {
-    return { ...base, type: 'TEXT', cleanliness: 'structured', listKind: 'structured' }
+    return {
+      ...base,
+      type: 'TEXT',
+      cleanliness: 'structured',
+      listKind: 'structured'
+    }
   }
   return { ...base, type: 'TEXT', cleanliness: 'short_label' }
 }
 
-const isTrimChar = (c: number): boolean =>
-  c <= 32 || c === 0xa0 || c === 0xfeff || (c >= 0x2000 && c <= 0x202f) || c === 0x3000
+function isTrimChar(c: number): boolean {
+  return c <= 32 || c === 0xa0 || c === 0xfeff || (c >= 0x2000 && c <= 0x202f) || c === 0x3000
+}
 
-const fastTrim = (raw: string): string => {
+function fastTrim(raw: string): string {
   const len = raw.length
   if (len === 0) return raw
   if (isTrimChar(raw.charCodeAt(0)) || isTrimChar(raw.charCodeAt(len - 1))) return raw.trim()
   return raw
 }
 
-const normalizeCell = (
+function normalizeCell(
   raw: string,
   col: ColumnSchema,
   noPii: boolean,
   defaultPhoneRegion: FrenchPhoneRegion,
   timeZone: string,
   stats: TransformStats
-): string => {
+): string {
   if (noPii && col.pii) {
     if (fastTrim(raw).length > 0) stats.piiCleared++
     return ''
@@ -571,13 +594,13 @@ const normalizeCell = (
 }
 
 /** Normalise une table brute en une seule passe streaming directement vers `string[][]` et libère `raw.bytes`. */
-const normalizeTable = async (
+async function normalizeTable(
   raw: RawSourceFile,
   noPii: boolean,
   defaultPhoneRegion: FrenchPhoneRegion,
   timeZone: string,
   stats: TransformStats
-): Promise<TableData> => {
+): Promise<TableData> {
   stats.filesRead++
   const schema = SCHEMA_BY_TABLE.get(raw.table)!
   const bytes = raw.bytes!
@@ -607,7 +630,7 @@ const normalizeTable = async (
         colCount = rawHeader.length
         const rankByName = new Map(schema.columns.map((col, idx) => [col.name, idx]))
         const fallbackRank = schema.columns.length
-        sourceOrder = Array.from({ length: colCount }, (_, i) => i).sort(
+        sourceOrder = Array.from({ length: colCount }, (_, i) => i).toSorted(
           (a, b) =>
             (rankByName.get(rawHeader[a]!) ?? fallbackRank) -
             (rankByName.get(rawHeader[b]!) ?? fallbackRank)
@@ -649,10 +672,10 @@ const normalizeTable = async (
   return { columns: header ?? [], rows }
 }
 
-const parsePreservedMeta = (
+function parsePreservedMeta(
   bytes: Uint8Array,
   stats: TransformStats
-): { timeZone: string | null; rawStamps: Map<string, string> } => {
+): { timeZone: string | null; rawStamps: Map<string, string> } {
   stats.filesRead++
   const text = decodeRawText(bytes, stats)
   const rawStamps = new Map<string, string>()
@@ -705,11 +728,11 @@ const META_ORDER: readonly CoreTableName[] = [
   'bons_travaux'
 ]
 
-export const buildBundle = async (
+export async function buildBundle(
   sourcePath: string,
   outputPath: string,
   options: BuildOptions = {}
-): Promise<BuildResult> => {
+): Promise<BuildResult> {
   const noPii = options.noPii ?? false
   const dateOverride = options.date
   if (dateOverride !== undefined && !isValidLocalDateTime(dateOverride)) {
@@ -842,7 +865,7 @@ export const buildBundle = async (
   }
 }
 
-export const formatBuildReport = (result: BuildResult, options?: { color?: boolean }): string => {
+export function formatBuildReport(result: BuildResult, options?: { color?: boolean }): string {
   const color = options?.color ?? false
   const bold = color ? '\u001b[1m' : ''
   const dim = color ? '\u001b[2m' : ''

@@ -9,7 +9,7 @@ import { type BundleData, SQLITE_META_TABLE, type TableData, writeBundle } from 
 import { buildCommunesTuples } from './communes'
 import { type CoreTableName, SCHEMA_BY_TABLE, SPEC_VERSION } from './schema'
 
-const makeSampleBundle = (): BundleData => {
+function makeSampleBundle(): BundleData {
   const stamp = '2026-12-02T06:00:00'
   const tables = new Map<CoreTableName, TableData>()
 
@@ -116,7 +116,7 @@ describe('bundle : écriture atomique dossier / .zip / .sqlite et parité strict
       const existingDir = join(dir, 'existing')
       await Bun.write(join(existingDir, 'stale.txt'), 'old')
       await writeBundle(existingDir, bundle)
-      const files = (await readdir(existingDir)).sort()
+      const files = (await readdir(existingDir)).toSorted()
       expect(files).not.toContain('stale.txt')
       expect(files).toEqual([
         'core.baux.csv',

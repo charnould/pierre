@@ -7,8 +7,9 @@ import { join } from 'node:path'
 import { runCli } from './cli'
 import { pullBundle } from './pull'
 
-const sha256Hex = (bytes: Uint8Array): string =>
-  new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+function sha256Hex(bytes: Uint8Array): string {
+  return new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+}
 
 describe('otto pull', () => {
   let workDir: string
@@ -25,7 +26,7 @@ describe('otto pull', () => {
     const requestedUrls: string[] = []
     let runNumber = 1
 
-    const mockFetch = async (input: string, init?: RequestInit): Promise<Response> => {
+    async function mockFetch(input: string, init?: RequestInit): Promise<Response> {
       requestedUrls.push(input)
       const headers = new Headers(init?.headers)
       expect(headers.get('authorization')).toBe('Bearer secret-token')
@@ -37,7 +38,12 @@ describe('otto pull', () => {
             syncedAt: runNumber === 1 ? '2026-06-10T10:00:00Z' : '2026-06-11T10:00:00Z',
             erpDateRef: '2026-06-10',
             tables: [
-              { name: 'baux', primaryKey: 'id_bail', rows: 2, updatedAt: '2026-06-10T09:00:00Z' },
+              {
+                name: 'baux',
+                primaryKey: 'id_bail',
+                rows: 2,
+                updatedAt: '2026-06-10T09:00:00Z'
+              },
               {
                 name: 'activites',
                 primaryKey: 'id_activite',
@@ -78,7 +84,13 @@ describe('otto pull', () => {
         // Run 2: auto-since + new column evolution
         expect(url.searchParams.get('since')).toBe('2026-06-10T10:00:00Z')
         return Response.json({
-          data: [{ id_bail: 'BAIL-1', statut: 'en_preavis', emails_hard_bounce: 'bad@ex.fr' }],
+          data: [
+            {
+              id_bail: 'BAIL-1',
+              statut: 'en_preavis',
+              emails_hard_bounce: 'bad@ex.fr'
+            }
+          ],
           meta: {
             table: 'baux',
             primaryKey: 'id_bail',
@@ -143,7 +155,11 @@ describe('otto pull', () => {
       )
       .all()
     expect(baux).toEqual([
-      { id_bail: 'BAIL-1', statut: 'en_preavis', emails_hard_bounce: 'bad@ex.fr' },
+      {
+        id_bail: 'BAIL-1',
+        statut: 'en_preavis',
+        emails_hard_bounce: 'bad@ex.fr'
+      },
       { id_bail: 'BAIL-2', statut: 'actif', emails_hard_bounce: null }
     ])
 
@@ -173,7 +189,7 @@ describe('otto pull', () => {
     const pdfSha = sha256Hex(pdfBytes)
     let contentDownloads = 0
 
-    const mockFetch = async (input: string): Promise<Response> => {
+    async function mockFetch(input: string): Promise<Response> {
       const url = new URL(input)
       if (url.pathname === '/otto') {
         return Response.json({
@@ -181,8 +197,18 @@ describe('otto pull', () => {
             syncedAt: '2026-06-10T10:00:00Z',
             erpDateRef: '2026-06-10',
             tables: [
-              { name: 'activites', primaryKey: 'id_activite', rows: 1, updatedAt: null },
-              { name: 'documents', primaryKey: 'id_document', rows: 1, updatedAt: null }
+              {
+                name: 'activites',
+                primaryKey: 'id_activite',
+                rows: 1,
+                updatedAt: null
+              },
+              {
+                name: 'documents',
+                primaryKey: 'id_document',
+                rows: 1,
+                updatedAt: null
+              }
             ]
           }
         })

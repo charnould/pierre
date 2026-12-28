@@ -66,23 +66,28 @@ export type CliIo = {
   benchDeps?: BenchDeps
 }
 
-const notifyIfUpdateAvailable = async (
+async function notifyIfUpdateAvailable(
   io: CliIo,
   env: Record<string, string | undefined>,
   tty: boolean,
   color: boolean
-): Promise<void> => {
-  const notice = await checkPassiveUpdate({ tty, env, color, deps: io.updateDeps })
+): Promise<void> {
+  const notice = await checkPassiveUpdate({
+    tty,
+    env,
+    color,
+    deps: io.updateDeps
+  })
   if (notice) io.stderr(notice)
 }
 
-const runAudit = async (
+async function runAudit(
   args: readonly string[],
   io: CliIo,
   env: Record<string, string | undefined>,
   tty: boolean,
   color: boolean
-): Promise<number> => {
+): Promise<number> {
   let target: string | null = null
   let json = false
   let strict = false
@@ -118,13 +123,13 @@ const runAudit = async (
   return report.valid ? 0 : 1
 }
 
-const runBuild = async (
+async function runBuild(
   args: readonly string[],
   io: CliIo,
   env: Record<string, string | undefined>,
   tty: boolean,
   color: boolean
-): Promise<number> => {
+): Promise<number> {
   let source: string | null = null
   let output: string | null = null
   let noPii = false
@@ -190,13 +195,13 @@ const runBuild = async (
   return result.published ? 0 : 1
 }
 
-const runPush = async (
+async function runPush(
   args: readonly string[],
   io: CliIo,
   env: Record<string, string | undefined>,
   tty: boolean,
   color: boolean
-): Promise<number> => {
+): Promise<number> {
   let source: string | null = null
   let url: string | null = null
   let strict = false
@@ -229,19 +234,24 @@ const runPush = async (
   }
 
   const resolvedSource = resolve(io.cwd ?? process.cwd(), source)
-  const result = await pushBundle(resolvedSource, url, { strict, noPii, env, deps: io.pushDeps })
+  const result = await pushBundle(resolvedSource, url, {
+    strict,
+    noPii,
+    env,
+    deps: io.pushDeps
+  })
   io.stdout(json ? `${JSON.stringify(result, null, 2)}\n` : formatPushReport(result, { color }))
   if (!json) await notifyIfUpdateAvailable(io, env, tty, color)
   return result.pushed ? 0 : 1
 }
 
-const runPull = async (
+async function runPull(
   args: readonly string[],
   io: CliIo,
   env: Record<string, string | undefined>,
   tty: boolean,
   color: boolean
-): Promise<number> => {
+): Promise<number> {
   let url: string | null = null
   let output: string | null = null
   let tables: string[] | undefined
@@ -299,13 +309,13 @@ const runPull = async (
   return 0
 }
 
-const runDemo = async (
+async function runDemo(
   args: readonly string[],
   io: CliIo,
   env: Record<string, string | undefined>,
   tty: boolean,
   color: boolean
-): Promise<number> => {
+): Promise<number> {
   let output: string | null = null
   let date = todayParis()
 
@@ -355,7 +365,7 @@ const runDemo = async (
   return 0
 }
 
-const runSchema = (args: readonly string[], io: CliIo): number => {
+function runSchema(args: readonly string[], io: CliIo): number {
   let target: SchemaTarget | null = null
 
   for (const arg of args) {
@@ -381,7 +391,7 @@ const runSchema = (args: readonly string[], io: CliIo): number => {
   return 0
 }
 
-const readOptValue = (args: readonly string[], index: number, flag: string): [string, number] => {
+function readOptValue(args: readonly string[], index: number, flag: string): [string, number] {
   const arg = args[index]!
   if (arg === flag) {
     const next = args[index + 1]
@@ -393,13 +403,13 @@ const readOptValue = (args: readonly string[], index: number, flag: string): [st
   return [value, index]
 }
 
-const runBench = async (
+async function runBench(
   args: readonly string[],
   io: CliIo,
   env: Record<string, string | undefined>,
   tty: boolean,
   color: boolean
-): Promise<number> => {
+): Promise<number> {
   let source: string | null = null
   let model: string | undefined
   let thinking: PiThinking | undefined
@@ -491,12 +501,12 @@ const runBench = async (
   return 0
 }
 
-const runUpdateCmd = async (
+async function runUpdateCmd(
   args: readonly string[],
   io: CliIo,
   env: Record<string, string | undefined>,
   color: boolean
-): Promise<number> => {
+): Promise<number> {
   let checkOnly = false
   for (const arg of args) {
     if (arg === '--check') {
@@ -518,7 +528,7 @@ const runUpdateCmd = async (
   })
 }
 
-export const runCli = async (argv: readonly string[], io: CliIo): Promise<number> => {
+export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
   const env = io.env ?? Bun.env
   const tty = io.tty ?? false
   const color = tty && !env['NO_COLOR']

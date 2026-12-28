@@ -12,7 +12,12 @@ describe('zip : lecteur et écrivain natif Bun', () => {
 
     const bytes = writeZip([
       { name: 'vide.txt', data: '', mtimeMs: fixedTime },
-      { name: 'éàç-utf8.txt', data: 'Bonjour Épinal €', mtimeMs: fixedTime, store: true },
+      {
+        name: 'éàç-utf8.txt',
+        data: 'Bonjour Épinal €',
+        mtimeMs: fixedTime,
+        store: true
+      },
       { name: 'gros.csv', data: bigCsv, mtimeMs: fixedTime }
     ])
 
@@ -86,10 +91,16 @@ describe('zip : lecteur et écrivain natif Bun', () => {
         zipPath,
         writeZip([
           { name: 'core.meta.json', data: '{"ok":true}\n' },
-          { name: 'core.patrimoine.csv', data: 'id_lot,nom\n1,"Dijon, Côte-d’Or"\n'.repeat(50) }
+          {
+            name: 'core.patrimoine.csv',
+            data: 'id_lot,nom\n1,"Dijon, Côte-d’Or"\n'.repeat(50)
+          }
         ])
       )
-      const proc = Bun.spawn([unzipBin, '-t', zipPath], { stdout: 'pipe', stderr: 'pipe' })
+      const proc = Bun.spawn([unzipBin, '-t', zipPath], {
+        stdout: 'pipe',
+        stderr: 'pipe'
+      })
       expect(await proc.exited).toBe(0)
     } finally {
       await rm(dir, { recursive: true, force: true })

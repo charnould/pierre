@@ -23,7 +23,7 @@ const ANNEX_CONTENT_TYPES: ReadonlyArray<readonly [extension: string, contentTyp
 
 const IGNORED_DIR_ENTRIES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini'])
 
-const contentTypeForFilename = (filename: string): string => {
+function contentTypeForFilename(filename: string): string {
   if (filename === MANIFEST_FILENAME) return 'application/json; charset=utf-8'
   const lower = filename.toLowerCase()
   for (const [ext, mime] of ANNEX_CONTENT_TYPES) {
@@ -32,20 +32,23 @@ const contentTypeForFilename = (filename: string): string => {
   return 'application/octet-stream'
 }
 
-const isSupportedAnnexFilename = (filename: string): boolean => {
+function isSupportedAnnexFilename(filename: string): boolean {
   const lower = filename.toLowerCase()
   return ANNEX_CONTENT_TYPES.some(([ext]) => lower.endsWith(ext))
 }
 
-const isCoreFilename = (filename: string): boolean => filename.toLowerCase().startsWith('core.')
+function isCoreFilename(filename: string): boolean {
+  return filename.toLowerCase().startsWith('core.')
+}
 
-const isTextAnnexFilename = (filename: string): boolean => {
+function isTextAnnexFilename(filename: string): boolean {
   const lower = filename.toLowerCase()
   return lower.endsWith('.csv') || lower.endsWith('.md')
 }
 
-const sha256Hex = (bytes: Uint8Array): string =>
-  new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+function sha256Hex(bytes: Uint8Array): string {
+  return new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+}
 
 export type PushDeps = {
   fetch?: (input: string, init?: RequestInit) => Promise<Response>
@@ -83,7 +86,7 @@ const RETRYABLE_STATUSES = new Set([429, 502, 503, 504])
 const VALID_ENCODINGS = new Set<PushEncoding>(['zstd', 'gzip', 'identity'])
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
 
-export const normalizePushUrl = (rawUrl: string): string => {
+export function normalizePushUrl(rawUrl: string): string {
   let parsed: URL
   try {
     parsed = new URL(rawUrl)
@@ -108,9 +111,9 @@ export const normalizePushUrl = (rawUrl: string): string => {
   return parsed.href.replace(/\/+$/u, '')
 }
 
-export const resolveAuthToken = async (
+export async function resolveAuthToken(
   env: Record<string, string | undefined>
-): Promise<string | null> => {
+): Promise<string | null> {
   const rawToken = env['OTTO_TOKEN']
   const rawTokenFile = env['OTTO_TOKEN_FILE']
 
@@ -141,7 +144,7 @@ export const resolveAuthToken = async (
   return null
 }
 
-export const readErrorExcerpt = async (response: Response): Promise<string> => {
+export async function readErrorExcerpt(response: Response): Promise<string> {
   try {
     const text = (await response.text()).trim()
     if (!text) return ''
@@ -151,12 +154,12 @@ export const readErrorExcerpt = async (response: Response): Promise<string> => {
   }
 }
 
-export const fetchWithRetry = async (
+export async function fetchWithRetry(
   url: string,
   init: Omit<RequestInit, 'signal'>,
   timeoutMs: number,
   deps: Required<Pick<PushDeps, 'fetch' | 'sleep'>>
-): Promise<Response> => {
+): Promise<Response> {
   let lastError: unknown
 
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
@@ -182,10 +185,10 @@ export const fetchWithRetry = async (
   )
 }
 
-const parsePlanPayload = (
+function parsePlanPayload(
   raw: unknown,
   knownFiles: ReadonlyMap<string, FileDigest>
-): { id: string; missing: string[]; encoding: PushEncoding } => {
+): { id: string; missing: string[]; encoding: PushEncoding } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('Réponse PLAN invalide : objet JSON attendu.')
   }
@@ -229,10 +232,10 @@ const parsePlanPayload = (
   return { id, missing, encoding: rawEncoding as PushEncoding }
 }
 
-const compressPayload = (
+function compressPayload(
   bytes: Uint8Array<ArrayBuffer>,
   encoding: PushEncoding
-): Uint8Array<ArrayBuffer> => {
+): Uint8Array<ArrayBuffer> {
   if (encoding === 'zstd') return Bun.zstdCompressSync(bytes) as Uint8Array<ArrayBuffer>
   if (encoding === 'gzip') return Bun.gzipSync(bytes)
   return bytes
@@ -256,10 +259,10 @@ type PreparedPushSource =
       close: () => void
     }
 
-const prepareAnnexFiles = async (
+async function prepareAnnexFiles(
   filePaths: readonly string[],
   noPii: boolean
-): Promise<PreparedPushSource> => {
+): Promise<PreparedPushSource> {
   if (noPii) {
     throw new Error('Option --no-pii réservée aux lots Core Data HLM.')
   }
@@ -302,7 +305,7 @@ const prepareAnnexFiles = async (
   }
 
   const sorted = new Map<string, FileDigest>(
-    [...digests.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    [...digests.entries()].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
   )
 
   return {
@@ -318,10 +321,10 @@ const prepareAnnexFiles = async (
   }
 }
 
-const preparePushSource = async (
+async function preparePushSource(
   sourcePath: string,
   options: { strict: boolean; noPii: boolean }
-): Promise<PreparedPushSource> => {
+): Promise<PreparedPushSource> {
   let info
   try {
     info = await stat(sourcePath)
@@ -356,7 +359,7 @@ const preparePushSource = async (
           !IGNORED_DIR_ENTRIES.has(entry.name.toLowerCase())
       )
       .map((entry) => entry.name)
-      .sort()
+      .toSorted()
 
     if (fileNames.length === 0) {
       throw new Error(`Dossier vide : aucun fichier à pousser dans ${sourcePath}.`)
@@ -385,11 +388,11 @@ const preparePushSource = async (
   throw new Error(`Type de source non pris en charge : ${sourcePath}`)
 }
 
-export const pushBundle = async (
+export async function pushBundle(
   sourcePath: string,
   rawUrl: string,
   options: PushOptions = {}
-): Promise<PushResult> => {
+): Promise<PushResult> {
   const strict = options.strict ?? false
   const noPii = options.noPii ?? false
   const env = options.env ?? Bun.env
@@ -570,16 +573,17 @@ export const pushBundle = async (
   }
 }
 
-const formatBytes = (bytes: number): string => {
+function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} o`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} Ko`
   return `${(bytes / (1024 * 1024)).toFixed(2)} Mo`
 }
 
-const formatDuration = (ms: number): string =>
-  ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(2)} s`
+function formatDuration(ms: number): string {
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(2)} s`
+}
 
-export const formatPushReport = (result: PushResult, options?: { color?: boolean }): string => {
+export function formatPushReport(result: PushResult, options?: { color?: boolean }): string {
   const color = options?.color ?? false
   const bold = color ? '\u001b[1m' : ''
   const dim = color ? '\u001b[2m' : ''

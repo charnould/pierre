@@ -10,7 +10,7 @@ import { buildBundle } from './build'
 import { readZip, writeZip } from './zip'
 
 // Encode une chaîne en Windows-1252 (octets ISO-8859-1 + € = 0x80) pour tester le repli d’encodage.
-const encodeWin1252 = (text: string): Uint8Array => {
+function encodeWin1252(text: string): Uint8Array {
   const bytes: number[] = []
   for (const ch of text) {
     const code = ch.charCodeAt(0)
@@ -162,7 +162,10 @@ describe('moteur ETL build (build.ts)', () => {
       expect(resNoPii.stats.piiCleared).toBeGreaterThan(0)
       expect(resNoPii.report.noPii).toBe(true)
       expect(resNoPii.report.pii.cells).toBe(0)
-      const noPiiAudit = await auditBundle(outZip, { strict: true, noPii: true })
+      const noPiiAudit = await auditBundle(outZip, {
+        strict: true,
+        noPii: true
+      })
       expect(noPiiAudit.valid).toBe(true)
       expect(noPiiAudit.pii.cells).toBe(0)
       const zip = readZip(new Uint8Array(await Bun.file(outZip).arrayBuffer()))
@@ -366,7 +369,9 @@ describe('moteur ETL build (build.ts)', () => {
       )
 
       const outDir = join(dir, 'out-both')
-      const res = await buildBundle(bothDir, outDir, { date: '2026-12-02T06:00:00' })
+      const res = await buildBundle(bothDir, outDir, {
+        date: '2026-12-02T06:00:00'
+      })
       expect(res.published).toBe(true)
 
       const pat = await parseCsvText(await Bun.file(join(outDir, 'core.patrimoine.csv')).text())
@@ -416,7 +421,9 @@ describe('moteur ETL build (build.ts)', () => {
       )
 
       const outDir = join(dir, 'out-ordered')
-      const res = await buildBundle(srcDir, outDir, { date: '2026-12-02T06:00:00' })
+      const res = await buildBundle(srcDir, outDir, {
+        date: '2026-12-02T06:00:00'
+      })
       expect(res.published).toBe(true)
       expect(res.stats.columnsReordered).toBe(2)
 
@@ -519,7 +526,9 @@ describe('moteur ETL build (build.ts)', () => {
       )
 
       const outDir = join(dir, 'out')
-      const res = await buildBundle(srcDir, outDir, { date: '2026-12-02T06:00:00' })
+      const res = await buildBundle(srcDir, outDir, {
+        date: '2026-12-02T06:00:00'
+      })
       expect(res.published).toBe(true)
       expect(res.report.summary.errors).toBe(0)
       expect(res.stats.headersNormalized).toBeGreaterThan(0)

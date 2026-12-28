@@ -74,12 +74,15 @@ type TablePagePayload = {
   }
 }
 
-const quote = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`
+function quote(identifier: string): string {
+  return `"${identifier.replaceAll('"', '""')}"`
+}
 
-const sha256Hex = (bytes: Uint8Array): string =>
-  new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+function sha256Hex(bytes: Uint8Array): string {
+  return new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+}
 
-const safeLocalFilename = (name: string): string => {
+function safeLocalFilename(name: string): string {
   let out = ''
   const replaced = name.replaceAll(/[\\/]/g, '_').replaceAll('..', '_')
   for (const ch of replaced) {
@@ -89,37 +92,39 @@ const safeLocalFilename = (name: string): string => {
   return cleaned || 'document'
 }
 
-const toCsvCell = (value: unknown): string => {
+function toCsvCell(value: unknown): string {
   if (value === null || value === undefined) return ''
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   return JSON.stringify(value)
 }
 
-const toSqliteBind = (value: unknown): string | number | null => {
+function toSqliteBind(value: unknown): string | number | null {
   if (value === null || value === undefined) return null
   if (typeof value === 'string' || typeof value === 'number') return value
   if (typeof value === 'boolean') return value ? 1 : 0
   return JSON.stringify(value)
 }
 
-const writeAtomic = async (targetPath: string, data: string | Uint8Array): Promise<void> => {
+async function writeAtomic(targetPath: string, data: string | Uint8Array): Promise<void> {
   const tmpPath = `${targetPath}.${Bun.randomUUIDv7()}.tmp`
   await Bun.write(tmpPath, data)
   await rename(tmpPath, targetPath)
 }
 
-const authHeaders = (token: string | null): Record<string, string> => ({
-  'User-Agent': `otto/${OTTO_VERSION}`,
-  Accept: 'application/json',
-  ...(token ? { Authorization: `Bearer ${token}` } : {})
-})
+function authHeaders(token: string | null): Record<string, string> {
+  return {
+    'User-Agent': `otto/${OTTO_VERSION}`,
+    Accept: 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  }
+}
 
-const fetchJson = async <T>(
+async function fetchJson<T>(
   url: string,
   headers: Record<string, string>,
   deps: Required<Pick<PushDeps, 'fetch' | 'sleep'>>
-): Promise<T> => {
+): Promise<T> {
   const res = await fetchWithRetry(url, { method: 'GET', headers }, PULL_TIMEOUT_MS, deps)
   if (!res.ok) {
     const detail = await readErrorExcerpt(res)
@@ -128,7 +133,7 @@ const fetchJson = async <T>(
   return (await res.json()) as T
 }
 
-const readLocalMeta = (db: Database): Map<string, string> => {
+function readLocalMeta(db: Database): Map<string, string> {
   const map = new Map<string, string>()
   const hasMeta =
     db
@@ -148,12 +153,12 @@ const readLocalMeta = (db: Database): Map<string, string> => {
   return map
 }
 
-const ensureSqliteTable = (
+function ensureSqliteTable(
   db: Database,
   table: string,
   primaryKey: string,
   columns: readonly string[]
-): void => {
+): void {
   const existingCols = new Set(
     db
       .query<{ name: string }, []>(`PRAGMA table_info(${quote(table)})`)
@@ -175,20 +180,18 @@ const ensureSqliteTable = (
   }
 }
 
-export const pullBundle = async (
+export async function pullBundle(
   rawUrl: string,
   outputPath: string,
   options: PullOptions = {}
-): Promise<PullResult> => {
+): Promise<PullResult> {
   const baseUrl = normalizePushUrl(rawUrl)
   const env = options.env ?? Bun.env
   const token = await resolveAuthToken(env)
   const headers = authHeaders(token)
   const deps = {
     fetch: options.deps?.fetch ?? ((input: string, init?: RequestInit) => fetch(input, init)),
-    sleep:
-      options.deps?.sleep ??
-      ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
+    sleep: options.deps?.sleep ?? ((ms: number) => Bun.sleep(ms)),
     now: options.deps?.now ?? (() => Date.now())
   }
   const started = deps.now()
@@ -373,7 +376,7 @@ export const pullBundle = async (
   }
 }
 
-export const formatPullReport = (result: PullResult, options: { color?: boolean } = {}): string => {
+export function formatPullReport(result: PullResult, options: { color?: boolean } = {}): string {
   const green = options.color ? '\x1b[32m' : ''
   const dim = options.color ? '\x1b[2m' : ''
   const reset = options.color ? '\x1b[0m' : ''
