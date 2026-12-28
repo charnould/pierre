@@ -388,7 +388,7 @@ function copySqlTable(db: Database, table: ProfileSqlTable): void {
   const target = quote(table.target)
   const source = `canonical.${quote(table.source)}`
 
-  // Project qualified Core Data tables (CARL on reclamations, MARIO on bons_travaux) in SQLite C.
+  // Project qualified Core Data tables (CARL on reclamations, MARIO on prestations_travaux) in SQLite C.
   const qualSpec = table.source === table.target ? QUALIFIED_TABLES[table.source] : undefined
   if (qualSpec && canonicalTableExists(db, 'model_qualifications')) {
     const qualKeys = qualificationOutputKeys(db, qualSpec.model, {

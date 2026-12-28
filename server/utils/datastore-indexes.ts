@@ -29,10 +29,11 @@ const SECONDARY_INDEXES: Readonly<Record<DatastoreTable, readonly IndexSpec[]>> 
     ['idx_reclamations_id_client_declarant', ['id_client_declarant'], '"id_client_declarant"']
   ],
   candidatures: [['idx_candidatures_id_lot', ['id_lot'], '"id_lot"']],
-  bons_travaux: [
-    ['idx_bons_travaux_bail_lot', ['id_bail', 'id_lot'], '"id_bail", "id_lot"'],
-    ['idx_bons_travaux_id_lot', ['id_lot'], '"id_lot"'],
-    ['idx_bons_travaux_id_reclamation', ['id_reclamation'], '"id_reclamation"']
+  prestations_travaux: [
+    ['idx_prestations_travaux_id_commande', ['id_commande'], '"id_commande"'],
+    ['idx_prestations_travaux_bail_lot', ['id_bail', 'id_lot'], '"id_bail", "id_lot"'],
+    ['idx_prestations_travaux_id_lot', ['id_lot'], '"id_lot"'],
+    ['idx_prestations_travaux_id_reclamation', ['id_reclamation'], '"id_reclamation"']
   ]
 }
 

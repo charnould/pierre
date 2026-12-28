@@ -106,8 +106,9 @@ function createCoreDataTables(db: Database): void {
     service_en_charge_hierarchie TEXT,
     message_initial TEXT
   )`)
-  db.run(`CREATE TABLE bons_travaux (
-    id_bon_travaux TEXT PRIMARY KEY NOT NULL,
+  db.run(`CREATE TABLE prestations_travaux (
+    id_prestation TEXT PRIMARY KEY NOT NULL,
+    id_commande TEXT NOT NULL,
     id_bail TEXT,
     id_lot TEXT,
     id_reclamation TEXT,
@@ -116,8 +117,8 @@ function createCoreDataTables(db: Database): void {
     montant_engage_ht_en_euros REAL,
     montant_facture_ht_en_euros REAL,
     montant_facture_ttc_en_euros REAL,
-    prestations TEXT,
-    bon_emis_le TEXT,
+    libelle_prestation TEXT,
+    commande_emise_le TEXT,
     debut_travaux_prevu_le TEXT,
     debut_travaux_reel_le TEXT,
     fin_travaux_prevue_le TEXT,
@@ -133,7 +134,7 @@ function createCoreDataTables(db: Database): void {
     mois_concerne TEXT,
     libelle_ecriture TEXT,
     compte_comptable TEXT,
-    id_bon_travaux TEXT
+    id_commande TEXT
   )`)
   ensureDatastoreIndexes(db)
 }
@@ -164,8 +165,8 @@ describe('getTimeline — EXPLAIN QUERY PLAN (zero SCAN, zero TEMP B-TREE)', () 
          VALUES (?, ?, ?, '2026-05-01T08:00:00Z', 'Fuite')`
       )
       const insBt = db.prepare(
-        `INSERT INTO bons_travaux (id_bon_travaux, id_bail, id_lot, id_reclamation, bon_emis_le)
-         VALUES (?, ?, ?, ?, '2026-05-02')`
+        `INSERT INTO prestations_travaux (id_prestation, id_commande, id_bail, id_lot, id_reclamation, commande_emise_le)
+         VALUES (?, ?, ?, ?, ?, '2026-05-02')`
       )
       const insEcr = db.prepare(
         `INSERT INTO ecritures_locataires (id_ecriture, id_bail, exigible_le, variation_dette_ttc_en_euros, categorie_ecriture)
@@ -186,7 +187,7 @@ describe('getTimeline — EXPLAIN QUERY PLAN (zero SCAN, zero TEMP B-TREE)', () 
         insBail.run(bail, cli, lot, cand)
         insCand.run(cand, lot)
         insRec.run(rec, bail, lot)
-        insBt.run(`BT-${i}`, bail, lot, rec)
+        insBt.run(`BT-${i}-01`, `BT-${i}`, bail, lot, rec)
         insEcr.run(`ECR-${i}-1`, bail, '2026-05-01', 550, 'loyer_principal')
         insEcr.run(`ECR-${i}-2`, bail, '2026-05-05', -270, 'encaissement_locataire')
         insEcr.run(`ECR-${i}-3`, bail, '2026-05-10', 25, 'frais')
@@ -235,12 +236,25 @@ describe('getTimeline — EXPLAIN QUERY PLAN (zero SCAN, zero TEMP B-TREE)', () 
           ['BAIL-10']
         ],
         [
-          'bons_travaux bail + MARIO',
-          `SELECT b.id_bon_travaux, m.output FROM "bons_travaux" b LEFT JOIN "model_qualifications" m ON m.model = 'mario' AND m.item_id = b.id_bon_travaux WHERE b."id_bail" = ?`,
+          'prestations_travaux bail + MARIO',
+          `SELECT p.id_prestation, m.output FROM "prestations_travaux" p LEFT JOIN "model_qualifications" m ON m.model = 'mario' AND m.item_id = p.id_prestation WHERE p."id_bail" = ?`,
           ['BAIL-10']
         ],
-        ['bons_travaux rec', 'SELECT * FROM "bons_travaux" WHERE "id_reclamation" = ?', ['REC-10']],
-        ['bons_travaux lot', 'SELECT * FROM "bons_travaux" WHERE "id_lot" = ?', ['LOT-10']],
+        [
+          'prestations_travaux rec',
+          'SELECT * FROM "prestations_travaux" WHERE "id_reclamation" = ?',
+          ['REC-10']
+        ],
+        [
+          'prestations_travaux lot',
+          'SELECT * FROM "prestations_travaux" WHERE "id_lot" = ?',
+          ['LOT-10']
+        ],
+        [
+          'prestations_travaux commande',
+          'SELECT * FROM "prestations_travaux" WHERE "id_commande" = ?',
+          ['BT-10']
+        ],
         [
           'ecritures 1-pass',
           `SELECT COUNT(*) FROM "ecritures_locataires" WHERE "id_bail" = ? AND "exigible_le" >= '0' AND "exigible_le" < ':'`,
@@ -405,7 +419,8 @@ describe('getTimeline — 3-layer envelope, anchors, alerts, finances, threads &
       db.run(
         `INSERT INTO model_qualifications (model, item_id, model_version, output, date_heure)
          VALUES ('carl', 'REC-42', 'carl-1.0.1', ?, '2026-05-12T09:00:00Z'),
-                ('mario', 'BT-210', 'mario-1.0.0', ?, '2026-05-14T09:00:00Z')`,
+                ('mario', 'BT-210-01', 'mario-1.0.0', ?, '2026-05-14T09:00:00Z'),
+                ('mario', 'BT-210-02', 'mario-1.0.0', ?, '2026-05-14T09:00:00Z')`,
         [
           JSON.stringify({
             domaine: 'plomberie',
@@ -423,12 +438,22 @@ describe('getTimeline — 3-layer envelope, anchors, alerts, finances, threads &
             espaces: ['cuisine'],
             signaux: [],
             sous_domaines_carl: ['eau', 'sanitaires']
+          }),
+          JSON.stringify({
+            corps_etat: ['plomberie'],
+            acte: ['intervention'],
+            lieu: ['logement'],
+            espaces: ['cuisine'],
+            signaux: [],
+            sous_domaines_carl: ['eau']
           })
         ]
       )
       db.run(
-        `INSERT INTO bons_travaux (id_bon_travaux, id_bail, id_lot, id_reclamation, contexte_intervention, nom_prestataire, montant_engage_ht_en_euros, prestations, bon_emis_le, debut_travaux_prevu_le, fin_travaux_prevue_le)
-         VALUES ('BT-210', 'BAIL-412', 'LOT-412', 'REC-42', 'entretien_courant', 'Plomberie Martin', 185, 'Remplacement siphon', '2026-05-14', '2026-05-20', '2026-05-28')`
+        `INSERT INTO prestations_travaux (id_prestation, id_commande, id_bail, id_lot, id_reclamation, contexte_intervention, nom_prestataire, montant_engage_ht_en_euros, libelle_prestation, commande_emise_le, debut_travaux_prevu_le, fin_travaux_prevue_le)
+         VALUES
+           ('BT-210-01', 'BT-210', 'BAIL-412', 'LOT-412', 'REC-42', 'entretien_courant', 'Plomberie Martin', 135, 'Remplacement siphon', '2026-05-14', '2026-05-20', '2026-05-28'),
+           ('BT-210-02', 'BT-210', 'BAIL-412', 'LOT-412', 'REC-42', 'entretien_courant', 'Plomberie Martin', 50, 'Forfait déplacement', '2026-05-14', '2026-05-20', '2026-05-28')`
       )
 
       // 6 months of ledger rows: APL received in Jan & Feb, then stopped from Mar -> triggers apl_non_percue_recemment
@@ -498,7 +523,7 @@ describe('getTimeline — 3-layer envelope, anchors, alerts, finances, threads &
       expect(alertCodes.has('assurance_expiree')).toBe(true)
       expect(alertCodes.has('integrite_physique_menacee')).toBe(true)
       expect(alertCodes.has('jalon_depasse')).toBe(true)
-      expect(alertCodes.has('bon_travaux_en_retard')).toBe(true)
+      expect(alertCodes.has('commande_en_retard')).toBe(true)
       expect(alertCodes.has('tache_en_retard')).toBe(true)
       expect(alertCodes.has('communication_echouee')).toBe(true)
       expect(alertCodes.has('message_locataire_sans_reponse')).toBe(true)
@@ -556,13 +581,19 @@ describe('getTimeline — 3-layer envelope, anchors, alerts, finances, threads &
 
       // Open claim omits 'sans_objet' CARL field and links work order
       expect(res.en_cours.reclamations[0]?.ton).toBeUndefined()
-      expect(res.en_cours.reclamations[0]?.bons_travaux_lies).toEqual(['BT-210'])
+      expect(res.en_cours.reclamations[0]?.commandes_liees).toEqual(['BT-210'])
 
-      // Open work order & bon_travaux.emis event include MARIO fields and omit empty arrays
-      expect(res.en_cours.bons_travaux[0]?.corps_etat).toEqual(['plomberie'])
-      expect(res.en_cours.bons_travaux[0]?.sous_domaines_carl).toEqual(['eau', 'sanitaires'])
-      expect(res.en_cours.bons_travaux[0]?.signaux).toBeUndefined()
-      const workEmis = res.evenements.find((e) => e.type === 'bon_travaux.emis')
+      // Open work order & commande.emise event aggregate prestations, sums, and MARIO fields
+      expect(res.en_cours.commandes_travaux[0]?.montant_engage_ht_en_euros).toBe(185)
+      expect(res.en_cours.commandes_travaux[0]?.prestations).toEqual([
+        'Remplacement siphon',
+        'Forfait déplacement'
+      ])
+      expect(res.en_cours.commandes_travaux[0]?.corps_etat).toEqual(['plomberie'])
+      expect(res.en_cours.commandes_travaux[0]?.sous_domaines_carl).toEqual(['eau', 'sanitaires'])
+      expect(res.en_cours.commandes_travaux[0]?.signaux).toBeUndefined()
+      const workEmis = res.evenements.find((e) => e.type === 'commande.emise')
+      expect(workEmis?.['montant_engage_ht_en_euros']).toBe(185)
       expect(workEmis?.['corps_etat']).toEqual(['plomberie'])
       expect(workEmis?.['sous_domaines_carl']).toEqual(['eau', 'sanitaires'])
 
@@ -646,8 +677,8 @@ describe('getTimeline — 3-layer envelope, anchors, alerts, finances, threads &
          VALUES ('REC-PC', NULL, NULL, '2026-06-10T09:00:00Z', 'Porte hall cassée')`
       )
       db.run(
-        `INSERT INTO bons_travaux (id_bon_travaux, id_reclamation, bon_emis_le, nom_prestataire)
-         VALUES ('BT-PC', 'REC-PC', '2026-06-11', 'Serrurerie Express')`
+        `INSERT INTO prestations_travaux (id_prestation, id_commande, id_reclamation, commande_emise_le, nom_prestataire)
+         VALUES ('BT-PC-01', 'BT-PC', 'REC-PC', '2026-06-11', 'Serrurerie Express')`
       )
 
       const lotTl = getTimeline(db, {
@@ -665,7 +696,7 @@ describe('getTimeline — 3-layer envelope, anchors, alerts, finances, threads &
       })!
       expect(pcTl.bail).toBeUndefined()
       expect(pcTl.en_cours.reclamations[0]?.id_reclamation).toBe('REC-PC')
-      expect(pcTl.en_cours.bons_travaux[0]?.id_bon_travaux).toBe('BT-PC')
+      expect(pcTl.en_cours.commandes_travaux[0]?.id_commande).toBe('BT-PC')
     })
   })
 })

@@ -35,7 +35,7 @@ beforeEach(async () => {
   closeReadonlyDatastore()
   await deleteAllUsers()
   using db = openDatastore()
-  for (const table of ['patrimoine', 'communes', 'baux', 'candidatures', 'bons_travaux']) {
+  for (const table of ['patrimoine', 'communes', 'baux', 'candidatures', 'prestations_travaux']) {
     db.run(`DROP TABLE IF EXISTS "${table}"`)
   }
   db.run('DELETE FROM activites')

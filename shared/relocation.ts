@@ -125,12 +125,12 @@ export type RelocationApplication = {
 }
 
 export type RelocationWorkOrder = {
-  id_bon_travaux: string
+  id_commande: string
   nom_prestataire: string | null
-  prestations: string | null
+  prestations: string[]
   montant_engage_ht_en_euros: number | null
   montant_facture_ht_en_euros: number | null
-  bon_emis_le: string
+  commande_emise_le: string
   debut_travaux_prevu_le: string | null
   fin_travaux_prevue_le: string | null
   debut_travaux_reel_le: string | null
@@ -522,18 +522,18 @@ export function sortWorkOrders<T extends RelocationWorkOrder>(orders: readonly T
   return [...orders].toSorted(
     (a, b) =>
       asciiCompare(
-        a.debut_travaux_prevu_le ?? a.bon_emis_le,
-        b.debut_travaux_prevu_le ?? b.bon_emis_le
-      ) || asciiCompare(a.id_bon_travaux, b.id_bon_travaux)
+        a.debut_travaux_prevu_le ?? a.commande_emise_le,
+        b.debut_travaux_prevu_le ?? b.commande_emise_le
+      ) || asciiCompare(a.id_commande, b.id_commande)
   )
 }
 
 export function workOrderTitle(
-  t: Pick<RelocationWorkOrder, 'corps_etat' | 'nom_prestataire' | 'id_bon_travaux'>
+  t: Pick<RelocationWorkOrder, 'corps_etat' | 'nom_prestataire' | 'id_commande'>
 ): string {
   const marioTrades = (t.corps_etat ?? []).map(formatMarioValue).filter(Boolean)
   if (marioTrades.length > 0) return marioTrades.join(' · ')
-  return t.nom_prestataire ?? t.id_bon_travaux
+  return t.nom_prestataire ?? t.id_commande
 }
 
 function minDate(values: readonly (string | null | undefined)[]): string | null {

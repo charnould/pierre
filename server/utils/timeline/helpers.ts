@@ -85,11 +85,7 @@ export const LEDGER_JOURNAL_CATEGORIES = Object.keys(LEDGER_CATEGORY_EVENT_TYPES
 const CARL_FIELD_SET = new Set<string>(CARL_FIELDS)
 export const CARL_OMIT = new Set<string>(['sans_objet'])
 const MARIO_FIELD_SET = new Set<string>(MARIO_FIELDS)
-const MULTILINE_LIST_FIELDS = new Set<string>([
-  'motifs_refus_candidat',
-  'prestations',
-  'ids_lots_annexes'
-])
+const MULTILINE_LIST_FIELDS = new Set<string>(['motifs_refus_candidat', 'ids_lots_annexes'])
 const NUMERIC_FIELDS = new Set<string>([
   'rang_caleol',
   'numero_etage',
@@ -135,19 +131,11 @@ export const CLAIM_EVENT_FIELDS = [
   'message_initial'
 ] as const
 
-export const WORK_ORDER_EMIS_FIELDS = [
-  'id_reclamation',
-  'contexte_intervention',
-  'nom_prestataire',
-  'montant_engage_ht_en_euros',
-  'prestations'
-] as const
-
 export const LEDGER_EVENT_FIELDS = [
   'mois_concerne',
   'libelle_ecriture',
   'compte_comptable',
-  'id_bon_travaux'
+  'id_commande'
 ] as const
 
 export function asText(value: unknown): string | undefined {

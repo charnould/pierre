@@ -38,7 +38,9 @@ describe('GET /datastore', () => {
   it('returns 200 with imported tables marked present', async () => {
     const db = new Database(DATASTORE_SQLITE)
     try {
-      await importRows(db, 'bons_travaux', [{ id_bon_travaux: 'TRV-1' }])
+      await importRows(db, 'prestations_travaux', [
+        { id_prestation: 'TRV-1-01', id_commande: 'TRV-1' }
+      ])
     } finally {
       db.close()
     }
@@ -50,7 +52,7 @@ describe('GET /datastore', () => {
       data: DatastoreTablesResult
     }
 
-    expect(body.tables.find((row) => row.name === 'bons_travaux')?.exists).toBe(true)
+    expect(body.tables.find((row) => row.name === 'prestations_travaux')?.exists).toBe(true)
     expect(body.tables.filter((row) => row.exists)).toHaveLength(1)
   })
 })

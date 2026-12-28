@@ -8,7 +8,7 @@ import { openDatastore } from '../datastore-db'
 import { datastorePaths } from '../paths'
 import {
   qualificationFingerprints,
-  qualifyMissingBonsTravaux,
+  qualifyMissingPrestationsTravaux,
   qualifyMissingReclamations
 } from '../qualify-model'
 import { timezone } from '../setup-store'
@@ -215,7 +215,7 @@ export async function runKnowledgePipeline(buildId: string): Promise<KnowledgePi
     const nextCore = coreDataFingerprint(snapshot.sources)
 
     await qualifyMissingReclamations()
-    await qualifyMissingBonsTravaux()
+    await qualifyMissingPrestationsTravaux()
     const qualStamps = readQualificationFingerprints()
 
     const needsCommunity = true
@@ -252,7 +252,10 @@ export async function runKnowledgePipeline(buildId: string): Promise<KnowledgePi
       if (assigned.some((p) => p.coreDataTable === 'reclamations') && qualStamps.has('carl')) {
         profileQuals['carl'] = qualStamps.get('carl')!
       }
-      if (assigned.some((p) => p.coreDataTable === 'bons_travaux') && qualStamps.has('mario')) {
+      if (
+        assigned.some((p) => p.coreDataTable === 'prestations_travaux') &&
+        qualStamps.has('mario')
+      ) {
         profileQuals['mario'] = qualStamps.get('mario')!
       }
       const activitesModules = activitesModulesForProfile(profile.id, assigned)

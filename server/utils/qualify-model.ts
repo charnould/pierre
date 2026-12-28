@@ -28,9 +28,9 @@ export const QUALIFIED_TABLES: Readonly<Record<string, QualifiedTableSpec>> = {
     idCol: 'id_reclamation',
     knownOrder: CARL_FIELDS
   },
-  bons_travaux: {
+  prestations_travaux: {
     model: 'mario',
-    idCol: 'id_bon_travaux',
+    idCol: 'id_prestation',
     knownOrder: MARIO_FIELDS
   }
 }
@@ -49,9 +49,9 @@ type FreshRow = { id: string; output: string }
 type QualificationSpec<T extends Record<string, unknown>> = {
   model: QualificationModel
   label: string
-  table: 'reclamations' | 'bons_travaux'
-  idColumn: 'id_reclamation' | 'id_bon_travaux'
-  textColumn: 'message_initial' | 'prestations'
+  table: 'reclamations' | 'prestations_travaux'
+  idColumn: 'id_reclamation' | 'id_prestation'
+  textColumn: 'message_initial' | 'libelle_prestation'
   requireTextColumn: boolean
   loadBatchClassifier: () => Promise<(texts: readonly string[]) => Promise<T[]>>
 }
@@ -68,10 +68,10 @@ const CARL_SPEC: QualificationSpec<Mention> = {
 
 const MARIO_SPEC: QualificationSpec<MarioResult> = {
   model: 'mario',
-  label: 'MARIO bons de travaux',
-  table: 'bons_travaux',
-  idColumn: 'id_bon_travaux',
-  textColumn: 'prestations',
+  label: 'MARIO prestations travaux',
+  table: 'prestations_travaux',
+  idColumn: 'id_prestation',
+  textColumn: 'libelle_prestation',
   requireTextColumn: false,
   loadBatchClassifier: async () => (await import('./mario-session')).classifyBatch
 }
@@ -275,25 +275,35 @@ async function qualifyModelRows<T extends Record<string, unknown>>(
       console.info(`${spec.label} : ${qualified}/${missing.length} qualifiées`)
     }
 
+    const uniqueGroups = new Map<string, string[]>()
+    for (const row of missing) {
+      const key = (row.text ?? '').trim()
+      const ids = uniqueGroups.get(key)
+      if (ids) ids.push(row.id)
+      else uniqueGroups.set(key, [row.id])
+    }
+    const uniqueEntries = [...uniqueGroups.entries()]
+
     try {
       if (classifyText) {
-        for (const row of missing) {
-          pending.push({
-            id: row.id,
-            output: JSON.stringify(await classifyText(row.text ?? ''))
-          })
-          if (pending.length === BATCH) flush()
+        for (const [text, ids] of uniqueEntries) {
+          const output = JSON.stringify(await classifyText(text))
+          for (const id of ids) {
+            pending.push({ id, output })
+            if (pending.length === BATCH) flush()
+          }
         }
         flush()
       } else {
-        for (let offset = 0; offset < missing.length; offset += BATCH) {
-          const chunk = missing.slice(offset, offset + BATCH)
-          const outputs = await classifyBatch!(chunk.map((row) => row.text ?? ''))
+        for (let offset = 0; offset < uniqueEntries.length; offset += BATCH) {
+          const chunk = uniqueEntries.slice(offset, offset + BATCH)
+          const outputs = await classifyBatch!(chunk.map(([text]) => text))
           for (let i = 0; i < chunk.length; i += 1) {
-            pending.push({
-              id: chunk[i]!.id,
-              output: JSON.stringify(outputs[i]!)
-            })
+            const output = JSON.stringify(outputs[i]!)
+            for (const id of chunk[i]![1]) {
+              pending.push({ id, output })
+              if (pending.length === BATCH) flush()
+            }
           }
           flush()
         }
@@ -317,7 +327,7 @@ export function qualifyMissingReclamations(
   return qualifyModelRows(CARL_SPEC, classifyText, versionOverride)
 }
 
-export function qualifyMissingBonsTravaux(
+export function qualifyMissingPrestationsTravaux(
   classifyText?: ClassifyFn<MarioResult>,
   versionOverride?: string
 ): Promise<number> {

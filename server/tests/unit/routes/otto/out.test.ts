@@ -46,10 +46,11 @@ function seedBaseTables(db: Database) {
     id_bail TEXT,
     message_initial TEXT
   ) STRICT`)
-  db.run(`CREATE TABLE bons_travaux (
-    id_bon_travaux TEXT PRIMARY KEY NOT NULL,
+  db.run(`CREATE TABLE prestations_travaux (
+    id_prestation TEXT PRIMARY KEY NOT NULL,
+    id_commande TEXT NOT NULL,
     id_bail TEXT,
-    prestations TEXT
+    libelle_prestation TEXT
   ) STRICT`)
 
   db.run(
@@ -66,8 +67,8 @@ function seedBaseTables(db: Database) {
      VALUES ('REC-1', 'BAIL-1', 'Fuite eau'), ('REC-2', 'BAIL-2', 'Chauffage')`
   )
   db.run(
-    `INSERT INTO bons_travaux (id_bon_travaux, id_bail, prestations)
-     VALUES ('BT-1', 'BAIL-1', 'Plomberie')`
+    `INSERT INTO prestations_travaux (id_prestation, id_commande, id_bail, libelle_prestation)
+     VALUES ('BT-1-01', 'BT-1', 'BAIL-1', 'Plomberie')`
   )
 
   db.run(
@@ -82,7 +83,7 @@ function seedBaseTables(db: Database) {
   db.run(
     `INSERT INTO model_qualifications (model, item_id, model_version, output, date_heure) VALUES
        ('carl', 'REC-1', 'carl-1.2.0', ?, '2026-06-10T09:00:00Z'),
-       ('mario', 'BT-1', 'mario-1.0.0', ?, '2026-06-02T09:00:00Z')`,
+       ('mario', 'BT-1-01', 'mario-1.0.0', ?, '2026-06-02T09:00:00Z')`,
     [
       JSON.stringify({ domaine: 'plomberie', ton: 'neutre' }),
       JSON.stringify({ corps_etat: ['plomberie'], acte: ['intervention'] })
@@ -103,7 +104,7 @@ function seedBaseTables(db: Database) {
     'core.patrimoine.csv',
     'core.baux.csv',
     'core.reclamations.csv',
-    'core.bons_travaux.csv'
+    'core.prestations_travaux.csv'
   ]) {
     db.run(
       `INSERT INTO knowledge_records (id, kind, created_at, updated_at, payload, content)
@@ -156,14 +157,14 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
       'patrimoine',
       'baux',
       'reclamations',
-      'bons_travaux',
+      'prestations_travaux',
       'activites',
       'documents'
     ])
     expect(body.data.tables.find((t) => t.name === 'baux')?.rows).toBe(2)
   })
 
-  it('serves enriched baux (Relocation PIERRE + contacts), qualified reclamations/bons_travaux, pagination, single-row, and pure RFC 4180 CSV', async () => {
+  it('serves enriched baux (Relocation PIERRE + contacts), qualified reclamations/prestations_travaux, pagination, single-row, and pure RFC 4180 CSV', async () => {
     const app = createApp()
     const { token } = createOttoToken('bi')
     using db = new Database(datastorePaths().database)

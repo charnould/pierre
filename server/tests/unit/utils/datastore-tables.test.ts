@@ -28,7 +28,7 @@ describe('get_datastore_tables', () => {
       },
       { table: 'reclamations', filename: 'core.reclamations.csv' },
       { table: 'candidatures', filename: 'core.candidatures.csv' },
-      { table: 'bons_travaux', filename: 'core.bons_travaux.csv' }
+      { table: 'prestations_travaux', filename: 'core.prestations_travaux.csv' }
     ])
   })
 
@@ -70,10 +70,10 @@ describe('get_datastore_tables', () => {
       'ecritures_locataires',
       'reclamations',
       'baux',
-      'bons_travaux',
       'candidatures',
       'communes',
-      'patrimoine'
+      'patrimoine',
+      'prestations_travaux'
     ])
     expect(result.tables.filter((t) => t.exists).map((t) => t.name)).toEqual([
       'ecritures_locataires',

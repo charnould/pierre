@@ -76,16 +76,17 @@ function createBaseDb(): Database {
     decision_caleol TEXT,
     rang_caleol INTEGER
   )`)
-  db.run(`CREATE TABLE bons_travaux (
-    id_bon_travaux TEXT PRIMARY KEY,
+  db.run(`CREATE TABLE prestations_travaux (
+    id_prestation TEXT PRIMARY KEY,
+    id_commande TEXT NOT NULL,
     id_lot TEXT,
     id_bail TEXT,
     contexte_intervention TEXT,
     nom_prestataire TEXT,
-    prestations TEXT,
+    libelle_prestation TEXT,
     montant_engage_ht_en_euros REAL,
     montant_facture_ht_en_euros REAL,
-    bon_emis_le TEXT,
+    commande_emise_le TEXT,
     debut_travaux_prevu_le TEXT,
     fin_travaux_prevue_le TEXT,
     debut_travaux_reel_le TEXT,
@@ -143,16 +144,26 @@ describe('listRelocationRotations', () => {
       output TEXT NOT NULL,
       PRIMARY KEY (model, item_id)
     )`)
-    db.run(`INSERT INTO bons_travaux (
-      id_bon_travaux, id_lot, id_bail, contexte_intervention, nom_prestataire, prestations,
-      montant_engage_ht_en_euros, bon_emis_le, fin_travaux_prevue_le
+    db.run(`INSERT INTO prestations_travaux (
+      id_prestation, id_commande, id_lot, id_bail, contexte_intervention, nom_prestataire, libelle_prestation,
+      montant_engage_ht_en_euros, commande_emise_le, fin_travaux_prevue_le
     ) VALUES
-      ('BT-1', 'LOT-VAC', 'B-OUT-1', 'relocation', 'Peinture 21', 'Peinture', 1300, '2026-05-18', '2026-06-20'),
-      ('BT-OTHER', 'LOT-VAC', 'B-OUT-1', 'entretien_courant', 'Plomb', 'Robinet', 200, '2026-05-18', '2026-06-20')`)
+      ('BT-1-01', 'BT-1', 'LOT-VAC', 'B-OUT-1', 'relocation', 'Peinture 21', 'Peinture murs', 900, '2026-05-18', '2026-06-18'),
+      ('BT-1-02', 'BT-1', 'LOT-VAC', 'B-OUT-1', 'relocation', 'Peinture 21', 'Lessivage plafonds', 400, '2026-05-18', '2026-06-20'),
+      ('BT-OTHER-01', 'BT-OTHER', 'LOT-VAC', 'B-OUT-1', 'entretien_courant', 'Plomb', 'Robinet', 200, '2026-05-18', '2026-06-20')`)
     db.run(
       `INSERT INTO model_qualifications (model, item_id, model_version, output)
-       VALUES ('mario', 'BT-1', 'mario-1.0.0', ?)`,
+       VALUES ('mario', 'BT-1-01', 'mario-1.0.0', ?),
+              ('mario', 'BT-1-02', 'mario-1.0.0', ?)`,
       [
+        JSON.stringify({
+          corps_etat: ['peinture'],
+          acte: ['intervention'],
+          lieu: ['logement'],
+          espaces: [],
+          signaux: [],
+          sous_domaines_carl: ['revetements']
+        }),
         JSON.stringify({
           corps_etat: ['peinture'],
           acte: ['intervention'],
@@ -227,7 +238,8 @@ describe('listRelocationRotations', () => {
     expect(vac.montant_travaux_ht_en_euros).toBe(1300)
     expect(vac.montant_travaux_ht_par_m2).toBe(20)
     expect(vac.candidatures.map((c) => c.id_candidature)).toEqual(['CAND-CUR'])
-    expect(vac.travaux.map((t) => t.id_bon_travaux)).toEqual(['BT-1'])
+    expect(vac.travaux.map((t) => t.id_commande)).toEqual(['BT-1'])
+    expect(vac.travaux[0]?.prestations).toEqual(['Peinture murs', 'Lessivage plafonds'])
     expect(vac.travaux[0]?.corps_etat).toEqual(['peinture'])
     expect(vac.travaux[0]?.sous_domaines_carl).toEqual(['revetements'])
     expect(vac.travaux[0]?.signaux).toBeUndefined()

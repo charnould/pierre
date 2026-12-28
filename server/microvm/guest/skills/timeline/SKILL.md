@@ -16,7 +16,7 @@ Utilise la commande `timeline` via `bash` :
 ## Structure en 3 couches
 
 1. **Radar** : `a_la_date`, `cible`, `donnees_erp_au`, `tables_absentes`, `couverture` (si tronqué ou filtré), `alertes` (100 % factuelles).
-2. **État présent** : `lot`, `bail` (`statut`, `finances`, `suivi`), `autres_baux`, `en_cours` (`echeances`, `communications`, `reclamations`, `bons_travaux`, `taches`, `candidatures`). Les dates prévues (`*_prevu_le`, échéances futures) vivent uniquement dans `en_cours.echeances`, jamais dans `evenements`.
+2. **État présent** : `lot`, `bail` (`statut`, `finances`, `suivi`), `autres_baux`, `en_cours` (`echeances`, `communications`, `reclamations`, `commandes_travaux`, `taches`, `candidatures`). Les dates prévues (`*_prevu_le`, échéances futures) vivent uniquement dans `en_cours.echeances`, jamais dans `evenements`.
 3. **Chronologie** : `evenements` (faits constatés uniquement, triés par date croissante, avec `fil` pour les échanges multi-messages).
 
 - Les finances ne sont présentes que si `--comptes` est passé et que l'utilisateur dispose du module Impayés (`finances: null` = 0 écriture datée, distinct de `0`).

@@ -58,9 +58,9 @@ import {
   RECENT_REJECT_DAYS,
   selectExistingColumns,
   type SqlRow,
-  tableColumns,
-  WORK_ORDER_EMIS_FIELDS
+  tableColumns
 } from './timeline/helpers'
+import { aggregateWorkOrders } from './work-orders'
 
 export const MAX_TIMELINE_EVENTS = 2_000
 
@@ -212,8 +212,8 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
       ? tableColumns(db, 'reclamations')
       : new Set<string>()
     const hasModelQuals = present.has('model_qualifications')
-    const travauxCols = present.has('bons_travaux')
-      ? tableColumns(db, 'bons_travaux')
+    const travauxCols = present.has('prestations_travaux')
+      ? tableColumns(db, 'prestations_travaux')
       : new Set<string>()
     const ecrituresCols =
       includeLedger && present.has('ecritures_locataires')
@@ -765,11 +765,12 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
     }
 
     // -----------------------------------------------------------------------
-    // Step D — Bons de travaux
+    // Step D — Prestations travaux (agrégées par id_commande)
     // -----------------------------------------------------------------------
-    if (travauxCols.has('id_bon_travaux')) {
+    if (travauxCols.has('id_prestation') && travauxCols.has('id_commande')) {
       const workCols = selectExistingColumns(travauxCols, [
-        'id_bon_travaux',
+        'id_prestation',
+        'id_commande',
         'id_reclamation',
         'id_bail',
         'id_lot',
@@ -778,8 +779,8 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         'montant_engage_ht_en_euros',
         'montant_facture_ht_en_euros',
         'montant_facture_ttc_en_euros',
-        'prestations',
-        'bon_emis_le',
+        'libelle_prestation',
+        'commande_emise_le',
         'debut_travaux_prevu_le',
         'debut_travaux_reel_le',
         'fin_travaux_prevue_le',
@@ -788,19 +789,19 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         ...(hasModelQuals ? [] : MARIO_FIELDS)
       ])
       const workSelectSql = [
-        ...workCols.map((col) => `b.${quoteIdentifier(col)}`),
+        ...workCols.map((col) => `p.${quoteIdentifier(col)}`),
         ...(hasModelQuals ? ['m."output" AS "_mario_output"'] : [])
       ].join(', ')
       const marioJoin = hasModelQuals
-        ? 'LEFT JOIN "model_qualifications" m ON m."model" = \'mario\' AND m."item_id" = b."id_bon_travaux"'
+        ? 'LEFT JOIN "model_qualifications" m ON m."model" = \'mario\' AND m."item_id" = p."id_prestation"'
         : ''
-      const seenWork = new Set<string>()
+      const seenPrestations = new Set<string>()
       const workRows: SqlRow[] = []
       function addWork(rows: SqlRow[]) {
         for (const r of rows) {
-          const id = asText(r['id_bon_travaux'])
-          if (!id || seenWork.has(id)) continue
-          seenWork.add(id)
+          const id = asText(r['id_prestation'])
+          if (!id || seenPrestations.has(id)) continue
+          seenPrestations.add(id)
           workRows.push(r)
         }
       }
@@ -808,7 +809,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         addWork(
           db
             .query<SqlRow, [string]>(
-              `SELECT ${workSelectSql} FROM "bons_travaux" b ${marioJoin} WHERE b."id_bail" = ?`
+              `SELECT ${workSelectSql} FROM "prestations_travaux" p ${marioJoin} WHERE p."id_bail" = ?`
             )
             .all(leaseId)
         )
@@ -817,7 +818,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         addWork(
           db
             .query<SqlRow, [string]>(
-              `SELECT ${workSelectSql} FROM "bons_travaux" b ${marioJoin} WHERE b."id_reclamation" = ?`
+              `SELECT ${workSelectSql} FROM "prestations_travaux" p ${marioJoin} WHERE p."id_reclamation" = ?`
             )
             .all(anchor.id)
         )
@@ -826,40 +827,49 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         addWork(
           db
             .query<SqlRow, [string]>(
-              `SELECT ${workSelectSql} FROM "bons_travaux" b ${marioJoin} WHERE b."id_lot" = ?`
+              `SELECT ${workSelectSql} FROM "prestations_travaux" p ${marioJoin} WHERE p."id_lot" = ?`
             )
             .all(anchor.id)
         )
       }
 
-      for (const row of workRows) {
-        const ref = asText(row['id_bon_travaux'])
-        if (!ref) continue
-        const recRef = asText(row['id_reclamation'])
-        if (recRef) {
+      const aggregatedOrders = aggregateWorkOrders(
+        workRows,
+        hasModelQuals ? undefined : { inlineQualificationFields: MARIO_FIELDS }
+      )
+
+      for (const order of aggregatedOrders) {
+        const ref = order.id_commande
+        for (const recRef of order.id_reclamations) {
           const list = workOrderIdsByClaim.get(recRef) ?? []
           list.push(ref)
           workOrderIdsByClaim.set(recRef, list)
         }
 
-        const marioFields = hasModelQuals
-          ? parseQualificationOutput(row['_mario_output'])
-          : pickErpFields(row, MARIO_FIELDS)
-        const emisLe = asText(row['bon_emis_le'])
-        const debutReel = asText(row['debut_travaux_reel_le'])
-        const finReelle = asText(row['fin_travaux_reelle_le'])
-        const soldeLe = asText(row['facturation_soldee_le'])
+        const recRef = order.id_reclamation
+        const emisLe = order.commande_emise_le
+        const debutReel = order.debut_travaux_reel_le
+        const finReelle = order.fin_travaux_reelle_le
+        const soldeLe = order.facturation_soldee_le
 
         if (emisLe && emisLe.slice(0, 10) <= asOfDate) {
           allEvents.push({
             order: 0,
             event: {
               date: emisLe,
-              type: 'bon_travaux.emis',
+              type: 'commande.emise',
               acteur: 'erp',
               ref,
-              ...pickErpFields(row, WORK_ORDER_EMIS_FIELDS),
-              ...marioFields
+              ...(recRef ? { id_reclamation: recRef } : {}),
+              ...(order.contexte_intervention
+                ? { contexte_intervention: order.contexte_intervention }
+                : {}),
+              ...(order.nom_prestataire ? { nom_prestataire: order.nom_prestataire } : {}),
+              ...(order.montant_engage_ht_en_euros !== null
+                ? { montant_engage_ht_en_euros: order.montant_engage_ht_en_euros }
+                : {}),
+              ...(order.prestations.length > 0 ? { prestations: order.prestations } : {}),
+              ...order.qualification
             }
           })
         }
@@ -868,7 +878,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
             order: 0,
             event: {
               date: debutReel,
-              type: 'bon_travaux.demarre',
+              type: 'commande.demarree',
               acteur: 'erp',
               ref,
               ...(recRef ? { id_reclamation: recRef } : {})
@@ -880,14 +890,16 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
             order: 0,
             event: {
               date: finReelle,
-              type: 'bon_travaux.termine',
+              type: 'commande.terminee',
               acteur: 'erp',
               ref,
-              ...pickErpFields(row, [
-                'id_reclamation',
-                'montant_facture_ht_en_euros',
-                'montant_facture_ttc_en_euros'
-              ])
+              ...(recRef ? { id_reclamation: recRef } : {}),
+              ...(order.montant_facture_ht_en_euros !== null
+                ? { montant_facture_ht_en_euros: order.montant_facture_ht_en_euros }
+                : {}),
+              ...(order.montant_facture_ttc_en_euros !== null
+                ? { montant_facture_ttc_en_euros: order.montant_facture_ttc_en_euros }
+                : {})
             }
           })
         }
@@ -896,14 +908,16 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
             order: 0,
             event: {
               date: soldeLe,
-              type: 'bon_travaux.solde',
+              type: 'commande.soldee',
               acteur: 'erp',
               ref,
-              ...pickErpFields(row, [
-                'id_reclamation',
-                'montant_facture_ht_en_euros',
-                'montant_facture_ttc_en_euros'
-              ])
+              ...(recRef ? { id_reclamation: recRef } : {}),
+              ...(order.montant_facture_ht_en_euros !== null
+                ? { montant_facture_ht_en_euros: order.montant_facture_ht_en_euros }
+                : {}),
+              ...(order.montant_facture_ttc_en_euros !== null
+                ? { montant_facture_ttc_en_euros: order.montant_facture_ttc_en_euros }
+                : {})
             }
           })
         }
@@ -911,22 +925,28 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         const isCompleted = Boolean(finReelle && finReelle.slice(0, 10) <= asOfDate)
         const isSettled = Boolean(soldeLe && soldeLe.slice(0, 10) <= asOfDate)
         if (!isCompleted && !isSettled && (!emisLe || emisLe.slice(0, 10) <= asOfDate)) {
-          const finPrevue = asText(row['fin_travaux_prevue_le'])
+          const finPrevue = order.fin_travaux_prevue_le
           const overdue = Boolean(finPrevue && finPrevue.slice(0, 10) < asOfDate)
-          const debutPrevu = asText(row['debut_travaux_prevu_le'])
+          const debutPrevu = order.debut_travaux_prevu_le
           openWorkOrders.push({
-            id_bon_travaux: ref,
-            ...pickErpFields(row, [
-              'id_reclamation',
-              'contexte_intervention',
-              'nom_prestataire',
-              'montant_engage_ht_en_euros',
-              'montant_facture_ht_en_euros',
-              'montant_facture_ttc_en_euros',
-              'prestations'
-            ]),
-            ...marioFields,
-            ...(emisLe ? { bon_emis_le: emisLe } : {}),
+            id_commande: ref,
+            ...(recRef ? { id_reclamation: recRef } : {}),
+            ...(order.contexte_intervention
+              ? { contexte_intervention: order.contexte_intervention }
+              : {}),
+            ...(order.nom_prestataire ? { nom_prestataire: order.nom_prestataire } : {}),
+            ...(order.montant_engage_ht_en_euros !== null
+              ? { montant_engage_ht_en_euros: order.montant_engage_ht_en_euros }
+              : {}),
+            ...(order.montant_facture_ht_en_euros !== null
+              ? { montant_facture_ht_en_euros: order.montant_facture_ht_en_euros }
+              : {}),
+            ...(order.montant_facture_ttc_en_euros !== null
+              ? { montant_facture_ttc_en_euros: order.montant_facture_ttc_en_euros }
+              : {}),
+            ...(order.prestations.length > 0 ? { prestations: order.prestations } : {}),
+            ...order.qualification,
+            ...(emisLe ? { commande_emise_le: emisLe } : {}),
             ...(debutPrevu ? { debut_travaux_prevu_le: debutPrevu } : {}),
             ...(debutReel && debutReel.slice(0, 10) <= asOfDate
               ? { debut_travaux_reel_le: debutReel }
@@ -1353,7 +1373,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
           ...pickErpFields(row, CLAIM_EVENT_FIELDS),
           ...parseQualificationOutput(row['_carl_output'], CARL_OMIT),
           ...(linkedWork && linkedWork.length > 0
-            ? { bons_travaux_lies: [...linkedWork].toSorted(asciiCompare) }
+            ? { commandes_liees: [...linkedWork].toSorted(asciiCompare) }
             : {}),
           ...(claimSuivi && Object.keys(claimSuivi).length > 0 ? { suivi: claimSuivi } : {})
         }
@@ -1364,7 +1384,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         asciiCompare(
           a.fin_travaux_prevue_le ?? '9999-12-31',
           b.fin_travaux_prevue_le ?? '9999-12-31'
-        ) || asciiCompare(a.id_bon_travaux, b.id_bon_travaux)
+        ) || asciiCompare(a.id_commande, b.id_commande)
     )
     deadlines.sort(
       (a, b) =>
@@ -1427,8 +1447,8 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
     for (const wo of openWorkOrders) {
       if (wo.en_retard && wo.fin_travaux_prevue_le) {
         alertes.push({
-          code: 'bon_travaux_en_retard',
-          ref: wo.id_bon_travaux,
+          code: 'commande_en_retard',
+          ref: wo.id_commande,
           depuis_le: wo.fin_travaux_prevue_le
         })
       }
@@ -1535,7 +1555,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         echeances: deadlines,
         communications: openComms,
         reclamations: openClaims,
-        bons_travaux: openWorkOrders,
+        commandes_travaux: openWorkOrders,
         taches: openTasks,
         ...(openApplications.length > 0 ? { candidatures: openApplications } : {})
       },

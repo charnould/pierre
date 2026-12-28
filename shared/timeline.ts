@@ -14,7 +14,7 @@ type AlertCode =
   | 'assurance_a_renouveler'
   | 'integrite_physique_menacee'
   | 'jalon_depasse'
-  | 'bon_travaux_en_retard'
+  | 'commande_en_retard'
   | 'tache_en_retard'
   | 'communication_echouee'
   | 'message_locataire_sans_reponse'
@@ -146,7 +146,7 @@ export type TimelineOpenClaim = {
   obligation_reglementaire?: string
   ton?: string
   message_initial?: string
-  bons_travaux_lies?: string[]
+  commandes_liees?: string[]
   suivi?: {
     etape?: string
     referents?: string[]
@@ -155,7 +155,7 @@ export type TimelineOpenClaim = {
 }
 
 export type TimelineOpenWorkOrder = {
-  id_bon_travaux: string
+  id_commande: string
   id_reclamation?: string
   contexte_intervention?: string
   nom_prestataire?: string
@@ -169,7 +169,7 @@ export type TimelineOpenWorkOrder = {
   espaces?: string[]
   signaux?: string[]
   sous_domaines_carl?: string[]
-  bon_emis_le?: string
+  commande_emise_le?: string
   debut_travaux_prevu_le?: string
   debut_travaux_reel_le?: string
   fin_travaux_prevue_le?: string
@@ -230,7 +230,7 @@ export type TimelineResponse = {
     echeances: TimelineDeadline[]
     communications: TimelineOpenCommunication[]
     reclamations: TimelineOpenClaim[]
-    bons_travaux: TimelineOpenWorkOrder[]
+    commandes_travaux: TimelineOpenWorkOrder[]
     taches: TimelineOpenTask[]
     candidatures?: TimelineOpenApplication[]
   }

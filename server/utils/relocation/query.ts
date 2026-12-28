@@ -24,9 +24,9 @@ import {
 } from '../../../shared/relocation'
 import { readDatastore } from '../datastore-db'
 import { existingTables } from '../datastore-schema'
-import { parseQualificationOutput } from '../qualify-model'
 import { relocationConfig, timezone } from '../setup-store'
 import { asNumber, asText } from '../sql-helpers'
+import { aggregateWorkOrders } from '../work-orders'
 import { currentCivilDate } from './change-policy'
 import {
   queryChunked,
@@ -100,15 +100,16 @@ const CANDIDATURES_COLUMNS = [
   'rang_caleol'
 ] as const
 
-const BONS_TRAVAUX_COLUMNS = [
-  'id_bon_travaux',
+const PRESTATIONS_TRAVAUX_COLUMNS = [
+  'id_prestation',
+  'id_commande',
   'id_lot',
   'id_bail',
   'nom_prestataire',
-  'prestations',
+  'libelle_prestation',
   'montant_engage_ht_en_euros',
   'montant_facture_ht_en_euros',
-  'bon_emis_le',
+  'commande_emise_le',
   'debut_travaux_prevu_le',
   'fin_travaux_prevue_le',
   'debut_travaux_reel_le',
@@ -321,61 +322,67 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
     }
   }
 
-  // Optional table: bons_travaux (contexte_intervention = 'relocation') + MARIO qualifications
+  // Optional table: prestations_travaux (contexte_intervention = 'relocation') + MARIO qualifications
   const hasModelQuals = tables.has('model_qualifications')
   const workByLot = new Map<string, Array<{ work: RelocationWorkOrder; id_bail: string | null }>>()
-  if (tables.has('bons_travaux')) {
-    const workCols = tableColumns(db, 'bons_travaux')
+  if (tables.has('prestations_travaux')) {
+    const workCols = tableColumns(db, 'prestations_travaux')
     if (
-      workCols.has('id_bon_travaux') &&
+      workCols.has('id_prestation') &&
+      workCols.has('id_commande') &&
       workCols.has('id_lot') &&
       workCols.has('contexte_intervention') &&
-      workCols.has('bon_emis_le')
+      workCols.has('commande_emise_le')
     ) {
       const selectSql = [
-        ...BONS_TRAVAUX_COLUMNS.filter((c) => workCols.has(c)).map((c) => `b.${quoteId(c)}`),
+        ...PRESTATIONS_TRAVAUX_COLUMNS.filter((c) => workCols.has(c)).map((c) => `p.${quoteId(c)}`),
         ...(hasModelQuals ? ['m.output AS "_mario_output"'] : [])
       ].join(', ')
       const marioJoin = hasModelQuals
-        ? 'LEFT JOIN "model_qualifications" m ON m."model" = \'mario\' AND m."item_id" = b."id_bon_travaux"'
+        ? 'LEFT JOIN "model_qualifications" m ON m."model" = \'mario\' AND m."item_id" = p."id_prestation"'
         : ''
       const rows = queryChunked(lotIds, (chunk) =>
         db
           .query<SqlRow, string[]>(
             `SELECT ${selectSql}
-             FROM "bons_travaux" b
+             FROM "prestations_travaux" p
              ${marioJoin}
-             WHERE b."contexte_intervention" = 'relocation'
-               AND b."id_lot" IN (${chunk.map(() => '?').join(', ')})`
+             WHERE p."contexte_intervention" = 'relocation'
+               AND p."id_lot" IN (${chunk.map(() => '?').join(', ')})`
           )
           .all(...chunk)
       )
+      const rowsByLot = new Map<string, SqlRow[]>()
       for (const row of rows) {
         const idLot = asText(row['id_lot'])
-        const idBon = asText(row['id_bon_travaux'])
-        const emisLe = asText(row['bon_emis_le'])
-        if (!idLot || !idBon || !emisLe) continue
-        const mario = parseQualificationOutput(row['_mario_output'])
-        const entry = {
-          id_bail: asText(row['id_bail']),
-          work: {
-            id_bon_travaux: idBon,
-            nom_prestataire: asText(row['nom_prestataire']),
-            prestations: asText(row['prestations']),
-            montant_engage_ht_en_euros: asNumber(row['montant_engage_ht_en_euros']),
-            montant_facture_ht_en_euros: asNumber(row['montant_facture_ht_en_euros']),
-            bon_emis_le: emisLe,
-            debut_travaux_prevu_le: asText(row['debut_travaux_prevu_le']),
-            fin_travaux_prevue_le: asText(row['fin_travaux_prevue_le']),
-            debut_travaux_reel_le: asText(row['debut_travaux_reel_le']),
-            fin_travaux_reelle_le: asText(row['fin_travaux_reelle_le']),
-            facturation_soldee_le: asText(row['facturation_soldee_le']),
-            ...mario
-          }
+        if (!idLot) continue
+        const list = rowsByLot.get(idLot)
+        if (list) list.push(row)
+        else rowsByLot.set(idLot, [row])
+      }
+      for (const [idLot, lotRows] of rowsByLot) {
+        const entries: Array<{ work: RelocationWorkOrder; id_bail: string | null }> = []
+        for (const agg of aggregateWorkOrders(lotRows)) {
+          if (!agg.commande_emise_le) continue
+          entries.push({
+            id_bail: agg.id_bail,
+            work: {
+              id_commande: agg.id_commande,
+              nom_prestataire: agg.nom_prestataire,
+              prestations: agg.prestations,
+              montant_engage_ht_en_euros: agg.montant_engage_ht_en_euros,
+              montant_facture_ht_en_euros: agg.montant_facture_ht_en_euros,
+              commande_emise_le: agg.commande_emise_le,
+              debut_travaux_prevu_le: agg.debut_travaux_prevu_le,
+              fin_travaux_prevue_le: agg.fin_travaux_prevue_le,
+              debut_travaux_reel_le: agg.debut_travaux_reel_le,
+              fin_travaux_reelle_le: agg.fin_travaux_reelle_le,
+              facturation_soldee_le: agg.facturation_soldee_le,
+              ...agg.qualification
+            }
+          })
         }
-        const list = workByLot.get(idLot)
-        if (list) list.push(entry)
-        else workByLot.set(idLot, [entry])
+        if (entries.length > 0) workByLot.set(idLot, entries)
       }
     }
   }
@@ -520,7 +527,7 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
         (entry) =>
           (outgoingRow != null && entry.id_bail === outgoingRow.id_bail) ||
           (entry.id_bail == null &&
-            isInCurrentRotation(entry.work.bon_emis_le, outgoingRow, incomingRow))
+            isInCurrentRotation(entry.work.commande_emise_le, outgoingRow, incomingRow))
       )
       .map((entry) => entry.work)
     const travaux = sortWorkOrders(matchedWork)

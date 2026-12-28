@@ -9,7 +9,7 @@ import {
   QualificationError,
   qualificationFingerprints,
   qualificationOutputKeys,
-  qualifyMissingBonsTravaux,
+  qualifyMissingPrestationsTravaux,
   qualifyMissingReclamations
 } from '../../../utils/qualify-model'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
@@ -53,21 +53,25 @@ async function seedReclamations(
   db.close()
 }
 
-async function seedBonsTravaux(
-  rows: Array<{ id_bon_travaux: string; prestations: string | null }>
+async function seedPrestationsTravaux(
+  rows: Array<{ id_prestation: string; libelle_prestation: string | null }>
 ) {
   await migrateDatastore(paths.database)
   const db = new Database(paths.database)
-  db.run('DROP TABLE IF EXISTS bons_travaux')
-  db.run('CREATE TABLE bons_travaux (id_bon_travaux TEXT PRIMARY KEY, prestations TEXT)')
-  const insert = db.prepare('INSERT INTO bons_travaux (id_bon_travaux, prestations) VALUES (?, ?)')
-  for (const row of rows) insert.run(row.id_bon_travaux, row.prestations)
+  db.run('DROP TABLE IF EXISTS prestations_travaux')
+  db.run(
+    'CREATE TABLE prestations_travaux (id_prestation TEXT PRIMARY KEY, libelle_prestation TEXT)'
+  )
+  const insert = db.prepare(
+    'INSERT INTO prestations_travaux (id_prestation, libelle_prestation) VALUES (?, ?)'
+  )
+  for (const row of rows) insert.run(row.id_prestation, row.libelle_prestation)
   insert.finalize()
   db.close()
 }
 
 describe('qualify-model (versioned delta JSON cache)', () => {
-  it('classifies missing reclamations once and re-qualifies automatically on model_version bump', async () => {
+  it('classifies missing reclamations once (deduplicating identical texts) and re-qualifies automatically on model_version bump', async () => {
     await seedReclamations([
       { id_reclamation: 'a', message_initial: null },
       { id_reclamation: 'b', message_initial: '' },
@@ -80,7 +84,7 @@ describe('qualify-model (versioned delta JSON cache)', () => {
       return mention
     }, 'carl-1.0.1')
     expect(first).toBe(3)
-    expect(seen).toEqual(['', '', '   '])
+    expect(seen).toEqual([''])
 
     // Same model_version: 100% cache hit
     seen.length = 0
@@ -113,26 +117,29 @@ describe('qualify-model (versioned delta JSON cache)', () => {
     })
   })
 
-  it('classifies bons_travaux with MARIO and skips cleanly when optional prestations column is absent', async () => {
+  it('classifies prestations_travaux with MARIO, deduplicates identical labels in memory, and skips when libelle_prestation is absent', async () => {
     await migrateDatastore(paths.database)
     const db = new Database(paths.database)
-    db.run('CREATE TABLE bons_travaux (id_bon_travaux TEXT PRIMARY KEY, bon_emis_le TEXT)')
-    db.run("INSERT INTO bons_travaux VALUES ('BT-1', '2026-12-01')")
+    db.run(
+      'CREATE TABLE prestations_travaux (id_prestation TEXT PRIMARY KEY, commande_emise_le TEXT)'
+    )
+    db.run("INSERT INTO prestations_travaux VALUES ('BT-1-01', '2026-12-01')")
     db.close()
 
-    expect(await qualifyMissingBonsTravaux(async () => marioSample, 'mario-1.0.0')).toBe(0)
+    expect(await qualifyMissingPrestationsTravaux(async () => marioSample, 'mario-1.0.0')).toBe(0)
 
-    await seedBonsTravaux([
-      { id_bon_travaux: 'BT-1', prestations: 'Remplacement mitigeur douche' },
-      { id_bon_travaux: 'BT-2', prestations: null }
+    await seedPrestationsTravaux([
+      { id_prestation: 'BT-1-01', libelle_prestation: 'Remplacement mitigeur douche' },
+      { id_prestation: 'BT-2-01', libelle_prestation: '  Remplacement mitigeur douche  ' },
+      { id_prestation: 'BT-3-01', libelle_prestation: null }
     ])
 
     const seen: string[] = []
-    const count = await qualifyMissingBonsTravaux(async (text) => {
+    const count = await qualifyMissingPrestationsTravaux(async (text) => {
       seen.push(text)
       return marioSample
     }, 'mario-1.0.0')
-    expect(count).toBe(2)
+    expect(count).toBe(3)
     expect(seen).toEqual(['Remplacement mitigeur douche', ''])
 
     const ro = new Database(paths.database, { readonly: true })
@@ -140,8 +147,8 @@ describe('qualify-model (versioned delta JSON cache)', () => {
       .query<{ output: string }, [string]>(
         "SELECT output FROM model_qualifications WHERE model = 'mario' AND item_id = ?"
       )
-      .get('BT-1')
-    expect(qualificationFingerprints(ro).get('mario')).toBe('mario-1.0.0:2')
+      .get('BT-2-01')
+    expect(qualificationFingerprints(ro).get('mario')).toBe('mario-1.0.0:3')
     ro.close()
     expect(parseQualificationOutput(row?.output)).toEqual({
       corps_etat: ['plomberie'],

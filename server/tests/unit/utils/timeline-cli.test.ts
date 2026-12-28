@@ -86,7 +86,7 @@ describe('timeline CLI', () => {
           echeances: [],
           communications: [],
           reclamations: [],
-          bons_travaux: [],
+          commandes_travaux: [],
           taches: []
         },
         evenements: []

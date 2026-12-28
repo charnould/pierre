@@ -113,12 +113,12 @@ describe('shared/relocation — indicators, native truth table, milestones & fac
 
     const works: RelocationWorkOrder[] = [
       {
-        id_bon_travaux: 'BT-1',
+        id_commande: 'BT-1',
         nom_prestataire: 'Peinture SA',
-        prestations: 'Peinture séjour\nLessivage',
+        prestations: ['Peinture séjour', 'Lessivage'],
         montant_engage_ht_en_euros: 1000,
         montant_facture_ht_en_euros: 1200.9,
-        bon_emis_le: '2026-05-20',
+        commande_emise_le: '2026-05-20',
         debut_travaux_prevu_le: '2026-05-25',
         fin_travaux_prevue_le: '2026-06-25',
         debut_travaux_reel_le: '2026-05-25',
@@ -127,12 +127,12 @@ describe('shared/relocation — indicators, native truth table, milestones & fac
         corps_etat: ['peinture', 'platrerie']
       },
       {
-        id_bon_travaux: 'BT-2',
+        id_commande: 'BT-2',
         nom_prestataire: 'Elec SA',
-        prestations: null,
+        prestations: [],
         montant_engage_ht_en_euros: 500,
         montant_facture_ht_en_euros: null,
-        bon_emis_le: '2026-05-21',
+        commande_emise_le: '2026-05-21',
         debut_travaux_prevu_le: '2026-05-26',
         fin_travaux_prevue_le: '2026-06-10',
         debut_travaux_reel_le: null,
@@ -293,12 +293,12 @@ describe('shared/relocation — indicators, native truth table, milestones & fac
     expect(jalons.SIG).toEqual({ etat: 'absent', date: null })
 
     const workDone: RelocationWorkOrder = {
-      id_bon_travaux: 'BT-D',
+      id_commande: 'BT-D',
       nom_prestataire: 'A',
-      prestations: null,
+      prestations: [],
       montant_engage_ht_en_euros: 100,
       montant_facture_ht_en_euros: null,
-      bon_emis_le: '2026-05-01',
+      commande_emise_le: '2026-05-01',
       debut_travaux_prevu_le: null,
       fin_travaux_prevue_le: '2026-05-10',
       debut_travaux_reel_le: '2026-05-02',
@@ -307,13 +307,13 @@ describe('shared/relocation — indicators, native truth table, milestones & fac
     }
     const workOverdue: RelocationWorkOrder = {
       ...workDone,
-      id_bon_travaux: 'BT-L',
+      id_commande: 'BT-L',
       fin_travaux_reelle_le: null,
       fin_travaux_prevue_le: '2026-06-01'
     }
     expect(classifyWorkOrder(workDone, today)).toBe('termine')
     expect(classifyWorkOrder(workOverdue, today)).toBe('en_retard')
-    expect(sortWorkOrders([workOverdue, workDone]).map((w) => w.id_bon_travaux)).toEqual([
+    expect(sortWorkOrders([workOverdue, workDone]).map((w) => w.id_commande)).toEqual([
       'BT-D',
       'BT-L'
     ])

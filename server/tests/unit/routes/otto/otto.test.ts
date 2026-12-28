@@ -104,7 +104,7 @@ beforeEach(() => {
     'ecritures_locataires',
     'reclamations',
     'candidatures',
-    'bons_travaux'
+    'prestations_travaux'
   ]) {
     db.run(`DROP TABLE IF EXISTS "${table}"`)
   }
@@ -275,7 +275,9 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       const comBytes = enc(
         'code_commune_insee,nom_commune,code_departement,nom_departement,nom_region\n21231,Dijon,21,Côte-d’Or,Bourgogne-Franche-Comté\n'
       )
-      const travBytes = enc('id_bon_travaux,bon_emis_le\nTRV-1,2026-11-01\n')
+      const travBytes = enc(
+        'id_prestation,id_commande,commande_emise_le\nTRV-1-01,TRV-1,2026-11-01\n'
+      )
       const meta1Bytes = enc(
         JSON.stringify({
           version_standard: '1.0',
@@ -284,7 +286,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
             'core.patrimoine.csv': '2026-12-02T06:00:00',
             'core.baux.csv': '2026-12-02T06:00:00',
             'core.communes.csv': '2026-12-02T06:00:00',
-            'core.bons_travaux.csv': '2026-12-02T06:00:00'
+            'core.prestations_travaux.csv': '2026-12-02T06:00:00'
           }
         })
       )
@@ -331,7 +333,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
               sha256: sha(comBytes),
               bytes: comBytes.byteLength
             },
-            'core.bons_travaux.csv': {
+            'core.prestations_travaux.csv': {
               sha256: sha(travBytes),
               bytes: travBytes.byteLength
             }
@@ -365,7 +367,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
         ['core.patrimoine.csv', patBytes, false],
         ['core.baux.csv', bauxBytes, false],
         ['core.communes.csv', comBytes, false],
-        ['core.bons_travaux.csv', travBytes, false]
+        ['core.prestations_travaux.csv', travBytes, false]
       ] as const) {
         const putRes = await app.request(`/otto/${plan.id}/${encodeURIComponent(name)}`, {
           method: 'PUT',
@@ -433,7 +435,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
               sha256: sha(comBytes),
               bytes: comBytes.byteLength
             },
-            'core.bons_travaux.csv': {
+            'core.prestations_travaux.csv': {
               sha256: sha(travBytes),
               bytes: travBytes.byteLength
             }
@@ -442,7 +444,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       })
       expect(unchangedPlan.status).toBe(204)
 
-      // Next snapshot without core.bons_travaux.csv -> drops bons_travaux atomically
+      // Next snapshot without core.prestations_travaux.csv -> drops prestations_travaux atomically
       const meta2Bytes = enc(
         JSON.stringify({
           version_standard: '1.0',
@@ -523,7 +525,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       () => ({ id: 'build-e2e' }) as never
     )
     const carlSpy = spyOn(qualifyModel, 'qualifyMissingReclamations').mockResolvedValue(0)
-    const marioSpy = spyOn(qualifyModel, 'qualifyMissingBonsTravaux').mockResolvedValue(0)
+    const marioSpy = spyOn(qualifyModel, 'qualifyMissingPrestationsTravaux').mockResolvedValue(0)
     try {
       const targetUrl = `http://127.0.0.1:${server.port}/otto`
       const demoDir = join(dir, 'demo')

@@ -273,7 +273,10 @@ describe('administrator knowledge API', () => {
     const bareForm = new FormData()
     bareForm.set(
       'files[]',
-      new File(['id_bon_travaux,bon_emis_le\nTRV-1,2026-11-01\n'], 'core.bons_travaux.csv')
+      new File(
+        ['id_prestation,id_commande,commande_emise_le\nTRV-1-01,TRV-1,2026-11-01\n'],
+        'core.prestations_travaux.csv'
+      )
     )
     const bareRes = await request('/knowledge/sources', {
       method: 'POST',
@@ -288,7 +291,8 @@ describe('administrator knowledge API', () => {
     zipForm.set(
       'files[]',
       await buildCoreZip({
-        'core.bons_travaux.csv': 'id_bon_travaux,bon_emis_le\nTRV-1,2026-11-01\n'
+        'core.prestations_travaux.csv':
+          'id_prestation,id_commande,commande_emise_le\nTRV-1-01,TRV-1,2026-11-01\n'
       })
     )
     expect((await request('/knowledge/sources', { method: 'POST', body: zipForm })).status).toBe(
@@ -442,7 +446,7 @@ describe('administrator knowledge API', () => {
     form.set(
       'files[]',
       await buildCoreZip({
-        'core.bons_travaux.csv': 'id_bon_travaux,bon_emis_le\n'
+        'core.prestations_travaux.csv': 'id_prestation,id_commande,commande_emise_le\n'
       })
     )
     expect((await request('/knowledge/sources', { method: 'POST', body: form })).status).toBe(201)

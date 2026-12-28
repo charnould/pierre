@@ -67,11 +67,11 @@ describe('knowledge catalog', () => {
   it('fingerprints unassigned Core Data sources', () => {
     const initialFingerprint = getKnowledgeCatalogSnapshot().fingerprint
     insertKnowledgeSource({
-      originalName: 'core.bons_travaux.csv',
+      originalName: 'core.prestations_travaux.csv',
       fileType: 'csv',
       sizeBytes: 12,
       contentHash: 'e'.repeat(64),
-      title: 'bons_travaux',
+      title: 'prestations_travaux',
       profileIds: []
     })
 

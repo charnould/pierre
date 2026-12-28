@@ -27,12 +27,12 @@ function createAllCoreTables(db: Database) {
   )
   db.run('CREATE TABLE candidatures (id_candidature TEXT PRIMARY KEY, id_lot TEXT)')
   db.run(
-    'CREATE TABLE bons_travaux (id_bon_travaux TEXT PRIMARY KEY, id_bail TEXT, id_lot TEXT, id_reclamation TEXT)'
+    'CREATE TABLE prestations_travaux (id_prestation TEXT PRIMARY KEY, id_commande TEXT, id_bail TEXT, id_lot TEXT, id_reclamation TEXT)'
   )
 }
 
 describe('ensure_datastore_indexes', () => {
-  it('creates all 13 secondary operational indexes across the 7 Core Data HLM v1.0 tables', () => {
+  it('creates all 14 secondary operational indexes across the 7 Core Data HLM v1.0 tables', () => {
     using db = new Database(':memory:')
     createAllCoreTables(db)
 
@@ -42,19 +42,20 @@ describe('ensure_datastore_indexes', () => {
     expect(indexes.map((row) => row.name)).toEqual([
       'idx_baux_id_client',
       'idx_baux_id_lot_principal',
-      'idx_bons_travaux_bail_lot',
-      'idx_bons_travaux_id_lot',
-      'idx_bons_travaux_id_reclamation',
       'idx_candidatures_id_lot',
       'idx_ecritures_locataires_bail_date',
       'idx_patrimoine_batiment',
       'idx_patrimoine_code_commune_insee',
       'idx_patrimoine_id_bail_occupant',
+      'idx_prestations_travaux_bail_lot',
+      'idx_prestations_travaux_id_commande',
+      'idx_prestations_travaux_id_lot',
+      'idx_prestations_travaux_id_reclamation',
       'idx_reclamations_id_bail',
       'idx_reclamations_id_client_declarant',
       'idx_reclamations_id_lot'
     ])
-    expect(indexes).toHaveLength(13)
+    expect(indexes).toHaveLength(14)
     for (const index of indexes) {
       expect(index.sql.toUpperCase()).not.toContain(' WHERE ')
     }

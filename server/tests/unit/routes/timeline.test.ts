@@ -56,7 +56,7 @@ beforeEach(async () => {
     'communes',
     'baux',
     'candidatures',
-    'bons_travaux',
+    'prestations_travaux',
     'reclamations',
     'ecritures_locataires'
   ]) {

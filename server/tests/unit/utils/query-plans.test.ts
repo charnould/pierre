@@ -69,8 +69,9 @@ beforeAll(async () => {
     id_candidature TEXT PRIMARY KEY NOT NULL,
     id_lot TEXT NOT NULL
   )`)
-  db.run(`CREATE TABLE bons_travaux (
-    id_bon_travaux TEXT PRIMARY KEY NOT NULL,
+  db.run(`CREATE TABLE prestations_travaux (
+    id_prestation TEXT PRIMARY KEY NOT NULL,
+    id_commande TEXT NOT NULL,
     id_bail TEXT,
     id_lot TEXT,
     id_reclamation TEXT

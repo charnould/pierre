@@ -188,8 +188,8 @@ describe('knowledge pipeline', () => {
 
   it('publishes an unassigned Core CSV to the datastore only', async () => {
     await uploadCoreZip({
-      'core.bons_travaux.csv':
-        'id_bon_travaux,contexte_intervention,bon_emis_le\nTRV-1,entretien_courant,2026-11-01\n'
+      'core.prestations_travaux.csv':
+        'id_prestation,id_commande,contexte_intervention,commande_emise_le\nTRV-1-01,TRV-1,entretien_courant,2026-11-01\n'
     })
 
     const result = await runKnowledgePipeline(Bun.randomUUIDv7())
@@ -198,12 +198,13 @@ describe('knowledge pipeline', () => {
     const datastore = new Database(paths.database, { readonly: true })
     expect(
       datastore
-        .query<{ id_bon_travaux: string; contexte_intervention: string }, []>(
-          'SELECT id_bon_travaux, contexte_intervention FROM bons_travaux'
+        .query<{ id_prestation: string; id_commande: string; contexte_intervention: string }, []>(
+          'SELECT id_prestation, id_commande, contexte_intervention FROM prestations_travaux'
         )
         .get()
     ).toEqual({
-      id_bon_travaux: 'TRV-1',
+      id_prestation: 'TRV-1-01',
+      id_commande: 'TRV-1',
       contexte_intervention: 'entretien_courant'
     })
     datastore.close()
@@ -211,7 +212,7 @@ describe('knowledge pipeline', () => {
     const knowledge = new Database(knowledgeDatabase(), { readonly: true })
     const tables = knowledge
       .query<{ name: string }, []>(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'bons_travaux'"
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'prestations_travaux'"
       )
       .all()
     knowledge.close()
@@ -309,7 +310,7 @@ describe('knowledge pipeline', () => {
     db.run(
       `INSERT INTO model_qualifications (model, item_id, model_version, output, date_heure)
        VALUES ('carl', 'req-1', ?, ?, '2026-05-01T10:00:00Z'),
-              ('mario', 'TRV-1', ?, ?, '2026-05-01T10:00:00Z')`,
+              ('mario', 'TRV-1-01', ?, ?, '2026-05-01T10:00:00Z')`,
       [
         carlVersion,
         JSON.stringify({
@@ -338,10 +339,10 @@ describe('knowledge pipeline', () => {
       {
         'core.reclamations.csv':
           'id_reclamation,date_heure_creation,message_initial\nreq-1,2026-12-01T08:00:00,fuite\n',
-        'core.bons_travaux.csv':
-          'id_bon_travaux,bon_emis_le,prestations\nTRV-1,2026-12-01,Reprise plafond placo\n'
+        'core.prestations_travaux.csv':
+          'id_prestation,id_commande,commande_emise_le,libelle_prestation\nTRV-1-01,TRV-1,2026-12-01,Reprise plafond placo\n'
       },
-      { reclamations: ['replies'], bons_travaux: ['replies'] }
+      { reclamations: ['replies'], prestations_travaux: ['replies'] }
     )
 
     await runKnowledgePipeline(Bun.randomUUIDv7())
@@ -359,12 +360,12 @@ describe('knowledge pipeline', () => {
       )
       .get()
     const workColumns = knowledge
-      .query<{ name: string }, []>('PRAGMA table_info("bons_travaux")')
+      .query<{ name: string }, []>('PRAGMA table_info("prestations_travaux")')
       .all()
       .map(({ name }) => name)
     const workRow = knowledge
       .query<{ corps_etat: string; sous_domaines_carl: string }, []>(
-        'SELECT corps_etat, sous_domaines_carl FROM bons_travaux'
+        'SELECT corps_etat, sous_domaines_carl FROM prestations_travaux'
       )
       .get()
     const readme = knowledge.query<{ content: string }, []>('SELECT content FROM _readme').get()
@@ -378,7 +379,13 @@ describe('knowledge pipeline', () => {
       'future_signal'
     ])
     expect(recRow).toEqual({ domaine: 'cache-preuve', future_signal: 'v2' })
-    expect(workColumns).toEqual(['id_bon_travaux', 'bon_emis_le', 'prestations', ...MARIO_FIELDS])
+    expect(workColumns).toEqual([
+      'id_prestation',
+      'id_commande',
+      'commande_emise_le',
+      'libelle_prestation',
+      ...MARIO_FIELDS
+    ])
     expect(JSON.parse(workRow!.corps_etat)).toEqual(['enveloppe', 'platrerie'])
     expect(JSON.parse(workRow!.sous_domaines_carl)).toEqual([
       'enveloppe',

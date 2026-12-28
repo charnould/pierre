@@ -38,7 +38,7 @@ const DEFAULT_CORE_DATA_PROFILES: Record<DatastoreTable, readonly string[]> = {
   communes: ['replies', 'repayment', 'relocation', 'about', 'report'],
   baux: ['replies', 'repayment', 'relocation', 'about', 'report'],
   reclamations: ['replies', 'repayment', 'relocation', 'about', 'report'],
-  bons_travaux: ['replies', 'repayment', 'relocation', 'about', 'report'],
+  prestations_travaux: ['replies', 'repayment', 'relocation', 'about', 'report'],
   ecritures_locataires: ['repayment', 'about', 'report'],
   candidatures: ['relocation', 'about', 'report']
 }
