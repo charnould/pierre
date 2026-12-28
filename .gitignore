@@ -1,21 +1,20 @@
 node_modules/
 
-desktop/node_modules/
 desktop/dist/
 desktop/out/
 
-server/node_modules/
 server/datastores/
 server/temp/
 server/microvm/.tools/
 server/microvm/build/
 
-docs/node_modules/
+docs/dist/
 
 cli/dist/
 
 .env
 
+.wip/
 .cursor/
 .agents/
 skills-lock.json
@@ -27,11 +26,9 @@ __pycache__/
 
 models/.venv/
 models/carl/checkpoints/
-server/models/carl/model.onnx
-
-server/models/carl/
-server/models/speech/
+server/models/
 
 prototypes/
 
-tools/zipcodes/sources/
+etl/core-data-hlm.zip
+etl/dist/

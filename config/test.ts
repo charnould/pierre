@@ -17,11 +17,10 @@ const SUITES = {
   },
   shared: { cwd: join(ROOT, 'shared'), config: EMPTY_CONFIG, args: ['test'] },
   cli: { cwd: join(ROOT, 'cli'), config: EMPTY_CONFIG, args: ['test', 'tests'] },
-  docs: { cwd: join(ROOT, 'docs'), config: EMPTY_CONFIG, args: ['test'] },
-  tools: { cwd: join(ROOT, 'tools'), config: EMPTY_CONFIG, args: ['test'] },
+  etl: { cwd: join(ROOT, 'etl'), config: EMPTY_CONFIG, args: ['test'] },
   server: {
     cwd: join(ROOT, 'server'),
-    config: join(ROOT, 'server/bunfig.toml'),
+    config: EMPTY_CONFIG,
     args: ['test', '--max-concurrency', '1', 'unit']
   },
   desktop: {
@@ -35,11 +34,11 @@ const SUITES = {
 type SuiteName = keyof typeof SUITES
 
 const GROUPS = {
-  core: ['config', 'shared', 'cli', 'docs', 'tools'],
+  core: ['config', 'shared', 'cli', 'etl'],
   server: ['server'],
   desktop: ['desktop'],
   e2e: ['e2e'],
-  all: ['config', 'shared', 'cli', 'docs', 'tools', 'server', 'desktop', 'e2e']
+  all: ['config', 'shared', 'cli', 'etl', 'server', 'desktop', 'e2e']
 } as const satisfies Record<string, readonly SuiteName[]>
 
 /** Suites executed by root `bun test` (excludes `config` itself and browser `e2e`). */
@@ -47,27 +46,54 @@ export const ROOT_SUITES: readonly SuiteName[] = GROUPS.all.filter(
   (name) => name !== 'config' && name !== 'e2e'
 )
 
-export async function runSuites(names: readonly SuiteName[]): Promise<void> {
-  for (const name of names) {
-    const suite: Suite = SUITES[name]
+async function runOneSuite(name: SuiteName, inheritOutput: boolean): Promise<void> {
+  const suite: Suite = SUITES[name]
+  const cmd = suite.config
+    ? [process.execPath, `--config=${suite.config}`, ...suite.args]
+    : [process.execPath, ...suite.args]
+  const child = Bun.spawn({
+    cmd,
+    cwd: suite.cwd,
+    env: { ...Bun.env, TZ: 'Europe/Paris' },
+    stdout: inheritOutput ? 'inherit' : 'pipe',
+    stderr: inheritOutput ? 'inherit' : 'pipe'
+  })
+  const [exitCode, stdout, stderr] = inheritOutput
+    ? [await child.exited, '', '']
+    : await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text()
+      ])
+  if (!inheritOutput) {
     console.log(`\n=== ${name} ===`)
-    const cmd = suite.config
-      ? [process.execPath, `--config=${suite.config}`, ...suite.args]
-      : [process.execPath, ...suite.args]
-    const child = Bun.spawn({
-      cmd,
-      cwd: suite.cwd,
-      env: { ...Bun.env, TZ: 'Europe/Paris' },
-      stdout: 'inherit',
-      stderr: 'inherit'
-    })
-    const exitCode = await child.exited
-    if (exitCode !== 0) throw new Error(`${name} suite failed with exit code ${exitCode}`)
+    if (stdout) process.stdout.write(stdout)
+    if (stderr) process.stderr.write(stderr)
+  }
+  if (exitCode !== 0) throw new Error(`${name} suite failed with exit code ${exitCode}`)
+}
+
+export async function runSuites(names: readonly SuiteName[]): Promise<void> {
+  if (names.length <= 1) {
+    for (const name of names) {
+      console.log(`\n=== ${name} ===`)
+      await runOneSuite(name, true)
+    }
+    return
+  }
+  const parallel = names.filter((name) => name !== 'e2e')
+  const serial = names.filter((name) => name === 'e2e')
+  if (parallel.length > 0) {
+    await Promise.all(parallel.map((name) => runOneSuite(name, false)))
+  }
+  for (const name of serial) {
+    console.log(`\n=== ${name} ===`)
+    await runOneSuite(name, true)
   }
 }
 
 if (import.meta.main) {
-  const group = process.argv[2]
+  const group = Bun.argv[2]
   if (!group || !(group in GROUPS)) {
     console.error(`Usage: bun config/test.ts <${Object.keys(GROUPS).join('|')}>`)
     process.exit(1)

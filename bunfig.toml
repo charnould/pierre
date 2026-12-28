@@ -6,7 +6,144 @@ printWidth = 100
 sortPackageJson = true
 sortImports = true
 sortTailwindcss = true
-ignorePatterns = ["**/*.js", "**/dist/**", "docs/assets/**", "**/plans/**"]
+ignorePatterns = ["**/*.js", "**/dist/**", "docs/public/**"]
+
+[lint]
+typeAware = true
+plugins = ["@shadcn/lint"]
+ignorePatterns = ["**/*.js", "**/dist/**", "docs/public/**"]
+
+[lint.categories]
+correctness = "error"
+
+[lint.rules]
+"jsx-a11y/*" = "off"
+"react-hooks/rules-of-hooks" = "error"
+"react-hooks/exhaustive-deps" = "error"
+"react/no-unstable-nested-components" = ["error", { allowAsProps = true }]
+"react/jsx-no-constructed-context-values" = "error"
+"react/no-object-type-as-default-prop" = "error"
+"bun/no-negative-repeat-count" = "error"
+"bun/no-array-just-to-count" = "error"
+"bun/react-prefer-updater-function" = "error"
+"bun/react-no-local-render-helpers" = "error"
+"bun/react-no-namespace-hooks" = "error"
+"unicorn/no-array-reverse" = "error"
+"unicorn/prefer-array-find" = "error"
+"unicorn/require-module-specifiers" = "error"
+"@typescript-eslint/no-shadow" = "error"
+"@typescript-eslint/no-unnecessary-boolean-literal-compare" = "error"
+"@typescript-eslint/no-unnecessary-type-conversion" = "error"
+"@typescript-eslint/no-unnecessary-type-arguments" = "error"
+"@typescript-eslint/no-unnecessary-template-expression" = "error"
+"@typescript-eslint/no-confusing-non-null-assertion" = "error"
+"no-unneeded-ternary" = "error"
+"no-useless-concat" = "error"
+"no-new" = "error"
+"import/no-named-as-default" = "error"
+"import/no-named-as-default-member" = "error"
+
+[lint.settings.shadcn]
+ui = "@/shared/components/ui"
+note = "See desktop/DESIGN.md for design rules and approved exceptions."
+
+[[lint.overrides]]
+files = ["desktop/**"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = "error"
+"shadcn/no-inline-styles" = "error"
+"shadcn/no-raw-colors" = ["error", { deny = ["*-white", "*-black"] }]
+"shadcn/no-restyle" = ["error", { allow = ["layout"] }]
+"shadcn/no-unknown-classes" = "error"
+"shadcn/require-static-classes" = "error"
+
+[[lint.overrides]]
+files = ["**/shared/components/ui/**"]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = "off"
+"shadcn/no-restyle" = "off"
+"shadcn/require-static-classes" = "off"
+
+[[lint.overrides]]
+files = ["**/src/mascot/**"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = "off"
+"shadcn/no-raw-colors" = "off"
+
+# Measured runtime geometry. The property list is the whole exemption.
+[[lint.overrides]]
+files = ["**/src/features/chat/chat-panel.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["padding-bottom"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/chat/chat-window.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["left", "top", "width", "height"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/home/home-view.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["font-size"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/bulk/components/bulk-reports.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["top"] }]
+
+[[lint.overrides]]
+files = ["**/src/features/settings/components/identity-field.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["width", "height", "transform"] }]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/table/board-table-skeleton.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["width"] }]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/table/virtualized-table-body.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["height"] }]
+
+[[lint.overrides]]
+files = [
+  "**/src/shared/components/table/board-dual-table.tsx",
+  "**/src/shared/components/table/board-table-data-row.tsx"
+]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["left", "width"] }]
+
+[[lint.overrides]]
+files = ["**/src/shared/components/table/table-cell-value.tsx"]
+[lint.overrides.rules]
+"shadcn/no-inline-styles" = ["error", { allow = ["--cell-bg", "--cell-fg"] }]
+
+# Documented desktop/DESIGN.md legal 12/16 exception (refused a FieldDescription size variant).
+[[lint.overrides]]
+files = [
+  "**/src/features/settings/components/login-panel.tsx",
+  "**/src/shared/components/intake-form-fields.tsx"
+]
+[lint.overrides.rules]
+"shadcn/no-arbitrary-values" = ["error", { allow = ["[font-size:12px]"] }]
+"shadcn/no-restyle" = [
+  "error",
+  { allow = ["layout"], contracts = [
+    { pattern = "^FieldDescription$", allow = ["layout", "[font-size:12px]", "leading-4"] }
+  ] }
+]
+
+# Test stubs return values from async mocks, and expect.any() / JSON.parse() return `any`.
+[[lint.overrides]]
+files = ["**/*.test.ts", "**/*.test.tsx", "**/tests/**", "**/test/**"]
+[lint.overrides.rules]
+"@typescript-eslint/require-await" = "off"
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-call" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
 
 [test]
 root = "config"
