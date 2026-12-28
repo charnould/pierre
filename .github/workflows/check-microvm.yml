@@ -29,22 +29,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: ./.github/actions/setup-bun
+        if: github.event_name == 'pull_request'
+        with:
+          install: 'false'
+
       - name: Require Server version bump
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          BEFORE=$(git show "$BASE:server/package.json" | jq -r .version)
-          AFTER=$(jq -r .version server/package.json)
-          if ! [[ "$AFTER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Server version must be an exact semantic version."
-            exit 1
-          fi
-          if [ "$BEFORE" = "$AFTER" ] || \
-            [ "$(printf '%s\n' "$BEFORE" "$AFTER" | sort -V | awk 'NR == 2')" != "$AFTER" ]; then
-            echo "Changes under server/microvm require a greater server/package.json version."
-            exit 1
-          fi
+        run: bun config/release.ts check-bump server "$BASE"
 
       - uses: ./.github/actions/setup-kvm
 

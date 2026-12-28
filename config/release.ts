@@ -1,8 +1,21 @@
-import { createHash } from 'node:crypto'
-import { appendFileSync, createReadStream } from 'node:fs'
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
-export type Product = 'cli' | 'desktop' | 'server'
+import { type ChannelProduct, parseGitHubRelease, type Release } from '../shared/github-releases.ts'
+import { isModelName, latestModelTag } from '../shared/models.ts'
+import { isRecord } from '../shared/primitives.ts'
+import { releaseParts, versionGreater } from '../shared/release-tag.ts'
+
+export type Product = 'cli' | 'otto' | 'desktop' | 'server'
 
 type ReleaseAsset = { name: string; digest?: string }
 type ReleaseInfo = {
@@ -12,8 +25,19 @@ type ReleaseInfo = {
   isPrerelease: boolean
   name: string
 }
+type ChannelInstaller = { asset: string; channelName: string }
+type InstallerSpec = {
+  asset: string
+  executable?: boolean
+  placeholder: string
+  templatePath: string
+  verify: (rendered: string, tag: string) => boolean
+}
 type ReleasePolicy = {
   assets: (version: string) => string[]
+  checksums?: boolean
+  installers?: readonly InstallerSpec[]
+  latest: boolean
   notes: string
   packagePath: string
   prefix: string
@@ -27,14 +51,83 @@ type CommandResult = {
 }
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+const SHA256_HEX = /^[a-f0-9]{64}$/
+const CHANNELS_TAG = 'channels'
+const CHANNELS_NOTES =
+  'Canaux techniques de découverte des dernières versions stables (otto, cli, server, carl, mario, speech). Ne pas télécharger manuellement.'
+const ALL_CHANNEL_PRODUCTS: readonly ChannelProduct[] = [
+  'cli',
+  'otto',
+  'server',
+  'carl',
+  'mario',
+  'speech'
+]
+const CHANNEL_INSTALLERS: Partial<Record<ChannelProduct, readonly ChannelInstaller[]>> = {
+  cli: [{ asset: 'install.sh', channelName: 'cli-install.sh' }],
+  otto: [
+    { asset: 'install.sh', channelName: 'otto-install.sh' },
+    { asset: 'install.ps1', channelName: 'otto-install.ps1' }
+  ]
+}
+
 const POLICIES: Record<Product, ReleasePolicy> = {
   cli: {
     assets: () => ['checksums.txt', 'install.sh', 'pierre-cli-linux-x64'],
+    checksums: true,
+    installers: [
+      {
+        asset: 'install.sh',
+        executable: true,
+        placeholder: '__CLI_TAG__',
+        templatePath: 'cli/scripts/install.sh',
+        verify: (rendered, tag) => rendered.includes(`TAG=${tag}\n`)
+      }
+    ],
+    latest: false,
     notes:
       'Binaire de l’interface en ligne de commande (CLI) nécessaire à l’installation, la configuration et la mise à jour de PIERRE (serveur) et des modèles de langage issus de « Core Models HLM ».',
     packagePath: 'cli/package.json',
     prefix: 'cli-',
     sourcePaths: ['cli/package.json', 'server/microvm/versions.json'],
+    title: (tag) => tag
+  },
+  otto: {
+    assets: () => [
+      'checksums.txt',
+      'otto-linux-arm64',
+      'otto-linux-x64',
+      'otto-macos-arm64',
+      'otto-windows-x64.exe',
+      'install.ps1',
+      'install.sh'
+    ],
+    checksums: true,
+    installers: [
+      {
+        asset: 'install.sh',
+        executable: true,
+        placeholder: '__TAG__',
+        templatePath: 'etl/install.sh',
+        verify: (rendered, tag) => rendered.includes(`TAG=${tag}\n`)
+      },
+      {
+        asset: 'install.ps1',
+        placeholder: '__TAG__',
+        templatePath: 'etl/install.ps1',
+        verify: (rendered, tag) => rendered.includes(`$PinnedTag = '${tag}'`)
+      }
+    ],
+    latest: false,
+    notes:
+      'Exécutable autonome OTTO — outil ETL, audit, livraison HTTPS, jeu de démonstration Habitat Côte-d’Or et schémas SQL / Frictionless v2 pour Core Data HLM.',
+    packagePath: 'etl/package.json',
+    prefix: 'otto-',
+    sourcePaths: [
+      'etl',
+      'docs/public/core-data-hlm/otto-bench.json',
+      'docs/public/core-data-hlm/core-data-hlm.json'
+    ],
     title: (tag) => tag
   },
   desktop: {
@@ -45,6 +138,7 @@ const POLICIES: Record<Product, ReleasePolicy> = {
       'pierre-macos.dmg',
       'pierre-win32-setup.exe'
     ],
+    latest: true,
     notes: '',
     packagePath: 'desktop/package.json',
     // update.electronjs.org ignores prefixed tags.
@@ -59,16 +153,13 @@ const POLICIES: Record<Product, ReleasePolicy> = {
       'pierre',
       'pierre-linux-amd64.smolmachine'
     ],
+    latest: false,
     notes: 'Serveur PIERRE, ONNX Runtime et bibliothèque de dictée vocale',
     packagePath: 'server/package.json',
     prefix: 'server-',
     sourcePaths: ['server/package.json', 'server/microvm'],
     title: (tag) => tag
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
 }
 
 function packageVersion(value: unknown): string {
@@ -114,12 +205,12 @@ function versionParts(value: string): [number, number, number] {
 function command(args: string[]): CommandResult {
   const result = Bun.spawnSync({
     cmd: args,
-    env: process.env,
+    env: Bun.env,
     stderr: 'pipe',
     stdout: 'pipe'
   })
   return {
-    exitCode: result.exitCode,
+    exitCode: result.exitCode ?? 1,
     stderr: new TextDecoder().decode(result.stderr),
     stdout: new TextDecoder().decode(result.stdout)
   }
@@ -148,7 +239,9 @@ export function compareVersions(left: string, right: string): number {
 }
 
 function productFor(value: string): Product {
-  if (value === 'cli' || value === 'desktop' || value === 'server') return value
+  if (value === 'cli' || value === 'otto' || value === 'desktop' || value === 'server') {
+    return value
+  }
   throw new Error(`Unknown release product: ${value}`)
 }
 
@@ -225,7 +318,7 @@ function assertAttestation(release: ReleaseInfo, assetNames: string[]) {
 }
 
 function output(name: string, value: string) {
-  const path = process.env['GITHUB_OUTPUT']
+  const path = Bun.env['GITHUB_OUTPUT']
   if (!path) throw new Error('GITHUB_OUTPUT is missing')
   appendFileSync(path, `${name}=${value}\n`)
 }
@@ -274,11 +367,11 @@ async function prepare(product: Product) {
     throw new Error(`${version} is older than the latest ${product} tag ${latest}`)
   }
   const previous =
-    versions.filter((candidate) => compareVersions(candidate, version) < 0).at(-1) ?? '0.0.0'
+    versions.findLast((candidate) => compareVersions(candidate, version) < 0) ?? '0.0.0'
 
   let ref = tagRef
   if (!ref) {
-    const head = process.env['GITHUB_SHA'] ?? must(['git', 'rev-parse', 'HEAD'])
+    const head = Bun.env['GITHUB_SHA'] ?? must(['git', 'rev-parse', 'HEAD'])
     if (versionAt(head, policy.packagePath) !== version) {
       throw new Error(`${head} does not contain ${policy.packagePath} version ${version}`)
     }
@@ -299,15 +392,15 @@ async function prepare(product: Product) {
   const release = releaseInfo(tag)
   const expectedAssets = policy.assets(version).sort()
   const expectedTitle = policy.title(tag)
-  const publish = !(release && !release.isDraft)
-  if (!publish) {
+  const shouldPublish = !(release && !release.isDraft)
+  if (!shouldPublish) {
     if (!tagRef) throw new Error(`${tag} has a public release but no git tag`)
     if (release.isPrerelease) throw new Error(`${tag} is unexpectedly a prerelease`)
     assertRelease(release, expectedAssets, expectedTitle)
   }
-  output('publish', publish ? 'true' : 'false')
+  output('publish', shouldPublish ? 'true' : 'false')
   if (product === 'server') {
-    const reuse = publish ? reusableMicrovm(previous, ref) : null
+    const reuse = shouldPublish ? reusableMicrovm(previous, ref) : null
     output('microvm_reuse_tag', reuse?.tag ?? '')
     output('microvm_reuse_digest', reuse?.digest ?? '')
   }
@@ -329,13 +422,50 @@ function tagRelease(tag: string, ref: string) {
 }
 
 async function sha256(path: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = createHash('sha256')
-    const stream = createReadStream(path)
-    stream.on('data', (chunk) => hash.update(chunk))
-    stream.on('error', reject)
-    stream.on('end', () => resolve(hash.digest('hex')))
-  })
+  const hasher = new Bun.CryptoHasher('sha256')
+  for await (const chunk of Bun.file(path).stream()) {
+    hasher.update(chunk)
+  }
+  return hasher.digest('hex')
+}
+
+function fileAt(ref: string, path: string): string {
+  const result = command(['git', 'show', `${ref}:${path}`])
+  if (result.exitCode !== 0) {
+    throw new Error(`Unable to read ${path} at ${ref}\n${result.stderr.trim()}`)
+  }
+  return result.stdout
+}
+
+async function generateInstallersAndChecksums(
+  policy: ReleasePolicy,
+  ref: string,
+  tag: string,
+  assetDirectory: string,
+  assetNames: readonly string[]
+) {
+  for (const installer of policy.installers ?? []) {
+    const template = fileAt(ref, installer.templatePath)
+    const rendered = template.replaceAll(installer.placeholder, tag)
+    if (rendered.includes(installer.placeholder) || !installer.verify(rendered, tag)) {
+      throw new Error(`Invalid installer template rendering for ${installer.asset}`)
+    }
+    const target = join(assetDirectory, installer.asset)
+    writeFileSync(target, rendered)
+    if (installer.executable && process.platform !== 'win32') chmodSync(target, 0o755)
+  }
+
+  if (!policy.checksums) return
+  const hashedNames = assetNames.filter((name) => name !== 'checksums.txt')
+  const lines: string[] = []
+  for (const name of hashedNames) {
+    const path = join(assetDirectory, name)
+    if (!(await Bun.file(path).exists()) || Bun.file(path).size === 0) {
+      throw new Error(`Release asset is missing or empty: ${path}`)
+    }
+    lines.push(`${await sha256(path)}  ${name}`)
+  }
+  writeFileSync(join(assetDirectory, 'checksums.txt'), `${lines.join('\n')}\n`)
 }
 
 async function stage(product: Product, ref: string, assetDirectory: string) {
@@ -345,6 +475,9 @@ async function stage(product: Product, ref: string, assetDirectory: string) {
   const tag = `${policy.prefix}${version}`
   const title = policy.title(tag)
   const assetNames = policy.assets(version).sort()
+
+  await generateInstallersAndChecksums(policy, ref, tag, assetDirectory, assetNames)
+
   const assets = assetNames.map((name) => join(assetDirectory, name))
 
   for (const asset of assets) {
@@ -396,6 +529,116 @@ async function stage(product: Product, ref: string, assetDirectory: string) {
   must(['gh', 'release', 'edit', tag, '--notes', attestationNotes(policy.notes, digests)])
 }
 
+function channelProductFor(value: string): ChannelProduct {
+  if (
+    value === 'carl' ||
+    value === 'cli' ||
+    value === 'mario' ||
+    value === 'otto' ||
+    value === 'server' ||
+    value === 'speech'
+  ) {
+    return value
+  }
+  throw new Error(`Unknown channel product: ${value}`)
+}
+
+function ensureChannelsRelease() {
+  if (releaseInfo(CHANNELS_TAG)) return
+  const created = command([
+    'gh',
+    'release',
+    'create',
+    CHANNELS_TAG,
+    '--prerelease',
+    '--latest=false',
+    '--target',
+    'master',
+    '--title',
+    CHANNELS_TAG,
+    '--notes',
+    CHANNELS_NOTES
+  ])
+  if (created.exitCode !== 0 && !releaseInfo(CHANNELS_TAG)) {
+    throw new Error(`Unable to create ${CHANNELS_TAG} release\n${created.stderr.trim()}`)
+  }
+}
+
+function publishChannel(
+  product: ChannelProduct,
+  tag: string,
+  releaseAssets: readonly ReleaseAsset[]
+) {
+  const assets: Record<string, string> = {}
+  const sorted = [...releaseAssets].sort((left, right) => left.name.localeCompare(right.name))
+  for (const asset of sorted) {
+    if (!asset.digest?.startsWith('sha256:')) continue
+    const hex = asset.digest.slice('sha256:'.length)
+    if (SHA256_HEX.test(hex)) assets[asset.name] = hex
+  }
+  ensureChannelsRelease()
+  const dir = mkdtempSync(join(tmpdir(), 'pierre-channel-'))
+  try {
+    const manifestPath = join(dir, `${product}.json`)
+    writeFileSync(manifestPath, `${JSON.stringify({ tag, assets }, null, 2)}\n`)
+    const files = [manifestPath]
+    for (const installer of CHANNEL_INSTALLERS[product] ?? []) {
+      const target = join(dir, installer.channelName)
+      must(['gh', 'release', 'download', tag, '--pattern', installer.asset, '--output', target])
+      if (!existsSync(target) || statSync(target).size === 0) {
+        throw new Error(`Downloaded installer is missing or empty: ${installer.asset}`)
+      }
+      files.push(target)
+    }
+    must(['gh', 'release', 'upload', CHANNELS_TAG, ...files, '--clobber'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function selectChannelRelease(
+  product: ChannelProduct,
+  releases: readonly Release[]
+): Release | null {
+  if (isModelName(product)) {
+    const tag = latestModelTag(
+      product,
+      releases.filter((r) => !r.draft).map((r) => r.tag)
+    )
+    return tag ? (releases.find((r) => !r.draft && r.tag === tag) ?? null) : null
+  }
+  const prefix = `${product}-`
+  let best: Release | null = null
+  for (const release of releases) {
+    if (release.draft || release.prerelease || !release.tag.startsWith(prefix)) continue
+    if (!releaseParts(release.tag)) continue
+    if (!best || versionGreater(release.tag, best.tag)) best = release
+  }
+  return best
+}
+
+function syncChannels(products: readonly ChannelProduct[]) {
+  const raw = must(['gh', 'api', '--paginate', '--slurp', 'repos/:owner/:repo/releases'])
+  const parsed = JSON.parse(raw) as unknown
+  if (!Array.isArray(parsed)) throw new Error('Invalid GitHub releases catalog')
+  const releases = (parsed as unknown[])
+    .flat()
+    .map(parseGitHubRelease)
+    .filter((release): release is Release => release !== null)
+  for (const product of products) {
+    const best = selectChannelRelease(product, releases)
+    if (!best) continue
+    publishChannel(
+      product,
+      best.tag,
+      best.assets.map((asset) => ({
+        name: asset.name,
+        ...(asset.sha256 ? { digest: `sha256:${asset.sha256}` } : {})
+      }))
+    )
+  }
+}
+
 async function promote(product: Product) {
   const policy = POLICIES[product]
   const version = await currentVersion(policy)
@@ -407,6 +650,7 @@ async function promote(product: Product) {
   if (!release.isDraft) {
     if (release.isPrerelease) throw new Error(`${tag} is unexpectedly a prerelease`)
     assertRelease(release, assetNames, title)
+    if (product !== 'desktop') publishChannel(product, tag, release.assets)
     return
   }
   assertAssets(release, assetNames)
@@ -421,13 +665,15 @@ async function promote(product: Product) {
     '--notes',
     policy.notes,
     '--draft=false',
-    '--prerelease=false'
+    '--prerelease=false',
+    `--latest=${policy.latest ? 'true' : 'false'}`
   ])
   release = releaseInfo(tag)
   if (!release || release.isDraft || release.isPrerelease) {
     throw new Error(`${tag} was not published as a stable release`)
   }
   assertRelease(release, assetNames, title)
+  if (product !== 'desktop') publishChannel(product, tag, release.assets)
 }
 
 async function publish(product: Product, ref: string, assetDirectory: string) {
@@ -435,9 +681,42 @@ async function publish(product: Product, ref: string, assetDirectory: string) {
   await promote(product)
 }
 
+async function checkBump(product: Product, baseSha: string) {
+  const policy = POLICIES[product]
+  const after = await currentVersion(policy)
+  if (command(['git', 'rev-parse', '--verify', '--quiet', `${baseSha}^{commit}`]).exitCode !== 0) {
+    throw new Error(`Invalid base commit: ${baseSha}`)
+  }
+  const before = versionAt(baseSha, policy.packagePath)
+  if (!before) return
+  if (!isExactSemver(before)) {
+    throw new Error(`${baseSha}:${policy.packagePath} must contain an exact semver`)
+  }
+  if (compareVersions(after, before) <= 0) {
+    throw new Error(
+      `${policy.packagePath} version (${after}) must be greater than ${before} at ${baseSha}`
+    )
+  }
+}
+
 async function main() {
   const [action, productName, ...args] = Bun.argv.slice(2)
+  if (action === 'sync-channels') {
+    const requested = [productName, ...args].filter((value): value is string => Boolean(value))
+    const products =
+      requested.length > 0 ? requested.map(channelProductFor) : [...ALL_CHANNEL_PRODUCTS]
+    syncChannels(products)
+    return
+  }
   const product = productFor(productName ?? '')
+  if (action === 'check-bump') {
+    const [baseSha] = args
+    if (!baseSha || args.length !== 1) {
+      throw new Error('usage: release.ts check-bump <product> <base-sha>')
+    }
+    await checkBump(product, baseSha)
+    return
+  }
   if (action === 'prepare') {
     if (args.length !== 0) throw new Error('usage: release.ts prepare <product>')
     await prepare(product)
@@ -464,7 +743,7 @@ async function main() {
     await promote(product)
     return
   }
-  throw new Error('usage: release.ts <prepare|stage|promote|publish> <product> ...')
+  throw new Error('usage: release.ts <prepare|stage|promote|publish|check-bump|sync-channels> ...')
 }
 
 if (import.meta.main) await main()

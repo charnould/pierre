@@ -30,16 +30,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-bun
         with:
-          bun-version-file: config/.bun-version
+          install: 'false'
 
       - name: Reconcile release state
         id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          bun config/release.ts prepare cli
+        run: bun config/release.ts prepare cli
 
   release:
     name: Build, publish & smoke (linux-x64)
@@ -54,43 +53,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.REF }}
           fetch-depth: 0
 
-      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-bun
         with:
-          ref: ${{ env.REF }}
-          path: source
+          filter: '@pierre/cli'
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: config/.bun-version
-
-      - name: Build CLI artifacts
-        working-directory: source
+      - name: Test, build & smoke CLI
         run: |
-          bun install --frozen-lockfile --filter @pierre/cli
           bun --cwd cli check
           bun test --cwd cli
-          mkdir -p cli/dist
-          bun build --compile --target=bun-linux-x64 --no-compile-autoload-dotenv \
-            cli/src/main.ts --outfile cli/dist/pierre-cli-linux-x64
-          sed "s/__CLI_TAG__/$TAG/g" cli/scripts/install.sh > cli/dist/install.sh
-          grep -qx "TAG=$TAG" cli/dist/install.sh
-          chmod 755 cli/dist/pierre-cli-linux-x64 cli/dist/install.sh
-          test "$(./cli/dist/pierre-cli-linux-x64 --version)" = "$TAG"
-          cd cli/dist
-          sha256sum pierre-cli-linux-x64 install.sh > checksums.txt
+          bun config/build-product.ts cli cli/dist
 
       - name: Publish
-        run: |
-          bun config/release.ts publish cli "$REF" source/cli/dist
+        run: bun config/release.ts publish cli "$REF" cli/dist
 
-      - name: Smoke test published installer
+      - name: Smoke test published channel installer
         run: |
           mkdir -p "$RUNNER_TEMP/pierre-bin"
           sudo env \
             PIERRE_BOOTSTRAP_ONLY=1 \
             PIERRE_CLI_DEST="$RUNNER_TEMP/pierre-bin/pierre" \
-            TAG="$TAG" \
-            bash -c 'curl -fsSL --retry 12 --retry-delay 5 "https://github.com/charnould/pierre/releases/download/$TAG/install.sh" | sh'
+            bash -c 'curl -fsSL --retry 12 --retry-delay 5 "https://github.com/charnould/pierre/releases/download/channels/cli-install.sh" | sh'
           test "$("$RUNNER_TEMP/pierre-bin/pierre" --version)" = "$TAG"

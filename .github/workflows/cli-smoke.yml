@@ -1,4 +1,4 @@
-name: Smoke · CLI
+name: Smoke · Installers
 
 on:
   schedule:
@@ -8,28 +8,46 @@ on:
 permissions:
   contents: read
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 jobs:
   published-cli:
-    name: Verify published installer
+    name: Verify published CLI installer
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      GH_TOKEN: ${{ github.token }}
-      REPO: ${{ github.repository }}
     steps:
-      - name: Resolve latest stable CLI release
+      - name: Resolve latest stable CLI channel
         run: |
-          TAG=$(gh api "repos/$REPO/releases?per_page=100" \
-            --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | startswith("cli-")))][0].tag_name')
-          test -n "$TAG"
+          TAG=$(curl -fsSL --retry 6 --retry-delay 3 \
+            "https://github.com/charnould/pierre/releases/download/channels/cli.json" | jq -r .tag)
+          test -n "$TAG" && test "$TAG" != "null"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
 
-      - name: Run published installer
+      - name: Run published CLI channel installer
         run: |
           mkdir -p "$RUNNER_TEMP/pierre-bin"
           sudo env \
             PIERRE_BOOTSTRAP_ONLY=1 \
             PIERRE_CLI_DEST="$RUNNER_TEMP/pierre-bin/pierre" \
-            TAG="$TAG" \
-            bash -c 'curl -fsSL --retry 12 --retry-delay 5 "https://github.com/charnould/pierre/releases/download/$TAG/install.sh" | sh'
+            bash -c 'curl -fsSL --retry 12 --retry-delay 5 "https://github.com/charnould/pierre/releases/download/channels/cli-install.sh" | sh'
           test "$("$RUNNER_TEMP/pierre-bin/pierre" --version)" = "$TAG"
+
+  published-otto:
+    name: Verify published OTTO installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Resolve latest stable OTTO channel
+        run: |
+          TAG=$(curl -fsSL --retry 6 --retry-delay 3 \
+            "https://github.com/charnould/pierre/releases/download/channels/otto.json" | jq -r .tag)
+          test -n "$TAG" && test "$TAG" != "null"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Run published OTTO channel installer
+        run: |
+          mkdir -p "$RUNNER_TEMP/otto-bin"
+          OTTO_DEST="$RUNNER_TEMP/otto-bin/otto" \
+            bash -c 'curl -fsSL --retry 12 --retry-delay 5 "https://github.com/charnould/pierre/releases/download/channels/otto-install.sh" | sh'
+          test "$("$RUNNER_TEMP/otto-bin/otto" --version)" = "$TAG"
