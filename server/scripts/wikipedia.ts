@@ -1,7 +1,10 @@
+// Met à jour les articles Markdown de `docs/public/core-intelligence-hlm/knowledge/Wikipédia` depuis l’API parse de fr.wikipedia.org.
+// Usage : bun run server:wikipedia (ou bun server/scripts/wikipedia.ts)
+
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
-import { JSDOM } from 'jsdom'
+import { Window } from 'happy-dom'
 import TurndownService from 'turndown'
 
 // ── Wikipedia pages to scrape ────────────────────────────────────────────────
@@ -51,7 +54,7 @@ const WIKIPEDIA_PAGES = [
 const REPO_ROOT = join(import.meta.dir, '../..')
 
 /** Installed knowledge corpus. One Markdown file per French Wikipedia page. */
-const WIKI_OUTPUT_DIR = join(REPO_ROOT, 'server/knowledge/Wikipédia')
+const WIKI_OUTPUT_DIR = join(REPO_ROOT, 'docs/public/core-intelligence-hlm/knowledge/Wikipédia')
 
 const WIKIPEDIA_API_URL = 'https://fr.wikipedia.org/w/api.php'
 const USER_AGENT = 'PIERRE/1.0 (contact: charnould@pierre-ia.org)'
@@ -107,16 +110,14 @@ const NOISE_SELECTOR = [
 
 // ── HTML → Markdown ──────────────────────────────────────────────────────────
 
-const cleanDocument = (html: string, title: string): HTMLElement => {
-  const dom = new JSDOM(html)
-  const doc = dom.window.document
+const cleanDocument = (doc: Document, title: string): HTMLElement => {
   const body = doc.querySelector<HTMLElement>('.mw-parser-output') ?? doc.body
 
   for (const el of body.querySelectorAll(NOISE_SELECTOR)) el.remove()
 
   // Unwrap <div> and <span> wrappers inner-first so headings are direct siblings of content.
   for (const tag of ['div', 'span'] as const) {
-    for (const el of Array.from(body.querySelectorAll(tag)).reverse()) {
+    for (const el of Array.from(body.querySelectorAll(tag)).toReversed()) {
       const parent = el.parentNode
       if (!parent) continue
       while (el.firstChild) parent.insertBefore(el.firstChild, el)
@@ -206,13 +207,27 @@ turndown.addRule('links', {
 
 /**
  * Cleans raw Wikipedia `action=parse` HTML and renders Markdown directly from
- * the JSDOM tree without re-parsing.
+ * the happy-dom tree without re-parsing.
  */
-export const renderWikipediaMarkdown = (html: string, title: string): string =>
-  turndown
-    .turndown(cleanDocument(html, title))
-    .replace(/\u00A0/g, ' ')
-    .replace(/\u200B|\u200C|\u200D|\u200E|\u200F|\uFEFF/g, '')
+export const renderWikipediaMarkdown = (html: string, title: string): string => {
+  const win = new Window({
+    settings: {
+      disableJavaScriptEvaluation: true,
+      disableJavaScriptFileLoading: true,
+      disableCSSFileLoading: true
+    }
+  })
+  try {
+    win.document.body.innerHTML = html
+    const root = cleanDocument(win.document as unknown as Document, title)
+    return turndown
+      .turndown(root)
+      .replace(/\u00A0/g, ' ')
+      .replace(/\u200B|\u200C|\u200D|\u200E|\u200F|\uFEFF/g, '')
+  } finally {
+    win.close()
+  }
+}
 
 // ── Wikipedia API helpers ────────────────────────────────────────────────────
 

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'bun:test'
 
-import { buildWikipediaUrl, parseWikipediaResponse, renderWikipediaMarkdown } from './build'
+import {
+  buildWikipediaUrl,
+  parseWikipediaResponse,
+  renderWikipediaMarkdown
+} from '../../../scripts/wikipedia'
 
 // ─── renderWikipediaMarkdown ──────────────────────────────────────────────────
 
@@ -139,7 +143,13 @@ describe('renderWikipediaMarkdown', () => {
       </div>`
       const md = renderWikipediaMarkdown(html, 'Page')
       const rows = md.split('\n').filter((line) => line.startsWith('|'))
-      const widths = new Set(rows.map((line) => line.split('|').length))
+      const widths = new Set(
+        rows.map((line) => {
+          let pipes = 0
+          for (let i = 0; i < line.length; i++) if (line.charCodeAt(i) === 124) pipes++
+          return pipes + 1
+        })
+      )
 
       expect(md).toContain('Plafond')
       expect(md).not.toContain('[7]')
