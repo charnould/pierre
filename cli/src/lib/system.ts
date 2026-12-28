@@ -1,6 +1,13 @@
 import { closeSync, existsSync, openSync, readSync } from 'node:fs'
 import { join } from 'node:path'
 
+import {
+  createPalette,
+  detectTerminal,
+  type TerminalCapabilities,
+  type TerminalPalette
+} from '../../../shared/terminal-ui.ts'
+
 export class Exit extends Error {
   readonly code: number
 
@@ -75,20 +82,11 @@ type RequestOptions = {
   timeoutMs?: number
 }
 
-type Palette = {
-  cyan: string
-  green: string
-  yellow: string
-  red: string
-  bold: string
-  dim: string
-  reset: string
-}
-
 export type Runtime = {
   env: Env
   paths: Paths
-  palette: Palette
+  terminal: TerminalCapabilities
+  palette: TerminalPalette
   tty: boolean
   canPrompt: boolean
   columns: number
@@ -160,28 +158,6 @@ function resolvePaths(env: Env): Paths {
     smolvmReleases: join(smolvmRoot, 'releases'),
     smolvmRuntime: join(smolvmRoot, 'current')
   }
-}
-
-function paletteFor(enabled: boolean): Palette {
-  return enabled
-    ? {
-        cyan: '\u001b[1m\u001b[36m',
-        green: '\u001b[32m',
-        yellow: '\u001b[33m',
-        red: '\u001b[31m',
-        bold: '\u001b[1m',
-        dim: '\u001b[2m',
-        reset: '\u001b[0m'
-      }
-    : {
-        cyan: '',
-        green: '',
-        yellow: '',
-        red: '',
-        bold: '',
-        dim: '',
-        reset: ''
-      }
 }
 
 function bunEnv(): Env {
@@ -312,14 +288,16 @@ export function createRuntime(overrides: RuntimeOverrides = {}): Runtime {
   const paths = resolvePaths(env)
   const tty = overrides.tty ?? process.stdout.isTTY
   const columns = overrides.columns ?? Number(env['COLUMNS'] || process.stdout.columns || 80)
+  const terminal = detectTerminal(env, tty, columns)
   let interrupted = false
   const runtime: Runtime = {
     env,
     paths,
-    palette: paletteFor(tty && !env['NO_COLOR']),
+    terminal,
+    palette: createPalette(terminal.colorDepth !== 'none'),
     tty,
     canPrompt: overrides.canPrompt ?? hasControllingTty(),
-    columns: Number.isFinite(columns) && columns > 0 ? columns : 80,
+    columns: terminal.columns,
     uid: overrides.uid ?? (() => (typeof process.getuid === 'function' ? process.getuid() : 0)),
     arch: overrides.arch ?? (() => (process.arch === 'x64' ? 'x86_64' : process.arch)),
     kvm: overrides.kvm ?? (() => existsSync('/dev/kvm')),

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'bun:test'
 import { join } from 'node:path'
 
+import { versionGreater } from '../../shared/release-tag.ts'
 import { cleanHost, type EnvMap, mergeConfiguration, parseHostArgs } from '../src/lib/config.ts'
 import { acquireFileLock } from '../src/lib/file-lock.ts'
-import { fetchProductChannel, versionGreater } from '../src/lib/github.ts'
+import { fetchProductChannel } from '../src/lib/github.ts'
 import { renderStatus } from '../src/lib/output.ts'
 import { createRuntime, Interrupted, runCommand } from '../src/lib/system.ts'
 import { run } from '../src/main.ts'
@@ -175,8 +176,8 @@ describe('status display', () => {
       },
       { level: 'warn', label: 'RCS', value: 'non paramétré' }
     ])
-    expect(text).toContain('██████')
-    expect(text).toContain('\n\n\n')
+    expect(text).toContain('  PIERRE\n  Administration du serveur\n  pierre-ia.org')
+    expect(text).not.toContain(CLI_VERSION)
     expect(text).toContain('install')
     expect(text).toContain('update')
     expect(text).toContain('Installe les services')
@@ -199,9 +200,12 @@ describe('status display', () => {
     expect(narrow).toContain('…')
   })
 
-  it('colors a terminal and honors NO_COLOR', async () => {
+  it('renders the 16x16 sprite in truecolor/256color terminals and honors NO_COLOR', async () => {
     const root = await tempRoot('pierre-color-')
-    const colored = testContext(root, { tty: true, env: { NO_COLOR: '' } })
+    const colored = testContext(root, {
+      tty: true,
+      env: { NO_COLOR: '', COLORTERM: 'truecolor' }
+    })
     const coloredStatus = renderStatus(colored.ctx, [
       {
         level: 'ok',
@@ -210,10 +214,21 @@ describe('status display', () => {
         next: 'server-0.40.9'
       }
     ])
-    expect(coloredStatus).toContain('\u001b[')
+    expect(coloredStatus).toContain('\u001b[38;2;')
+    expect(coloredStatus).toContain('▀')
     expect(coloredStatus).toContain('server-0.40.7\u001b[2m → \u001b[0m\u001b[33mserver-0.40.9')
     expect(coloredStatus).not.toContain('\u001b[2mserver-0.40.7')
-    const plain = testContext(root, { tty: true, env: { NO_COLOR: '1' } })
+
+    const ansi256 = testContext(root, {
+      tty: true,
+      env: { NO_COLOR: '', TERM: 'xterm-256color' }
+    })
+    expect(renderStatus(ansi256.ctx, [])).toContain('\u001b[38;5;')
+
+    const plain = testContext(root, {
+      tty: true,
+      env: { NO_COLOR: '1', COLORTERM: 'truecolor' }
+    })
     expect(
       renderStatus(plain.ctx, [{ level: 'ok', label: 'Site', value: 'https://exemple.org' }])
     ).not.toContain('\u001b[')

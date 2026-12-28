@@ -1,3 +1,4 @@
+import { statusMark } from '../../../shared/terminal-ui.ts'
 import type { Context } from './system.ts'
 
 export function say(ctx: Context, text: string) {
@@ -9,13 +10,11 @@ export function sayError(ctx: Context, text: string) {
 }
 
 export function done(ctx: Context, text: string) {
-  const { green, reset } = ctx.runtime.palette
-  say(ctx, `  ${green}■${reset}  ${text}`)
+  say(ctx, `  ${statusMark(ctx.runtime.palette, 'ok')}  ${text}`)
 }
 
 export function failed(ctx: Context, text: string) {
-  const { red, reset } = ctx.runtime.palette
-  sayError(ctx, `  ${red}■${reset}  ${text}`)
+  sayError(ctx, `  ${statusMark(ctx.runtime.palette, 'bad')}  ${text}`)
 }
 
 export async function spin<T>(
@@ -24,7 +23,7 @@ export async function spin<T>(
   action: () => Promise<T>,
   completedLabel?: (value: T) => string
 ): Promise<T> {
-  const { cyan, green, red, reset } = ctx.runtime.palette
+  const { bold, cyan, reset } = ctx.runtime.palette
   let timer: ReturnType<typeof setInterval> | undefined
   let live = true
   if (ctx.runtime.tty) {
@@ -34,7 +33,7 @@ export async function spin<T>(
       if (!live) return
       const glyph = frames[frame % frames.length] ?? '◐'
       frame += 1
-      ctx.runtime.writeOut(`\r\u001b[2K  ${cyan}${glyph}${reset}  ${label}`)
+      ctx.runtime.writeOut(`\r\u001b[2K  ${bold}${cyan}${glyph}${reset}  ${label}`)
     }, 120)
   }
   function stop() {
@@ -46,12 +45,14 @@ export async function spin<T>(
     stop()
     const completed = completedLabel?.(value) ?? label
     ctx.runtime.writeOut(
-      `${ctx.runtime.tty ? '\r\u001b[2K' : ''}  ${green}■${reset}  ${completed}\n`
+      `${ctx.runtime.tty ? '\r\u001b[2K' : ''}  ${statusMark(ctx.runtime.palette, 'ok')}  ${completed}\n`
     )
     return value
   } catch (error) {
     stop()
-    ctx.runtime.writeOut(`${ctx.runtime.tty ? '\r\u001b[2K' : ''}  ${red}■${reset}  ${label}\n`)
+    ctx.runtime.writeOut(
+      `${ctx.runtime.tty ? '\r\u001b[2K' : ''}  ${statusMark(ctx.runtime.palette, 'bad')}  ${label}\n`
+    )
     throw error
   }
 }
