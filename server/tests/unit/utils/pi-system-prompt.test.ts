@@ -8,6 +8,7 @@ import { emptyProviders } from '../../../utils/providers'
 import {
   buildPiCommand,
   getConversationWorkspacePath,
+  guestBaseUrl,
   PI_PACKAGE_PATH,
   PI_SYSTEM_PROMPT_PATH,
   piLaunch,
@@ -60,7 +61,7 @@ describe('Pi native system prompt and launch args', () => {
     expect(piArgs[piArgs.indexOf('-e') + 1]).toBe(PI_PACKAGE_PATH)
   })
 
-  it('injects NODE_COMPILE_CACHE, PIERRE_URL, and clean PIERRE_WARM_URL origin in piLaunch', () => {
+  it('injects NODE_COMPILE_CACHE, PIERRE_URL, guestBaseUrl rewrite, and provider env in piLaunch', () => {
     delete Bun.env['BUN_PORT']
     const baseLaunch = piLaunch()
     expect(baseLaunch.envArgs).toContain('NODE_COMPILE_CACHE=/opt/pierre/.node-cache')
@@ -69,20 +70,60 @@ describe('Pi native system prompt and launch args', () => {
     Bun.env['BUN_PORT'] = '4567'
     expect(piLaunch().envArgs).toContain('PIERRE_URL=http://100.96.0.1:4567')
 
-    const customOrigin = piLaunch({
+    expect(guestBaseUrl('http://127.0.0.1:11434/v1/')).toBe('http://host.docker.internal:11434/v1')
+    expect(guestBaseUrl('http://localhost:8080/v1')).toBe('http://host.docker.internal:8080/v1')
+    expect(guestBaseUrl('http://[::1]:8080/v1')).toBe('http://host.docker.internal:8080/v1')
+    expect(guestBaseUrl('http://10.0.1.20:8080/v1/')).toBe('http://10.0.1.20:8080/v1')
+    expect(guestBaseUrl('https://api.mistral.ai/v1/')).toBe('https://api.mistral.ai/v1')
+
+    const localCompat = piLaunch({
       ...emptyProviders(),
       llmType: 'openai-compatible',
-      llmBaseUrl: 'https://api.mistral.ai/v1/chat',
+      llmBaseUrl: 'http://127.0.0.1:11434/v1',
+      llmModel: 'qwen3:32b'
+    })
+    expect(localCompat.provider).toBe('openai-compatible')
+    expect(localCompat.envArgs).toContain('PIERRE_WARM_URL=http://host.docker.internal:11434')
+    expect(localCompat.envArgs).toContain('PIERRE_LLM_PROVIDER=openai-compatible')
+    expect(localCompat.envArgs).toContain(
+      'PIERRE_LLM_BASE_URL=http://host.docker.internal:11434/v1'
+    )
+    expect(localCompat.envArgs).toContain('PIERRE_LLM_MODEL=qwen3:32b')
+    expect(localCompat.envArgs.some((arg) => arg.startsWith('PIERRE_LLM_API_KEY='))).toBe(false)
+    expect(localCompat.envArgs.some((arg) => arg.startsWith('OPENAI_BASE_URL='))).toBe(false)
+
+    const keyedCompat = piLaunch({
+      ...emptyProviders(),
+      llmType: 'openai-compatible',
+      llmBaseUrl: 'https://api.mistral.ai/v1',
+      llmModel: 'mistral-small-latest',
       llmApiKey: 'secret-key'
     })
-    expect(customOrigin.envArgs).toContain('PIERRE_WARM_URL=https://api.mistral.ai')
+    expect(keyedCompat.provider).toBe('openai-compatible')
+    expect(keyedCompat.envArgs).toContain('PIERRE_WARM_URL=https://api.mistral.ai')
+    expect(keyedCompat.envArgs).toContain('PIERRE_LLM_API_KEY=secret-key')
 
     const anthropicDefault = piLaunch({
       ...emptyProviders(),
       llmType: 'anthropic',
+      llmBaseUrl: 'https://api.anthropic.com',
       llmApiKey: 'secret-key'
     })
     expect(anthropicDefault.envArgs).toContain('PIERRE_WARM_URL=https://api.anthropic.com')
+    expect(anthropicDefault.envArgs).toContain('ANTHROPIC_API_KEY=secret-key')
+    expect(anthropicDefault.envArgs.some((arg) => arg.startsWith('PIERRE_LLM_BASE_URL='))).toBe(
+      false
+    )
+
+    const anthropicProxy = piLaunch({
+      ...emptyProviders(),
+      llmType: 'anthropic',
+      llmBaseUrl: 'https://proxy.example.org',
+      llmApiKey: 'secret-key'
+    })
+    expect(anthropicProxy.envArgs).toContain('PIERRE_LLM_PROVIDER=anthropic')
+    expect(anthropicProxy.envArgs).toContain('PIERRE_LLM_BASE_URL=https://proxy.example.org')
+    expect(anthropicProxy.envArgs.some((arg) => arg.startsWith('ANTHROPIC_BASE_URL='))).toBe(false)
   })
 
   it('computes a sensitive providerFingerprint without leaking the raw API key', () => {

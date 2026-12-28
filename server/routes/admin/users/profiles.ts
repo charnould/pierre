@@ -1,5 +1,6 @@
 import type { AuthContext } from '../../../utils/authenticate-user'
 import { createUserProfile, deleteUserProfile, saveUserProfile } from '../../../utils/handle-user'
+import { readJsonBody } from '../../../utils/http-body'
 import {
   invalidBody,
   PatchProfileBody,
@@ -9,8 +10,8 @@ import {
 } from './shared'
 
 export const post = async (c: AuthContext) => {
-  const body = await c.req.json().catch(() => null)
-  const parsed = ProfileBody.safeParse(body)
+  const raw = await readJsonBody(c)
+  const parsed = ProfileBody.safeParse(raw.ok ? raw.data : null)
   if (!parsed.success) return c.json(invalidBody(parsed.error), 400)
   if (!(await validateChatbotIds(parsed.data.chatbotIds))) {
     return c.json({ error: { code: 'invalid_chatbot', message: 'Un chatbot est inconnu.' } }, 400)
@@ -25,8 +26,8 @@ export const post = async (c: AuthContext) => {
 
 export const patch = async (c: AuthContext) => {
   const id = c.req.param('id') ?? ''
-  const body = await c.req.json().catch(() => null)
-  const parsed = PatchProfileBody.safeParse(body)
+  const raw = await readJsonBody(c)
+  const parsed = PatchProfileBody.safeParse(raw.ok ? raw.data : null)
   if (!parsed.success) return c.json(invalidBody(parsed.error), 400)
   if (parsed.data.chatbotIds && !(await validateChatbotIds(parsed.data.chatbotIds))) {
     return c.json({ error: { code: 'invalid_chatbot', message: 'Un chatbot est inconnu.' } }, 400)

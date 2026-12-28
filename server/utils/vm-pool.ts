@@ -168,7 +168,9 @@ async function defaultWarmPi(name: string): Promise<WarmPiResult> {
     piClient.dispose()
     try {
       piProcess.kill()
-    } catch {}
+    } catch {
+      // Process may already have exited.
+    }
     throw error
   }
 }
@@ -181,7 +183,9 @@ function defaultEmptySlot(slotKnowledgePath: string, slotWorkPath: string): void
 function defaultRemoveSlotDir(slotsRoot: string, name: string): void {
   try {
     rmSync(resolvePathWithin(slotsRoot, name), { recursive: true, force: true })
-  } catch {}
+  } catch {
+    // Best-effort slot directory cleanup.
+  }
 }
 
 const defaultVmPoolDependencies: VmPoolDependencies = {
@@ -206,13 +210,17 @@ function disposeWarmPi(warm: WarmPiResult): void {
   warm.piClient?.dispose()
   try {
     warm.piProcess?.kill()
-  } catch {}
+  } catch {
+    // Process may already have exited.
+  }
 }
 
 export function createVmPool(deps: VmPoolDependencies = defaultVmPoolDependencies) {
   const available = new Map<string, HotPoolVm>()
   const warming = new Set<string>()
+  const recycling = new Set<string>()
   const checkedOut = new Set<string>()
+  const initReserved = new Set<string>()
   let refillPromise: Promise<void> | null = null
 
   function allocatePoolName(extraReserved?: ReadonlySet<string>): string {
@@ -221,7 +229,9 @@ export function createVmPool(deps: VmPoolDependencies = defaultVmPoolDependencie
       if (
         !available.has(candidate) &&
         !warming.has(candidate) &&
+        !recycling.has(candidate) &&
         !checkedOut.has(candidate) &&
+        !initReserved.has(candidate) &&
         !extraReserved?.has(candidate)
       ) {
         return candidate
@@ -361,21 +371,27 @@ export function createVmPool(deps: VmPoolDependencies = defaultVmPoolDependencie
       `[VM_POOL] Initializing ${size} hot VM(s) (${kept.length} persisted, ${Math.max(0, size - kept.length)} to create)...`
     )
 
-    for (const machine of kept) {
-      if (machine.state === 'running') {
-        await deps.stopMachine(machine.name)
+    for (const name of keptNames) initReserved.add(name)
+    try {
+      for (const machine of kept) {
+        if (machine.state === 'running') {
+          await deps.stopMachine(machine.name)
+        }
+        const { slotKnowledgePath, slotWorkPath } = slotPaths(slotsRoot, machine.name)
+        deps.emptySlot(slotKnowledgePath, slotWorkPath)
       }
-      const { slotKnowledgePath, slotWorkPath } = slotPaths(slotsRoot, machine.name)
-      deps.emptySlot(slotKnowledgePath, slotWorkPath)
-    }
 
-    for (const machine of kept) {
-      await warmExistingSlot(machine.name, slotsRoot)
-    }
+      for (const machine of kept) {
+        await warmExistingSlot(machine.name, slotsRoot)
+        initReserved.delete(machine.name)
+      }
 
-    while (available.size + warming.size < size) {
-      const name = allocatePoolName(keptNames)
-      await createAndWarmSlot(name, slotsRoot, fp)
+      while (available.size + warming.size < size) {
+        const name = allocatePoolName(keptNames)
+        await createAndWarmSlot(name, slotsRoot, fp)
+      }
+    } finally {
+      initReserved.clear()
     }
 
     console.log(`[VM_POOL] ${available.size} hot VM(s) ready (${Date.now() - t0}ms)`)
@@ -396,47 +412,34 @@ export function createVmPool(deps: VmPoolDependencies = defaultVmPoolDependencie
   }
 
   /**
-   * Stops a finished pool VM, wipes its slot directories, and either deletes it when the pool
-   * is already at capacity or restarts and re-warms it for reuse.
+   * Stops and deletes a finished pool VM (eliminating any cross-session guest overlay state),
+   * wipes its slot directories, and refills the pool with a clean VM when below capacity.
    */
   async function recyclePoolVm(name: string): Promise<void> {
     checkedOut.delete(name)
     if (!name.startsWith(POOL_PREFIX)) return
-    if (warming.has(name)) return
+    if (recycling.has(name) || warming.has(name)) return
 
-    warming.add(name)
+    recycling.add(name)
     const slotsRoot = deps.slotsRoot()
     const { slotKnowledgePath, slotWorkPath } = slotPaths(slotsRoot, name)
     let failed = false
     try {
       await deps.stopMachine(name)
       deps.emptySlot(slotKnowledgePath, slotWorkPath)
-
-      if (available.size + warming.size > deps.poolSize()) {
-        await deps.deleteMachine(name)
-        deps.removeSlotDir(slotsRoot, name)
-        return
-      }
-
-      await deps.startMachine(name)
-      const warm = await deps.warmPi(name)
-      if (available.size >= deps.poolSize()) {
-        disposeWarmPi(warm)
-        await deps.deleteMachine(name)
-        deps.removeSlotDir(slotsRoot, name)
-        return
-      }
-      insertAvailable(name, slotKnowledgePath, slotWorkPath, warm)
+      await deps.deleteMachine(name)
+      deps.removeSlotDir(slotsRoot, name)
     } catch (error) {
       failed = true
       console.error(`[VM_POOL] Failed to recycle pool VM ${name}:`, error)
       await deps.deleteMachine(name).catch(() => {})
       deps.removeSlotDir(slotsRoot, name)
     } finally {
-      warming.delete(name)
+      recycling.delete(name)
     }
-
-    if (failed) {
+    if (!failed && (available.size + warming.size < deps.poolSize() || refillPromise)) {
+      await refillPool()
+    } else if (failed) {
       queueMicrotask(() => {
         void refillPool()
       })
@@ -457,7 +460,9 @@ export function createVmPool(deps: VmPoolDependencies = defaultVmPoolDependencie
       slot.piClient?.dispose()
       try {
         slot.piProcess?.kill()
-      } catch {}
+      } catch {
+        // Process may already have exited.
+      }
 
       let shouldRecycle = false
       try {

@@ -3,17 +3,17 @@ import { stream } from 'hono/streaming'
 
 import type { AIContext } from './_schema'
 import type { PiImageContent, ProcessedPiAttachments } from './ai-attachments'
-import { save_reply } from './handle-conversation'
+import { saveReply } from './handle-conversation'
 import { streamChatAnswer } from './stream-chat'
 import { ndjsonLine } from './stream-to-ndjson'
 
 type StreamChatRequestDependencies = {
-  saveReply: typeof save_reply
+  saveReply: typeof saveReply
   streamAnswer: typeof streamChatAnswer
 }
 
 const defaultDependencies: StreamChatRequestDependencies = {
-  saveReply: save_reply,
+  saveReply: saveReply,
   streamAnswer: streamChatAnswer
 }
 

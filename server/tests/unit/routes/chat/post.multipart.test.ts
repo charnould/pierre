@@ -24,7 +24,7 @@ const attachmentLifecycle = { claim() {}, async rollback() {} }
 
 const controller = createPostAiController({
   workspacesPath: (configName) => `/workspaces/${configName}`,
-  loadConfig: async (configName) => ({ id: configName }),
+  loadConfig: async (configName) => ({ id: configName, attachments: true }),
   parseContext: async (value) => value as never,
   processAttachments: async (files, workspaceRoot, message, convId) => {
     capturedFiles = files
@@ -112,7 +112,7 @@ describe('POST /chat multipart and stream boundary', () => {
       anonymousApp.post(
         '/chat',
         createPostAiController({
-          loadConfig: async (id) => ({ id }),
+          loadConfig: async (id) => ({ id, attachments: true }),
           processAttachments: async () => {
             throw new Error('should not process attachments')
           }
@@ -235,7 +235,7 @@ describe('POST /chat multipart and stream boundary', () => {
       '/chat',
       createPostAiController({
         workspacesPath: () => '/workspaces/public',
-        loadConfig: async (id) => (id === 'default' ? { id } : { id }),
+        loadConfig: async (id) => ({ id, attachments: true }),
         processAttachments: async () => ({
           content: 'processed',
           images: [],
@@ -270,7 +270,7 @@ describe('POST /chat multipart and stream boundary', () => {
       '/chat',
       createPostAiController({
         workspacesPath: () => '/workspaces/protected',
-        loadConfig: async (id) => ({ id }),
+        loadConfig: async (id) => ({ id, attachments: true }),
         processAttachments: async () => {
           processed = true
           return { content: '', images: [], uploadId: null, ...attachmentLifecycle }
@@ -297,7 +297,7 @@ describe('POST /chat multipart and stream boundary', () => {
       '/chat',
       createPostAiController({
         workspacesPath: () => '/workspaces/public',
-        loadConfig: async (id) => (id === 'default' ? { id } : { id }),
+        loadConfig: async (id) => ({ id, attachments: true }),
         parseContext: async (value) => value as never,
         processAttachments: async (_files, _path, message) => {
           processed = true
@@ -374,7 +374,7 @@ describe('POST /chat multipart and stream boundary', () => {
     isolatedApp.post(
       '/chat',
       createPostAiController({
-        loadConfig: async (configName) => ({ id: configName }),
+        loadConfig: async (configName) => ({ id: configName, attachments: true }),
         findOwner: (convId) => (convId === CONV_ID ? 'alice@example.com' : undefined),
         streamRequest: async (c) => {
           streamed = true

@@ -1,4 +1,4 @@
-import { z } from 'zod/v4'
+import { z } from 'zod'
 
 import {
   REVIEW_CATEGORIES,
@@ -7,10 +7,11 @@ import {
 } from '../../../shared/admin-conversations'
 import type { AuthContext } from '../../utils/authenticate-user'
 import {
-  get_conversation,
-  list_conversations,
-  save_conversation_review
+  getConversation as readConversation,
+  listConversations as queryConversations,
+  saveConversationReview
 } from '../../utils/handle-conversation'
+import { parseJsonBody } from '../../utils/http-body'
 
 const ListQuery = z.object({
   q: z.string().optional(),
@@ -39,11 +40,11 @@ export const listConversations = (c: AuthContext) => {
   if (!parsed.success) {
     return c.json({ error: { code: 'invalid_query', message: 'Requête invalide.' } }, 400)
   }
-  return c.json({ data: list_conversations(parsed.data) })
+  return c.json({ data: queryConversations(parsed.data) })
 }
 
 export const getConversation = (c: AuthContext) => {
-  const conversation = get_conversation(c.req.param('convId') ?? '')
+  const conversation = readConversation(c.req.param('convId') ?? '')
   if (!conversation) {
     return c.json({ error: { code: 'not_found', message: 'Conversation introuvable.' } }, 404)
   }
@@ -51,12 +52,13 @@ export const getConversation = (c: AuthContext) => {
 }
 
 export const putConversationReview = async (c: AuthContext) => {
-  const body = ReviewBody.safeParse(await c.req.json().catch(() => null))
-  if (!body.success) {
-    return c.json({ error: { code: 'invalid_body', message: 'Revue invalide.' } }, 400)
-  }
+  const body = await parseJsonBody(c, ReviewBody, {
+    invalidJsonMessage: 'Revue invalide.',
+    validationMessage: 'Revue invalide.'
+  })
+  if (!body.ok) return body.response
   const categories = [...new Set(body.data.categories)] as ReviewCategory[]
-  const saved = save_conversation_review(c.req.param('convId') ?? '', c.get('user').email, {
+  const saved = saveConversationReview(c.req.param('convId') ?? '', c.get('user').email, {
     ...body.data,
     categories
   })

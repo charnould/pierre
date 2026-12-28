@@ -14,8 +14,16 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Subprocess } from 'bun'
 import { $ } from 'bun'
 
+import { sha512Hex } from '../../shared/crypto'
 import { assertCanonicalConversationId } from './ai-attachments'
-import { datastorePaths, resolvePathWithin, SMOLMACHINE_PATH, SMOLVM_BIN } from './paths'
+import { issueLlmProxyToken, revokeLlmProxyToken } from './llm-proxy'
+import {
+  datastorePaths,
+  minimalChildEnv,
+  resolvePathWithin,
+  SMOLMACHINE_PATH,
+  SMOLVM_BIN
+} from './paths'
 import { PiRpcClient } from './pi-rpc'
 import { type LlmType, type Providers, readAi, readProviders } from './providers'
 
@@ -50,6 +58,8 @@ const DEFAULT_VM_MEMORY_MIB = 512
 
 /** Default smolvm virtio-net host gateway (forwards to host 127.0.0.1; TSI blocks localhost). */
 const PIERRE_HOST_GATEWAY = '100.96.0.1'
+/** Hostname mapped by smolvm to 100.96.0.1 in /etc/hosts; accepted by Ollama's Host check. */
+const PIERRE_HOST_ALIAS = 'host.docker.internal'
 const NODE_COMPILE_CACHE_PATH = '/opt/pierre/.node-cache'
 
 /** Faster Pi RPC boot: skip extension/skill/template discovery and startup network I/O. */
@@ -92,7 +102,7 @@ export function withVmCreationSlot<T>(
         try {
           resolveTask(await task())
         } catch (error) {
-          rejectTask(error)
+          rejectTask(error instanceof Error ? error : new Error(String(error), { cause: error }))
         }
       }
     }
@@ -193,18 +203,27 @@ const defaultStartMachineDeps: StartMachineDeps = {
 
 export async function listSmolvmMachines(): Promise<SmolvmMachineInfo[]> {
   try {
-    const raw = await $`${SMOLVM_BIN} machine ls --json`.json()
-    const machines = Array.isArray(raw) ? raw : (raw?.machines ?? [])
-    return machines
-      .filter((m: { name?: unknown }) => typeof m.name === 'string')
-      .map((m: { name: string; state?: unknown; labels?: unknown }) => ({
+    const raw = (await $`${SMOLVM_BIN} machine ls --json`.json()) as unknown
+    const rawMachines = Array.isArray(raw)
+      ? (raw as unknown[])
+      : raw && typeof raw === 'object' && Array.isArray((raw as { machines?: unknown }).machines)
+        ? (raw as { machines: unknown[] }).machines
+        : []
+    const result: SmolvmMachineInfo[] = []
+    for (const entry of rawMachines) {
+      if (!entry || typeof entry !== 'object') continue
+      const m = entry as { name?: unknown; state?: unknown; labels?: unknown }
+      if (typeof m.name !== 'string') continue
+      result.push({
         name: m.name,
         state: typeof m.state === 'string' ? m.state : '',
         labels:
           m.labels && typeof m.labels === 'object' && !Array.isArray(m.labels)
             ? (m.labels as Record<string, string>)
             : {}
-      }))
+      })
+    }
+    return result
   } catch {
     return []
   }
@@ -291,16 +310,35 @@ export function getConversationUploadsPath(configId: string, convId: string): st
   return resolvePathWithin(getConversationWorkspacePath(configId, convId), '_uploads')
 }
 
-function piProvider(llmType: LlmType | ''): '' | 'anthropic' | 'openai' {
-  if (llmType === 'anthropic') return 'anthropic'
-  if (llmType === 'openai' || llmType === 'openai-compatible') return 'openai'
-  return ''
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
+const DEFAULT_BASE_URLS: Partial<Record<LlmType, string>> = {
+  anthropic: 'https://api.anthropic.com',
+  openai: 'https://api.openai.com/v1'
 }
 
-function warmOrigin(provider: '' | 'anthropic' | 'openai', llmBaseUrl: string): string | null {
-  if (llmBaseUrl) {
+export function guestBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '')
+  if (!trimmed) return ''
+  try {
+    const url = new URL(trimmed)
+    if (LOOPBACK_HOSTS.has(url.hostname.toLowerCase())) {
+      url.hostname = PIERRE_HOST_ALIAS
+      return url.toString().replace(/\/+$/, '')
+    }
+  } catch {
+    // Leave unparseable URL untouched.
+  }
+  return trimmed
+}
+
+function piProvider(llmType: LlmType | ''): '' | LlmType {
+  return llmType
+}
+
+function warmOrigin(provider: '' | LlmType, guestUrl: string): string | null {
+  if (guestUrl) {
     try {
-      return new URL(llmBaseUrl).origin
+      return new URL(guestUrl).origin
     } catch {
       // Fall through to provider default origin
     }
@@ -310,33 +348,90 @@ function warmOrigin(provider: '' | 'anthropic' | 'openai', llmBaseUrl: string): 
   return null
 }
 
-export function piLaunch(providers: Providers = readProviders()): {
-  provider: '' | 'anthropic' | 'openai'
+export function piLaunch(
+  providers: Providers = readProviders(),
+  proxyToken?: string
+): {
+  provider: '' | LlmType
   envArgs: string[]
 } {
-  const { llmType, llmApiKey, llmBaseUrl } = providers
+  const { llmType, llmApiKey, llmBaseUrl, llmModel } = providers
   const provider = piProvider(llmType)
+  const guestUrl = guestBaseUrl(llmBaseUrl)
+  const model = llmModel.trim()
   const port = Number(Bun.env['BUN_PORT'] ?? 3000) || 3000
+  const proxyBaseUrl = `http://${PIERRE_HOST_GATEWAY}:${port}/internal/llm`
   const envArgs: string[] = [
     '-e',
     `NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE_PATH}`,
     '-e',
     `PIERRE_URL=http://${PIERRE_HOST_GATEWAY}:${port}`
   ]
-  const warmUrl = warmOrigin(provider, llmBaseUrl)
+  const warmUrl = warmOrigin(provider, guestUrl)
   if (warmUrl) envArgs.push('-e', `PIERRE_WARM_URL=${warmUrl}`)
-  if (provider === 'openai' && llmApiKey) {
+
+  if (proxyToken && provider) {
+    if (provider === 'openai-compatible' && model) {
+      envArgs.push(
+        '-e',
+        'PIERRE_LLM_PROVIDER=openai-compatible',
+        '-e',
+        `PIERRE_LLM_BASE_URL=${proxyBaseUrl}`,
+        '-e',
+        `PIERRE_LLM_MODEL=${model}`,
+        '-e',
+        `PIERRE_LLM_API_KEY=${proxyToken}`
+      )
+    } else if (provider === 'openai') {
+      envArgs.push(
+        '-e',
+        `OPENAI_API_KEY=${proxyToken}`,
+        '-e',
+        'PIERRE_LLM_PROVIDER=openai',
+        '-e',
+        `PIERRE_LLM_BASE_URL=${proxyBaseUrl}`
+      )
+    } else if (provider === 'anthropic') {
+      envArgs.push(
+        '-e',
+        `ANTHROPIC_API_KEY=${proxyToken}`,
+        '-e',
+        'PIERRE_LLM_PROVIDER=anthropic',
+        '-e',
+        `PIERRE_LLM_BASE_URL=${proxyBaseUrl}`
+      )
+    }
+    return { provider, envArgs }
+  }
+
+  if (provider === 'openai-compatible') {
+    if (guestUrl && model) {
+      envArgs.push(
+        '-e',
+        'PIERRE_LLM_PROVIDER=openai-compatible',
+        '-e',
+        `PIERRE_LLM_BASE_URL=${guestUrl}`,
+        '-e',
+        `PIERRE_LLM_MODEL=${model}`
+      )
+      if (llmApiKey) envArgs.push('-e', `PIERRE_LLM_API_KEY=${llmApiKey}`)
+    }
+  } else if (provider === 'openai' && llmApiKey) {
     envArgs.push('-e', `OPENAI_API_KEY=${llmApiKey}`)
-    if (llmBaseUrl) envArgs.push('-e', `OPENAI_BASE_URL=${llmBaseUrl}`)
+    if (guestUrl && guestUrl !== DEFAULT_BASE_URLS.openai) {
+      envArgs.push('-e', 'PIERRE_LLM_PROVIDER=openai', '-e', `PIERRE_LLM_BASE_URL=${guestUrl}`)
+    }
   } else if (provider === 'anthropic' && llmApiKey) {
     envArgs.push('-e', `ANTHROPIC_API_KEY=${llmApiKey}`)
-    if (llmBaseUrl) envArgs.push('-e', `ANTHROPIC_BASE_URL=${llmBaseUrl}`)
+    if (guestUrl && guestUrl !== DEFAULT_BASE_URLS.anthropic) {
+      envArgs.push('-e', 'PIERRE_LLM_PROVIDER=anthropic', '-e', `PIERRE_LLM_BASE_URL=${guestUrl}`)
+    }
   }
   return { provider, envArgs }
 }
 
 /**
- * Computes a 16-char SHA-256 fingerprint of the active LLM provider configuration.
+ * Computes a 16-char SHA-512 fingerprint of the active LLM provider configuration.
  * Never exposes the raw API key. Returns `null` when no provider/model is configured.
  */
 export function providerFingerprint(providers: Providers = readProviders()): string | null {
@@ -344,16 +439,15 @@ export function providerFingerprint(providers: Providers = readProviders()): str
   const model = providers.llmModel.trim()
   if (!provider || !model) return null
   const effort = readAi(providers).effort
-  return new Bun.CryptoHasher('sha256')
-    .update(`${provider}|${providers.llmBaseUrl}|${model}|${effort}|${providers.llmApiKey}`)
-    .digest('hex')
-    .slice(0, 16)
+  return sha512Hex(
+    `${provider}|${providers.llmBaseUrl}|${model}|${effort}|${providers.llmApiKey}`
+  ).slice(0, 16)
 }
 
 export function buildPiCommand(
   name: string,
   input: {
-    provider: '' | 'anthropic' | 'openai'
+    provider: '' | LlmType
     envArgs: string[]
     model: string
     thinking?: string
@@ -394,9 +488,10 @@ export function spawnPiProcess(
   name: string,
   autonomous = false
 ): { piProcess: Subprocess<'pipe', 'pipe', 'inherit'>; thinkingLevel: string } {
-  const { provider, envArgs } = piLaunch()
+  const proxyToken = issueLlmProxyToken()
+  const { provider, envArgs } = piLaunch(readProviders(), proxyToken)
   const ai = readAi()
-  const piProcess = Bun.spawn(
+  const piProcess = Bun.spawn<'pipe'>(
     buildPiCommand(name, {
       provider,
       envArgs,
@@ -407,13 +502,15 @@ export function spawnPiProcess(
     {
       stdin: 'pipe',
       stdout: 'pipe',
-      stderr: 'inherit'
+      stderr: 'inherit',
+      env: minimalChildEnv()
     }
-  ) as Subprocess<'pipe', 'pipe', 'inherit'>
-
-  piProcess.exited.then((code) =>
-    console.log(`[SMOLVM] Pi process exited with code ${code} for VM ${name}`)
   )
+
+  void piProcess.exited.then((code) => {
+    revokeLlmProxyToken(proxyToken)
+    console.log(`[SMOLVM] Pi process exited with code ${code} for VM ${name}`)
+  })
 
   return { piProcess, thinkingLevel: ai.effort }
 }
@@ -542,7 +639,9 @@ export async function activateHotPoolVm(
   slot.piClient?.dispose()
   try {
     slot.piProcess?.kill()
-  } catch {}
+  } catch {
+    // Process may already have exited.
+  }
 
   const { piProcess, thinkingLevel } = spawnPiProcess(slot.name, autonomous)
   const piClient = new PiRpcClient(piProcess)
@@ -552,7 +651,9 @@ export async function activateHotPoolVm(
     piClient.dispose()
     try {
       piProcess.kill()
-    } catch {}
+    } catch {
+      // Process may already have exited.
+    }
     throw error
   }
 
@@ -579,10 +680,10 @@ type ColdInstanceDeps = {
 }
 
 const defaultColdInstanceDeps: ColdInstanceDeps = {
-  create: rawSmolvm.create,
-  start: rawSmolvm.start,
+  create: (input) => rawSmolvm.create(input),
+  start: (name) => rawSmolvm.start(name),
   spawn: spawnPiProcess,
-  remove: rawSmolvm.remove
+  remove: (name) => rawSmolvm.remove(name)
 }
 
 /**
@@ -595,10 +696,11 @@ export async function createPierreInstance(
   convId: string,
   configId: string,
   autonomous = false,
-  deps: ColdInstanceDeps = defaultColdInstanceDeps
+  deps: ColdInstanceDeps = defaultColdInstanceDeps,
+  knowledgeProfileId = configId
 ): Promise<PierreInstance> {
   const name = convId
-  const knowledgePath = getKnowledgePath(configId)
+  const knowledgePath = getKnowledgePath(knowledgeProfileId)
   const workspacePath = getConversationWorkspacePath(configId, convId)
   const { cpus, memoryMiB } = vmResources()
   mkdirSync(workspacePath, { recursive: true })

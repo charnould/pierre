@@ -15,12 +15,14 @@ import { Database } from 'bun:sqlite'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
+import type { ActivityModule } from '../../shared/activities'
 import {
   type AiStreamEvent,
   type AiStreamMessage,
   type AskUserQuestion,
   dropTextBeforeLastTool
 } from '../../shared/ai-stream-events'
+import { CORE_DATA_CONTRACT, type CoreMeta } from '../../shared/core-data'
 import type {
   LlmCompactionRecord,
   LlmOperation,
@@ -28,21 +30,24 @@ import type {
   LlmToolRecord
 } from '../../shared/llm-usage'
 import { isPromptId } from '../../shared/prompts'
+import { zonedDateParts } from '../../shared/zoned-date'
 import type { PiImageContent } from './ai-attachments'
 import reportExample from './automations/report-example.html' with { type: 'text' }
 import { chatbotInstructions } from './chatbot-config'
+import { readOttoCoreMeta } from './knowledge/knowledge-sources'
 import { neutralError, parseSessionCounters, recordLlmRun, type SessionCounters } from './llm-runs'
 import { datastorePaths } from './paths'
 import { readAi } from './providers'
-import { skillPrompt, timezone } from './setup-store'
+import { builtinPrompt, moduleInstructions, timezone } from './setup-store'
 import { getConversationWorkspacePath } from './smolvm'
-import { today_is } from './today-is'
+import { todayIs } from './today-is'
 import {
   acquireVm,
   cancelPendingUiRequest,
   hasVm,
   registerPendingUiRequest,
-  releaseVm
+  releaseVm,
+  type VmGrantSpec
 } from './vm-registry'
 import { injectWorkflowPayload, type WorkflowPayload } from './workflow-payload'
 
@@ -109,23 +114,88 @@ export function insertAutomationPrompt(markdown: string, prompt: string | undefi
   return markdown.replace(AUTOMATION_PROMPT_SLOT, () => prompt)
 }
 
+const pad2 = (n: number): string => (n < 10 ? `0${n}` : String(n))
+
+const localIsoNow = (now: Date, tz: string): string => {
+  const p = zonedDateParts(now, tz)
+  return `${String(p.year).padStart(4, '0')}-${pad2(p.month)}-${pad2(p.day)}T${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}`
+}
+
+const profileTableNames = (dbPath: string): Set<string> => {
+  if (!existsSync(dbPath)) return new Set()
+  try {
+    using db = new Database(dbPath, { readonly: true })
+    return new Set(
+      db
+        .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+        .all()
+        .map((row) => row.name)
+    )
+  } catch {
+    return new Set()
+  }
+}
+
+export function formatSessionBlock(
+  dbPath: string,
+  meta: CoreMeta | null = readOttoCoreMeta(),
+  now = new Date()
+): string {
+  if (meta) {
+    const present = profileTableNames(dbPath)
+    const grouped = new Map<string, string[]>()
+    for (const contract of CORE_DATA_CONTRACT) {
+      if (!present.has(contract.table)) continue
+      const stamp = meta.extractions[contract.filename]
+      if (!stamp) continue
+      const list = grouped.get(stamp)
+      if (list) list.push(contract.table)
+      else grouped.set(stamp, [contract.table])
+    }
+    if (grouped.size > 0) {
+      const tz = meta.fuseau_horaire_iana
+      const currentLine = `Date et heure courantes (${tz}) : ${localIsoNow(now, tz)}`
+      if (grouped.size === 1) {
+        const entry = [...grouped.entries()][0]!
+        const [stamp, tables] = entry
+        return `<session>\n${currentLine}\nDate et heure d’extraction des tables (${tables.join(', ')}) : ${stamp}\n</session>`
+      }
+      const lines = [...grouped.entries()].map(
+        ([stamp, tables]) => `- ${tables.join(', ')} : ${stamp}`
+      )
+      return `<session>\n${currentLine}\nDate et heure d’extraction des tables :\n${lines.join('\n')}\n</session>`
+    }
+  }
+  return `<session>Current date and time (${timezone()}): ${todayIs(now)}</session>.`
+}
+
+function resolveDefaultModuleInstructions(configId: string): string | null {
+  if (configId === 'replies') return moduleInstructions('reclamations')
+  if (configId === 'repayment') return moduleInstructions('impayes')
+  if (configId === 'relocation') return moduleInstructions('relocation')
+  if (configId === 'about') return moduleInstructions('about')
+  if (configId === 'report') return moduleInstructions('automatisations')
+  return null
+}
+
 export async function buildConversationAgentsFile(
   convId: string,
   configId: string,
   workflowPayload?: WorkflowPayload,
-  automationPrompt?: string
+  automationPrompt?: string,
+  options?: {
+    knowledgeProfileId?: string
+    moduleInstructions?: string | null
+  }
 ): Promise<void> {
-  const knowledgePath = knowledgePathOnHost(configId)
+  const knowledgePath = knowledgePathOnHost(options?.knowledgeProfileId ?? configId)
   const workspacePath = getConversationWorkspacePath(configId, convId)
   const dbPath = join(knowledgePath, 'db.sqlite')
 
-  const parts: string[] = [
-    `<session>Current date and time (${timezone()}): ${today_is()}</session>.`
-  ]
+  const parts: string[] = [formatSessionBlock(dbPath)]
 
-  let raw = (
-    isPromptId(configId) ? (skillPrompt(configId) ?? '') : chatbotInstructions(configId)
-  ).trim()
+  const isBuiltin = configId === 'mention' || isPromptId(configId)
+  let raw = (isBuiltin ? builtinPrompt(configId) : chatbotInstructions(configId)).trim()
 
   if (raw) {
     if (raw.includes(KNOWLEDGE_SCHEMA_SLOT)) {
@@ -144,6 +214,14 @@ export async function buildConversationAgentsFile(
     raw = insertAutomationPrompt(raw, automationPrompt)
 
     if (raw) parts.push(raw)
+  }
+
+  const extraInstructions =
+    options?.moduleInstructions !== undefined
+      ? options.moduleInstructions
+      : resolveDefaultModuleInstructions(configId)
+  if (extraInstructions?.trim()) {
+    parts.push(`## Consignes métier du bailleur\n\n${extraInstructions.trim()}`)
   }
 
   if (configId === 'report') {
@@ -369,6 +447,15 @@ const EMPTY_SESSION_COUNTERS: SessionCounters = {
  * Each conversation (`convId`) runs in its own smolVM. The VM is created on
  * the first call and reused for subsequent messages of the same conversation.
  */
+export type StreamCopilotDeps = {
+  acquireVm: typeof acquireVm
+  hasVm: typeof hasVm
+  releaseVm: typeof releaseVm
+  buildAgents: typeof buildConversationAgentsFile
+  readAi: typeof readAi
+  recordLlmRun: typeof recordLlmRun
+}
+
 export async function* streamCopilot(
   convId: string,
   configId: string,
@@ -380,14 +467,28 @@ export async function* streamCopilot(
   options?: {
     workflowPayload?: WorkflowPayload
     automationPrompt?: string
+    knowledgeProfileId?: string
+    moduleInstructions?: string | null
+    vmGrant?: VmGrantSpec | null
     onVmAcquired?: () => void
     usage?: {
       operation: LlmOperation
       userEmail?: string | null
       automationId?: string | null
+      module?: ActivityModule | null
     }
+    deps?: Partial<StreamCopilotDeps>
   }
 ): AsyncGenerator<CopilotChunk> {
+  const runtimeDeps: StreamCopilotDeps = {
+    acquireVm,
+    hasVm,
+    releaseVm,
+    buildAgents: buildConversationAgentsFile,
+    readAi,
+    recordLlmRun,
+    ...options?.deps
+  }
   const t0 = Date.now()
   console.log(`\n${'='.repeat(60)}`)
   console.log(`[AGENT] New request`)
@@ -401,7 +502,7 @@ export async function* streamCopilot(
     const totalKb = Math.round(images.reduce((sum, image) => sum + image.data.length, 0) / 1024)
     console.log(`[AGENT]   images   : ${images.length} (~${totalKb} KiB base64)`)
   }
-  console.log(`${'='.repeat(60)}`)
+  console.log('='.repeat(60))
 
   if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError')
 
@@ -414,7 +515,7 @@ export async function* streamCopilot(
   await prev
 
   const startedAt = new Date()
-  const provider = readAi().type
+  const provider = runtimeDeps.readAi().type
   let piClient: Awaited<ReturnType<typeof acquireVm>>['piClient'] | undefined
   let before: SessionCounters | null = null
   let after: SessionCounters | null = null
@@ -442,18 +543,33 @@ export async function* streamCopilot(
     // Step 1 — Get (or create) the VM and Pi RPC client for this conversation
     console.log(`[AGENT] Step 1/2 — Getting VM...`)
     const t1 = Date.now()
-    const hadVm = hasVm(convId)
+    const hadVm = runtimeDeps.hasVm(convId)
     // Refresh AGENTS.md with the current date/time before creating a new VM
     if (!hadVm) {
-      await buildConversationAgentsFile(
+      await runtimeDeps.buildAgents(
         convId,
         configId,
         options?.workflowPayload,
-        options?.automationPrompt
+        options?.automationPrompt,
+        {
+          ...(options?.knowledgeProfileId !== undefined
+            ? { knowledgeProfileId: options.knowledgeProfileId }
+            : {}),
+          ...(options?.moduleInstructions !== undefined
+            ? { moduleInstructions: options.moduleInstructions }
+            : {})
+        }
       )
     }
     if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError')
-    const acquired = await acquireVm(convId, configId, undefined, options?.usage?.userEmail ?? null)
+    const acquired = await runtimeDeps.acquireVm(
+      convId,
+      configId,
+      undefined,
+      options?.usage?.userEmail ?? null,
+      options?.vmGrant,
+      options?.knowledgeProfileId
+    )
     const client = acquired.piClient
     piClient = client
     options?.onVmAcquired?.()
@@ -687,7 +803,7 @@ export async function* streamCopilot(
             break
           }
           client
-            .sendCommand<Record<string, unknown>>({ type: 'get_session_stats' }, 10_000)
+            .sendCommand({ type: 'get_session_stats' }, 10_000)
             .then((statsResp) => {
               after = parseSessionCounters(statsResp['data'])
               settle('success')
@@ -779,11 +895,12 @@ export async function* streamCopilot(
     })
 
     // Wire abort signal
+    let abortTimeoutId: ReturnType<typeof setTimeout> | null = null
     const abortHandler = () => {
       console.log('[AGENT] ⚠ Abort signal received — aborting Pi session')
       cancelPendingUiRequest(convId)
       client.sendRaw({ type: 'abort' })
-      setTimeout(() => {
+      abortTimeoutId = setTimeout(() => {
         if (!streamDone) {
           const error = new DOMException('Request aborted', 'AbortError')
           settle('aborted', error)
@@ -793,38 +910,43 @@ export async function* streamCopilot(
     }
     signal?.addEventListener('abort', abortHandler, { once: true })
 
-    // Safety timeout counts generation time only; it is paused during native Pi UI input.
-    armGenerationTimeout()
-
-    if (!hadVm) {
-      before = EMPTY_SESSION_COUNTERS
-    } else {
-      try {
-        const initial = await client.sendCommand<Record<string, unknown>>(
-          { type: 'get_session_stats' },
-          10_000
-        )
-        before = parseSessionCounters(initial['data'])
-      } catch (err) {
-        console.warn('[AGENT] Failed to fetch initial stats:', err)
-      }
-    }
-
-    // Step 2 — Send prompt (Pi acks immediately, then streams events)
-    console.log(`[AGENT] Step 2/2 — Sending prompt...`)
-    const t3 = Date.now()
-    await client.sendCommand(
-      {
-        type: 'prompt',
-        message: prompt,
-        ...(images?.length ? { images } : {})
-      },
-      10_000
-    )
-    console.log(`[AGENT] Step 2/2 — Prompt accepted (${Date.now() - t3}ms), streaming events...`)
-
-    // Consume queue — yield chunks to the caller
     try {
+      if (signal?.aborted) {
+        throw new DOMException('Request aborted', 'AbortError')
+      }
+
+      // Safety timeout counts generation time only; it is paused during native Pi UI input.
+      armGenerationTimeout()
+
+      if (!hadVm) {
+        before = EMPTY_SESSION_COUNTERS
+      } else {
+        try {
+          const initial = await client.sendCommand({ type: 'get_session_stats' }, 10_000)
+          before = parseSessionCounters(initial['data'])
+        } catch (err) {
+          console.warn('[AGENT] Failed to fetch initial stats:', err)
+        }
+      }
+
+      if (signal?.aborted) {
+        throw new DOMException('Request aborted', 'AbortError')
+      }
+
+      // Step 2 — Send prompt (Pi acks immediately, then streams events)
+      console.log(`[AGENT] Step 2/2 — Sending prompt...`)
+      const t3 = Date.now()
+      await client.sendCommand(
+        {
+          type: 'prompt',
+          message: prompt,
+          ...(images?.length ? { images } : {})
+        },
+        10_000
+      )
+      console.log(`[AGENT] Step 2/2 — Prompt accepted (${Date.now() - t3}ms), streaming events...`)
+
+      // Consume queue — yield chunks to the caller
       while (true) {
         if (queue.length === 0 && !streamDone && !streamError) {
           await new Promise<void>((r) => {
@@ -834,11 +956,13 @@ export async function* streamCopilot(
         while (queue.length > 0) {
           yield queue.shift()!
         }
-        if (streamError) throw streamError
+        const error = streamError as Error | null
+        if (error) throw error
         if (streamDone) break
       }
     } finally {
       if (timeoutId) clearTimeout(timeoutId)
+      if (abortTimeoutId) clearTimeout(abortTimeoutId)
       if (!streamDone) cancelPendingUiRequest(convId)
       signal?.removeEventListener('abort', abortHandler)
       unsubscribe()
@@ -854,17 +978,14 @@ export async function* streamCopilot(
     if (options?.usage) {
       try {
         if (piClient && !after) {
-          const stats = await piClient.sendCommand<Record<string, unknown>>(
-            { type: 'get_session_stats' },
-            10_000
-          )
+          const stats = await piClient.sendCommand({ type: 'get_session_stats' }, 10_000)
           after = parseSessionCounters(stats['data'])
         }
       } catch (err) {
         console.warn('[AGENT] Failed to fetch closing stats:', err)
       }
       try {
-        recordLlmRun({
+        runtimeDeps.recordLlmRun({
           operation: options.usage.operation,
           status: runStatus,
           startedAt: startedAt.toISOString(),
@@ -873,6 +994,7 @@ export async function* streamCopilot(
           configId,
           userEmail: options.usage.userEmail ?? null,
           automationId: options.usage.automationId ?? null,
+          ...(options.usage.module !== undefined ? { module: options.usage.module } : {}),
           provider,
           model,
           responseModels: [...responseModels],
@@ -892,6 +1014,6 @@ export async function* streamCopilot(
     }
     releaseLock()
     if (locks.get(convId) === lockNext) locks.delete(convId)
-    releaseVm(convId)
+    runtimeDeps.releaseVm(convId)
   }
 }

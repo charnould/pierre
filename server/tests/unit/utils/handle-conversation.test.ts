@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite'
 import { describe, expect, it, setSystemTime } from 'bun:test'
 
 import { AIContext, type ChatbotConfig } from '../../../utils/_schema'
-import { save_reply } from '../../../utils/handle-conversation'
+import { saveReply } from '../../../utils/handle-conversation'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const paths = withTestDatastore('handle_conversation', {
@@ -41,19 +41,19 @@ describe('save_reply', () => {
       custom_data: { raw: ['julie', '456.56'] }
     })
 
-    await save_reply(user)
+    await saveReply(user)
     setSystemTime(new Date('2012-12-12T12:05:01.000Z'))
-    await save_reply(assistant)
-    await save_reply(assistant)
+    await saveReply(assistant)
+    await saveReply(assistant)
 
     using db = new Database(paths.database)
     const row = db
-      .query<{ conv_id: string; config_id: string; user_email: string; messages: string }, []>(
-        'SELECT conv_id, config_id, user_email, messages FROM conversations'
+      .query<{ id: string; config_id: string; user_email: string; messages: string }, []>(
+        'SELECT id, config_id, user_email, messages FROM conversations'
       )
       .get()
     expect(row).toMatchObject({
-      conv_id: 'c1',
+      id: 'c1',
       config_id: 'default',
       user_email: 'alice@example.org'
     })
@@ -72,9 +72,9 @@ describe('save_reply', () => {
       role: 'user',
       content: 'Bonjour',
       custom_data: { raw: [] }
-    } as unknown as Parameters<typeof save_reply>[0]
+    } as unknown as Parameters<typeof saveReply>[0]
 
-    await save_reply(context)
+    await saveReply(context)
 
     using db = new Database(paths.database)
     expect(

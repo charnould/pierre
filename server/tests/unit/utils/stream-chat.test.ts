@@ -37,8 +37,7 @@ describe('streamChatAnswer', () => {
         },
         saveReply: async (savedContext) => {
           saved = savedContext.content
-        },
-        sendTelemetry: () => {}
+        }
       })
     )
     expect(saved).toBe('Réponse')
@@ -65,8 +64,7 @@ describe('streamChatAnswer', () => {
           },
           saveReply: async () => {
             throw new Error('should not save')
-          },
-          sendTelemetry: () => {}
+          }
         }
       )
     )

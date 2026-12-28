@@ -27,25 +27,29 @@ function assertCanonicalChatbotId(value: string): string {
   return id
 }
 
-function withoutInstructions(root: any): Record<string, unknown> {
+function withoutInstructions(root: Record<string, unknown>): Record<string, unknown> {
   const { instructions: _instructions, reasoning_effort: _effort, ...config } = root
   return config
 }
 
-export async function loadChatbotConfig(requestedId: string): Promise<ChatbotConfig> {
-  const id = assertCanonicalChatbotId(requestedId)
-  const root = id === 'default' ? defaultChatbotReady() : internalChatbot(id)
-  if (!root)
-    throw new ChatbotConfigError('config_not_found', 'Chatbot configuration not found', 404)
-  const parsed = ChatbotConfig.safeParse(withoutInstructions(root))
-  if (!parsed.success || parsed.data.id !== id) {
-    throw new ChatbotConfigError('invalid_config', 'Invalid chatbot configuration', 400)
-  }
-  return parsed.data
+export function loadChatbotConfig(requestedId: string): Promise<ChatbotConfig> {
+  return Promise.try(() => {
+    const id = assertCanonicalChatbotId(requestedId)
+    const root = id === 'default' ? defaultChatbotReady() : internalChatbot(id)
+    if (!root)
+      throw new ChatbotConfigError('config_not_found', 'Chatbot configuration not found', 404)
+    const parsed = ChatbotConfig.safeParse(withoutInstructions(root))
+    if (!parsed.success || parsed.data.id !== id) {
+      throw new ChatbotConfigError('invalid_config', 'Invalid chatbot configuration', 400)
+    }
+    return parsed.data
+  })
 }
 
-export async function listChatbotSummaries(): Promise<Array<{ id: string; label: string }>> {
-  return listInternalChatbots().map((config) => ({ id: config.id, label: config.display }))
+export function listChatbotSummaries(): Promise<Array<{ id: string; label: string }>> {
+  return Promise.resolve(
+    listInternalChatbots().map((config) => ({ id: config.id, label: config.display }))
+  )
 }
 
 export function chatbotInstructions(id: string): string {

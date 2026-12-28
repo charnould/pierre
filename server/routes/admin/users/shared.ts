@@ -1,4 +1,4 @@
-import { z } from 'zod/v4'
+import { z } from 'zod'
 
 import { type BusinessModuleId, isBusinessModuleId } from '../../../../shared/modules'
 import { listChatbotSummaries } from '../../../utils/chatbot-config'

@@ -33,7 +33,7 @@ export const createGetAiBootController =
         return c.json({ error: { code: 'invalid_query', message: 'Unknown query field' } }, 400)
       }
       const queryConfig = c.req.query('configId')
-      const active_config = queryConfig
+      const activeConfig = queryConfig
         ? await resolveAuthorizedChatConfig(queryConfig, user, deps.loadConfig)
         : (user.chatbotIds
             .filter((id) => id !== 'default')
@@ -42,7 +42,7 @@ export const createGetAiBootController =
           accessible.find((config) => config.id === 'default') ??
           accessible[0]!)
 
-      return c.json({ data: buildChatBoot(active_config, accessible) })
+      return c.json({ data: buildChatBoot(activeConfig, accessible) })
     } catch (error) {
       if (error instanceof ChatConfigAccessError || error instanceof ChatbotConfigError) {
         return c.json({ error: { code: error.code, message: error.message } }, error.status)

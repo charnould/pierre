@@ -1,6 +1,7 @@
 import { stream } from 'hono/streaming'
 
 import { businessModuleForSkillId } from '../../../shared/modules'
+import type { User } from '../../utils/_schema'
 import {
   assertAttachmentLimits,
   assertCanonicalConversationId,
@@ -11,34 +12,104 @@ import {
   processUploadedAttachments
 } from '../../utils/ai-attachments'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { userCanAccessModule } from '../../utils/authorize-role'
+import { activityModulesForUser, userCanAccessModule } from '../../utils/authorize-role'
 import { streamCopilot } from '../../utils/copilot-agent'
+import { readDatastore } from '../../utils/datastore-db'
 import { findConversationOwner } from '../../utils/handle-conversation'
-import { send_telemetry } from '../../utils/send-telemetry'
 import { loadConfiguredSkill, SkillRequestError } from '../../utils/skill-config'
 import { getWorkspacesPath } from '../../utils/smolvm'
+import { resolveClientLeaseIds } from '../../utils/sql-helpers'
 import { copilotChunkToNdjson, ndjsonLine } from '../../utils/stream-to-ndjson'
-import { buildWorkflowTelemetryEvent } from '../../utils/telemetry-event'
-import { reserveConversation, vmOwnerEmail } from '../../utils/vm-registry'
-import { parseWorkflowPayload, WORKFLOW_USER_PROMPT } from '../../utils/workflow-payload'
+import { reserveConversation, type TimelineGrantSpec, vmOwnerEmail } from '../../utils/vm-registry'
+import {
+  parseWorkflowPayload,
+  WORKFLOW_USER_PROMPT,
+  type WorkflowPayload
+} from '../../utils/workflow-payload'
 
 type PostAnswerDependencies = {
   stream: typeof streamCopilot
-  telemetry: typeof send_telemetry
 }
 
 const defaultDependencies: PostAnswerDependencies = {
-  stream: streamCopilot,
-  telemetry: send_telemetry
+  stream: streamCopilot
+}
+
+function resolveReclamationLeaseId(claimId: string): string | null {
+  const { db } = readDatastore()
+  const cols = new Set(
+    db
+      .query<{ name: string }, []>('PRAGMA table_info("reclamations")')
+      .all()
+      .map((row) => row.name)
+  )
+  if (!cols.has('id_reclamation') || !cols.has('id_bail')) return null
+  const row = db
+    .query<{ id_bail: string | null }, [string]>(
+      'SELECT id_bail FROM reclamations WHERE id_reclamation = ? LIMIT 1'
+    )
+    .get(claimId)
+  const leaseId = row?.id_bail?.trim()
+  return leaseId ? leaseId : null
+}
+
+function resolveLotLeaseId(unitId: string): string | null {
+  const { db } = readDatastore()
+  const cols = new Set(
+    db
+      .query<{ name: string }, []>('PRAGMA table_info("patrimoine")')
+      .all()
+      .map((row) => row.name)
+  )
+  if (!cols.has('id_lot') || !cols.has('id_bail_occupant')) return null
+  const row = db
+    .query<{ id_bail_occupant: string | null }, [string]>(
+      'SELECT id_bail_occupant FROM patrimoine WHERE id_lot = ? LIMIT 1'
+    )
+    .get(unitId)
+  const leaseId = row?.id_bail_occupant?.trim()
+  return leaseId ? leaseId : null
+}
+
+export function resolveWorkflowTimelineGrant(
+  user: User,
+  payload: WorkflowPayload
+): TimelineGrantSpec | null {
+  const allowedLeaseIds = new Set<string>()
+  const allowedReclamationIds = new Set<string>()
+  const allowedLotIds = new Set<string>()
+
+  if ('id_bail' in payload && payload.id_bail) {
+    allowedLeaseIds.add(payload.id_bail)
+  } else if ('id_client' in payload && payload.id_client) {
+    for (const id of resolveClientLeaseIds(payload.id_client)) allowedLeaseIds.add(id)
+  } else if ('id_reclamation' in payload && payload.id_reclamation) {
+    allowedReclamationIds.add(payload.id_reclamation)
+    const idBail = resolveReclamationLeaseId(payload.id_reclamation)
+    if (idBail) allowedLeaseIds.add(idBail)
+  } else if ('id_lot' in payload && payload.id_lot) {
+    allowedLotIds.add(payload.id_lot)
+    const idBail = resolveLotLeaseId(payload.id_lot)
+    if (idBail) allowedLeaseIds.add(idBail)
+  }
+
+  if (allowedLeaseIds.size === 0 && allowedReclamationIds.size === 0 && allowedLotIds.size === 0) {
+    return null
+  }
+  return {
+    ...(allowedLeaseIds.size > 0 ? { allowedLeaseIds } : {}),
+    ...(allowedReclamationIds.size > 0 ? { allowedReclamationIds } : {}),
+    ...(allowedLotIds.size > 0 ? { allowedLotIds } : {}),
+    allowLedger: userCanAccessModule(user, 'repayment'),
+    allowedContexts: new Set(activityModulesForUser(user))
+  }
 }
 
 /**
  * POST /workflows
  *
- * Multipart: conv_id, id_skill, payload (JSON), files (optional).
+ * Multipart: conversationId (optional), skillId, payload (JSON), files (optional).
  * Streams the canonical structured NDJSON contract.
- *
- * Telemetry: on successful stream, emits `ai.answer.<id_skill>` (see MEMORY.md).
  */
 export const createPostAnswerController =
   (dependencies: Partial<PostAnswerDependencies> = {}) =>
@@ -53,7 +124,7 @@ export const createPostAnswerController =
         return c.json({ error: { code: 'invalid_body', message: 'Unknown field' } }, 400)
       }
       const requestedConvId = (formData.get('conversationId') as string | null)?.trim()
-      const conv_id = requestedConvId
+      const convId = requestedConvId
         ? assertCanonicalConversationId(requestedConvId)
         : Bun.randomUUIDv7()
       const skillPart = formData.get('skillId')
@@ -64,8 +135,8 @@ export const createPostAnswerController =
         return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
       }
       if (requestedConvId) {
-        const liveOwner = vmOwnerEmail(conv_id)
-        const existingOwner = liveOwner !== undefined ? liveOwner : findConversationOwner(conv_id)
+        const liveOwner = vmOwnerEmail(convId)
+        const existingOwner = liveOwner !== undefined ? liveOwner : findConversationOwner(convId)
         if (existingOwner !== undefined && existingOwner !== user.email) {
           return c.json({ error: { code: 'forbidden', message: 'Forbidden conversation' } }, 403)
         }
@@ -89,9 +160,9 @@ export const createPostAnswerController =
       }
       const rawFiles = fileParts
       assertAttachmentLimits(rawFiles)
-      releaseReservation = reserveConversation(conv_id)
+      releaseReservation = reserveConversation(convId)
       processed = bindAttachmentReservation(
-        await processUploadedAttachments(rawFiles, workspacesRoot, WORKFLOW_USER_PROMPT, conv_id),
+        await processUploadedAttachments(rawFiles, workspacesRoot, WORKFLOW_USER_PROMPT, convId),
         releaseReservation
       )
       const attachmentLifecycle = processed
@@ -124,8 +195,9 @@ export const createPostAnswerController =
           })
 
           try {
+            const timelineGrant = resolveWorkflowTimelineGrant(user, workflowPayload)
             for await (const chunk of deps.stream(
-              conv_id,
+              convId,
               skill,
               prompt,
               undefined,
@@ -134,6 +206,7 @@ export const createPostAnswerController =
               undefined,
               {
                 workflowPayload,
+                vmGrant: timelineGrant ? { timeline: timelineGrant } : null,
                 onVmAcquired: claimAttachments,
                 usage: { operation: 'workflow', userEmail: user.email }
               }
@@ -146,7 +219,6 @@ export const createPostAnswerController =
 
             claimAttachments()
             await emitAttachmentsReady()
-            deps.telemetry(buildWorkflowTelemetryEvent(skill))
           } catch (e) {
             await attachmentLifecycle.rollback()
             console.error('[post.ai.answer] Stream error:', e)

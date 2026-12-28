@@ -1,11 +1,12 @@
 import type { AuthContext } from '../../../utils/authenticate-user'
 import { saveUserAsAdministrator } from '../../../utils/handle-user'
+import { readJsonBody } from '../../../utils/http-body'
 import { invalidBody, PatchUserBody, profileError, validateChatbotIds } from './shared'
 
 export const patchUser = async (c: AuthContext) => {
   const email = (c.req.param('email') ?? '').trim().toLowerCase()
-  const body = await c.req.json().catch(() => null)
-  const parsed = PatchUserBody.safeParse(body)
+  const raw = await readJsonBody(c)
+  const parsed = PatchUserBody.safeParse(raw.ok ? raw.data : null)
   if (!parsed.success) return c.json(invalidBody(parsed.error), 400)
   const input = parsed.data
 

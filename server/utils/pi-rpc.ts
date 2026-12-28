@@ -99,9 +99,10 @@ export class PiRpcClient {
         }
       })
       if (timeoutMs !== undefined) {
+        const cmdType = typeof cmd['type'] === 'string' ? cmd['type'] : 'unknown'
         timer = setTimeout(() => {
           this.pendingCommands.delete(id)
-          reject(new Error(`Pi command "${cmd['type']}" timed out after ${timeoutMs}ms`))
+          reject(new Error(`Pi command "${cmdType}" timed out after ${timeoutMs}ms`))
         }, timeoutMs)
       }
       try {
@@ -155,7 +156,7 @@ export class PiRpcClient {
   }
 
   private write(line: string): void {
-    this.process.stdin.write(line + '\n')
+    void this.process.stdin.write(line + '\n')
     Promise.resolve(this.process.stdin.flush()).catch(() => {})
   }
 }

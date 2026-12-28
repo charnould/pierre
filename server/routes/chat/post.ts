@@ -68,13 +68,13 @@ export const createPostAiController =
       const configName = (formData.get('configId') as string | null) ?? ''
       const message = (formData.get('message') as string | null) ?? ''
       const requestedConvId = (formData.get('conversationId') as string | null)?.trim()
-      const conv_id = requestedConvId
+      const convId = requestedConvId
         ? assertCanonicalConversationId(requestedConvId)
         : Bun.randomUUIDv7()
       if (requestedConvId) {
         const callerEmail = user?.email ?? null
-        const liveOwner = vmOwnerEmail(conv_id)
-        const existingOwner = liveOwner !== undefined ? liveOwner : deps.findOwner(conv_id)
+        const liveOwner = vmOwnerEmail(convId)
+        const existingOwner = liveOwner !== undefined ? liveOwner : deps.findOwner(convId)
         if (existingOwner !== undefined && existingOwner !== callerEmail) {
           releasePublicChat?.()
           return c.json({ error: { code: 'forbidden', message: 'Forbidden conversation' } }, 403)
@@ -92,7 +92,7 @@ export const createPostAiController =
         throw new AttachmentRequestError('invalid_multipart', 'Invalid multipart file field')
       }
       const rawFiles = fileParts
-      if (rawFiles.length > 0 && config.attachments === false) {
+      if (rawFiles.length > 0 && !config.attachments) {
         throw new AttachmentRequestError(
           'attachments_disabled',
           'Attachments are disabled for this chatbot',
@@ -101,7 +101,7 @@ export const createPostAiController =
       }
       const workspacesRoot = deps.workspacesPath(config.id)
       assertAttachmentLimits(rawFiles)
-      releaseReservation = tryReserveConversation(conv_id) ?? undefined
+      releaseReservation = tryReserveConversation(convId) ?? undefined
       if (!releaseReservation) {
         releasePublicChat?.()
         return c.json({ error: { code: 'capacity_reached', message: 'Serveur occupé.' } }, 429, {
@@ -109,7 +109,7 @@ export const createPostAiController =
         })
       }
       processed = bindAttachmentReservation(
-        await deps.processAttachments(rawFiles, workspacesRoot, message, conv_id),
+        await deps.processAttachments(rawFiles, workspacesRoot, message, convId),
         releaseReservation
       )
       const { images, content } = processed
@@ -119,7 +119,7 @@ export const createPostAiController =
         custom_data: { raw: customRaw },
         user_email: user?.email ?? null,
         content,
-        conv_id,
+        conv_id: convId,
         role: 'user'
       })
 

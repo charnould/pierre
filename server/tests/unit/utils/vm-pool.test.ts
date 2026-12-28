@@ -217,14 +217,15 @@ describe('bounded hot VM pool', () => {
     expect(removedDirs).toEqual(['pierre-pool-0'])
     expect(pool.availableCount()).toBe(2)
 
-    // Taking one without waiting for refill and recycling under capacity reuses the VM without delete
+    // Taking one and recycling always deletes the used VM to guarantee a clean overlay, then refills to poolSize
     const second = pool.takePoolVm()
     expect(second?.name).toBe('pierre-pool-1')
     const deletesBefore = deleted.length
-    const startsBefore = started.length
+    const createsBefore = created.length
     await pool.recyclePoolVm('pierre-pool-1')
-    expect(deleted.length).toBe(deletesBefore)
-    expect(started.slice(startsBefore)).toContain('pierre-pool-1')
+    expect(deleted.length).toBe(deletesBefore + 1)
+    expect(deleted.at(-1)).toBe('pierre-pool-1')
+    expect(created.length).toBeGreaterThan(createsBefore)
     expect(pool.availableCount()).toBe(2)
   })
 })

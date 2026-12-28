@@ -125,7 +125,7 @@ export function assertAttachmentLimits(
   }
 }
 
-async function withStagingLock<T>(key: string, operation: () => Promise<T>): Promise<T> {
+async function withStagingLock<T>(key: string, operation: () => T | Promise<T>): Promise<T> {
   const previous = stagingLocks.get(key) ?? Promise.resolve()
   let release!: () => void
   const current = new Promise<void>((resolveLock) => {
@@ -330,22 +330,71 @@ async function existingAttachmentUsage(
   return { files: names.length, bytes }
 }
 
+const MAX_CONCURRENT_IMAGE_RESIZES = 2
+let activeImageResizes = 0
+const imageResizeWaiters: Array<() => void> = []
+
+async function withImageResizeSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (activeImageResizes >= MAX_CONCURRENT_IMAGE_RESIZES) {
+    await new Promise<void>((done) => imageResizeWaiters.push(done))
+  } else {
+    activeImageResizes += 1
+  }
+  try {
+    return await task()
+  } finally {
+    const next = imageResizeWaiters.shift()
+    if (next) next()
+    else activeImageResizes = Math.max(0, activeImageResizes - 1)
+  }
+}
+
 async function resizeRasterWithImageMagick(
   inputPath: string,
   outputPath: string,
   mimeType: SniffedImageMime
 ): Promise<void> {
-  const bin = Bun.which('magick') ?? 'convert'
-  const typedInput = `${IMAGE_MAGICK_CODER[mimeType]}:${inputPath}`
-  const proc = Bun.spawn([bin, typedInput, '-resize', '2000x2000>', '-quality', '85', outputPath], {
-    stderr: 'pipe'
-  })
+  await withImageResizeSlot(async () => {
+    const bin = Bun.which('magick') ?? 'convert'
+    const typedInput = `${IMAGE_MAGICK_CODER[mimeType]}:${inputPath}`
+    const proc = Bun.spawn(
+      [
+        bin,
+        '-limit',
+        'memory',
+        '128MiB',
+        '-limit',
+        'map',
+        '256MiB',
+        '-limit',
+        'width',
+        '8192',
+        '-limit',
+        'height',
+        '8192',
+        '-limit',
+        'time',
+        '10',
+        typedInput,
+        '-resize',
+        '2000x2000>',
+        '-quality',
+        '85',
+        outputPath
+      ],
+      {
+        stderr: 'pipe',
+        env: { PATH: Bun.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin' },
+        timeout: 15_000
+      }
+    )
 
-  const exitCode = await proc.exited
-  if (exitCode !== 0) {
-    const errText = await new Response(proc.stderr).text()
-    throw new Error(`ImageMagick resize failed (exit ${exitCode}): ${errText}`)
-  }
+    const exitCode = await proc.exited
+    if (exitCode !== 0) {
+      const errText = await new Response(proc.stderr).text()
+      throw new Error(`ImageMagick resize failed (exit ${exitCode}): ${errText}`)
+    }
+  })
 }
 
 async function readImageForPi(
@@ -375,7 +424,9 @@ async function readImageForPi(
     if (resizedPath) {
       try {
         unlinkSync(resizedPath)
-      } catch {}
+      } catch {
+        // Best-effort temp file cleanup.
+      }
     }
   }
 }
@@ -445,7 +496,7 @@ export async function processUploadedAttachments(
   if (rawFiles.length === 0) {
     if (convKey) {
       const stagingDir = conversationStagingDir(uploadRoot, convKey)
-      return withStagingLock(stagingDir, async () => {
+      return withStagingLock(stagingDir, () => {
         const existing = buildExistingUploadsPrompt(uploadRoot, convKey, userMessage)
         return existing ?? emptyProcessedAttachments(userMessage)
       })
@@ -499,20 +550,28 @@ export async function processUploadedAttachments(
       for (const path of writtenPaths) {
         try {
           unlinkSync(path)
-        } catch {}
+        } catch {
+          // Best-effort rollback of staged file.
+        }
         try {
           unlinkSync(`${path}.resized.jpg`)
-        } catch {}
+        } catch {
+          // Resized derivative may not exist.
+        }
       }
       if (!stagingDirExisted && existsSync(stagingDir) && readdirSync(stagingDir).length === 0) {
         try {
           rmSync(stagingDir, { recursive: true, force: true })
-        } catch {}
+        } catch {
+          // Best-effort empty directory cleanup.
+        }
         const workspace = dirname(stagingDir)
         if (existsSync(workspace) && readdirSync(workspace).length === 0) {
           try {
             rmSync(workspace, { recursive: true, force: true })
-          } catch {}
+          } catch {
+            // Best-effort empty workspace cleanup.
+          }
         }
       }
     }
@@ -580,7 +639,7 @@ export async function processUploadedAttachments(
       async rollback() {
         if (claimed || rolledBack) return
         rolledBack = true
-        await withStagingLock(stagingDir, async () => removeWrittenFiles())
+        await withStagingLock(stagingDir, () => removeWrittenFiles())
       }
     }
   })
@@ -593,10 +652,12 @@ export async function cleanupConversationWorkspace(
 ): Promise<void> {
   const workspace = containedPath(workspacesRoot, assertCanonicalConversationId(convId))
   const stagingDir = conversationStagingDir(workspacesRoot, convId)
-  await withStagingLock(stagingDir, async () => {
+  await withStagingLock(stagingDir, () => {
     if (!existsSync(workspace)) return
     try {
       rmSync(workspace, { recursive: true, force: true })
-    } catch {}
+    } catch {
+      // Best-effort workspace cleanup.
+    }
   })
 }
