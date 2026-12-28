@@ -3,8 +3,8 @@ import { Hono } from 'hono'
 
 import { authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { authorizeAnyModule, authorizeModule } from '../utils/authorize-role'
-import { parse_ledger_filters } from '../utils/ledger/filters'
-import { list_ledger_balances } from '../utils/ledger/query'
+import { parseLedgerFilters } from '../utils/ledger/filters'
+import { listLedgerBalances } from '../utils/ledger/query'
 import { LedgerPaginationQuery, LedgerQueryError, LedgerSchemaError } from '../utils/ledger/schema'
 
 export const listLedger = (c: Context<AuthEnv>) => {
@@ -26,10 +26,10 @@ export const listLedger = (c: Context<AuthEnv>) => {
     return c.json({ error: { code: 'invalid_query', message } }, 400)
   }
 
-  const filters = parse_ledger_filters(searchParams)
+  const filters = parseLedgerFilters(searchParams)
 
   try {
-    const result = list_ledger_balances({ ...parsed.data, filters })
+    const result = listLedgerBalances({ ...parsed.data, filters })
     return c.json(c.req.path.endsWith('/meta') ? { meta: result.meta } : result)
   } catch (error) {
     if (error instanceof LedgerQueryError) {

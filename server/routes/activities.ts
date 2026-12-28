@@ -1,47 +1,76 @@
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
+import { createMiddleware } from 'hono/factory'
 import { z } from 'zod'
 
-import { ACTIVITY_CONTEXTS, type ActivityFeedSyncData } from '../../shared/activities'
-import { businessModuleForActivityContext } from '../../shared/modules'
-import { list_activities } from '../utils/activities/query'
-import { build_rattachement, get_activity, parse_rattachement } from '../utils/activities/rows'
+import {
+  ACTIVITY_MODULES,
+  ACTIVITY_TYPES,
+  type ActivityFeedSyncData,
+  ACTOR_HANDLE_RE,
+  actorToken,
+  TASK_STATUSES
+} from '../../shared/activities'
+import { DESKTOP_AGENT_ACTOR } from '../../shared/agent-identity'
+import {
+  enqueueMentionReply,
+  hasAgentMention,
+  isMentionRunning
+} from '../utils/activities/mention-runner'
+import { listActivities as queryActivities, queryActivityFeed } from '../utils/activities/query'
+import { getActivity } from '../utils/activities/rows'
 import {
   ActivitiesError,
   ActivityPatchInput,
-  CreateActivityInput
+  CreateActivityInput,
+  VmCreateActivityInput
 } from '../utils/activities/schema'
-import { create_activity, delete_activity, patch_activity } from '../utils/activities/write'
+import {
+  createActivity as insertActivity,
+  deleteActivity as removeActivity,
+  patchActivity as updateActivity
+} from '../utils/activities/write'
 import { type AuthContext, authenticate, type AuthEnv } from '../utils/authenticate-user'
-import { activityContextsForUser, userCanAccessModule } from '../utils/authorize-role'
+import { activityModulesForUser, userCanWriteActivityModule } from '../utils/authorize-role'
+import {
+  canAccessCollaboratorActivityTarget,
+  visibleCollaboratorResourceIds
+} from '../utils/collaborator-access'
 import { readDatastore } from '../utils/datastore-db'
-import { readJsonBody } from '../utils/http-body'
+import { jsonDomainError, parseJsonBody } from '../utils/http-body'
+import {
+  authorizeActivityGrantCall,
+  extractBearerToken,
+  resolveVmBearerGrant
+} from '../utils/vm-registry'
+
+const AuthorHandleList = z
+  .string()
+  .default('')
+  .transform((value) => [
+    ...new Set(
+      value
+        .split(',')
+        .map((entry) => entry.trim().toLowerCase())
+        .filter(Boolean)
+    )
+  ])
+  .pipe(z.array(z.string().regex(ACTOR_HANDLE_RE)))
 
 export const ActivityFeedQuery = z.object({
-  auteurs: z
-    .string()
-    .default('')
-    .transform((value) => [
-      ...new Set(
-        value
-          .split(',')
-          .map((entry) => entry.trim())
-          .filter(Boolean)
-      )
-    ])
-    .pipe(z.array(z.string().regex(/^user:[^,\s]+$/))),
+  authors: AuthorHandleList,
   unreadOnly: z
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
   inboxLimit: z.coerce.number().int().positive().max(500).default(50),
-  authoredLimit: z.coerce.number().int().positive().max(500).default(50)
+  authoredLimit: z.coerce.number().int().positive().max(500).default(50),
+  tasksLimit: z.coerce.number().int().positive().max(500).default(50)
 })
 
 export const ListActivitiesQuery = z
   .object({
-    rattachement: z.string().trim().min(1).optional(),
-    contexte: z.enum(ACTIVITY_CONTEXTS).optional(),
-    ref: z.string().trim().min(1).optional(),
+    module: z.enum(ACTIVITY_MODULES).optional(),
+    targetRef: z.string().trim().min(1).optional(),
     inbox: z
       .enum(['true', 'false'])
       .optional()
@@ -50,36 +79,29 @@ export const ListActivitiesQuery = z
       .enum(['true', 'false'])
       .optional()
       .transform((value) => value === 'true'),
-    auteurs: z
+    authors: z
       .string()
       .trim()
       .min(1)
-      .transform((value) => [...new Set(value.split(',').map((entry) => entry.trim()))])
-      .pipe(z.array(z.string().regex(/^user:[^,\s]+$/)).min(1))
+      .transform((value) => [
+        ...new Set(value.split(',').map((entry) => entry.trim().toLowerCase()))
+      ])
+      .pipe(z.array(z.string().regex(ACTOR_HANDLE_RE)).min(1))
       .optional(),
     id_client: z.string().trim().min(1).optional(),
-    id_locataire: z.string().trim().min(1).optional(),
+    id_bail: z.string().trim().min(1).optional(),
     id_lot: z.string().trim().min(1).optional(),
-    type: z.string().trim().min(1).optional(),
-    currentThreads: z
-      .enum(['true', 'false'])
-      .optional()
-      .transform((value) => value === 'true'),
-    state: z.enum(['open', 'completed', 'ignored', 'deleted']).optional(),
+    id_reclamation: z.string().trim().min(1).optional(),
+    type: z.enum(ACTIVITY_TYPES).optional(),
+    taskStatus: z.enum(TASK_STATUSES).optional(),
     assignee: z.enum(['me', 'other']).optional(),
     createdBy: z.enum(['me']).optional(),
     order: z.enum(['due_asc']).optional(),
     limit: z.coerce.number().int().positive().max(500).optional(),
     offset: z.coerce.number().int().nonnegative().optional()
   })
-  .refine((value) => Boolean(value.contexte) === Boolean(value.ref), {
-    message: 'contexte and ref must be provided together'
-  })
-  .refine((value) => !(value.rattachement && value.contexte), {
-    message: 'use rattachement or contexte/ref, not both'
-  })
-  .refine((value) => !value.currentThreads || !value.type || value.type.startsWith('task.'), {
-    message: 'currentThreads filters task threads'
+  .refine((value) => Boolean(value.module) === Boolean(value.targetRef), {
+    message: 'module and targetRef must be provided together'
   })
 
 export const etagForActivityFeed = (data: ActivityFeedSyncData): string =>
@@ -99,25 +121,27 @@ const currentFeedEtags = (version: string): Map<string, string> => {
   return feedEtagCache.etags
 }
 
-const activityErrorResponse = (c: AuthContext, error: ActivitiesError) => {
-  const status =
-    error.code === 'not_found'
-      ? 404
-      : error.code === 'forbidden'
-        ? 403
-        : error.code === 'conflict'
-          ? 409
-          : 400
-  return c.json({ error: { code: error.code, message: error.message } }, status)
+const resolveCollaboratorVisibility = (
+  db: ReturnType<typeof readDatastore>['db'],
+  user: AuthContext['var']['user'],
+  modules: readonly string[]
+): Partial<Record<'collectes' | 'automatisations', string[]>> | undefined => {
+  if (user.isAdministrator) return undefined
+  const scoped: Partial<Record<'collectes' | 'automatisations', string[]>> = {}
+  if (modules.includes('collectes')) {
+    scoped.collectes = visibleCollaboratorResourceIds(db, 'collectes', user)
+  }
+  if (modules.includes('automatisations')) {
+    scoped.automatisations = visibleCollaboratorResourceIds(db, 'automatisations', user)
+  }
+  return Object.keys(scoped).length > 0 ? scoped : undefined
 }
 
-const syncActivityFeed = async (c: AuthContext) => {
+const syncActivityFeed = (c: AuthContext) => {
   const user = c.get('user')
+  const actor = actorToken(user.email)
 
   const searchParams = new URL(c.req.url).searchParams
-  if (['unread_only', 'inbox_limit', 'authored_limit'].some((key) => searchParams.has(key))) {
-    return c.json({ error: { code: 'invalid_query', message: 'Unknown query field' } }, 400)
-  }
   const parsed = ActivityFeedQuery.safeParse(Object.fromEntries(searchParams))
   if (!parsed.success) {
     return c.json(
@@ -131,10 +155,11 @@ const syncActivityFeed = async (c: AuthContext) => {
     )
   }
 
-  const contexts = activityContextsForUser(user)
-  const { version } = readDatastore()
+  const modules = activityModulesForUser(user)
+  const { db, version } = readDatastore()
+  const visibleTargetRefs = resolveCollaboratorVisibility(db, user, modules)
   const etags = currentFeedEtags(version)
-  const feedKey = `${user.email}|${contexts.join(',')}|${parsed.data.unreadOnly ? 1 : 0}|${parsed.data.inboxLimit}|${parsed.data.authoredLimit}|${parsed.data.auteurs.join(',')}`
+  const feedKey = `${actor}|${user.isAdministrator ? 1 : 0}|${modules.join(',')}|${parsed.data.unreadOnly ? 1 : 0}|${parsed.data.inboxLimit}|${parsed.data.authoredLimit}|${parsed.data.tasksLimit}|${parsed.data.authors.join(',')}`
   const ifNoneMatch = c.req.header('If-None-Match')
   const cachedEtag = etags.get(feedKey)
   if (cachedEtag && ifNoneMatch === cachedEtag) {
@@ -143,24 +168,15 @@ const syncActivityFeed = async (c: AuthContext) => {
     return c.body(null, 304)
   }
 
-  const data: ActivityFeedSyncData = {
-    notifications: list_activities(user.email, {
-      contexts,
-      inbox: true,
-      unreadOnly: parsed.data.unreadOnly,
-      limit: parsed.data.inboxLimit,
-      offset: 0
-    }),
-    authored:
-      parsed.data.auteurs.length === 0
-        ? []
-        : list_activities(user.email, {
-            contexts,
-            auteurs: parsed.data.auteurs,
-            limit: parsed.data.authoredLimit,
-            offset: 0
-          })
-  }
+  const data = queryActivityFeed(db, actor, {
+    modules,
+    visibleTargetRefs,
+    authors: parsed.data.authors,
+    unreadOnly: parsed.data.unreadOnly,
+    inboxLimit: parsed.data.inboxLimit,
+    authoredLimit: parsed.data.authoredLimit,
+    tasksLimit: parsed.data.tasksLimit
+  })
   const etag = etagForActivityFeed(data)
   if (etags.size >= 256) etags.clear()
   etags.set(feedKey, etag)
@@ -170,12 +186,10 @@ const syncActivityFeed = async (c: AuthContext) => {
   return c.json({ data })
 }
 
-const listActivities = async (c: AuthContext) => {
+const listActivities = (c: AuthContext) => {
   const user = c.get('user')
+  const actor = actorToken(user.email)
   const searchParams = new URL(c.req.url).searchParams
-  if (['unread_only', 'current_threads', 'created_by'].some((key) => searchParams.has(key))) {
-    return c.json({ error: { code: 'invalid_query', message: 'Unknown query field' } }, 400)
-  }
   const parsed = ListActivitiesQuery.safeParse(Object.fromEntries(searchParams))
   if (!parsed.success) {
     return c.json(
@@ -188,136 +202,240 @@ const listActivities = async (c: AuthContext) => {
       400
     )
   }
-  const { contexte, ref, unreadOnly, currentThreads, createdBy, ...options } = parsed.data
-  const rattachement = contexte && ref ? build_rattachement(contexte, ref) : options.rattachement
-  const targetContext =
-    contexte ?? (rattachement ? parse_rattachement(rattachement)?.contexte : null)
-  if (
-    targetContext &&
-    !userCanAccessModule(user, businessModuleForActivityContext(targetContext))
-  ) {
+  const modules = activityModulesForUser(user)
+  const { module, targetRef, unreadOnly, createdBy, ...options } = parsed.data
+  if (module && !modules.includes(module)) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
-  const data = list_activities(user.email, {
+  const { db } = readDatastore()
+  if (module && targetRef && !canAccessCollaboratorActivityTarget(db, module, targetRef, user)) {
+    return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
+  }
+  const visibleTargetRefs = resolveCollaboratorVisibility(db, user, modules)
+  const data = queryActivities(actor, {
     ...options,
+    module,
+    targetRef,
     unreadOnly,
-    currentThreads,
     createdBy,
-    rattachement,
-    contexts: activityContextsForUser(user)
+    modules,
+    visibleTargetRefs
   })
-  return c.json({ data })
+  const agentBusy = Boolean(module && targetRef && isMentionRunning(module, targetRef))
+  return c.json({ data, agentBusy })
 }
 
-export const createActivity = async (c: AuthContext) => {
-  const user = c.get('user')
-  const raw = await readJsonBody(c, 'Invalid JSON body')
-  if (!raw.ok) return raw.response
-  const body = raw.data
-  const parsed = CreateActivityInput.safeParse(body)
-  if (!parsed.success) {
+const createVmActivity = async (c: Context) => {
+  const resolved = resolveVmBearerGrant(c)
+  if (!resolved.ok) {
+    return c.json({ error: { code: resolved.code, message: resolved.message } }, resolved.status)
+  }
+  const grant = resolved.grant.activity
+  if (!grant) {
     return c.json(
-      {
-        error: {
-          code: 'invalid_body',
-          message: parsed.error.issues.map((issue) => issue.message).join('; ')
-        }
-      },
-      400
+      { error: { code: 'forbidden', message: 'Activity creation not authorized' } },
+      403
     )
   }
-  if (!userCanAccessModule(user, businessModuleForActivityContext(parsed.data.contexte))) {
-    return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
-  }
-  try {
-    return c.json({
-      data: create_activity(user.email, parsed.data)
-    })
-  } catch (error) {
-    if (error instanceof ActivitiesError || error instanceof z.ZodError) {
-      const forbidden = error instanceof ActivitiesError && error.code === 'forbidden'
-      const conflict = error instanceof ActivitiesError && error.code === 'conflict'
-      const status = forbidden ? 403 : conflict ? 409 : 400
+  const parsed = await parseJsonBody(c, VmCreateActivityInput, 'Invalid JSON body')
+  if (!parsed.ok) return parsed.response
+  const body = parsed.data
+  if (body.type === 'tache') {
+    if (grant.allowedTaskActions.length === 0) {
       return c.json(
         {
           error: {
-            code: forbidden ? 'forbidden' : conflict ? 'conflict' : 'invalid_body',
-            message: error.message
+            code: 'forbidden',
+            message: 'Aucune action de tâche configurée pour ce module'
           }
         },
-        status
+        403
       )
+    }
+    if (!grant.allowedTaskActions.includes(body.subject)) {
+      return c.json(
+        {
+          error: {
+            code: 'invalid_body',
+            message: `Action non autorisée : « ${body.subject} ». Actions autorisées : ${grant.allowedTaskActions.join(', ')}`
+          }
+        },
+        400
+      )
+    }
+  }
+  const quota = authorizeActivityGrantCall(grant, body.type)
+  if (!quota.ok) {
+    return c.json({ error: { code: quota.code, message: quota.message } }, quota.status)
+  }
+  try {
+    const created =
+      body.type === 'note'
+        ? insertActivity(
+            DESKTOP_AGENT_ACTOR,
+            {
+              module: grant.module,
+              targetRef: grant.targetRef,
+              type: 'note',
+              content: body.content,
+              idempotencyKey: `mention:${grant.sourceActivityId}:note`
+            },
+            { conversationId: grant.convId }
+          )
+        : insertActivity(
+            DESKTOP_AGENT_ACTOR,
+            {
+              module: grant.module,
+              targetRef: grant.targetRef,
+              type: 'tache',
+              status: 'ouvert',
+              subject: body.subject,
+              dueOn: body.dueOn,
+              assignees: body.assignees?.length ? body.assignees : [grant.invoker],
+              content: body.content ?? null
+            },
+            { conversationId: grant.convId }
+          )
+    return c.json({ data: { id: created.id, type: created.type } }, 201)
+  } catch (error) {
+    if (body.type === 'note') grant.notes = Math.max(0, grant.notes - 1)
+    else grant.tasks = Math.max(0, grant.tasks - 1)
+    if (error instanceof ActivitiesError) return jsonDomainError(c, error)
+    if (error instanceof z.ZodError) {
+      return c.json({ error: { code: 'invalid_body', message: error.message } }, 400)
     }
     throw error
   }
 }
 
-export const patchActivity = async (c: AuthContext) => {
+export const createActivity = async (c: AuthContext) => {
   const user = c.get('user')
-  const id = z.coerce.number().int().positive().safeParse(c.req.param('id'))
-  if (!id.success) {
-    return c.json({ error: { code: 'invalid_body', message: 'Activity id required' } }, 400)
+  const actor = actorToken(user.email)
+  const parsed = await parseJsonBody(c, CreateActivityInput, 'Invalid JSON body')
+  if (!parsed.ok) return parsed.response
+  if (!userCanWriteActivityModule(user, parsed.data.module)) {
+    return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
-  const activity = get_activity(id.data)
-  const context = activity ? parse_rattachement(activity.rattachement)?.contexte : null
   if (
-    activity &&
-    (!context || !userCanAccessModule(user, businessModuleForActivityContext(context)))
+    !canAccessCollaboratorActivityTarget(
+      readDatastore().db,
+      parsed.data.module,
+      parsed.data.targetRef,
+      user
+    )
   ) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
-  const raw = await readJsonBody(c, 'Invalid JSON body')
-  if (!raw.ok) return raw.response
-  const body = raw.data
-  const parsed = ActivityPatchInput.safeParse(body)
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: {
-          code: 'invalid_body',
-          message: parsed.error.issues.map((issue) => issue.message).join('; ')
-        }
-      },
-      400
-    )
-  }
   try {
-    const data = patch_activity(user.email, id.data, parsed.data)
-    return c.json({ data })
+    const created = insertActivity(actor, parsed.data)
+    if ((created.type === 'note' || created.type === 'tache') && hasAgentMention(created)) {
+      void enqueueMentionReply(user, created).catch((error) => {
+        console.error('[MENTION_RUNNER] Unexpected error:', error)
+      })
+    }
+    return c.json({ data: created }, 201)
   } catch (error) {
-    if (error instanceof ActivitiesError) return activityErrorResponse(c, error)
+    if (error instanceof ActivitiesError) return jsonDomainError(c, error)
+    if (error instanceof z.ZodError) {
+      return c.json({ error: { code: 'invalid_body', message: error.message } }, 400)
+    }
     throw error
   }
 }
 
-export const deleteActivity = async (c: AuthContext) => {
+const READ_ONLY_PATCH_OPERATIONS = new Set(['setMentionRead', 'setBoost', 'setBoostRead'])
+
+export const patchActivity = async (c: AuthContext) => {
   const user = c.get('user')
+  const actor = actorToken(user.email)
   const id = z.coerce.number().int().positive().safeParse(c.req.param('id'))
   if (!id.success) {
     return c.json({ error: { code: 'invalid_body', message: 'Activity id required' } }, 400)
   }
-  const activity = get_activity(id.data)
-  const context = activity ? parse_rattachement(activity.rattachement)?.contexte : null
+  const activity = getActivity(id.data)
+  const allowedModules = activityModulesForUser(user)
   if (
     activity &&
-    (!context || !userCanAccessModule(user, businessModuleForActivityContext(context)))
+    (!allowedModules.includes(activity.module) ||
+      !canAccessCollaboratorActivityTarget(
+        readDatastore().db,
+        activity.module,
+        activity.targetRef,
+        user
+      ))
+  ) {
+    return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
+  }
+  const parsed = await parseJsonBody(c, ActivityPatchInput, 'Invalid JSON body')
+  if (!parsed.ok) return parsed.response
+  if (
+    activity &&
+    !READ_ONLY_PATCH_OPERATIONS.has(parsed.data.operation) &&
+    !userCanWriteActivityModule(user, activity.module)
+  ) {
+    return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
+  }
+  const hadAgentMention = Boolean(
+    activity && (activity.type === 'note' || activity.type === 'tache') && hasAgentMention(activity)
+  )
+  try {
+    const data = updateActivity(actor, id.data, parsed.data, {
+      isAdministrator: user.isAdministrator
+    })
+    if (
+      (parsed.data.operation === 'editNote' || parsed.data.operation === 'updateTask') &&
+      !hadAgentMention &&
+      hasAgentMention(data)
+    ) {
+      void enqueueMentionReply(user, data).catch((error) => {
+        console.error('[MENTION_RUNNER] Unexpected error:', error)
+      })
+    }
+    return c.json({ data })
+  } catch (error) {
+    if (error instanceof ActivitiesError) return jsonDomainError(c, error)
+    throw error
+  }
+}
+
+export const deleteActivity = (c: AuthContext) => {
+  const user = c.get('user')
+  const actor = actorToken(user.email)
+  const id = z.coerce.number().int().positive().safeParse(c.req.param('id'))
+  if (!id.success) {
+    return c.json({ error: { code: 'invalid_body', message: 'Activity id required' } }, 400)
+  }
+  const activity = getActivity(id.data)
+  if (
+    activity &&
+    (!userCanWriteActivityModule(user, activity.module) ||
+      !canAccessCollaboratorActivityTarget(
+        readDatastore().db,
+        activity.module,
+        activity.targetRef,
+        user
+      ))
   ) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }
   try {
-    delete_activity(user.email, id.data)
+    removeActivity(actor, id.data, { isAdministrator: user.isAdministrator })
     return c.json({ data: { deleted: true } })
   } catch (error) {
-    if (error instanceof ActivitiesError) return activityErrorResponse(c, error)
+    if (error instanceof ActivitiesError) return jsonDomainError(c, error)
     throw error
   }
 }
 
 export const activities = new Hono<AuthEnv>()
 
-activities.use('*', authenticate)
-activities.get('/feed', syncActivityFeed)
-activities.get('/', listActivities)
-activities.post('/', createActivity)
-activities.patch('/:id', patchActivity)
-activities.delete('/:id', deleteActivity)
+const authenticateOrVmBearer = createMiddleware<AuthEnv>(async (c, next) => {
+  if (extractBearerToken(c.req.header('authorization')) === null) return authenticate(c, next)
+  return createVmActivity(c)
+})
+
+activities.get('/feed', authenticate, syncActivityFeed)
+activities.get('/', authenticate, listActivities)
+activities.post('/', authenticateOrVmBearer, createActivity)
+activities.patch('/:id', authenticate, patchActivity)
+activities.delete('/:id', authenticate, deleteActivity)

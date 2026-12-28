@@ -1,9 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
-import PizZip from 'pizzip'
-
-import { parseIntakeSubmittedContent } from '../../../../../shared/activity-content'
 import {
   type CreateIntakeBody,
   type IntakeConfig,
@@ -13,31 +10,31 @@ import {
   canManageCollaboratorResource,
   canSeeCollaboratorResource
 } from '../../../../utils/collaborator-access'
-import { normalize_french_national_phone } from '../../../../utils/contacts'
+import { normalizeFrenchNationalPhone } from '../../../../utils/contacts'
 import { openDatastore } from '../../../../utils/datastore-db'
 import { IntakesError } from '../../../../utils/intakes/errors'
-import { escapeCsvCell, export_intake_zip } from '../../../../utils/intakes/export-zip'
+import { escapeCsvCell, exportIntakeZip } from '../../../../utils/intakes/export-zip'
 import {
   cancelPendingIntakeKnowledgeRebuild,
   setIntakeKnowledgeDebounceForTests
 } from '../../../../utils/intakes/knowledge'
-import { run_due_intake_digests } from '../../../../utils/intakes/notify'
+import { runDueIntakeDigests } from '../../../../utils/intakes/notify'
 import {
-  close_intake,
-  create_intake,
-  delete_intake,
-  get_active_intake_by_token,
-  get_intake,
-  list_intakes,
-  publish_intake,
-  purge_intake,
-  reopen_intake,
-  revoke_intake,
-  update_intake
+  closeIntake,
+  createIntake,
+  deleteIntake,
+  getActiveIntakeByToken,
+  getIntake,
+  listIntakes,
+  publishIntake,
+  purgeIntake,
+  reopenIntake,
+  revokeIntake,
+  updateIntake
 } from '../../../../utils/intakes/store'
 import {
-  get_intake_submission_file,
-  record_intake_submission
+  getIntakeSubmissionFile,
+  recordIntakeSubmission
 } from '../../../../utils/intakes/submissions'
 import { validateIntakeSubmission } from '../../../../utils/intakes/submit'
 import { findKnowledgeSourcesByFilename } from '../../../../utils/knowledge/knowledge-sources'
@@ -142,99 +139,99 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(canManageCollaboratorResource('alice@example.org', bob)).toBe(false)
     expect(canManageCollaboratorResource('alice@example.org', admin)).toBe(true)
 
-    const created = create_intake(alice.email, baseBody())
-    expect(list_intakes(alice).map((i) => i.id)).toEqual([created.id])
-    expect(list_intakes(bob).map((i) => i.id)).toEqual([created.id])
-    expect(list_intakes(carol)).toEqual([])
-    expect(list_intakes(admin).map((i) => i.id)).toEqual([created.id])
+    const created = createIntake(alice.email, baseBody())
+    expect(listIntakes(alice).map((i) => i.id)).toEqual([created.id])
+    expect(listIntakes(bob).map((i) => i.id)).toEqual([created.id])
+    expect(listIntakes(carol)).toEqual([])
+    expect(listIntakes(admin).map((i) => i.id)).toEqual([created.id])
 
-    expect(() => update_intake(created.id, bob, { name: 'Hack' })).toThrow(IntakesError)
-    expect(get_intake(created.id, carol)).toBeNull()
+    expect(() => updateIntake(created.id, bob, { name: 'Hack' })).toThrow(IntakesError)
+    expect(getIntake(created.id, carol)).toBeNull()
 
-    const editedByAdmin = update_intake(created.id, admin, { name: 'Demande de travaux v2' })
+    const editedByAdmin = updateIntake(created.id, admin, { name: 'Demande de travaux v2' })
     expect(editedByAdmin.name).toBe('Demande de travaux v2')
   })
 
   it('normalizes metropolitan and DROM French phones to 10 national digits and rejects foreign numbers', () => {
-    expect(normalize_french_national_phone('06 12 34 56 78')).toBe('0612345678')
-    expect(normalize_french_national_phone('+33 6 12 34 56 78')).toBe('0612345678')
-    expect(normalize_french_national_phone('+590 690 12 34 56')).toBe('0690123456')
-    expect(normalize_french_national_phone('0262 12 34 56')).toBe('0262123456')
-    expect(normalize_french_national_phone('+262 692 12 34 56')).toBe('0692123456')
-    expect(normalize_french_national_phone('12345')).toBeNull()
-    expect(normalize_french_national_phone('+1 650 555 0100')).toBeNull()
-    expect(normalize_french_national_phone('+39 06 1234 5678')).toBeNull()
+    expect(normalizeFrenchNationalPhone('06 12 34 56 78')).toBe('0612345678')
+    expect(normalizeFrenchNationalPhone('+33 6 12 34 56 78')).toBe('0612345678')
+    expect(normalizeFrenchNationalPhone('+590 690 12 34 56')).toBe('0690123456')
+    expect(normalizeFrenchNationalPhone('0262 12 34 56')).toBe('0262123456')
+    expect(normalizeFrenchNationalPhone('+262 692 12 34 56')).toBe('0692123456')
+    expect(normalizeFrenchNationalPhone('12345')).toBeNull()
+    expect(normalizeFrenchNationalPhone('+1 650 555 0100')).toBeNull()
+    expect(normalizeFrenchNationalPhone('+39 06 1234 5678')).toBeNull()
   })
 
-  it('runs full lifecycle and enforces post-publication immutability', () => {
-    expect(() => create_intake(alice.email, baseBody({ tableName: 'sqlite_sequence' }))).toThrow(
+  it('runs full lifecycle and enforces post-publication immutability', async () => {
+    expect(() => createIntake(alice.email, baseBody({ tableName: 'sqlite_sequence' }))).toThrow(
       IntakesError
     )
-    const draft = create_intake(alice.email, baseBody())
+    const draft = createIntake(alice.email, baseBody())
     expect(draft.status).toBe('draft')
     expect(draft.token).toBeNull()
-    expect(() => export_intake_zip(draft.id, alice)).toThrow(IntakesError)
-    expect(() => export_intake_zip(draft.id, carol)).toThrow(IntakesError)
+    await expect(exportIntakeZip(draft.id, alice)).rejects.toThrow(IntakesError)
+    await expect(exportIntakeZip(draft.id, carol)).rejects.toThrow(IntakesError)
 
-    const renamedDraft = update_intake(draft.id, alice, {
+    const renamedDraft = updateIntake(draft.id, alice, {
       tableName: 'travaux_locataires'
     })
     expect(renamedDraft.tableName).toBe('travaux_locataires')
 
-    const published = publish_intake(draft.id, alice)
+    const published = publishIntake(draft.id, alice)
     expect(published.status).toBe('published')
     expect(published.token).toBeTruthy()
     expect(published.lockedColumns).toContain('nom')
 
     // Cannot rename table after publication
-    expect(() => update_intake(draft.id, alice, { tableName: 'autre_table' })).toThrow(IntakesError)
+    expect(() => updateIntake(draft.id, alice, { tableName: 'autre_table' })).toThrow(IntakesError)
 
     // Cannot change type of an existing published column
     const mutatedType = structuredClone(published.config)
     const surfaceIndex = mutatedType.form.fields.findIndex((f) => f.label === 'Surface')
     mutatedType.form.fields[surfaceIndex] = { type: 'short_text', label: 'Surface' }
-    expect(() => update_intake(draft.id, alice, { config: mutatedType })).toThrow(IntakesError)
+    expect(() => updateIntake(draft.id, alice, { config: mutatedType })).toThrow(IntakesError)
 
     // Can add a new field and remove an existing field (column stays in SQLite, cannot be reused)
     const evolved = structuredClone(published.config)
     evolved.form.fields = evolved.form.fields.filter((f) => f.label !== 'Surface')
     evolved.form.fields.push({ type: 'short_text', label: 'Bâtiment', required: false })
-    const afterEvolve = update_intake(draft.id, alice, { config: evolved })
+    const afterEvolve = updateIntake(draft.id, alice, { config: evolved })
     expect(afterEvolve.lockedColumns).toContain('surface')
     expect(afterEvolve.lockedColumns).toContain('batiment')
 
     // Reusing removed column name is forbidden
     const reused = structuredClone(afterEvolve.config)
     reused.form.fields.push({ type: 'number', label: 'Surface' })
-    expect(() => update_intake(draft.id, alice, { config: reused })).toThrow(IntakesError)
+    expect(() => updateIntake(draft.id, alice, { config: reused })).toThrow(IntakesError)
 
     // Revoke rotates token and invalidates in-flight submissions using the previous token
-    const revoked = revoke_intake(draft.id, alice)
+    const revoked = revokeIntake(draft.id, alice)
     expect(revoked.token).not.toBe(published.token)
     expect(() =>
-      record_intake_submission(published, {
+      recordIntakeSubmission(published, {
         submissionId: '0198f1a0-7b6c-7000-8000-000000000998',
         columnValues: { nom: 'Stale token', urgence: 'Normale', accord_acces: 0 },
         files: []
       })
     ).toThrow(IntakesError)
 
-    const closed = close_intake(draft.id, alice)
+    const closed = closeIntake(draft.id, alice)
     expect(closed.status).toBe('closed')
     // Submitting against a stale IntakeRecord after close fails with not_found
     expect(() =>
-      record_intake_submission(revoked, {
+      recordIntakeSubmission(revoked, {
         submissionId: '0198f1a0-7b6c-7000-8000-000000000999',
         columnValues: { nom: 'Late', urgence: 'Normale', accord_acces: 0 },
         files: []
       })
     ).toThrow(IntakesError)
 
-    const reopened = reopen_intake(draft.id, alice)
+    const reopened = reopenIntake(draft.id, alice)
     expect(reopened.status).toBe('published')
 
     // Delete drops physical table
-    delete_intake(draft.id, alice)
+    deleteIntake(draft.id, alice)
     using db = openDatastore()
     const row = db
       .query<{ n: number }, []>(
@@ -245,7 +242,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
   })
 
   it('validates submissions, exports safe CSV + files ZIP, and purges cleanly', async () => {
-    const intake = publish_intake(create_intake(alice.email, baseBody()).id, alice)
+    const intake = publishIntake(createIntake(alice.email, baseBody()).id, alice)
 
     const fd = new FormData()
     const subId = '0198f1a0-7b6c-7000-8000-000000000101'
@@ -273,7 +270,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(validated.columnValues['equipements']).toBe('["Chauffage","Plomberie"]')
     expect(validated.columnValues['accord_acces']).toBe(1)
 
-    const saved = record_intake_submission(intake, {
+    const saved = recordIntakeSubmission(intake, {
       submissionId: validated.submissionId,
       columnValues: validated.columnValues,
       files: validated.files
@@ -281,7 +278,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(saved.duplicate).toBe(false)
 
     // Idempotent retry on same UUID does not duplicate
-    const retry = record_intake_submission(intake, {
+    const retry = recordIntakeSubmission(intake, {
       submissionId: validated.submissionId,
       columnValues: validated.columnValues,
       files: validated.files
@@ -291,30 +288,40 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     // Immediate notification created for owner + mentions with files metadata
     using db = openDatastore()
     const activities = db
-      .query<{ type: string; auteur: string; mentions: string; contenu: string }, [string]>(
-        'SELECT type, auteur, mentions, contenu FROM activites WHERE rattachement = ?'
+      .query<
+        {
+          id_activite: number
+          type: string
+          auteur: string
+          details: string | null
+          technique: string | null
+        },
+        [string]
+      >(
+        `SELECT id_activite, type, auteur, details, technique FROM activites WHERE module = 'collectes' AND id_dossier = ?`
       )
-      .all(`intake:${intake.id}`)
+      .all(intake.id)
     expect(activities).toHaveLength(1)
-    expect(activities[0]?.type).toBe('intake.submitted')
-    expect(activities[0]?.auteur).toBe(`intake:${intake.id}`)
-    expect(JSON.parse(activities[0]!.mentions)).toEqual([
-      { destinataire: 'user:alice@example.org' },
-      { destinataire: 'user:bob@example.org' }
-    ])
-    const parsed = parseIntakeSubmittedContent(activities[0]!.contenu)
-    expect(parsed?.submissionId).toBe(subId)
-    expect(parsed?.files).toEqual([
+    expect(activities[0]?.type).toBe('collecte')
+    expect(activities[0]?.auteur).toBe('systeme')
+    const interactions = JSON.parse(activities[0]?.technique ?? '{}').interactions ?? {}
+    expect(Object.keys(interactions).sort()).toEqual(['@alice', '@bob'])
+    const parsed = JSON.parse(activities[0]!.details!) as {
+      id_soumission?: string
+      fichiers?: unknown[]
+    }
+    expect(parsed.id_soumission).toBe(subId)
+    expect(parsed.fichiers).toEqual([
       {
-        field: 'pieces_jointes',
-        filename: 'devis.pdf',
-        mimeType: 'application/pdf',
-        sizeBytes: PDF_BYTES.byteLength
+        champ: 'pieces_jointes',
+        nom_fichier: 'devis.pdf',
+        type_mime: 'application/pdf',
+        taille_octets: PDF_BYTES.byteLength
       }
     ])
 
     // Single file extraction works for collaborator too
-    const file = get_intake_submission_file(intake.id, subId, 'devis.pdf', bob)
+    const file = getIntakeSubmissionFile(intake.id, subId, 'devis.pdf', bob)
     expect(file).not.toBeNull()
     expect(file!.mimeType).toBe('application/pdf')
     expect(Array.from(file!.bytes)).toEqual(Array.from(PDF_BYTES))
@@ -325,12 +332,12 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(escapeCsvCell('-2')).toBe("'-2")
     expect(escapeCsvCell('@evil')).toBe("'@evil")
 
-    const exported = export_intake_zip(intake.id, bob)
+    const exported = await exportIntakeZip(intake.id, bob)
     expect(exported.filename).toBe(`${intake.tableName}.zip`)
-    const zip = new PizZip(exported.bytes)
-    const csvEntry = zip.file(`${intake.tableName}.csv`)
+    const files = await new Bun.Archive(exported.bytes).files()
+    const csvEntry = files.get(`${intake.tableName}.csv`)
     expect(csvEntry).toBeTruthy()
-    const csvText = csvEntry!.asText()
+    const csvText = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await csvEntry!.bytes())
     expect(csvText.startsWith('\uFEFF')).toBe(true)
     const [header, rowLine] = csvText.slice(1).trim().split('\r\n')
     expect(header).not.toContain('_files')
@@ -338,12 +345,12 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(rowLine).toContain(';oui;')
     expect(rowLine).toContain('Chauffage|Plomberie')
 
-    const extractedZipFile = zip.file(`fichiers/${subId}/devis.pdf`)
+    const extractedZipFile = files.get(`fichiers/${subId}/devis.pdf`)
     expect(extractedZipFile).toBeTruthy()
-    expect(Array.from(extractedZipFile!.asUint8Array())).toEqual(Array.from(PDF_BYTES))
+    expect(Array.from(await extractedZipFile!.bytes())).toEqual(Array.from(PDF_BYTES))
 
     // Purge empties table
-    const purged = purge_intake(intake.id, alice)
+    const purged = purgeIntake(intake.id, alice)
     expect(purged.submissionCount).toBe(0)
   })
 
@@ -351,8 +358,8 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     using db = openDatastore()
 
     // 1. Hourly at :15
-    const hourly = publish_intake(
-      create_intake(
+    const hourly = publishIntake(
+      createIntake(
         alice.email,
         baseBody({
           tableName: 'digest_horaire',
@@ -373,11 +380,11 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     )
 
     // Before :15 -> 0
-    expect(run_due_intake_digests(new Date('2026-11-22T09:14:00.000Z'))).toBe(0)
+    expect(runDueIntakeDigests(new Date('2026-11-22T09:14:00.000Z'))).toBe(0)
     // At :15 with 0 new submissions -> 0 emitted, advances next_notify_at to 10:15 without moving last_notified_at
-    expect(run_due_intake_digests(new Date('2026-11-22T09:15:00.000Z'))).toBe(0)
-    expect(get_intake(hourly.id, alice)?.nextNotifyAt).toBe('2026-11-22T10:15:00.000Z')
-    expect(get_intake(hourly.id, alice)?.lastNotifiedAt).toBe('2026-11-22T09:00:00.000Z')
+    expect(runDueIntakeDigests(new Date('2026-11-22T09:15:00.000Z'))).toBe(0)
+    expect(getIntake(hourly.id, alice)?.nextNotifyAt).toBe('2026-11-22T10:15:00.000Z')
+    expect(getIntake(hourly.id, alice)?.lastNotifiedAt).toBe('2026-11-22T09:00:00.000Z')
 
     // 1 new submission -> full detail with submissionId at 10:15
     db.run(
@@ -385,10 +392,10 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
        VALUES (?, ?, ?, ?, ?)`,
       ['0198f1a0-7b6c-7000-8000-000000000201', '2026-11-22T09:40:00.000Z', 'Dupont', 'Normale', 0]
     )
-    expect(run_due_intake_digests(new Date('2026-11-22T10:15:00.000Z'))).toBe(1)
-    expect(get_intake(hourly.id, alice)?.nextNotifyAt).toBe('2026-11-22T11:15:00.000Z')
+    expect(runDueIntakeDigests(new Date('2026-11-22T10:15:00.000Z'))).toBe(1)
+    expect(getIntake(hourly.id, alice)?.nextNotifyAt).toBe('2026-11-22T11:15:00.000Z')
     // Same-minute re-run -> 0 (next_notify_at already moved to 11:15)
-    expect(run_due_intake_digests(new Date('2026-11-22T10:15:30.000Z'))).toBe(0)
+    expect(runDueIntakeDigests(new Date('2026-11-22T10:15:30.000Z'))).toBe(0)
 
     // 2 new submissions -> summary digest at 11:15
     db.run(
@@ -407,24 +414,29 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
         0
       ]
     )
-    expect(run_due_intake_digests(new Date('2026-11-22T11:15:00.000Z'))).toBe(1)
+    expect(runDueIntakeDigests(new Date('2026-11-22T11:15:00.000Z'))).toBe(1)
 
     const rows = db
-      .query<{ contenu: string }, [string]>(
-        'SELECT contenu FROM activites WHERE rattachement = ? ORDER BY id ASC'
+      .query<{ contenu: string | null; details: string | null }, [string]>(
+        `SELECT contenu, details FROM activites WHERE module = 'collectes' AND id_dossier = ? ORDER BY id_activite ASC`
       )
-      .all(`intake:${hourly.id}`)
+      .all(hourly.id)
     expect(rows).toHaveLength(2)
-    const first = parseIntakeSubmittedContent(rows[0]!.contenu)
-    const second = parseIntakeSubmittedContent(rows[1]!.contenu)
-    expect(first?.submissionId).toBe('0198f1a0-7b6c-7000-8000-000000000201')
-    expect(first?.values?.['Nom']).toBe('Dupont')
-    expect(second?.submissionId).toBeUndefined()
-    expect(second?.note).toContain('2')
+    const first = JSON.parse(rows[0]!.details!) as {
+      id_soumission?: string
+      valeurs?: Record<string, unknown>
+    }
+    const secondDetails = rows[1]!.details
+      ? (JSON.parse(rows[1]!.details) as Record<string, unknown>)
+      : null
+    expect(first.id_soumission).toBe('0198f1a0-7b6c-7000-8000-000000000201')
+    expect(first.valeurs?.['Nom']).toBe('Dupont')
+    expect(secondDetails?.['id_soumission']).toBeUndefined()
+    expect(rows[1]!.contenu).toContain('2')
 
     // 2. Daily digest at 18:30 Europe/Paris (17:30 UTC in November)
-    const daily = publish_intake(
-      create_intake(
+    const daily = publishIntake(
+      createIntake(
         alice.email,
         baseBody({
           tableName: 'digest_quotidien',
@@ -442,20 +454,20 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
        VALUES (?, ?, ?, ?, ?)`,
       ['0198f1a0-7b6c-7000-8000-000000000210', '2026-11-22T13:00:00.000Z', 'Matin', 'Normale', 0]
     )
-    expect(run_due_intake_digests(new Date('2026-11-22T17:29:00.000Z'))).toBe(0)
-    expect(run_due_intake_digests(new Date('2026-11-22T17:30:00.000Z'))).toBe(1)
-    expect(get_intake(daily.id, alice)?.nextNotifyAt).toBe('2026-11-23T17:30:00.000Z')
+    expect(runDueIntakeDigests(new Date('2026-11-22T17:29:00.000Z'))).toBe(0)
+    expect(runDueIntakeDigests(new Date('2026-11-22T17:30:00.000Z'))).toBe(1)
+    expect(getIntake(daily.id, alice)?.nextNotifyAt).toBe('2026-11-23T17:30:00.000Z')
     db.run(
       `INSERT INTO intake_digest_quotidien (id, date_creation, nom, urgence, accord_acces)
        VALUES (?, ?, ?, ?, ?)`,
       ['0198f1a0-7b6c-7000-8000-000000000211', '2026-11-22T18:00:00.000Z', 'Soir', 'Haute', 1]
     )
-    expect(run_due_intake_digests(new Date('2026-11-22T18:30:00.000Z'))).toBe(0)
-    expect(run_due_intake_digests(new Date('2026-11-23T17:30:00.000Z'))).toBe(1)
+    expect(runDueIntakeDigests(new Date('2026-11-22T18:30:00.000Z'))).toBe(0)
+    expect(runDueIntakeDigests(new Date('2026-11-23T17:30:00.000Z'))).toBe(1)
 
     // 3. Weekly multi-days [1, 4] (Mon & Thu) at 08:00 Paris + months [3, 9]
-    const weekly = publish_intake(
-      create_intake(
+    const weekly = publishIntake(
+      createIntake(
         alice.email,
         baseBody({
           tableName: 'digest_hebdo',
@@ -488,12 +500,12 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
        VALUES (?, ?, ?, ?, ?)`,
       ['0198f1a0-7b6c-7000-8000-000000000230', '2026-11-22T12:00:00.000Z', 'Lundi', 'Normale', 0]
     )
-    expect(run_due_intake_digests(new Date('2026-11-23T07:00:00.000Z'))).toBe(1)
+    expect(runDueIntakeDigests(new Date('2026-11-23T07:00:00.000Z'))).toBe(1)
     // Next occurrence is Thursday 2026-11-26 08:00 Paris = 07:00Z
-    expect(get_intake(weekly.id, alice)?.nextNotifyAt).toBe('2026-11-26T07:00:00.000Z')
+    expect(getIntake(weekly.id, alice)?.nextNotifyAt).toBe('2026-11-26T07:00:00.000Z')
 
-    const seasonal = publish_intake(
-      create_intake(
+    const seasonal = publishIntake(
+      createIntake(
         alice.email,
         baseBody({
           tableName: 'digest_mois',
@@ -531,13 +543,13 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
        VALUES (?, ?, ?, ?, ?)`,
       ['0198f1a0-7b6c-7000-8000-000000000231', '2026-03-10T12:00:00.000Z', 'Mars', 'Normale', 0]
     )
-    expect(run_due_intake_digests(new Date('2026-03-15T08:00:00.000Z'))).toBe(1)
+    expect(runDueIntakeDigests(new Date('2026-03-15T08:00:00.000Z'))).toBe(1)
     // Next occurrence is September 15 09:00 CEST (07:00Z)
-    expect(get_intake(seasonal.id, alice)?.nextNotifyAt).toBe('2026-09-15T07:00:00.000Z')
+    expect(getIntake(seasonal.id, alice)?.nextNotifyAt).toBe('2026-09-15T07:00:00.000Z')
 
     // 4. Mode switches: immediate -> recurring advances last_notified_at; recurring -> recurring preserves it; -> none clears next_notify_at
-    const switching = publish_intake(
-      create_intake(
+    const switching = publishIntake(
+      createIntake(
         alice.email,
         baseBody({
           tableName: 'digest_switch',
@@ -551,7 +563,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
       '2026-01-01T00:00:00.000Z',
       switching.id
     ])
-    const switchedToDaily = update_intake(switching.id, alice, {
+    const switchedToDaily = updateIntake(switching.id, alice, {
       config: {
         ...switching.config,
         notifications: { frequency: 'daily', hour: 9, minute: 0 }
@@ -560,7 +572,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(switchedToDaily.nextNotifyAt).toBeTruthy()
     expect(switchedToDaily.lastNotifiedAt).not.toBe('2026-01-01T00:00:00.000Z')
     const savedLastNotified = switchedToDaily.lastNotifiedAt
-    const switchedToHourly = update_intake(switching.id, alice, {
+    const switchedToHourly = updateIntake(switching.id, alice, {
       config: {
         ...switchedToDaily.config,
         notifications: { frequency: 'hourly', minute: 30 }
@@ -568,7 +580,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     })
     expect(switchedToHourly.lastNotifiedAt).toBe(savedLastNotified)
     expect(switchedToHourly.nextNotifyAt).toBeTruthy()
-    const switchedToNone = update_intake(switching.id, alice, {
+    const switchedToNone = updateIntake(switching.id, alice, {
       config: {
         ...switchedToHourly.config,
         notifications: { frequency: 'none' }
@@ -577,8 +589,8 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(switchedToNone.nextNotifyAt).toBeNull()
 
     // 5. Close -> final digest drains pending submissions then clears next_notify_at; reopen -> recomputes next_notify_at
-    const closing = publish_intake(
-      create_intake(
+    const closing = publishIntake(
+      createIntake(
         alice.email,
         baseBody({
           tableName: 'digest_close',
@@ -601,17 +613,17 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
        VALUES (?, ?, ?, ?, ?)`,
       ['0198f1a0-7b6c-7000-8000-000000000240', '2026-11-22T09:30:00.000Z', 'Avant', 'Normale', 0]
     )
-    const closed = close_intake(closing.id, alice)
+    const closed = closeIntake(closing.id, alice)
     expect(closed.nextNotifyAt).toBe('2026-11-22T10:00:00.000Z')
-    expect(run_due_intake_digests(new Date('2026-11-22T10:00:00.000Z'))).toBe(1)
-    expect(get_intake(closing.id, alice)?.nextNotifyAt).toBeNull()
-    const reopened = reopen_intake(closing.id, alice)
+    expect(runDueIntakeDigests(new Date('2026-11-22T10:00:00.000Z'))).toBe(1)
+    expect(getIntake(closing.id, alice)?.nextNotifyAt).toBeNull()
+    const reopened = reopenIntake(closing.id, alice)
     expect(reopened.nextNotifyAt).toBeTruthy()
 
     // 6. DST Europe/Paris: spring-forward 2026-03-29 02:30 skipped to 2026-03-30 02:30 CEST (00:30Z);
     //    fall-back 2026-10-25 02:30 fires at 00:30Z CEST and schedules next at 01:30Z CET
-    const dstDaily = publish_intake(
-      create_intake(
+    const dstDaily = publishIntake(
+      createIntake(
         alice.email,
         baseBody({
           tableName: 'digest_dst',
@@ -630,8 +642,8 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
       ]
     )
     // Firing on 2026-03-28 02:30 CET (01:30Z) skips nonexistent 2026-03-29 02:30 to 2026-03-30 02:30 CEST (00:30Z)
-    expect(run_due_intake_digests(new Date('2026-03-28T01:30:00.000Z'))).toBe(0)
-    expect(get_intake(dstDaily.id, alice)?.nextNotifyAt).toBe('2026-03-30T00:30:00.000Z')
+    expect(runDueIntakeDigests(new Date('2026-03-28T01:30:00.000Z'))).toBe(0)
+    expect(getIntake(dstDaily.id, alice)?.nextNotifyAt).toBe('2026-03-30T00:30:00.000Z')
 
     // Fall-back: 2026-10-25 02:30 occurs at 00:30Z (CEST) and 01:30Z (CET)
     db.run('UPDATE intakes SET last_notified_at = ?, next_notify_at = ? WHERE id = ?', [
@@ -644,26 +656,26 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
        VALUES (?, ?, ?, ?, ?)`,
       ['0198f1a0-7b6c-7000-8000-000000000222', '2026-10-24T22:00:00.000Z', 'Automne', 'Normale', 0]
     )
-    expect(run_due_intake_digests(new Date('2026-10-25T00:30:00.000Z'))).toBe(1)
-    expect(get_intake(dstDaily.id, alice)?.nextNotifyAt).toBe('2026-10-25T01:30:00.000Z')
+    expect(runDueIntakeDigests(new Date('2026-10-25T00:30:00.000Z'))).toBe(1)
+    expect(getIntake(dstDaily.id, alice)?.nextNotifyAt).toBe('2026-10-25T01:30:00.000Z')
     db.run(
       `INSERT INTO intake_digest_dst (id, date_creation, nom, urgence, accord_acces)
        VALUES (?, ?, ?, ?, ?)`,
       ['0198f1a0-7b6c-7000-8000-000000000223', '2026-10-25T00:45:00.000Z', 'Bis', 'Normale', 0]
     )
-    expect(run_due_intake_digests(new Date('2026-10-25T01:30:00.000Z'))).toBe(1)
-    expect(get_intake(dstDaily.id, alice)?.nextNotifyAt).toBe('2026-10-26T01:30:00.000Z')
+    expect(runDueIntakeDigests(new Date('2026-10-25T01:30:00.000Z'))).toBe(1)
+    expect(getIntake(dstDaily.id, alice)?.nextNotifyAt).toBe('2026-10-26T01:30:00.000Z')
   })
 
   it('projects publishToKnowledge intakes without _files or PII and writes description into _readme', () => {
     const configWithPii = baseConfig()
     configWithPii.form.fields.push(
-      { type: 'short_text', label: 'Nom locataire', required: false },
-      { type: 'email', label: 'Email locataire', required: false },
-      { type: 'short_text', label: 'Adresse', required: false }
+      { type: 'short_text', label: 'Noms titulaires', required: false },
+      { type: 'email', label: 'Emails titulaires', required: false },
+      { type: 'short_text', label: 'Adresse voie', required: false }
     )
-    const intake = publish_intake(
-      create_intake(
+    const intake = publishIntake(
+      createIntake(
         alice.email,
         baseBody({
           tableName: 'enquete_parc',
@@ -675,13 +687,13 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
       alice
     )
 
-    record_intake_submission(intake, {
+    recordIntakeSubmission(intake, {
       submissionId: '0198f1a0-7b6c-7000-8000-000000000301',
       columnValues: {
         nom: 'Référence A',
-        nom_locataire: 'Jean Secret',
-        email_locataire: 'secret@example.org',
-        adresse: '12 rue des Lilas',
+        noms_titulaires: 'Jean Secret',
+        emails_titulaires: 'secret@example.org',
+        adresse_voie: '12 rue des Lilas',
         commentaire: 'Très satisfait du gardien',
         urgence: 'Normale',
         accord_acces: 1
@@ -709,7 +721,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(matchingSources[0]?.originalName).toBe('intake:enquete_parc')
 
     // Renaming the intake updates the encyclopedia title without colliding with reserved Core Data names
-    update_intake(intake.id, alice, { name: 'Réclamations' })
+    updateIntake(intake.id, alice, { name: 'Réclamations' })
     const renamedSources = findKnowledgeSourcesByFilename(
       intakeKnowledgeOriginalName(intake.tableName)
     )
@@ -724,7 +736,6 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
       path: profileDbPath,
       datastorePath: paths.database,
       sqlTables: [{ source: `intake_${intake.tableName}`, target: intake.tableName }],
-      rowTables: [],
       documents: [],
       fingerprint: 'fingerprint-test',
       tableDescriptions: new Map([[intake.tableName, intake.description]])
@@ -738,18 +749,18 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(cols).toContain('commentaire')
     expect(cols).toContain('urgence')
     expect(cols).not.toContain('_files')
-    expect(cols).not.toContain('nom_locataire')
-    expect(cols).not.toContain('email_locataire')
-    expect(cols).not.toContain('adresse')
+    expect(cols).not.toContain('noms_titulaires')
+    expect(cols).not.toContain('emails_titulaires')
+    expect(cols).not.toContain('adresse_voie')
 
     const readme = profileDb.query<{ content: string }, []>('SELECT content FROM _readme').get()
     expect(readme?.content).toContain('Enquête annuelle de satisfaction sur le parc immobilier')
   })
 
   it('rejects 0-byte uploaded files, formats archived checkbox/file columns in CSV, and honors live metadata on submission', async () => {
-    const published = publish_intake(create_intake(alice.email, baseBody()).id, alice)
-    expect(get_active_intake_by_token('unknown')).toBeNull()
-    const publicIntake = get_active_intake_by_token(published.token!)
+    const published = publishIntake(createIntake(alice.email, baseBody()).id, alice)
+    expect(getActiveIntakeByToken('unknown')).toBeNull()
+    const publicIntake = getActiveIntakeByToken(published.token!)
     expect(publicIntake?.id).toBe(published.id)
 
     const hexNumberFd = new FormData()
@@ -776,13 +787,13 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     }
 
     // Update mentions/name after public lookup; record_intake_submission must use live DB state
-    update_intake(published.id, alice, {
+    updateIntake(published.id, alice, {
       name: 'Demande renommée',
       mentions: ['carol@example.org']
     })
 
     const subId = '0198f1a0-7b6c-7000-8000-000000000502'
-    record_intake_submission(publicIntake!, {
+    recordIntakeSubmission(publicIntake!, {
       submissionId: subId,
       columnValues: {
         nom: 'Dupont',
@@ -802,20 +813,18 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
 
     using db = openDatastore()
     const activity = db
-      .query<{ mentions: string; contenu: string }, [string]>(
-        'SELECT mentions, contenu FROM activites WHERE rattachement = ?'
+      .query<{ id_activite: number; objet: string | null; technique: string | null }, [string]>(
+        `SELECT id_activite, objet, technique FROM activites WHERE module = 'collectes' AND id_dossier = ?`
       )
-      .get(`intake:${published.id}`)
-    expect(JSON.parse(activity!.mentions)).toEqual([
-      { destinataire: 'user:alice@example.org' },
-      { destinataire: 'user:carol@example.org' }
-    ])
-    expect(parseIntakeSubmittedContent(activity!.contenu)?.title).toBe('Demande renommée')
+      .get(published.id)
+    const interactions = JSON.parse(activity?.technique ?? '{}').interactions ?? {}
+    expect(Object.keys(interactions).sort()).toEqual(['@alice', '@carol'])
+    expect(activity?.objet).toBe('Demande renommée')
 
     // Remove checkbox + file + multiple_choice + short_text fields from form; CSV export formats
     // archived checkbox/file/multiple_choice without touching archived plain-text JSON strings
-    const plainTextIntake = publish_intake(
-      create_intake(
+    const plainTextIntake = publishIntake(
+      createIntake(
         alice.email,
         baseBody({
           tableName: 'archive_csv_test',
@@ -852,7 +861,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     // Cannot remove every input field from a published intake
     const noInputsConfig = structuredClone(plainTextIntake.config)
     noInputsConfig.form.fields = [{ type: 'section', label: 'Vide' }]
-    expect(() => update_intake(plainTextIntake.id, alice, { config: noInputsConfig })).toThrow(
+    expect(() => updateIntake(plainTextIntake.id, alice, { config: noInputsConfig })).toThrow(
       IntakesError
     )
 
@@ -861,7 +870,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
       intakeKnowledgeOriginalName(plainTextIntake.tableName)
     )[0]!
     await Bun.sleep(5)
-    update_intake(plainTextIntake.id, alice, {
+    updateIntake(plainTextIntake.id, alice, {
       mentions: ['bob@example.org', 'carol@example.org'],
       config: {
         ...plainTextIntake.config,
@@ -889,7 +898,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     }
 
     const archivedSubId = '0198f1a0-7b6c-7000-8000-000000000504'
-    record_intake_submission(plainTextIntake, {
+    recordIntakeSubmission(plainTextIntake, {
       submissionId: archivedSubId,
       columnValues: {
         nom: 'Dupont',
@@ -910,10 +919,10 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
 
     const strippedConfig = structuredClone(plainTextIntake.config)
     strippedConfig.form.fields = [{ type: 'short_text', label: 'Nom', required: true }]
-    const stripped = update_intake(plainTextIntake.id, alice, { config: strippedConfig })
-    const zip = new PizZip(export_intake_zip(stripped.id, alice).bytes)
-    const csvText = zip.file(`${stripped.tableName}.csv`)!.asText()
-    const [, rowLine] = csvText.slice(1).trim().split('\r\n')
+    const stripped = updateIntake(plainTextIntake.id, alice, { config: strippedConfig })
+    const files = await new Bun.Archive((await exportIntakeZip(stripped.id, alice)).bytes).files()
+    const csvText = await files.get(`${stripped.tableName}.csv`)!.text()
+    const [, rowLine] = csvText.trim().split('\r\n')
     expect(rowLine).toContain(';oui;')
     expect(rowLine).toContain(';Chauffage|Plomberie;')
     expect(rowLine).toContain(';"[""brut""]";')

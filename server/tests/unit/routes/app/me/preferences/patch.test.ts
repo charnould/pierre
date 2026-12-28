@@ -4,12 +4,9 @@ import { Hono } from 'hono'
 
 import { patchPreferences as patch_app_me_preferences } from '../../../../../../routes/account'
 import type { User } from '../../../../../../utils/_schema'
-import {
-  get_user_preferences,
-  set_user_preferences
-} from '../../../../../../utils/automations/store'
-import { encode_user_avatar } from '../../../../../../utils/avatar-image'
-import { set_user_avatar, user_has_avatar } from '../../../../../../utils/user-avatars'
+import { getUserPreferences, setUserPreferences } from '../../../../../../utils/automations/store'
+import { encodeUserAvatar } from '../../../../../../utils/avatar-image'
+import { setUserAvatar, userHasAvatar } from '../../../../../../utils/user-avatars'
 import { createTestUser } from '../../../../../test-user'
 import { use_identity_test_env } from '../../../../utils/identity-test-env'
 
@@ -41,7 +38,7 @@ beforeEach(async () => {
     moduleIds: [],
     chatbotIds: ['default']
   })
-  set_user_preferences('alice.martin@exemple.fr', {
+  setUserPreferences('alice.martin@exemple.fr', {
     pinnedAutomationIds: ['auto-1'],
     displayName: null,
     preferredName: null
@@ -50,10 +47,10 @@ beforeEach(async () => {
 
 describe('PATCH /me/preferences', () => {
   it('clears a stored photo and preserves pinned automations', async () => {
-    const encoded = await encode_user_avatar(PNG_1x1)
+    const encoded = await encodeUserAvatar(PNG_1x1)
     if ('error' in encoded) throw new Error(encoded.error)
-    set_user_avatar('alice.martin@exemple.fr', encoded)
-    expect(user_has_avatar('alice.martin@exemple.fr')).toBe(true)
+    setUserAvatar('alice.martin@exemple.fr', encoded)
+    expect(userHasAvatar('alice.martin@exemple.fr')).toBe(true)
 
     const res = await app.fetch(
       new Request('http://localhost/me/preferences', {
@@ -69,8 +66,8 @@ describe('PATCH /me/preferences', () => {
     expect(body.data.hasAvatar).toBe(false)
     expect(body.data.displayName).toBe('alice.martin')
     expect(body.data.preferredName).toBeNull()
-    expect(user_has_avatar('alice.martin@exemple.fr')).toBe(false)
-    expect(get_user_preferences('alice.martin@exemple.fr').pinnedAutomationIds).toEqual(['auto-1'])
+    expect(userHasAvatar('alice.martin@exemple.fr')).toBe(false)
+    expect(getUserPreferences('alice.martin@exemple.fr').pinnedAutomationIds).toEqual(['auto-1'])
   })
 
   it('rejects a non-null avatar payload', async () => {
@@ -95,7 +92,7 @@ describe('PATCH /me/preferences', () => {
     expect(setRes.status).toBe(200)
     const setBody = (await setRes.json()) as { data: { displayName: string } }
     expect(setBody.data.displayName).toBe('Alice Martin')
-    expect(get_user_preferences('alice.martin@exemple.fr').displayName).toBe('Alice Martin')
+    expect(getUserPreferences('alice.martin@exemple.fr').displayName).toBe('Alice Martin')
 
     const clearRes = await app.fetch(
       new Request('http://localhost/me/preferences', {
@@ -107,7 +104,7 @@ describe('PATCH /me/preferences', () => {
     expect(clearRes.status).toBe(200)
     const clearBody = (await clearRes.json()) as { data: { displayName: string } }
     expect(clearBody.data.displayName).toBe('alice.martin')
-    expect(get_user_preferences('alice.martin@exemple.fr').displayName).toBeNull()
+    expect(getUserPreferences('alice.martin@exemple.fr').displayName).toBeNull()
   })
 
   it('sets and clears the preferred name without changing other preferences', async () => {
@@ -123,7 +120,7 @@ describe('PATCH /me/preferences', () => {
       data: { preferredName: string | null }
     }
     expect(setBody.data.preferredName).toBe('Alice')
-    expect(get_user_preferences('alice.martin@exemple.fr')).toEqual({
+    expect(getUserPreferences('alice.martin@exemple.fr')).toEqual({
       pinnedAutomationIds: ['auto-1'],
       displayName: null,
       preferredName: 'Alice'
@@ -137,7 +134,7 @@ describe('PATCH /me/preferences', () => {
       })
     )
     expect(clearRes.status).toBe(200)
-    expect(get_user_preferences('alice.martin@exemple.fr').preferredName).toBeNull()
+    expect(getUserPreferences('alice.martin@exemple.fr').preferredName).toBeNull()
   })
 
   it('rejects the stored snake_case key at the API boundary', async () => {
@@ -150,11 +147,11 @@ describe('PATCH /me/preferences', () => {
     )
 
     expect(response.status).toBe(400)
-    expect(get_user_preferences('alice.martin@exemple.fr').preferredName).toBeNull()
+    expect(getUserPreferences('alice.martin@exemple.fr').preferredName).toBeNull()
   })
 
   it('rejects the configured AI name regardless of case and spacing', async () => {
-    set_user_preferences('alice.martin@exemple.fr', {
+    setUserPreferences('alice.martin@exemple.fr', {
       pinnedAutomationIds: ['auto-1'],
       displayName: 'Alice Martin',
       preferredName: null
@@ -169,6 +166,6 @@ describe('PATCH /me/preferences', () => {
     )
 
     expect(res.status).toBe(400)
-    expect(get_user_preferences('alice.martin@exemple.fr').displayName).toBe('Alice Martin')
+    expect(getUserPreferences('alice.martin@exemple.fr').displayName).toBe('Alice Martin')
   })
 })

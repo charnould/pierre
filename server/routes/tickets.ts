@@ -5,15 +5,15 @@ import { authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { authorizeAnyModule, authorizeModule } from '../utils/authorize-role'
 import { parseTicketFilterRules } from '../utils/ticket-filters'
 import {
-  get_ticket_column_facets,
-  list_tickets,
-  parse_tickets_filters,
+  getTicketColumnFacets,
+  listTickets as queryTickets,
+  parseTicketsFilters,
   TicketsPaginationQuery,
   TicketsQueryError,
   TicketsSchemaError
 } from '../utils/tickets-query'
 
-export const listTickets = async (c: Context<AuthEnv>) => {
+export const listTickets = (c: Context<AuthEnv>) => {
   const parsed = TicketsPaginationQuery.safeParse({
     limit: c.req.query('limit'),
     offset: c.req.query('offset'),
@@ -26,14 +26,14 @@ export const listTickets = async (c: Context<AuthEnv>) => {
     return c.json({ error: { code: 'invalid_query', message } }, 400)
   }
 
-  const filters = parse_tickets_filters(new URL(c.req.url).searchParams)
-  let filter_rules: ReturnType<typeof parseTicketFilterRules> | undefined
-  const raw_rules = c.req.query('rules')
-  if (raw_rules !== undefined) {
+  const filters = parseTicketsFilters(new URL(c.req.url).searchParams)
+  let filterRules: ReturnType<typeof parseTicketFilterRules> | undefined
+  const rawRules = c.req.query('rules')
+  if (rawRules !== undefined) {
     try {
-      const decoded = JSON.parse(raw_rules)
+      const decoded: unknown = JSON.parse(rawRules)
       if (!Array.isArray(decoded)) throw new Error('rules must be an array')
-      filter_rules = parseTicketFilterRules(decoded)
+      filterRules = parseTicketFilterRules(decoded)
     } catch {
       return c.json(
         { error: { code: 'invalid_query', message: 'rules must be a valid JSON array' } },
@@ -43,7 +43,7 @@ export const listTickets = async (c: Context<AuthEnv>) => {
   }
 
   try {
-    const result = list_tickets({ ...parsed.data, filters, filter_rules })
+    const result = queryTickets({ ...parsed.data, filters, filter_rules: filterRules })
     return c.json(c.req.path.endsWith('/meta') ? { meta: result.meta } : result)
   } catch (error) {
     if (error instanceof TicketsQueryError) {
@@ -64,7 +64,7 @@ export const listTickets = async (c: Context<AuthEnv>) => {
   }
 }
 
-export const listTicketFacets = async (c: Context<AuthEnv>) => {
+export const listTicketFacets = (c: Context<AuthEnv>) => {
   const column = c.req.query('column')?.trim()
   if (!column) {
     return c.json({ error: { code: 'invalid_query', message: 'column is required' } }, 400)
@@ -73,7 +73,7 @@ export const listTicketFacets = async (c: Context<AuthEnv>) => {
   const q = c.req.query('q')?.trim() || undefined
 
   try {
-    return c.json(get_ticket_column_facets({ column, q }))
+    return c.json(getTicketColumnFacets({ column, q }))
   } catch (error) {
     if (error instanceof TicketsQueryError) {
       return c.json({ error: { code: 'invalid_query', message: error.message } }, 400)

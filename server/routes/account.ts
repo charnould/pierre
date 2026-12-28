@@ -2,11 +2,13 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
 import { parseAvatarEmail } from '../../shared/avatar'
+import { isRecord } from '../../shared/primitives'
 import { type AuthContext, authenticate, type AuthEnv } from '../utils/authenticate-user'
-import { get_user_preferences } from '../utils/automations/store'
-import { AVATAR_MAX_UPLOAD_BYTES, encode_user_avatar } from '../utils/avatar-image'
-import { patch_me_preferences, resolve_display_name } from '../utils/avatar-preferences'
-import { get_user_avatar, list_user_identities, set_user_avatar } from '../utils/user-avatars'
+import { getUserPreferences } from '../utils/automations/store'
+import { AVATAR_MAX_UPLOAD_BYTES, encodeUserAvatar } from '../utils/avatar-image'
+import { patchMePreferences, resolveDisplayName } from '../utils/avatar-preferences'
+import { readJsonBody } from '../utils/http-body'
+import { getUserAvatar, listUserIdentities, setUserAvatar } from '../utils/user-avatars'
 
 const AVATAR_FIELD = 'avatar'
 const MAX_CONCURRENT_AVATAR_ENCODINGS = 2
@@ -17,7 +19,7 @@ export const getMe = (c: AuthContext) => {
   return c.json({
     data: {
       ...user,
-      preferredName: get_user_preferences(user.email).preferredName
+      preferredName: getUserPreferences(user.email).preferredName
     }
   })
 }
@@ -25,26 +27,21 @@ export const getMe = (c: AuthContext) => {
 export const patchPreferences = async (c: AuthContext) => {
   const user = c.get('user')
 
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
+  const parsed = await readJsonBody(c, 'Invalid JSON body')
+  if (!parsed.ok) return parsed.response
+  if (!isRecord(parsed.data)) {
     return c.json({ error: { code: 'invalid_body', message: 'Invalid JSON body' } }, 400)
   }
-
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return c.json({ error: { code: 'invalid_body', message: 'Invalid JSON body' } }, 400)
-  }
-  const record = body as Record<string, unknown>
+  const record = parsed.data
   if ('display_name' in record || 'preferred_name' in record || 'pinned_automation_ids' in record) {
     return c.json({ error: { code: 'invalid_body', message: 'Unknown field' } }, 400)
   }
-  const mapped: { avatar?: unknown; display_name?: unknown; preferred_name?: unknown } = {}
+  const mapped: { avatar?: unknown; displayName?: unknown; preferredName?: unknown } = {}
   if ('avatar' in record) mapped.avatar = record['avatar']
-  if ('displayName' in record) mapped.display_name = record['displayName']
-  if ('preferredName' in record) mapped.preferred_name = record['preferredName']
+  if ('displayName' in record) mapped.displayName = record['displayName']
+  if ('preferredName' in record) mapped.preferredName = record['preferredName']
 
-  const result = patch_me_preferences(user.email, mapped)
+  const result = patchMePreferences(user.email, mapped)
   if ('error' in result) {
     return c.json({ error: { code: 'invalid_body', message: result.error } }, 400)
   }
@@ -74,9 +71,9 @@ export const postAvatar = async (c: AuthContext) => {
     return c.json({ error: { code: 'server_busy', message: 'Avatar encoder is busy' } }, 429)
   }
   activeAvatarEncodings++
-  let encoded: Awaited<ReturnType<typeof encode_user_avatar>>
+  let encoded: Awaited<ReturnType<typeof encodeUserAvatar>>
   try {
-    encoded = await encode_user_avatar(new Uint8Array(await file.arrayBuffer()))
+    encoded = await encodeUserAvatar(new Uint8Array(await file.arrayBuffer()))
   } finally {
     activeAvatarEncodings--
   }
@@ -84,24 +81,24 @@ export const postAvatar = async (c: AuthContext) => {
     return c.json({ error: { code: 'invalid_body', message: encoded.error } }, 400)
   }
 
-  const avatarVersion = set_user_avatar(user.email, encoded)
+  const avatarVersion = setUserAvatar(user.email, encoded)
   return c.json({
     data: {
       hasAvatar: true,
       avatarBytes: encoded.byteLength,
       avatarVersion,
-      displayName: resolve_display_name(user.email)
+      displayName: resolveDisplayName(user.email)
     }
   })
 }
 
-export const getAvatar = async (c: AuthContext) => {
+export const getAvatar = (c: AuthContext) => {
   const email = parseAvatarEmail(c.req.param('email'))
   if (!email) {
     return c.json({ error: { code: 'not_found', message: 'Avatar not found' } }, 404)
   }
 
-  const bytes = get_user_avatar(email)
+  const bytes = getUserAvatar(email)
   if (!bytes) {
     return c.json({ error: { code: 'not_found', message: 'Avatar not found' } }, 404)
   }
@@ -116,9 +113,9 @@ export const getAvatar = async (c: AuthContext) => {
   })
 }
 
-export const listUsers = async (c: AuthContext) => {
+export const listUsers = (c: AuthContext) => {
   try {
-    return c.json({ data: list_user_identities() })
+    return c.json({ data: listUserIdentities() })
   } catch (e) {
     console.error('[users.list] Error:', e)
     return c.json(

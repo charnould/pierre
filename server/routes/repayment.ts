@@ -2,15 +2,15 @@ import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
-import type { ActivityListItem } from '../../shared/activities'
-import { parseTaskContent } from '../../shared/activity-content'
+import { type ActivityListItem, actorToken } from '../../shared/activities'
 import { readRepaymentCaseFile } from '../../shared/repayment-case-file'
 import { defaultPhase } from '../../shared/repayment-phases'
-import { list_activities } from '../utils/activities/query'
-import { build_rattachement } from '../utils/activities/rows'
+import { isMentionRunning } from '../utils/activities/mention-runner'
+import { listActivities } from '../utils/activities/query'
 import { authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { authorizeModule } from '../utils/authorize-role'
-import { list_ledger_movements } from '../utils/ledger/query'
+import { parseJsonBody } from '../utils/http-body'
+import { listLedgerMovements } from '../utils/ledger/query'
 import {
   renderRepaymentDocument,
   RepaymentDocumentError,
@@ -20,50 +20,39 @@ import { readSetupBytes, repaymentPhases } from '../utils/setup-store'
 
 const RepaymentTimelineQuery = z
   .object({
-    id_locataire: z.string().trim().min(1).max(256)
+    id_bail: z.string().trim().min(1).max(256)
   })
   .strict()
 
-const parse_query = (url: string) => {
+const parseQuery = (url: string) => {
   const params = new URL(url).searchParams
   if (
-    params.getAll('id_locataire').length !== 1 ||
-    [...params.keys()].some((key) => key !== 'id_locataire')
+    params.getAll('id_bail').length !== 1 ||
+    [...params.keys()].some((key) => key !== 'id_bail')
   ) {
     return null
   }
   const parsed = RepaymentTimelineQuery.safeParse({
-    id_locataire: params.get('id_locataire')
+    id_bail: params.get('id_bail')
   })
   return parsed.success ? parsed.data : null
 }
 
-const open_actions = (activities: ActivityListItem[]): ActivityListItem[] => {
-  const heads = new Map<string, ActivityListItem>()
-  for (const activity of activities) {
-    if (!activity.type.startsWith('task.') || !activity.threadId) continue
-    const current = heads.get(activity.threadId)
-    if (!current || (activity.revision ?? 0) > (current.revision ?? 0)) {
-      heads.set(activity.threadId, activity)
-    }
-  }
-  return [...heads.values()].filter(
-    (activity) => parseTaskContent(activity.contenu)?.task.state === 'open'
-  )
-}
+const openActions = (activities: ActivityListItem[]): ActivityListItem[] =>
+  activities.filter((activity) => activity.type === 'tache' && activity.status === 'ouvert')
 
 export const listRepayment = (c: Context<AuthEnv>) => {
   const user = c.get('user')
 
-  const query = parse_query(c.req.url)
+  const query = parseQuery(c.req.url)
   if (!query) {
     return c.json(
-      { error: { code: 'invalid_query', message: 'A single id_locataire is required' } },
+      { error: { code: 'invalid_query', message: 'A single id_bail is required' } },
       400
     )
   }
 
-  const { id_locataire } = query
+  const { id_bail } = query
   let movements: Record<string, unknown>[] = []
   let notifications: ActivityListItem[] = []
   let openActionEvents: ActivityListItem[] = []
@@ -74,38 +63,37 @@ export const listRepayment = (c: Context<AuthEnv>) => {
   }
 
   try {
-    movements = list_ledger_movements(id_locataire).data
-  } catch {
+    movements = listLedgerMovements(id_bail).data
+  } catch (error) {
+    console.error('[repayment.movements]', id_bail, error)
     errors.movements = true
   }
   try {
-    notifications = list_activities(user.email, {
-      rattachement: build_rattachement('repayment', id_locataire),
+    notifications = listActivities(actorToken(user.email), {
+      module: 'impayes',
+      targetRef: id_bail,
       all: true
     })
-    openActionEvents = open_actions(notifications)
-  } catch {
+    openActionEvents = openActions(notifications)
+  } catch (error) {
+    console.error('[repayment.activities]', id_bail, error)
     errors.notifications = true
     errors.openActions = true
   }
 
   return c.json({
     data: { movements, notifications, openActionEvents },
-    errors
+    errors,
+    agentBusy: isMentionRunning('impayes', id_bail)
   })
 }
 
 export const exportRepaymentDocument = async (c: Context<AuthEnv>) => {
-  let body: unknown
-  try {
-    body = await c.req.json()
-  } catch {
-    return c.json({ error: { code: 'invalid_body', message: 'Dossier illisible.' } }, 400)
-  }
-  const parsed = RepaymentDocumentRequestSchema.safeParse(body)
-  if (!parsed.success) {
-    return c.json({ error: { code: 'invalid_body', message: 'Dossier illisible.' } }, 400)
-  }
+  const parsed = await parseJsonBody(c, RepaymentDocumentRequestSchema, {
+    invalidJsonMessage: 'Dossier illisible.',
+    validationMessage: 'Dossier illisible.'
+  })
+  if (!parsed.ok) return parsed.response
   const caseFile = readRepaymentCaseFile(parsed.data.dossier)
   if (!caseFile.ok) {
     return c.json({ error: { code: 'invalid_body', message: 'Dossier illisible.' } }, 400)

@@ -1,7 +1,5 @@
 import { Database } from 'bun:sqlite'
 
-import type { ActivityValue } from '../../../shared/activities'
-import type { IntakeSubmittedContent, IntakeSubmittedFile } from '../../../shared/activity-content'
 import {
   type IntakeField,
   intakeFieldColumnName,
@@ -10,40 +8,52 @@ import {
   isIntakeInputField
 } from '../../../shared/intakes'
 import { isRecurrenceSchedule } from '../../../shared/schedule'
-import { create_trusted_activity } from '../activities/write'
+import { createTrustedActivity } from '../activities/write'
 import { notificationRecipients, parseMentionsJson } from '../collaborator-access'
 import { openDatastore } from '../datastore-db'
 import { computeNextOccurrence, nextMinuteBoundary } from '../schedule'
 import { timezone } from '../setup-store'
-import { manifestToSubmittedFiles, parseIntakeFilesEnvelope } from './files'
+import {
+  type IntakeSubmittedFile,
+  manifestToSubmittedFiles,
+  parseIntakeFilesEnvelope
+} from './files'
 import { parseStoredIntakeConfig } from './schemas'
 import { intakeBusinessColumns, parseIntakeJsonArray, quoteSqlIdent } from './table'
+
+export type IntakeActivityValue = null | string | number | boolean | string[]
 
 export type SubmittedRowSummary = {
   id: string
   dateCreation: string
-  values: Record<string, ActivityValue>
+  values: Record<string, IntakeActivityValue>
   files: IntakeSubmittedFile[]
 }
 
-function formatFieldActivityValue(field: IntakeField, raw: unknown): ActivityValue {
+function scalarText(raw: unknown): string {
+  if (typeof raw === 'string') return raw
+  if (typeof raw === 'number' || typeof raw === 'boolean') return String(raw)
+  return ''
+}
+
+function formatFieldActivityValue(field: IntakeField, raw: unknown): IntakeActivityValue {
   if (raw === null || raw === undefined || raw === '') return null
   if (field.type === 'checkbox') return Number(raw) === 1 ? 'Oui' : 'Non'
   if (field.type === 'multiple_choice' || field.type === 'file') {
-    return parseIntakeJsonArray(raw) ?? String(raw)
+    return parseIntakeJsonArray(raw) ?? scalarText(raw)
   }
   if (field.type === 'number') {
     return typeof raw === 'number' ? raw : Number(raw)
   }
-  return String(raw)
+  return scalarText(raw)
 }
 
 export function buildSubmissionActivityValues(
   submissionId: string,
   fields: readonly IntakeField[],
   columnValues: Record<string, unknown>
-): Record<string, ActivityValue> {
-  const values: Record<string, ActivityValue> = {
+): Record<string, IntakeActivityValue> {
+  const values: Record<string, IntakeActivityValue> = {
     Référence: submissionId
   }
   for (const field of fields) {
@@ -55,35 +65,47 @@ export function buildSubmissionActivityValues(
   return values
 }
 
-function buildSingleSubmissionContent(
+type IntakeNotificationInput = {
+  subject: string
+  content?: string | null
+  details: {
+    id_soumission?: string
+    valeurs?: Record<string, IntakeActivityValue>
+    fichiers?: IntakeSubmittedFile[]
+  }
+}
+
+function buildSingleSubmissionInput(
   title: string,
   submission: SubmittedRowSummary
-): IntakeSubmittedContent {
+): IntakeNotificationInput {
   return {
-    version: 1,
-    title,
-    values: submission.values,
-    submissionId: submission.id,
-    ...(submission.files.length > 0 ? { files: submission.files } : {})
+    subject: title,
+    details: {
+      id_soumission: submission.id,
+      valeurs: submission.values,
+      ...(submission.files.length > 0 ? { fichiers: submission.files } : {})
+    }
   }
 }
 
 function emitIntakeActivity(
   intake: Pick<IntakeRecord, 'id' | 'owner' | 'mentions'>,
-  content: IntakeSubmittedContent,
+  input: IntakeNotificationInput,
   db?: Database
 ): void {
   const recipients = notificationRecipients(intake.owner, intake.mentions)
   if (recipients.length === 0) return
-  create_trusted_activity(
-    intake.owner,
+  createTrustedActivity(
     {
-      contexte: 'intake',
-      ref: intake.id,
-      type: 'intake.submitted',
-      recipients,
-      contenu: JSON.stringify(content),
-      auteur: `intake:${intake.id}`
+      module: 'collectes',
+      targetRef: intake.id,
+      type: 'collecte',
+      subject: input.subject,
+      content: input.content ?? null,
+      details: input.details,
+      author: 'systeme',
+      recipients
     },
     db
   )
@@ -95,7 +117,7 @@ export function notifyImmediateIntakeSubmission(
   db?: Database
 ): void {
   if (intake.config.notifications.frequency !== 'immediate') return
-  emitIntakeActivity(intake, buildSingleSubmissionContent(intake.name, submission), db)
+  emitIntakeActivity(intake, buildSingleSubmissionInput(intake.name, submission), db)
 }
 
 function formatPeriodDate(iso: string, timeZone: string): string {
@@ -140,9 +162,9 @@ type DigestIntakeRow = {
   id: string
   name: string
   table_name: string
-  owner: string
+  created_by: string
   mentions: string
-  config: string
+  payload: string
   published_at: string
   closed_at: string | null
   last_notified_at: string | null
@@ -153,7 +175,7 @@ type DigestIntakeRow = {
  * Uses persisted `next_notify_at` (same recurrence engine as automations) and advances
  * strictly to `nextMinuteBoundary(now)` so a slot never fires twice.
  */
-export function run_due_intake_digests(now: Date = new Date()): number {
+export function runDueIntakeDigests(now: Date = new Date()): number {
   const zone = timezone()
   const nowIso = now.toISOString()
   using db = openDatastore()
@@ -175,7 +197,7 @@ export function run_due_intake_digests(now: Date = new Date()): number {
         .transaction(() => {
           const row = db
             .query<DigestIntakeRow, [string, string]>(
-              `SELECT id, name, table_name, owner, mentions, config, published_at, closed_at, last_notified_at
+              `SELECT id, name, table_name, created_by, mentions, payload, published_at, closed_at, last_notified_at
                FROM intakes
                WHERE id = ?
                  AND published_at IS NOT NULL
@@ -186,7 +208,7 @@ export function run_due_intake_digests(now: Date = new Date()): number {
             .get(intakeId, nowIso)
           if (!row) return false
 
-          const config = parseStoredIntakeConfig(row.config)
+          const config = parseStoredIntakeConfig(row.payload)
           const notif = config.notifications
           if (!isRecurrenceSchedule(notif)) {
             db.run('UPDATE intakes SET next_notify_at = NULL WHERE id = ?', [row.id])
@@ -219,7 +241,7 @@ export function run_due_intake_digests(now: Date = new Date()): number {
             )
             .get(cursor)
 
-          const count = Number(stats?.count ?? 0)
+          const count = stats?.count ?? 0
           if (count === 0 || !stats?.last_at) {
             db.run('UPDATE intakes SET next_notify_at = ? WHERE id = ?', [nextNotifyAt, row.id])
             return false
@@ -228,11 +250,11 @@ export function run_due_intake_digests(now: Date = new Date()): number {
           const nextCursor = stats.last_at > nowIso ? stats.last_at : nowIso
           const intakeRef = {
             id: row.id,
-            owner: row.owner,
+            owner: row.created_by,
             mentions: parseMentionsJson(row.mentions)
           }
 
-          let content: IntakeSubmittedContent | null
+          let payload: IntakeNotificationInput | null
           if (count === 1 && stats.single_id) {
             const single = readSingleSubmissionFromDb(
               db,
@@ -240,26 +262,27 @@ export function run_due_intake_digests(now: Date = new Date()): number {
               config.form.fields,
               stats.single_id
             )
-            content = single ? buildSingleSubmissionContent(row.name, single) : null
+            payload = single ? buildSingleSubmissionInput(row.name, single) : null
           } else {
-            content = {
-              version: 1,
-              title: row.name,
-              values: {
-                'Nouvelles réponses': count,
-                Période: `${formatPeriodDate(stats.first_at ?? cursor, zone)} → ${formatPeriodDate(stats.last_at, zone)}`
-              },
-              note: `${count} nouvelles réponses reçues sur la collecte « ${row.name} ».`
+            payload = {
+              subject: row.name,
+              content: `${count} nouvelles réponses reçues sur la collecte « ${row.name} ».`,
+              details: {
+                valeurs: {
+                  'Nouvelles réponses': count,
+                  Période: `${formatPeriodDate(stats.first_at ?? cursor, zone)} → ${formatPeriodDate(stats.last_at, zone)}`
+                }
+              }
             }
           }
 
-          if (content) emitIntakeActivity(intakeRef, content, db)
+          if (payload) emitIntakeActivity(intakeRef, payload, db)
           db.run('UPDATE intakes SET last_notified_at = ?, next_notify_at = ? WHERE id = ?', [
             nextCursor,
             nextNotifyAt,
             row.id
           ])
-          return content !== null
+          return payload !== null
         })
         .immediate()
       if (didEmit) emitted += 1

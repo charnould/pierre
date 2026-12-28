@@ -9,7 +9,7 @@ import {
 
 const COLUMN_NAMES = [
   'id_reclamation',
-  'id_locataire',
+  'id_bail',
   'id_lot',
   'type_affaire',
   'avancement',

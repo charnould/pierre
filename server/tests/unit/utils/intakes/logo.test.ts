@@ -12,11 +12,11 @@ import {
   setIntakeKnowledgeDebounceForTests
 } from '../../../../utils/intakes/knowledge'
 import {
-  create_intake,
-  get_active_intake_logo_by_token,
-  get_intake_logo,
-  publish_intake,
-  update_intake
+  createIntake,
+  getActiveIntakeLogoByToken,
+  getIntakeLogo,
+  publishIntake,
+  updateIntake
 } from '../../../../utils/intakes/store'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
@@ -96,51 +96,51 @@ describe('intake logos', () => {
     const opaqueRgbPng = makeTestPng(2)
 
     expect(() =>
-      create_intake(
+      createIntake(
         alice.email,
         baseBody({ tableName: 'logo_opaque', logo: opaqueRgbPng.toBase64() })
       )
     ).toThrow(IntakesError)
 
-    const created = create_intake(
+    const created = createIntake(
       alice.email,
       baseBody({ tableName: 'logo_test', logo: rgbaPng.toBase64() })
     )
     expect(created.logoVersion).toMatch(/^[0-9a-f]{12}$/)
-    const storedLogo = get_intake_logo(created.id, alice)
+    const storedLogo = getIntakeLogo(created.id, alice)
     expect(storedLogo?.version).toBe(created.logoVersion ?? undefined)
     expect(Array.from(storedLogo?.bytes ?? [])).toEqual(Array.from(rgbaPng))
-    expect(get_intake_logo(created.id, carol)).toBeNull()
+    expect(getIntakeLogo(created.id, carol)).toBeNull()
 
     // Authorization check runs before logo validation on PATCH (non-collaborator gets not_found, not invalid)
     let unauthorizedErr: unknown = null
     try {
-      update_intake(created.id, carol, { logo: opaqueRgbPng.toBase64() })
+      updateIntake(created.id, carol, { logo: opaqueRgbPng.toBase64() })
     } catch (err) {
       unauthorizedErr = err
     }
     expect(unauthorizedErr).toBeInstanceOf(IntakesError)
     expect((unauthorizedErr as IntakesError).code).toBe('not_found')
 
-    const untouched = update_intake(created.id, alice, { name: 'Logo conservé' })
+    const untouched = updateIntake(created.id, alice, { name: 'Logo conservé' })
     expect(untouched.logoVersion).toBe(created.logoVersion)
 
-    expect(() => update_intake(created.id, alice, { logo: opaqueRgbPng.toBase64() })).toThrow(
+    expect(() => updateIntake(created.id, alice, { logo: opaqueRgbPng.toBase64() })).toThrow(
       IntakesError
     )
 
-    const replaced = update_intake(created.id, alice, { logo: gaPng.toBase64() })
+    const replaced = updateIntake(created.id, alice, { logo: gaPng.toBase64() })
     expect(replaced.logoVersion).toMatch(/^[0-9a-f]{12}$/)
     expect(replaced.logoVersion).not.toBe(created.logoVersion)
 
-    const published = publish_intake(created.id, alice)
-    const publicLogo = get_active_intake_logo_by_token(published.token!)
+    const published = publishIntake(created.id, alice)
+    const publicLogo = getActiveIntakeLogoByToken(published.token!)
     expect(publicLogo?.version).toBe(replaced.logoVersion ?? undefined)
     expect(Array.from(publicLogo?.bytes ?? [])).toEqual(Array.from(gaPng))
 
-    const cleared = update_intake(created.id, alice, { logo: null })
+    const cleared = updateIntake(created.id, alice, { logo: null })
     expect(cleared.logoVersion).toBeNull()
-    expect(get_intake_logo(created.id, alice)).toBeNull()
-    expect(get_active_intake_logo_by_token(published.token!)).toBeNull()
+    expect(getIntakeLogo(created.id, alice)).toBeNull()
+    expect(getActiveIntakeLogoByToken(published.token!)).toBeNull()
   })
 })

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'bun:test'
 import { Hono } from 'hono'
 
 import { listTickets as get_app_tickets } from '../../../../../routes/tickets'
-import { import_rows } from '../../../../../utils/knowledge/sqlite-table-import'
+import { importRows } from '../../../../../utils/knowledge/sqlite-table-import'
 import { DEFAULT_TICKETS_SORT } from '../../../../../utils/tickets-query'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../../seed-setup'
@@ -12,28 +12,28 @@ import { seedInstanceSetup } from '../../../../seed-setup'
 const FIXTURE_ROWS = [
   {
     id_reclamation: 'REQ-1',
-    id_locataire: 'LOC-A',
+    id_bail: 'LOC-A',
     id_lot: 'LOT-1',
     motif: 'fuite',
     type_affaire: 'sinistre'
   },
   {
     id_reclamation: 'REQ-2',
-    id_locataire: 'LOC-A',
+    id_bail: 'LOC-A',
     id_lot: 'LOT-2',
     motif: 'chauffage',
     type_affaire: 'technique'
   },
   {
     id_reclamation: 'REQ-3',
-    id_locataire: 'LOC-B',
+    id_bail: 'LOC-B',
     id_lot: 'LOT-1',
     motif: 'fuite',
     type_affaire: 'sinistre'
   },
   {
     id_reclamation: 'REQ-4',
-    id_locataire: 'LOC-B',
+    id_bail: 'LOC-B',
     id_lot: 'LOT-3',
     motif: 'ascenseur',
     type_affaire: 'technique'
@@ -53,7 +53,7 @@ app.get('/tickets/meta', get_app_tickets)
 const seed_tickets = async (): Promise<void> => {
   const db = new Database(DATASTORE_SQLITE)
   try {
-    await import_rows(db, 'reclamations', FIXTURE_ROWS)
+    await importRows(db, 'reclamations', FIXTURE_ROWS)
   } finally {
     db.close()
   }
@@ -83,10 +83,16 @@ describe('GET /tickets', () => {
     expect(body.meta.defaultSort).toBe(DEFAULT_TICKETS_SORT)
     expect(body.meta.columns.map((c) => c.name)).toEqual([
       'id_reclamation',
-      'id_locataire',
+      'id_bail',
       'id_lot',
       'motif',
-      'type_affaire'
+      'type_affaire',
+      'domaine',
+      'sous_domaine',
+      'integrite_physique',
+      'lieu',
+      'obligation_reglementaire',
+      'ton'
     ])
   })
 
@@ -136,7 +142,7 @@ describe('GET /tickets', () => {
 
   it('filters by schema column motif', async () => {
     await seed_tickets()
-    const res = await fetch_tickets('?id_locataire=LOC-B&motif=fuite')
+    const res = await fetch_tickets('?id_bail=LOC-B&motif=fuite')
     const body = (await res.json()) as { data: { id_reclamation: string }[] }
     expect(body.data).toHaveLength(1)
     expect(body.data[0]?.id_reclamation).toBe('REQ-3')

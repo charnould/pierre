@@ -48,18 +48,18 @@ import {
 } from './table'
 
 export const INTAKE_META_COLUMNS =
-  'id, name, description, table_name, publish_to_knowledge, owner, mentions, token, config, column_types, created_at, published_at, closed_at, last_notified_at, next_notify_at, logo_version'
+  'id, name, description, table_name, is_published, created_by, mentions, token, payload, column_types, created_at, published_at, closed_at, last_notified_at, next_notify_at, logo_version'
 
 export type IntakeDbRow = {
   id: string
   name: string
   description: string
   table_name: string
-  publish_to_knowledge: number
-  owner: string
+  is_published: number
+  created_by: string
   mentions: string
   token: string | null
-  config: string
+  payload: string
   column_types: string
   created_at: string
   published_at: string | null
@@ -115,7 +115,7 @@ export function getIntakeRowById(db: Database, id: string): IntakeDbRow | null {
 }
 
 function rowToRecord(db: Database, row: IntakeDbRow): IntakeRecord {
-  const config = parseStoredIntakeConfig(row.config)
+  const config = parseStoredIntakeConfig(row.payload)
   const published = row.published_at !== null
   const stats = published
     ? intakeTableStats(db, row.table_name)
@@ -126,8 +126,8 @@ function rowToRecord(db: Database, row: IntakeDbRow): IntakeRecord {
     name: row.name,
     description: row.description,
     tableName: row.table_name,
-    publishToKnowledge: row.publish_to_knowledge === 1,
-    owner: row.owner,
+    publishToKnowledge: row.is_published === 1,
+    owner: row.created_by,
     mentions: parseMentionsJson(row.mentions),
     token: row.token,
     config,
@@ -148,10 +148,10 @@ function requireManagedRow(db: Database, id: string, actor: CollaboratorActor): 
   const row = getIntakeRowById(db, id)
   if (!row) throw new IntakesError('Collecte introuvable', 'not_found')
   const mentions = parseMentionsJson(row.mentions)
-  if (!canSeeCollaboratorResource(row.owner, mentions, actor)) {
+  if (!canSeeCollaboratorResource(row.created_by, mentions, actor)) {
     throw new IntakesError('Collecte introuvable', 'not_found')
   }
-  if (!canManageCollaboratorResource(row.owner, actor)) {
+  if (!canManageCollaboratorResource(row.created_by, actor)) {
     throw new IntakesError('Action réservée au créateur ou à un administrateur', 'forbidden')
   }
   return row
@@ -180,36 +180,43 @@ function assertTableNameFreeInDb(db: Database, tableName: string, ignoreId?: str
   }
 }
 
-export function list_intakes(actor: CollaboratorActor): IntakeRecord[] {
+export function listIntakes(actor: CollaboratorActor): IntakeRecord[] {
   using db = openDatastore({ readonly: true })
   return db
     .query<IntakeDbRow, []>(`SELECT ${INTAKE_META_COLUMNS} FROM intakes ORDER BY created_at DESC`)
     .all()
-    .filter((row) => canSeeCollaboratorResource(row.owner, parseMentionsJson(row.mentions), actor))
+    .filter((row) =>
+      canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)
+    )
     .map((row) => rowToRecord(db, row))
 }
 
-export function get_intake(id: string, actor: CollaboratorActor): IntakeRecord | null {
+export function getIntake(id: string, actor: CollaboratorActor): IntakeRecord | null {
   using db = openDatastore({ readonly: true })
   const row = getIntakeRowById(db, id)
-  if (!row || !canSeeCollaboratorResource(row.owner, parseMentionsJson(row.mentions), actor)) {
+  if (!row || !canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)) {
     return null
   }
   return rowToRecord(db, row)
 }
 
-export function get_intake_logo(
+export function getIntakeLogo(
   id: string,
   actor: CollaboratorActor
 ): { bytes: Uint8Array; version: string } | null {
   using db = openDatastore({ readonly: true })
   const row = db
     .query<
-      { owner: string; mentions: string; logo: Uint8Array | null; logo_version: string | null },
+      {
+        created_by: string
+        mentions: string
+        logo: Uint8Array | null
+        logo_version: string | null
+      },
       [string]
-    >('SELECT owner, mentions, logo, logo_version FROM intakes WHERE id = ? LIMIT 1')
+    >('SELECT created_by, mentions, logo, logo_version FROM intakes WHERE id = ? LIMIT 1')
     .get(id)
-  if (!row || !canSeeCollaboratorResource(row.owner, parseMentionsJson(row.mentions), actor)) {
+  if (!row || !canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)) {
     return null
   }
   if (!row.logo || !row.logo_version) return null
@@ -217,7 +224,7 @@ export function get_intake_logo(
 }
 
 /** Public lookup: returns only fields needed to render and validate an open public intake. */
-export function get_active_intake_by_token(token: string): PublicIntake | null {
+export function getActiveIntakeByToken(token: string): PublicIntake | null {
   const trimmed = token.trim()
   if (!trimmed) return null
   using db = openDatastore({ readonly: true })
@@ -225,11 +232,11 @@ export function get_active_intake_by_token(token: string): PublicIntake | null {
     .query<
       Pick<
         IntakeDbRow,
-        'id' | 'name' | 'description' | 'table_name' | 'token' | 'config' | 'logo_version'
+        'id' | 'name' | 'description' | 'table_name' | 'token' | 'payload' | 'logo_version'
       >,
       [string]
     >(
-      `SELECT id, name, description, table_name, token, config, logo_version FROM intakes
+      `SELECT id, name, description, table_name, token, payload, logo_version FROM intakes
        WHERE token = ? AND published_at IS NOT NULL AND closed_at IS NULL
        LIMIT 1`
     )
@@ -241,12 +248,12 @@ export function get_active_intake_by_token(token: string): PublicIntake | null {
     description: row.description,
     tableName: row.table_name,
     token: row.token,
-    config: parseStoredIntakeConfig(row.config),
+    config: parseStoredIntakeConfig(row.payload),
     logoVersion: row.logo_version
   }
 }
 
-export function get_active_intake_logo_by_token(
+export function getActiveIntakeLogoByToken(
   token: string
 ): { bytes: Uint8Array; version: string } | null {
   const trimmed = token.trim()
@@ -263,7 +270,7 @@ export function get_active_intake_logo_by_token(
   return { bytes: row.logo, version: row.logo_version }
 }
 
-export function create_intake(owner: string, body: CreateIntakeBody): IntakeRecord {
+export function createIntake(owner: string, body: CreateIntakeBody): IntakeRecord {
   const tableName = validateIntakeTableName(body.tableName)
   if (!tableName) {
     throw new IntakesError('Nom de table invalide ou réservé', 'invalid')
@@ -301,8 +308,8 @@ export function create_intake(owner: string, body: CreateIntakeBody): IntakeReco
           ]
         >(
           `INSERT INTO intakes (
-             id, name, description, table_name, publish_to_knowledge,
-             owner, mentions, token, config, created_at,
+             id, name, description, table_name, is_published,
+             created_by, mentions, token, payload, created_at,
              published_at, closed_at, last_notified_at, next_notify_at,
              logo, logo_version
            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL, NULL, ?, ?)
@@ -326,7 +333,7 @@ export function create_intake(owner: string, body: CreateIntakeBody): IntakeReco
     .immediate()
 }
 
-export function update_intake(
+export function updateIntake(
   id: string,
   actor: CollaboratorActor,
   patch: PatchIntakeBody
@@ -336,7 +343,7 @@ export function update_intake(
   const { record, rebuild } = withManagedIntake(id, actor, (db, existing) => {
     const decodedLogo = typeof patch.logo === 'string' ? decodeAndValidateLogo(patch.logo) : null
     const isPublished = existing.published_at !== null
-    const prevConfig = parseStoredIntakeConfig(existing.config)
+    const prevConfig = parseStoredIntakeConfig(existing.payload)
     const existingColumnTypes = parseColumnTypesJson(existing.column_types)
 
     let tableName = existing.table_name
@@ -375,7 +382,7 @@ export function update_intake(
     const nextPublishToKnowledge =
       patch.publishToKnowledge !== undefined
         ? patch.publishToKnowledge
-        : existing.publish_to_knowledge === 1
+        : existing.is_published === 1
 
     const nextMentions =
       patch.mentions !== undefined
@@ -440,8 +447,8 @@ export function update_intake(
         ]
       >(
         `UPDATE intakes
-         SET name = ?, description = ?, table_name = ?, publish_to_knowledge = ?,
-             mentions = ?, config = ?, column_types = ?, last_notified_at = ?, next_notify_at = ?
+         SET name = ?, description = ?, table_name = ?, is_published = ?,
+             mentions = ?, payload = ?, column_types = ?, last_notified_at = ?, next_notify_at = ?
          WHERE id = ?
          RETURNING ${INTAKE_META_COLUMNS}`
       )
@@ -468,12 +475,12 @@ export function update_intake(
   return record
 }
 
-export function publish_intake(id: string, actor: CollaboratorActor): IntakeRecord {
+export function publishIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at !== null) {
       throw new IntakesError('Cette collecte est déjà publiée', 'conflict')
     }
-    const config = parseStoredIntakeConfig(existing.config)
+    const config = parseStoredIntakeConfig(existing.payload)
     const columnTypes = fieldsToColumnTypes(config.form.fields)
     if (Object.keys(columnTypes).length === 0) {
       throw new IntakesError('Ajoutez au moins un champ saisissable avant de publier', 'invalid')
@@ -500,7 +507,7 @@ export function publish_intake(id: string, actor: CollaboratorActor): IntakeReco
       )
       .get(token, nowIso, nowIso, nextNotifyAt, JSON.stringify(columnTypes), id)!
 
-    if (published.publish_to_knowledge === 1) {
+    if (published.is_published === 1) {
       syncIntakeKnowledgeRowInDb(db, published)
     }
 
@@ -508,7 +515,7 @@ export function publish_intake(id: string, actor: CollaboratorActor): IntakeReco
   })
 }
 
-export function revoke_intake(id: string, actor: CollaboratorActor): IntakeRecord {
+export function revokeIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null) {
       throw new IntakesError('Impossible de révoquer une collecte en brouillon', 'conflict')
@@ -522,7 +529,7 @@ export function revoke_intake(id: string, actor: CollaboratorActor): IntakeRecor
   })
 }
 
-export function close_intake(id: string, actor: CollaboratorActor): IntakeRecord {
+export function closeIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null) {
       throw new IntakesError('Impossible de clôturer une collecte en brouillon', 'conflict')
@@ -539,12 +546,12 @@ export function close_intake(id: string, actor: CollaboratorActor): IntakeRecord
   })
 }
 
-export function reopen_intake(id: string, actor: CollaboratorActor): IntakeRecord {
+export function reopenIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null || existing.closed_at === null) {
       throw new IntakesError('Cette collecte n’est pas clôturée', 'conflict')
     }
-    const config = parseStoredIntakeConfig(existing.config)
+    const config = parseStoredIntakeConfig(existing.payload)
     const nextNotifyAt =
       existing.next_notify_at ?? computeIntakeNextNotifyAt(config.notifications, new Date())
     const updated = db
@@ -556,7 +563,7 @@ export function reopen_intake(id: string, actor: CollaboratorActor): IntakeRecor
   })
 }
 
-export function purge_intake(id: string, actor: CollaboratorActor): IntakeRecord {
+export function purgeIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   const { record, rebuild } = withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null) {
       throw new IntakesError('Impossible de purger une collecte en brouillon', 'conflict')
@@ -570,9 +577,7 @@ export function purge_intake(id: string, actor: CollaboratorActor): IntakeRecord
     return {
       record: rowToRecord(db, updated),
       rebuild:
-        updated.publish_to_knowledge === 1
-          ? syncIntakeKnowledgeRowInDb(db, updated)
-          : ('none' as const)
+        updated.is_published === 1 ? syncIntakeKnowledgeRowInDb(db, updated) : ('none' as const)
     }
   })
 
@@ -580,7 +585,7 @@ export function purge_intake(id: string, actor: CollaboratorActor): IntakeRecord
   return record
 }
 
-export function delete_intake(id: string, actor: CollaboratorActor): void {
+export function deleteIntake(id: string, actor: CollaboratorActor): void {
   const rebuild = withManagedIntake(id, actor, (db, existing) => {
     db.run(`DROP TABLE IF EXISTS ${quoteSqlIdent(intakeTableName(existing.table_name))}`)
     db.run('DELETE FROM intakes WHERE id = ?', [id])
