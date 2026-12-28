@@ -108,20 +108,22 @@ Exécuter depuis la **racine du dépôt**. `bun fmt` et `bun lint --fix` réécr
 ```bash
 bun fmt --check
 bun fmt <files>
-bun lint --max-warnings 0
+bun audit --prod --audit-level=high
+bun lint --report-unused-disable-directives --max-warnings 0
 bun lint --fix <files>
 bun check
 bun run --cwd docs lint:docs
 bun knip
 ```
 
-Le formatage (`[fmt]` : quotes simples, sans point-virgule, `trailingComma` `none`, `printWidth` 100, `sortImports`, `sortTailwindcss`, `sortPackageJson`) et le lint type-aware (`[lint]`, incluant `@shadcn/lint`, `import/no-cycle`, `unicorn/filename-case`, `@typescript-eslint/naming-convention` et `func-style`) vivent nativement dans `bunfig.toml`. `bun check` vérifie les 7 projets TypeScript (y compris `docs/`), et `bun knip` lit `knip.jsonc` à la racine. Ne pas ajouter de script `fmt`, `lint`, `check` ou `knip` dans `package.json`.
+Le formatage (`[fmt]` : quotes simples, sans point-virgule, `trailingComma` `none`, `printWidth` 100, `sortImports`, `sortTailwindcss`, `sortPackageJson`) et le lint type-aware (`[lint]`, incluant `reportUnusedDisableDirectives`, `@shadcn/lint`, `import/no-cycle`, `unicorn/filename-case`, `@typescript-eslint/naming-convention` et `func-style`) vivent nativement dans `bunfig.toml`. `bun check` vérifie les 7 projets TypeScript (y compris `docs/`), `bun audit --prod --audit-level=high` contrôle les CVE de production sur `bun.lock`, et `bun knip` lit `knip.jsonc` à la racine. Ne pas ajouter de script `audit`, `fmt`, `lint`, `check` ou `knip` dans `package.json`.
 
 ```bash
 bun test
 bun run test:core
 bun run test:server
 bun run test:desktop
+bun run test:coverage
 bun run test:e2e
 bun run test:all
 bun run desktop:build
