@@ -15,6 +15,8 @@ type PendingAiQuestionnaire = {
   questions: AskUserQuestion[]
 }
 
+import { isRecord } from './primitives'
+
 export type AiMessageContent =
   | { type: 'text'; text: string }
   | { type: 'thinking'; thinking: string }
@@ -68,10 +70,6 @@ export type AiStreamEvent =
   | { type: 'attachment_uploads_ready'; files?: number; bytes?: number }
   | { type: 'stream_end' }
   | { type: 'error' }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
 
 function isContentIndex(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0

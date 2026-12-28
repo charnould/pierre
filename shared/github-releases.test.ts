@@ -1,29 +1,52 @@
 import { describe, expect, test } from 'bun:test'
 
-import { listGitHubReleases } from './github-releases'
+import { CHANNEL_BASE_URL, channelUrl, fetchChannel, parseChannel } from './github-releases'
 
-const release = (tag: string) => ({
-  tag_name: tag,
-  draft: false,
-  prerelease: false,
-  assets: []
-})
+const DIGEST = 'a'.repeat(64)
 
-describe('listGitHubReleases', () => {
-  test('conserve la première page quand la suivante est refusée', async () => {
-    const page = Array.from({ length: 100 }, (_, index) => release(`cli-0.0.${index}`))
-    page[0] = release('carl-1.0.0')
-    const releases = await listGitHubReleases(async (url) => {
-      if (url.endsWith('page=1')) return { status: 200, body: JSON.stringify(page) }
-      return { status: 403, body: '' }
+describe('fetchChannel', () => {
+  test('lit un canal valide depuis releases/download/channels', async () => {
+    let requested = ''
+    const channel = await fetchChannel('otto', async (url) => {
+      requested = url
+      return {
+        status: 200,
+        body: JSON.stringify({
+          tag: 'otto-0.1.0',
+          assets: { 'otto-linux-x64': DIGEST }
+        })
+      }
     })
-    expect(releases[0]?.tag).toBe('carl-1.0.0')
-    expect(releases).toHaveLength(100)
+    expect(requested).toBe(`${CHANNEL_BASE_URL}/otto.json`)
+    expect(requested).toBe(channelUrl('otto'))
+    expect(channel).toEqual({
+      tag: 'otto-0.1.0',
+      assets: { 'otto-linux-x64': DIGEST }
+    })
   })
 
-  test('indique le statut HTTP quand la première page échoue', async () => {
-    await expect(listGitHubReleases(async () => ({ status: 403, body: '' }))).rejects.toThrow(
-      'Impossible de lire les releases GitHub (403).'
+  test('retourne null quand le canal est absent (404)', async () => {
+    const channel = await fetchChannel('otto', async () => ({ status: 404, body: '' }))
+    expect(channel).toBeNull()
+  })
+
+  test('indique le statut HTTP en cas d’erreur', async () => {
+    await expect(fetchChannel('cli', async () => ({ status: 500, body: '' }))).rejects.toThrow(
+      'Impossible de lire le canal cli (500).'
+    )
+  })
+
+  test('refuse un tag d’un autre produit, un JSON cassé ou une empreinte invalide', async () => {
+    expect(parseChannel('not-json', 'otto')).toBeNull()
+    expect(parseChannel(JSON.stringify({ tag: 'server-1.0.0', assets: {} }), 'otto')).toBeNull()
+    expect(
+      parseChannel(JSON.stringify({ tag: 'otto-0.1.0-beta.1', assets: {} }), 'otto')
+    ).toBeNull()
+    expect(
+      parseChannel(JSON.stringify({ tag: 'otto-0.1.0', assets: { bin: 'sha256:abc' } }), 'otto')
+    ).toBeNull()
+    await expect(fetchChannel('server', async () => ({ status: 200, body: 'ok' }))).rejects.toThrow(
+      'Le canal server est illisible.'
     )
   })
 })
