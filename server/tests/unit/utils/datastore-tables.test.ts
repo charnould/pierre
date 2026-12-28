@@ -2,12 +2,8 @@ import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 import { rm } from 'node:fs/promises'
 
-import {
-  CORE_DATA_CONTRACT,
-  DATASTORE_TABLES,
-  type DatastoreTableStatus,
-  getDatastoreTables
-} from '../../../utils/datastore-tables'
+import { CORE_DATA_CONTRACT, DATASTORE_TABLES } from '../../../../shared/core-data'
+import { type DatastoreTableStatus, getDatastoreTables } from '../../../utils/datastore-tables'
 import { importRows } from '../../../utils/knowledge/sqlite-table-import'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 

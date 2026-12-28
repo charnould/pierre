@@ -375,6 +375,10 @@ export function reduceAiStreamState(state: AiStreamState, event: AiStreamEvent):
         questions: event.questions
       }
       break
+    case 'toolcall_delta':
+    case 'tool_execution_start':
+    case 'tool_execution_update':
+    case 'tool_execution_end':
     case 'attachment_uploads_ready':
       break
     case 'stream_end':

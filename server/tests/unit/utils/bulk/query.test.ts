@@ -5,12 +5,12 @@ import {
   type BulkOperationQueryDefinition,
   emptyBulkOperationQueryDefinition
 } from '../../../../../shared/bulk-operations'
+import type { LedgerColumnMeta } from '../../../../../shared/ledger'
 import {
   BulkOperationQueryDefinitionSchema,
   compileQuery,
   executeQuery
 } from '../../../../utils/bulk/query'
-import type { LedgerColumnMeta } from '../../../../utils/ledger/schema'
 import { buildLedgerViewSql } from '../../../../utils/ledger/view'
 import baselineSql from '../../../../utils/migrations/000.sql' with { type: 'text' }
 import { withTestDatastore } from '../../../helpers/with-test-datastore'

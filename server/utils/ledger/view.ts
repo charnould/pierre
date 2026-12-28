@@ -1,11 +1,11 @@
 import { sqlFirstLine } from '../../../shared/core-data'
+import type { LedgerColumnMeta } from '../../../shared/ledger'
 import {
   BAUX_TABLE,
   COMMUNES_TABLE,
   COMPUTED_LEDGER_COLUMNS,
   CONTACTS_TABLE,
   LEASE_BALANCES_TABLE,
-  type LedgerColumnMeta,
   PATRIMOINE_TABLE
 } from './schema'
 

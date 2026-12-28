@@ -11,12 +11,6 @@ import {
   unsupportedAttachmentDescription
 } from '../../shared/attachment-extensions'
 
-export {
-  MAX_ATTACHMENT_FILES,
-  MAX_ATTACHMENT_FILE_BYTES,
-  MAX_ATTACHMENT_TOTAL_BYTES
-} from '../../shared/attachment-extensions'
-
 /** Pi RPC `ImageContent` — see pi-coding-agent docs/rpc.md */
 export type PiImageContent = {
   type: 'image'

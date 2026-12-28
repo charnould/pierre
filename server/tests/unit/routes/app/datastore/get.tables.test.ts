@@ -3,8 +3,9 @@ import { describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
+import { DATASTORE_TABLES } from '../../../../../../shared/core-data'
 import { listDatastoreTables as get_app_datastore_tables } from '../../../../../routes/datastore'
-import { DATASTORE_TABLES, type DatastoreTablesResult } from '../../../../../utils/datastore-tables'
+import { type DatastoreTablesResult } from '../../../../../utils/datastore-tables'
 import { importRows } from '../../../../../utils/knowledge/sqlite-table-import'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 

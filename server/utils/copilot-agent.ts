@@ -29,6 +29,7 @@ import type {
   LlmRunStatus,
   LlmToolRecord
 } from '../../shared/llm-usage'
+import { isRecord } from '../../shared/primitives'
 import { isPromptId } from '../../shared/prompts'
 import { zonedDateParts } from '../../shared/zoned-date'
 import type { PiImageContent } from './ai-attachments'
@@ -661,8 +662,8 @@ export async function* streamCopilot(
         }
       } else if (type === 'message_end') {
         const message = event['message'] as AiStreamMessage | undefined
-        if (message?.role === 'assistant') {
-          const diagnosticMessage = message as unknown as Record<string, unknown>
+        if (message?.role === 'assistant' && isRecord(event['message'])) {
+          const diagnosticMessage = event['message']
           const stopReason = diagnosticMessage['stopReason']
           if (stopReason === 'error' || stopReason === 'length') {
             assistantError = new Error(

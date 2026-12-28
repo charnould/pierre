@@ -1,9 +1,5 @@
-import {
-  DEFAULT_LEDGER_SORT,
-  type LedgerColumnMeta,
-  LedgerQueryError,
-  RESERVED_LEDGER_QUERY_PARAMS
-} from './schema'
+import type { LedgerColumnMeta } from '../../../shared/ledger'
+import { DEFAULT_LEDGER_SORT, LedgerQueryError, RESERVED_LEDGER_QUERY_PARAMS } from './schema'
 
 export function buildOutputColumnSet(columns: LedgerColumnMeta[]): Set<string> {
   return new Set(columns.map((column) => column.name))

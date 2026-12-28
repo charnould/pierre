@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it } from 'bun:test'
 
 import { Hono } from 'hono'
 
-import { createPostAiController } from '../../../../routes/chat/post'
 import {
   MAX_ATTACHMENT_FILE_BYTES,
   MAX_ATTACHMENT_FILES,
-  MAX_ATTACHMENT_TOTAL_BYTES,
-  MAX_MULTIPART_REQUEST_BYTES
-} from '../../../../utils/ai-attachments'
+  MAX_ATTACHMENT_TOTAL_BYTES
+} from '../../../../../shared/attachment-extensions'
+import { createPostAiController } from '../../../../routes/chat/post'
+import { MAX_MULTIPART_REQUEST_BYTES } from '../../../../utils/ai-attachments'
 import { beginPublicChat, resetPublicChatLimit } from '../../../../utils/public-chat-limit'
 import { conversationReservationCount, tryReserveConversation } from '../../../../utils/vm-registry'
 

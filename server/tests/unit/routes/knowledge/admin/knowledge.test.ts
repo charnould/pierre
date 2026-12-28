@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { Hono } from 'hono'
 import * as XLSX from 'xlsx'
 
+import { DATASTORE_TABLES } from '../../../../../../shared/core-data'
 import {
   deleteKnowledgeSourceController,
   getKnowledge,
@@ -15,7 +16,6 @@ import {
 } from '../../../../../routes/knowledge/handlers'
 import type { User } from '../../../../../utils/_schema'
 import { authorizeAdministrator } from '../../../../../utils/authorize-role'
-import { DATASTORE_TABLES } from '../../../../../utils/datastore-tables'
 import * as markdownFormatter from '../../../../../utils/format-markdown'
 import * as buildCoordinator from '../../../../../utils/knowledge/build-coordinator'
 import {

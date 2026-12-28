@@ -4,9 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import type { LedgerColumnMeta } from '../../../../shared/ledger'
 import { openDatastore } from '../../../utils/datastore-db'
 import { ensureDatastoreIndexes } from '../../../utils/datastore-indexes'
-import type { LedgerColumnMeta } from '../../../utils/ledger/schema'
 import { buildLedgerViewSql } from '../../../utils/ledger/view'
 import { migrateDatastore } from '../../../utils/migrations'
 

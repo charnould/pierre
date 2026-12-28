@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import type { LedgerColumnMeta, LedgerListResponse } from '../../../shared/ledger'
 import { CONTACTS_TABLE } from '../contacts'
 
 export const CORE_ECRITURES_COLUMNS = [
@@ -19,8 +20,6 @@ export const DEFAULT_LEDGER_SORT = '-solde_locataire'
 
 export const RESERVED_LEDGER_QUERY_PARAMS = ['limit', 'offset', 'sort', 'column', 'q'] as const
 
-export type LedgerColumnMeta = { name: string; type: string }
-
 export const LedgerPaginationQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(10_000).default(50),
   offset: z.coerce.number().int().min(0).default(0),
@@ -33,18 +32,7 @@ export type LedgerListInput = LedgerPaginationQuery & {
   filters: Record<string, string[]>
 }
 
-export type LedgerListResult = {
-  data: Record<string, unknown>[]
-  meta: {
-    total: number
-    limit: number
-    offset: number
-    columns: LedgerColumnMeta[]
-    defaultSort: string
-    /** True when CSV `gestionnaire` is unused (missing column or 100% null/empty). */
-    gestionnaireAssignable: boolean
-  }
-}
+export type LedgerListResult = LedgerListResponse
 
 export type LedgerMovementsResult = {
   data: Record<string, unknown>[]

@@ -3,6 +3,7 @@ import { Database } from 'bun:sqlite'
 import { z } from 'zod'
 
 import { firstListLine } from '../../shared/core-data'
+import type { TicketsFacetsResponse, TicketsListResponse } from '../../shared/tickets'
 import { caseStatesCte } from './activities/rows'
 import { FIELDS as CARL_FIELDS } from './carl'
 import { readDatastore } from './datastore-db'
@@ -60,25 +61,9 @@ export type TicketsFacetsInput = {
 const MAX_COLUMN_FILTER_DISTINCT_VALUES = 99
 const MAX_COLUMN_FACET_SEARCH_RESULTS = 50
 
-export type TicketsFacetsResult = {
-  column: string
-  values: string[]
-  /** Full-table COUNT(DISTINCT column), independent of search `q`. */
-  total: number
-  filterable: boolean
-}
+export type TicketsFacetsResult = TicketsFacetsResponse
 
-export type TicketsListResult = {
-  data: Record<string, unknown>[]
-  meta: {
-    total: number
-    limit: number
-    offset: number
-    columns: TicketsColumnMeta[]
-    defaultSort: string
-    bucket_counts?: Record<string, number>
-  }
-}
+export type TicketsListResult = TicketsListResponse
 
 export class TicketsQueryError extends Error {
   constructor(message: string) {

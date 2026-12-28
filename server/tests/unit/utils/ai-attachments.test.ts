@@ -5,12 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
+  MAX_ATTACHMENT_FILE_BYTES,
+  MAX_ATTACHMENT_FILES,
+  MAX_ATTACHMENT_TOTAL_BYTES
+} from '../../../../shared/attachment-extensions'
+import {
   activeAttachmentStagingLocks,
   assertAttachmentLimits,
   cleanupConversationWorkspace,
-  MAX_ATTACHMENT_FILE_BYTES,
-  MAX_ATTACHMENT_FILES,
-  MAX_ATTACHMENT_TOTAL_BYTES,
   processUploadedAttachments
 } from '../../../utils/ai-attachments'
 import {

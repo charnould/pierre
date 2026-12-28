@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite'
 
 import { isValidUserLogin, loginFromEmail } from '../../shared/activities'
+import type { AdminUser, AdminUserProfile } from '../../shared/users'
 import { type User, UserSchema } from './_schema'
 const PASSWORD_HASH = {
   algorithm: 'argon2id',
@@ -31,14 +32,7 @@ type ProfileRow = {
   chatbot_ids: string
 }
 
-export type UserProfile = {
-  id: string
-  name: string
-  moduleIds: User['moduleIds']
-  chatbotIds: string[]
-}
-
-export type AdminUser = User & { profileId: string | null }
+export type UserProfile = AdminUserProfile
 
 export type StoredUser = AdminUser & { id: string }
 

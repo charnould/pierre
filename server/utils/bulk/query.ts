@@ -8,6 +8,7 @@ import {
   type BulkOperationQueryDefinition
 } from '../../../shared/bulk-operations'
 import { richRcsGraphIssues } from '../../../shared/bulk-rich-rcs'
+import type { LedgerColumnMeta } from '../../../shared/ledger'
 import { caseStatesCte } from '../activities/rows'
 import {
   BAUX_TABLE,
@@ -15,7 +16,6 @@ import {
   CONTACTS_TABLE,
   CORE_ECRITURES_COLUMNS,
   ECRITURES_TABLE,
-  type LedgerColumnMeta,
   PATRIMOINE_TABLE
 } from '../ledger/schema'
 import { buildLedgerViewSql } from '../ledger/view'

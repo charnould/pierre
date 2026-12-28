@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite'
 
+import type { LedgerColumnMeta } from '../../../shared/ledger'
 import { resolveRepaymentPhase } from '../../../shared/repayment-phases'
 import { latestRepaymentStates } from '../activities/repayment'
 import { readDatastore } from '../datastore-db'
@@ -21,7 +22,6 @@ import {
   DEFAULT_LEDGER_SORT,
   ECRITURES_TABLE,
   LEASE_BALANCES_TABLE,
-  type LedgerColumnMeta,
   type LedgerListInput,
   type LedgerListResult,
   type LedgerMovementsResult,
