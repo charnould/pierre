@@ -13,7 +13,7 @@ import {
   type KnowledgeSource
 } from './catalog-schema'
 
-const PROFILE_BUILD_EPOCH = `${version}:direct-import-5`
+const PROFILE_BUILD_EPOCH = `${version}:direct-import-6`
 
 function knowledgeOutputName(
   source: Pick<KnowledgeSource, 'fileType' | 'originalName' | 'title'>

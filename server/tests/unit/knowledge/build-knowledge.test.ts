@@ -33,10 +33,6 @@ function writeJson(filename: string, rows: object[]) {
   return Bun.write(`${SOURCE_DIR}/${filename}`, JSON.stringify({ columns, rows }))
 }
 
-function parseReadme(content: string) {
-  return JSON.parse(content.replace(/^```json\n/, '').replace(/\n```$/, ''))
-}
-
 async function writeMd(relPath: string, content: string) {
   const fullPath = `${SOURCE_DIR}/${relPath}`
   const dir = fullPath.split('/').slice(0, -1).join('/')
@@ -286,25 +282,16 @@ describe('profile database projection & _readme', () => {
 
     using db = openDb()
     const row = db.query<{ content: string }, []>('SELECT content FROM _readme').get()
-    const schema = parseReadme(row!.content)
-    expect(schema.conventions.hierarchy).toEqual(HIERARCHY_CONVENTION)
-
-    const measures = schema.tables.find((t: { name: string }) => t.name === 'measures')
-    expect(measures.columns.find((c: { name: string }) => c.name === 'score')).toMatchObject({
-      nature: 'continuous_numeric',
-      min: 1,
-      max: 25
-    })
-    expect(
-      measures.columns.find((c: { name: string }) => c.name === 'date_signature')
-    ).toMatchObject({
-      nature: 'date',
-      min: '2020-01-01',
-      max: '2020-01-25'
-    })
-
-    const docs = schema.tables.find((t: { name: string }) => t.name === 'documents')
-    expect(docs).toMatchObject({ engine: 'fts5', rows: 1 })
+    const readme = row!.content
+    expect(readme).toStartWith('```sql\n')
+    expect(readme).toContain(HIERARCHY_CONVENTION.exact_segment_filter_sql)
+    expect(readme).toContain(
+      "qualification_hierarchie TEXT NOT NULL, -- hiérarchie ' > ' ['technique > plomberie', 'technique > plomberie > fuite_de_lavabo']"
+    )
+    expect(readme).toContain('score INTEGER NOT NULL, -- 1..25')
+    expect(readme).toContain('date_signature TEXT NOT NULL -- 2020-01-01..2020-01-25')
+    expect(readme).toContain('-- documents (1 document, FTS5)')
+    expect(readme).toContain('CREATE VIRTUAL TABLE documents USING fts5(content, filename, url);')
     const docRow = db
       .query<{ url: string; content: string }, []>(
         "SELECT url, content FROM documents WHERE filename = 'guide'"

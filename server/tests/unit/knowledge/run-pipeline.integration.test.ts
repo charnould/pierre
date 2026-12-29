@@ -392,8 +392,7 @@ describe('knowledge pipeline', () => {
       'revetements',
       'sinistre'
     ])
-    expect(readme?.content).toContain('"nature":"json_array"')
-    expect(readme?.content).toContain('"enveloppe"')
+    expect(readme?.content).toContain("json_array ['enveloppe', 'platrerie']")
   }, 20_000)
 
   it('fails CARL qualification cleanly when message_initial column is missing', async () => {

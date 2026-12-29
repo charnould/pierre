@@ -3,23 +3,19 @@ import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 import { type ActivityModule } from '../../../shared/activities'
-import { coreDataContractForTable } from '../../../shared/core-data'
-import { HIERARCHY_CONVENTION, isHierarchyColumn } from '../../../shared/hierarchy'
 import { normalizeKnowledgeName } from '../../../shared/knowledge'
 import {
   ACTIVITES_PUBLIC_COLUMNS,
   isActivitesInternalColumn,
   isPiiColumn
 } from '../../../shared/pii'
+import { buildSqliteReadme } from '../../../shared/sqlite-readme'
 import { COMMUNITY_KNOWLEDGE_DIR } from '../paths'
 import { qualificationOutputKeys, QUALIFIED_TABLES } from '../qualify-model'
 
 function quote(identifier: string): string {
   return `"${identifier.replaceAll('"', '""')}"`
 }
-
-const DISCRETE_THRESHOLD = 20
-const JSON_ARRAY_SAMPLE_LIMIT = 24
 
 export type ProfileDocument = {
   filename: string
@@ -31,9 +27,6 @@ export type ProfileSqlTable = {
   source: string
   target: string
 }
-
-type TableRow = { name: string }
-type ColRow = { name: string; type: string; notnull: number }
 
 export function documentParts(raw: string): {
   content: string
@@ -93,253 +86,6 @@ export function publishedProfileFingerprint(path: string): string | null {
   } finally {
     db.close()
   }
-}
-
-function distinctValues(db: Database, table: string, column: string): string[] | null {
-  const values = db
-    .query<{ v: string | number | null }, []>(
-      `SELECT DISTINCT ${quote(column)} AS v FROM ${quote(table)} WHERE ${quote(column)} IS NOT NULL LIMIT ${DISCRETE_THRESHOLD + 1}`
-    )
-    .all()
-    .map((row) => String(row.v))
-    .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
-  return values.length <= DISCRETE_THRESHOLD ? values : null
-}
-
-const ACTIVITES_DISCRETE_COLUMNS = new Set(['module', 'type', 'canal', 'statut'])
-const ACTIVITES_DATE_COLUMNS = new Set(['date_heure', 'modifie_le', 'echeance_le'])
-const ACTIVITES_INT_COLUMNS = new Set(['id_activite', 'id_fil'])
-
-function describeColumn(db: Database, table: string, col: ColRow): Record<string, unknown> {
-  const { name, type, notnull } = col
-  const base = { name, type, not_null: notnull === 1 }
-
-  if (table === 'activites') {
-    if (ACTIVITES_DISCRETE_COLUMNS.has(name)) {
-      const values = distinctValues(db, table, name)
-      if (values !== null) {
-        return {
-          ...base,
-          nature: 'discrete',
-          discrete_count: values.length,
-          values
-        }
-      }
-    }
-    if (ACTIVITES_DATE_COLUMNS.has(name)) {
-      const range = db
-        .query<{ min: string | null; max: string | null }, []>(
-          `SELECT MIN(${quote(name)}) AS min, MAX(${quote(name)}) AS max FROM ${quote(table)}`
-        )
-        .get()
-      return range?.min != null && range.max != null
-        ? { ...base, nature: 'date', min: range.min, max: range.max }
-        : { ...base, nature: 'date' }
-    }
-    if (ACTIVITES_INT_COLUMNS.has(name)) {
-      return { ...base, nature: 'continuous_numeric' }
-    }
-    return { ...base, nature: 'continuous_text' }
-  }
-
-  const contract = coreDataContractForTable(table)
-  const coreCol = contract?.columnByName.get(name)
-
-  if (coreCol?.format === 'hierarchy' || isHierarchyColumn(name)) {
-    return { ...base, nature: 'hierarchy' }
-  }
-
-  // Schema-driven fast path for Core Data HLM tables (avoids full-table scans on PKs/IDs/free_text).
-  if (coreCol) {
-    if (coreCol.type === 'DATE' || coreCol.type === 'DATETIME') {
-      const range = db
-        .query<{ min: string | null; max: string | null }, []>(
-          `SELECT MIN(${quote(name)}) AS min, MAX(${quote(name)}) AS max FROM ${quote(table)}`
-        )
-        .get()
-      return range?.min != null && range.max != null
-        ? { ...base, nature: 'date', min: range.min, max: range.max }
-        : { ...base, nature: 'date' }
-    }
-    if (coreCol.type === 'INTEGER' || coreCol.type === 'REAL') {
-      const range = db
-        .query<{ min: number | null; max: number | null }, []>(
-          `SELECT MIN(${quote(name)}) AS min, MAX(${quote(name)}) AS max FROM ${quote(table)}`
-        )
-        .get()
-      return range?.min != null && range.max != null
-        ? {
-            ...base,
-            nature: 'continuous_numeric',
-            min: range.min,
-            max: range.max
-          }
-        : { ...base, nature: 'continuous_numeric' }
-    }
-    if (coreCol.type === 'BOOL' || coreCol.enum || coreCol.openReference) {
-      const values = distinctValues(db, table, name)
-      if (values !== null) {
-        const hasLong = values.some((v) => v.length > 40)
-        return hasLong
-          ? { ...base, nature: 'discrete', discrete_count: values.length }
-          : {
-              ...base,
-              nature: 'discrete',
-              discrete_count: values.length,
-              values
-            }
-      }
-    }
-    return { ...base, nature: 'continuous_text' }
-  }
-
-  // O(1) detection for projected JSON-array columns (e.g. MARIO multi-label fields).
-  if (type === 'TEXT') {
-    const sampleType = db
-      .query<{ t: string | null }, []>(
-        `SELECT CASE WHEN json_valid(${quote(name)}) THEN json_type(${quote(name)}) END AS t
-         FROM ${quote(table)}
-         WHERE ${quote(name)} IS NOT NULL
-         LIMIT 1`
-      )
-      .get()?.t
-    if (sampleType === 'array') {
-      const atomicValues = db
-        .query<{ v: string | number | null }, []>(
-          `SELECT DISTINCT j.value AS v
-           FROM ${quote(table)}, json_each(${quote(name)}) j
-           WHERE ${quote(name)} IS NOT NULL AND j.value IS NOT NULL
-           LIMIT ${JSON_ARRAY_SAMPLE_LIMIT + 1}`
-        )
-        .all()
-        .map((row) => String(row.v))
-        .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
-      return atomicValues.length <= JSON_ARRAY_SAMPLE_LIMIT
-        ? {
-            ...base,
-            nature: 'json_array',
-            discrete_count: atomicValues.length,
-            values: atomicValues
-          }
-        : { ...base, nature: 'json_array' }
-    }
-  }
-
-  // Generic introspection for non-core tables (Excel, annex CSV, intakes, scalar model columns).
-  const values = distinctValues(db, table, name)
-  if (values !== null) {
-    const hasLong = values.some((v) => v.length > 40)
-    return hasLong
-      ? { ...base, nature: 'discrete', discrete_count: values.length }
-      : { ...base, nature: 'discrete', discrete_count: values.length, values }
-  }
-
-  if (type === 'INTEGER' || type === 'REAL') {
-    const range = db
-      .query<{ min: number | null; max: number | null }, []>(
-        `SELECT MIN(${quote(name)}) AS min, MAX(${quote(name)}) AS max FROM ${quote(table)}`
-      )
-      .get()
-    return range?.min != null && range.max != null
-      ? {
-          ...base,
-          nature: 'continuous_numeric',
-          min: range.min,
-          max: range.max
-        }
-      : { ...base, nature: 'continuous_numeric' }
-  }
-
-  if (type === 'TEXT') {
-    const hasValue = db
-      .query<{ ok: number }, []>(
-        `SELECT 1 AS ok FROM ${quote(table)} WHERE ${quote(name)} IS NOT NULL LIMIT 1`
-      )
-      .get()
-    if (hasValue) {
-      const nonDate = db
-        .query<{ ok: number }, []>(
-          `SELECT 1 AS ok FROM ${quote(table)}
-           WHERE ${quote(name)} IS NOT NULL
-             AND NOT (${quote(name)} GLOB '????-??-??' AND length(${quote(name)}) = 10)
-           LIMIT 1`
-        )
-        .get()
-      if (!nonDate) {
-        const range = db
-          .query<{ min: string; max: string }, []>(
-            `SELECT MIN(${quote(name)}) AS min, MAX(${quote(name)}) AS max FROM ${quote(table)}`
-          )
-          .get()!
-        return { ...base, nature: 'date', min: range.min, max: range.max }
-      }
-    }
-  }
-
-  return { ...base, nature: 'continuous_text' }
-}
-
-function buildReadme(db: Database, tableDescriptions?: ReadonlyMap<string, string>): string | null {
-  const tables = db
-    .query<TableRow, []>(
-      `SELECT name FROM sqlite_master WHERE type='table'
-       AND name NOT LIKE '%_config' AND name NOT LIKE '%_content'
-       AND name NOT LIKE '%_data' AND name NOT LIKE '%_docsize' AND name NOT LIKE '%_idx'
-       AND name NOT IN ('_readme', '_sources', '_build', 'documents')
-       ORDER BY name`
-    )
-    .all()
-
-  const docCount = db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM documents').get()!.n
-  if (tables.length === 0 && docCount === 0) return null
-
-  const schema: Record<string, unknown> = { access: 'read-only' }
-  const describedTables = tables.map(({ name }) => {
-    const rows = db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM ${quote(name)}`).get()!.n
-    const cols = db.query<ColRow, []>(`PRAGMA table_info(${quote(name)})`).all()
-    const columns = cols.map((col) => describeColumn(db, name, col))
-    const description =
-      tableDescriptions?.get(name)?.trim() || coreDataContractForTable(name)?.label
-    return {
-      name,
-      ...(description ? { description } : {}),
-      rows,
-      columns
-    }
-  })
-  schema['tables'] = describedTables
-
-  if (
-    describedTables.some((table) =>
-      table.columns.some((column) => column['nature'] === 'hierarchy')
-    )
-  ) {
-    schema['conventions'] = { hierarchy: HIERARCHY_CONVENTION }
-  }
-
-  if (docCount > 0) {
-    ;(schema['tables'] as unknown[]).push({
-      name: 'documents',
-      description:
-        'Documents applicable to the current context. Each record represents one complete document and is not chunked or split into partial content.',
-      engine: 'fts5',
-      tokenizer: "unicode61 remove_diacritics 2 tokenchars '-'",
-      rows: docCount,
-      columns: [
-        { name: 'rowid', indexed: true },
-        { name: 'content', indexed: true },
-        { name: 'filename', indexed: false },
-        { name: 'url', indexed: false }
-      ],
-      query_examples: [
-        "SELECT rowid, content, filename, url FROM documents WHERE documents MATCH 'chauffage';",
-        "SELECT rowid, content, filename, snippet(documents, 0, '[', ']', '...', 20) FROM documents WHERE documents MATCH 'ascenseur';",
-        'SELECT rowid, content, filename FROM documents WHERE documents MATCH \'"dégât des eaux" AND urgence\';'
-      ]
-    })
-  }
-
-  return `\`\`\`json\n${JSON.stringify(schema)}\n\`\`\``
 }
 
 function canonicalTableExists(db: Database, table: string): boolean {
@@ -594,7 +340,10 @@ export function buildProfileDatabase(options: {
       db.run('DROP TABLE IF EXISTS _readme')
       db.run('CREATE TABLE _readme (content TEXT)')
       db.run('INSERT INTO _readme (content) VALUES (?)', [
-        buildReadme(db, options.tableDescriptions)
+        buildSqliteReadme(
+          db,
+          options.tableDescriptions ? { tableDescriptions: options.tableDescriptions } : undefined
+        )
       ])
       db.run('DROP TABLE IF EXISTS _build')
       db.run('CREATE TABLE _build (fingerprint TEXT NOT NULL)')
