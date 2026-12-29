@@ -111,7 +111,7 @@ function assertTableColumns(
 
 describe('synchronisation core-data-hlm.json ↔ spécification Markdown', () => {
   it('aligne la table d’architecture, la version et les comptes de index.md', async () => {
-    expect(CORE_DATA_SPEC_RELEASE).toBe('1.0.0-beta.7')
+    expect(CORE_DATA_SPEC_RELEASE).toBe('1.0.0-beta.8')
     const md = await readSpec('index.md')
     expect(md).toContain(`v${CORE_DATA_SPEC_RELEASE}`)
 
