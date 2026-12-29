@@ -108,7 +108,11 @@ function createBaseDb(): Database {
 describe('listRelocationRotations', () => {
   it('returns missingTables when patrimoine or baux are absent', () => {
     const db = new Database(':memory:')
-    const res = listRelocationRotations({ db, today: '2026-06-15' })
+    const res = listRelocationRotations({
+      db,
+      today: '2026-06-15',
+      config: parseRelocationConfig({})
+    })
     expect(res.missingTables).toEqual(['patrimoine', 'baux'])
     expect(res.rotations).toEqual([])
     db.close()
@@ -313,7 +317,7 @@ describe('listRelocationRotations', () => {
               ('B-FUT-OCC', 'C-3', 'LOT-FUT-OCC', '2026-07-01', NULL, '2026-08-01'),
               ('B-HORS-IN', 'C-4', 'LOT-HORS-FUT', '2026-07-01', NULL, NULL)`)
 
-    const res = listRelocationRotations({ db, today })
+    const res = listRelocationRotations({ db, today, config: parseRelocationConfig({}) })
     const byLot = new Map(res.rotations.map((r) => [r.id_lot, r]))
 
     expect([...byLot.keys()].toSorted()).toEqual([
