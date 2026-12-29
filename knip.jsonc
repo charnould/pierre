@@ -2,15 +2,9 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   // Static/emitted assets not imported as TS modules.
   "ignore": ["desktop/out/**/*", "desktop/src/assets/report/**/*"],
-  // Built-in Bun 1.5+ subcommand not yet known to Knip.
-  "ignoreBinaries": ["lint"],
   "workspaces": {
     ".": {
-      "entry": ["config/release.test.ts", "config/root-tests/*.test.ts", "shared/**/*.test.ts"],
-      "ignoreDependencies": [
-        // bun lint loads this plugin from bunfig.toml, which Knip cannot trace.
-        "@shadcn/lint"
-      ]
+      "entry": ["config/release.test.ts", "config/root-tests/*.test.ts", "shared/**/*.test.ts"]
     },
     "desktop": {
       "entry": [
