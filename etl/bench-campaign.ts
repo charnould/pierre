@@ -1,14 +1,14 @@
 #!/usr/bin/env bun
 // Playbook exécutable OTTO-bench : éditer CAMPAIGN_MODELS ci-dessous pour changer les modèles,
-// puis lancer `bun run --cwd etl bench:campaign [filtre|provider/model|csv|sqlite ...]`.
+// puis lancer `bun run --cwd etl bench:campaign [filtre|provider/model|raw|readme ...]`.
 
 import { join } from 'node:path'
 
 import {
-  BENCH_FORMATS,
-  type BenchFormat,
+  BENCH_MODES,
   type BenchmarkResultEntry,
   type BenchmarkSpec,
+  type BenchMode,
   type BenchRunReport,
   type PiThinking,
   runBenchmark
@@ -27,6 +27,7 @@ const CAMPAIGN_MODELS: readonly CampaignModel[] = [
     thinking: 'medium'
   },
   { model: 'openai/gpt-6.3-astra', tier: 'equilibre', thinking: 'medium' },
+  { model: 'xai/grok-4.7', tier: 'equilibre', thinking: 'medium' },
   { model: 'mistral/mistral-5-flash', tier: 'equilibre', thinking: 'medium' },
   { model: 'mistral/mistral-5-nano', tier: 'rapide', thinking: 'medium' }
 ]
@@ -41,14 +42,14 @@ function splitModel(spec: string): [string, string] {
 
 function selectTargets(args: readonly string[]): {
   models: CampaignModel[]
-  formats: BenchFormat[]
+  modes: BenchMode[]
 } {
-  const formatArgs = args.filter((a): a is BenchFormat =>
-    (BENCH_FORMATS as readonly string[]).includes(a)
+  const modeArgs = args.filter((a): a is BenchMode =>
+    (BENCH_MODES as readonly string[]).includes(a)
   )
-  const modelArgs = args.filter((a) => !(BENCH_FORMATS as readonly string[]).includes(a))
-  const formats: BenchFormat[] = formatArgs.length > 0 ? formatArgs : [...BENCH_FORMATS]
-  if (modelArgs.length === 0) return { models: [...CAMPAIGN_MODELS], formats }
+  const modelArgs = args.filter((a) => !(BENCH_MODES as readonly string[]).includes(a))
+  const modes: BenchMode[] = modeArgs.length > 0 ? modeArgs : [...BENCH_MODES]
+  if (modelArgs.length === 0) return { models: [...CAMPAIGN_MODELS], modes }
 
   const models: CampaignModel[] = []
   for (const token of modelArgs) {
@@ -65,19 +66,18 @@ function selectTargets(args: readonly string[]): {
       throw new Error(`Aucun modèle correspondant à « ${token} » (ou passer <provider>/<id>).`)
     }
   }
-  return { models, formats }
+  return { models, modes }
 }
 
 function toResultEntry(target: CampaignModel, report: BenchRunReport): BenchmarkResultEntry {
   const [providerPrefix, modelId] = splitModel(target.model)
   return {
-    dataset_format: report.dataset_format,
+    mode: report.mode,
     provider: report.provider ?? providerPrefix,
     model: modelId,
     tier: target.tier,
     ...(report.thinking ? { thinking: report.thinking } : {}),
     harness: report.harness,
-    prompt_policy: report.prompt_policy,
     run_date: report.run_date,
     score: report.score,
     total: report.total,
@@ -93,17 +93,15 @@ function toResultEntry(target: CampaignModel, report: BenchRunReport): Benchmark
   }
 }
 
-function formatDatasetLabel(fmt: string): string {
-  if (fmt === 'core_data_hlm_csv') return 'CSV'
-  if (fmt === 'core_data_hlm_sqlite') return 'SQLite'
-  return fmt
+function formatModeLabel(mode: BenchMode): string {
+  return mode === 'readme' ? 'SQLite + `_readme`' : 'SQLite raw'
 }
 
 function renderBaselineSection(spec: BenchmarkSpec): string {
   const header = [
     `## Baseline OTTO-bench (\`v${spec.benchmark_version}\`)`,
     '',
-    `Campagne **OTTO-bench v${spec.benchmark_version}** exécutée via \`otto bench\` sur les deux baselines officielles **CSV** (\`--format csv\`) et **SQLite** (\`--format sqlite\`).`
+    `Campagne **OTTO-bench v${spec.benchmark_version}** exécutée via \`otto bench\` sur la baseline SQLite en deux modes : **SQLite raw** (défaut, sans documentation) et **SQLite + \`_readme\`** (\`--readme\`).`
   ]
   if (spec.results.length === 0) return `${header.join('\n')}\n`
 
@@ -121,15 +119,15 @@ function renderBaselineSection(spec: BenchmarkSpec): string {
       r.cost_usd !== undefined
         ? `$${(r.cost_usd / r.total).toFixed(4)} ($${r.cost_usd.toFixed(2)})`
         : '—'
-    return `| ${formatDatasetLabel(r.dataset_format)} | ${r.provider} | \`${r.model}\` | ${r.thinking ?? '—'} | **${r.score}/${r.total}** | ${r.abstention_score}/${r.abstention_total} | ${speed} | ${turns} | ${tokens} | ${cost} |`
+    return `| ${formatModeLabel(r.mode)} | ${r.provider} | \`${r.model}\` | ${r.thinking ?? '—'} | **${r.score}/${r.total}** | ${r.abstention_score}/${r.abstention_total} | ${speed} | ${turns} | ${tokens} | ${cost} |`
   })
 
   return [
     ...header,
     '',
-    `Harnais : ${harnessLabel} · date : ${dateLabel} · prompt canonique zéro-documentation.`,
+    `Harnais : ${harnessLabel} · date : ${dateLabel}.`,
     '',
-    '| Format | Fournisseur | Modèle | Thinking | Score | Abstention | s/Q | t/Q | tok/Q | $/Q (total) |',
+    '| Mode | Fournisseur | Modèle | Thinking | Score | Abstention | s/Q | t/Q | tok/Q | $/Q (total) |',
     '| --- | --- | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |',
     ...rows,
     ''
@@ -138,21 +136,22 @@ function renderBaselineSection(spec: BenchmarkSpec): string {
 
 let saveQueue = Promise.resolve()
 
+function modeOrder(mode: BenchMode): number {
+  return mode === 'raw' ? 0 : 1
+}
+
 function persistResult(entry: BenchmarkResultEntry): Promise<void> {
   saveQueue = saveQueue.then(async () => {
     const spec = (await Bun.file(BENCH_JSON_PATH).json()) as BenchmarkSpec
     const idx = spec.results.findIndex(
-      (r) =>
-        r.dataset_format === entry.dataset_format &&
-        r.provider === entry.provider &&
-        r.model === entry.model
+      (r) => r.mode === entry.mode && r.provider === entry.provider && r.model === entry.model
     )
     if (idx === -1) spec.results.push(entry)
     else spec.results[idx] = entry
 
     spec.results.sort(
       (a, b) =>
-        a.dataset_format.localeCompare(b.dataset_format) ||
+        modeOrder(a.mode) - modeOrder(b.mode) ||
         b.score - a.score ||
         (a.avg_question_ms ?? 0) - (b.avg_question_ms ?? 0) ||
         a.model.localeCompare(b.model)
@@ -175,7 +174,13 @@ function persistResult(entry: BenchmarkResultEntry): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const { models, formats } = selectTargets(Bun.argv.slice(2))
+  const campaignEnv: Record<string, string | undefined> = {
+    ...Bun.env,
+    ...(!Bun.env['XAI_API_KEY'] && Bun.env['GROK_API_KEY']
+      ? { XAI_API_KEY: Bun.env['GROK_API_KEY'] }
+      : {})
+  }
+  const { models, modes } = selectTargets(Bun.argv.slice(2))
   const byProvider = new Map<string, CampaignModel[]>()
   for (const target of models) {
     const [provider] = splitModel(target.model)
@@ -185,20 +190,21 @@ async function main(): Promise<void> {
   }
 
   console.log(
-    `OTTO-bench campaign : ${models.length} modèle(s) × ${formats.join(', ')} (${byProvider.size} pipeline(s) fournisseur en parallèle)`
+    `OTTO-bench campaign : ${models.length} modèle(s) × ${modes.join(', ')} (${byProvider.size} pipeline(s) fournisseur en parallèle)`
   )
 
   await Promise.all(
     [...byProvider.entries()].map(async ([provider, list]) => {
       for (const target of list) {
-        for (const format of formats) {
-          const tag = `[${target.model} · ${format}]`
+        for (const mode of modes) {
+          const tag = `[${target.model} · ${mode}]`
           let done = 0
           console.log(`${tag} démarrage...`)
           const report = await runBenchmark({
             model: target.model,
             thinking: target.thinking,
-            format,
+            mode,
+            env: campaignEnv,
             onProgress: (o) => {
               done++
               if (!o.passed || done % 10 === 0 || done === 50) {

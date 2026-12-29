@@ -1,31 +1,24 @@
 // Moteur et runner de OTTO-bench intégré à OTTO (`otto bench`).
 // - Harnais unique et reproductible : Pi (`pi -p --mode json --no-session ...`)
-// - Modèle TPC-H : baseline officielle CSV/SQLite (Pierre Habitat) ou toute projection externe (dossier, .zip, .sqlite ou fichier autonome)
-// - Préparation unique du jeu de données (template immuable cloné en lecture seule par question)
-// - Prompt 100 % agnostique du schéma et du format (<session> + 1 question métier + contrat JSON + abstention)
+// - 100 % SQLite : baseline officielle Pierre Habitat (`core-data-hlm.sqlite`) ou base `.sqlite` externe
+// - Deux modes : `raw` (défaut, SQLite nu sans documentation) et `readme` (`--readme`, DDL SQLite annoté injecté)
 
 import { Database } from 'bun:sqlite'
-import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import rawBenchmark from '../docs/public/core-data-hlm/otto-bench.json' with { type: 'json' }
-import {
-  CONTRACT_BY_FILENAME,
-  CORE_DATA_CONTRACT,
-  CORE_META_FILENAME,
-  type CoreMeta,
-  toCanonicalToken
-} from '../shared/core-data'
+import { CONTRACT_BY_FILENAME, type CoreMeta, toCanonicalToken } from '../shared/core-data'
+import { buildSqliteReadme } from '../shared/sqlite-readme'
 import { createPalette, statusMark } from '../shared/terminal-ui'
 import { SQLITE_META_TABLE } from './bundle'
 import { todayParis } from './dates'
-import { generateCoreData, serializeCoreData, writeCoreData } from './demo'
+import { generateCoreData, writeCoreData } from './demo'
 import { OTTO_VERSION } from './update'
-import { inspectZipLayout, readZip } from './zip'
 
-export const BENCH_FORMATS = ['csv', 'sqlite'] as const
-export type BenchFormat = (typeof BENCH_FORMATS)[number]
+export const BENCH_MODES = ['raw', 'readme'] as const
+export type BenchMode = (typeof BENCH_MODES)[number]
 
 export const PI_THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const
 export type PiThinking = (typeof PI_THINKING_LEVELS)[number]
@@ -60,14 +53,13 @@ export type BenchmarkQuestion = {
 }
 
 export type BenchmarkResultEntry = {
-  dataset_format: string
+  mode: BenchMode
   provider: string
   model: string
   tier: 'flagship' | 'equilibre' | 'rapide'
   reasoning?: string
   thinking?: PiThinking
   harness: string
-  prompt_policy: 'canonical'
   run_date: string
   score: number
   total: number
@@ -157,14 +149,13 @@ export type BenchRunReport = {
   benchmark_version: string
   spec_release: string
   otto_version: string
-  dataset_format: string
+  mode: BenchMode
   source?: string
   harness: string
   model: string
   resolved_model?: string
   provider?: string
   thinking?: PiThinking
-  prompt_policy: 'canonical'
   run_date: string
   score: number
   total: number
@@ -202,7 +193,7 @@ export type BenchDeps = {
 
 export type BenchRunOptions = {
   source?: string
-  format?: BenchFormat
+  mode?: BenchMode
   model: string
   thinking?: PiThinking
   question?: string
@@ -215,7 +206,6 @@ export type BenchRunOptions = {
 
 export const BENCHMARK_SPEC: BenchmarkSpec = rawBenchmark as BenchmarkSpec
 
-const BUSINESS_FILENAMES: ReadonlySet<string> = new Set(CORE_DATA_CONTRACT.map((t) => t.filename))
 const DEFAULT_CONCURRENCY = 4
 const DEFAULT_TIMEOUT_MS = 240_000
 
@@ -600,11 +590,12 @@ function jsonFormatContract(shape: OutputShape): string {
   return 'Retourne UNIQUEMENT un objet JSON valide de la forme `{"rows": [[<col1>, ...], ...]}` (sans texte autour).'
 }
 
-/** Construit le prompt 100 % agnostique du schéma et du format (`system` + `user`) pour une question indépendante. */
+/** Construit le prompt (`system` + `user`) pour une question indépendante (`raw` ou `readme`). */
 export function buildQuestionPrompt(
   spec: BenchmarkSpec,
   questionId: string,
-  meta: CoreMeta = fallbackMeta(spec.dataset.reference_date)
+  meta: CoreMeta = fallbackMeta(spec.dataset.reference_date),
+  readme?: string | null
 ): BenchmarkPrompt {
   const question = spec.questions.find((q) => q.id === questionId)
   if (!question) {
@@ -615,14 +606,27 @@ export function buildQuestionPrompt(
       ? (question.prompt_shape ?? 'scalar_number')
       : question.comparison
 
-  const system = [
-    buildBenchmarkSessionTag(meta, spec.dataset.reference_date),
-    '',
-    'Tu travailles en lecture seule dans un dossier contenant les données d’un bailleur social français.',
-    'Tu ne disposes d’aucune documentation externe : explore librement les fichiers du dossier courant avec tes outils (lecture, SQLite, Python, DuckDB, shell…) et ne lis aucun fichier hors de ce dossier.',
-    'Si les données présentes ne contiennent pas l’information permettant de calculer une réponse fiable (donnée absente du modèle, hors périmètre ou inexistante), n’invente rien et retourne uniquement `{"impossible": true}`.',
-    'Ne modifie aucun fichier. Réponds en retournant uniquement le JSON demandé.'
-  ].join('\n')
+  const system = readme
+    ? [
+        buildBenchmarkSessionTag(meta, spec.dataset.reference_date),
+        '',
+        'Tu travailles en lecture seule sur une base SQLite d’un bailleur social français située dans le dossier courant.',
+        'Appuie-toi directement sur le schéma ci-dessous sans gaspiller de tours sur `.tables`, `.schema` ou `PRAGMA`, et ne lis aucun fichier hors de ce dossier.',
+        'Si les données présentes ne contiennent pas l’information permettant de calculer une réponse fiable (donnée absente du modèle, hors périmètre ou inexistante), n’invente rien et retourne uniquement `{"impossible": true}`.',
+        'Ne modifie aucun fichier. Réponds en retournant uniquement le JSON demandé.',
+        '',
+        '## Schéma de la base',
+        '',
+        readme
+      ].join('\n')
+    : [
+        buildBenchmarkSessionTag(meta, spec.dataset.reference_date),
+        '',
+        'Tu travailles en lecture seule dans un dossier contenant les données d’un bailleur social français.',
+        'Tu ne disposes d’aucune documentation externe : explore librement les fichiers du dossier courant avec tes outils (lecture, SQLite, Python, DuckDB, shell…) et ne lis aucun fichier hors de ce dossier.',
+        'Si les données présentes ne contiennent pas l’information permettant de calculer une réponse fiable (donnée absente du modèle, hors périmètre ou inexistante), n’invente rien et retourne uniquement `{"impossible": true}`.',
+        'Ne modifie aucun fichier. Réponds en retournant uniquement le JSON demandé.'
+      ].join('\n')
 
   const user = [
     `## Question (${question.id})`,
@@ -688,35 +692,30 @@ export function verifyBenchmarkSpec(spec: BenchmarkSpec): string[] {
   }
 
   for (const entry of spec.results) {
-    if (!entry.dataset_format?.trim()) {
-      errors.push(`${entry.model} : dataset_format manquant.`)
+    if (!(BENCH_MODES as readonly string[]).includes(entry.mode)) {
+      errors.push(`${entry.model} : mode invalide (${entry.mode}).`)
     }
     if (!entry.harness?.trim()) {
-      errors.push(`${entry.model} (${entry.dataset_format}) : harness manquant.`)
-    }
-    if (entry.prompt_policy !== 'canonical') {
-      errors.push(
-        `${entry.model} (${entry.dataset_format}) : prompt_policy invalide (${String(entry.prompt_policy)}).`
-      )
+      errors.push(`${entry.model} (${entry.mode}) : harness manquant.`)
     }
     if (entry.total !== spec.questions.length) {
       errors.push(
-        `${entry.model} (${entry.dataset_format}) : total=${entry.total} != ${spec.questions.length} questions.`
+        `${entry.model} (${entry.mode}) : total=${entry.total} != ${spec.questions.length} questions.`
       )
     }
     if (entry.abstention_total !== abstentionTotal) {
       errors.push(
-        `${entry.model} (${entry.dataset_format}) : abstention_total=${entry.abstention_total} != ${abstentionTotal}.`
+        `${entry.model} (${entry.mode}) : abstention_total=${entry.abstention_total} != ${abstentionTotal}.`
       )
     }
     if (entry.passed_ids.length !== entry.score) {
       errors.push(
-        `${entry.model} (${entry.dataset_format}) : score=${entry.score} != passed_ids.length=${entry.passed_ids.length}.`
+        `${entry.model} (${entry.mode}) : score=${entry.score} != passed_ids.length=${entry.passed_ids.length}.`
       )
     }
     if (entry.passed_ids.length + entry.failed.length !== entry.total) {
       errors.push(
-        `${entry.model} (${entry.dataset_format}) : passed_ids + failed != total (${entry.passed_ids.length} + ${entry.failed.length} != ${entry.total}).`
+        `${entry.model} (${entry.mode}) : passed_ids + failed != total (${entry.passed_ids.length} + ${entry.failed.length} != ${entry.total}).`
       )
     }
   }
@@ -726,13 +725,14 @@ export function verifyBenchmarkSpec(spec: BenchmarkSpec): string[] {
 
 type PreparedTemplate = {
   templateDir: string
-  files: string[]
+  filename: string
   meta: CoreMeta
-  datasetFormat: string
+  mode: BenchMode
+  readme: string | null
   cleanup: () => Promise<void>
 }
 
-function stripSqliteMetaTable(sqlitePath: string): CoreMeta | null {
+function stripInternalSqliteTables(sqlitePath: string): CoreMeta | null {
   const db = new Database(sqlitePath)
   try {
     const exists = db
@@ -740,179 +740,70 @@ function stripSqliteMetaTable(sqlitePath: string): CoreMeta | null {
         `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`
       )
       .get(SQLITE_META_TABLE)
-    if (!exists) return null
-    const row = db
-      .query<{ manifest: string }, []>(`SELECT manifest FROM "${SQLITE_META_TABLE}" LIMIT 1`)
-      .get()
-    db.exec(`DROP TABLE IF EXISTS "${SQLITE_META_TABLE}";`)
+    const row = exists
+      ? db
+          .query<{ manifest: string }, []>(`SELECT manifest FROM "${SQLITE_META_TABLE}" LIMIT 1`)
+          .get()
+      : null
+    db.exec(`DROP TABLE IF EXISTS "${SQLITE_META_TABLE}"; DROP TABLE IF EXISTS "_readme";`)
     return row?.manifest ? parseCoreMetaSafe(row.manifest) : null
   } finally {
     db.close()
   }
 }
 
-function sanitizeRelativePath(raw: string): string | null {
-  const segments = raw.split(/[/\\]+/u).filter((s) => s.length > 0)
-  if (segments.length === 0) return null
-  if (segments.some((s) => s === '.' || s === '..' || s.startsWith('.'))) return null
-  return segments.join('/')
-}
-
-async function collectDirFiles(rootDir: string, relDir = ''): Promise<string[]> {
-  const dir = relDir ? join(rootDir, relDir) : rootDir
-  const entries = (await readdir(dir, { withFileTypes: true })).toSorted((a, b) =>
-    a.name.localeCompare(b.name)
-  )
-  const files: string[] = []
-  for (const entry of entries) {
-    if (entry.name.startsWith('.')) continue
-    const rel = relDir ? `${relDir}/${entry.name}` : entry.name
-    if (entry.isDirectory()) {
-      files.push(...(await collectDirFiles(rootDir, rel)))
-    } else if (entry.isFile()) {
-      files.push(rel)
-    }
-  }
-  return files
-}
-
-/** Prépare une seule fois le gabarit de données sans manifeste (baseline CSV/SQLite ou source externe). */
+/** Prépare une seule fois le gabarit SQLite nu (baseline Pierre Habitat ou source `.sqlite` externe). */
 export async function prepareBenchTemplate(opts: {
   referenceDate: string
   source?: string
-  format?: BenchFormat
+  mode?: BenchMode
 }): Promise<PreparedTemplate> {
+  const mode: BenchMode = opts.mode ?? 'raw'
   const templateDir = await mkdtemp(join(tmpdir(), 'otto-bench-tpl-'))
   function cleanup() {
     return rm(templateDir, { recursive: true, force: true })
   }
 
   try {
+    let filename: string
+    let meta: CoreMeta
+
     if (!opts.source) {
-      const format: BenchFormat = opts.format ?? 'csv'
+      filename = 'core-data-hlm.sqlite'
+      const sqlitePath = join(templateDir, filename)
       const data = generateCoreData(opts.referenceDate)
-      if (format === 'sqlite') {
-        const filename = 'core-data-hlm.sqlite'
-        const sqlitePath = join(templateDir, filename)
-        await writeCoreData(sqlitePath, data)
-        stripSqliteMetaTable(sqlitePath)
-        return {
-          templateDir,
-          files: [filename],
-          meta: data.meta,
-          datasetFormat: 'core_data_hlm_sqlite',
-          cleanup
-        }
+      await writeCoreData(sqlitePath, data)
+      stripInternalSqliteTables(sqlitePath)
+      meta = data.meta
+    } else {
+      const info = await stat(opts.source).catch(() => null)
+      if (!info) {
+        throw new Error(`Source introuvable : ${opts.source}`)
       }
-      const files = serializeCoreData(data)
-      const written: string[] = []
-      for (const [name, csv] of files) {
-        if (!BUSINESS_FILENAMES.has(name)) continue
-        await Bun.write(join(templateDir, name), csv)
-        written.push(name)
+      const lower = opts.source.toLowerCase()
+      if (!info.isFile() || (!lower.endsWith('.sqlite') && !lower.endsWith('.sqlite3'))) {
+        throw new Error(
+          `Format de source non pris en charge : ${opts.source} (fichier .sqlite ou .sqlite3 attendu).`
+        )
       }
-      return {
-        templateDir,
-        files: written,
-        meta: data.meta,
-        datasetFormat: 'core_data_hlm_csv',
-        cleanup
-      }
-    }
-
-    const info = await stat(opts.source).catch(() => null)
-    if (!info) {
-      throw new Error(`Source introuvable : ${opts.source}`)
-    }
-
-    if (info.isDirectory()) {
-      const entries = await collectDirFiles(opts.source)
-      let meta: CoreMeta | null = null
-      const files: string[] = []
-      for (const rel of entries) {
-        const src = join(opts.source, rel)
-        if (rel === CORE_META_FILENAME) {
-          meta = parseCoreMetaSafe(await Bun.file(src).text())
-          continue
-        }
-        const dst = join(templateDir, rel)
-        await mkdir(dirname(dst), { recursive: true })
-        await copyFile(src, dst)
-        files.push(rel)
-      }
-      if (files.length === 0) {
-        throw new Error(`Aucun fichier exploitable trouvé dans : ${opts.source}`)
-      }
-      return {
-        templateDir,
-        files,
-        meta: meta ?? fallbackMeta(opts.referenceDate),
-        datasetFormat: 'custom_dir',
-        cleanup
-      }
-    }
-
-    if (!info.isFile()) {
-      throw new Error(
-        `Format de source non pris en charge : ${opts.source} (dossier, .zip ou fichier attendu).`
-      )
-    }
-
-    const lower = opts.source.toLowerCase()
-    if (lower.endsWith('.sqlite') || lower.endsWith('.sqlite3')) {
-      const filename = basename(opts.source)
+      filename = basename(opts.source)
       const dst = join(templateDir, filename)
       await copyFile(opts.source, dst)
-      const meta = stripSqliteMetaTable(dst)
-      return {
-        templateDir,
-        files: [filename],
-        meta: meta ?? fallbackMeta(opts.referenceDate),
-        datasetFormat: 'custom_sqlite',
-        cleanup
-      }
+      meta = stripInternalSqliteTables(dst) ?? fallbackMeta(opts.referenceDate)
     }
 
-    if (lower.endsWith('.zip')) {
-      const archive = readZip(new Uint8Array(await Bun.file(opts.source).arrayBuffer()))
-      const layout = inspectZipLayout(archive)
-      let meta: CoreMeta | null = null
-      const files: string[] = []
-      for (const { entry, normalized } of layout.entries) {
-        const rel = sanitizeRelativePath(normalized)
-        if (!rel) continue
-        if (rel === CORE_META_FILENAME) {
-          meta = parseCoreMetaSafe(entry.text())
-          continue
-        }
-        const dst = join(templateDir, rel)
-        await mkdir(dirname(dst), { recursive: true })
-        await Bun.write(dst, entry.bytes())
-        files.push(rel)
-      }
-      if (files.length === 0) {
-        throw new Error(`Archive vide ou sans fichier exploitable : ${opts.source}`)
-      }
-      return {
-        templateDir,
-        files,
-        meta: meta ?? fallbackMeta(opts.referenceDate),
-        datasetFormat: 'custom_zip',
-        cleanup
-      }
+    let readme: string | null = null
+    if (mode === 'readme') {
+      using db = new Database(join(templateDir, filename), { readonly: true })
+      readme = buildSqliteReadme(db)
     }
 
-    const filename = basename(opts.source)
-    await copyFile(opts.source, join(templateDir, filename))
-    const ext = extname(filename)
-      .slice(1)
-      .toLowerCase()
-      .replaceAll(/[^a-z0-9]/gu, '')
     return {
       templateDir,
-      files: [filename],
-      meta: fallbackMeta(opts.referenceDate),
-      datasetFormat: ext ? `custom_${ext}` : 'custom_file',
+      filename,
+      meta,
+      mode,
+      readme,
       cleanup
     }
   } catch (error) {
@@ -1153,7 +1044,7 @@ export async function runBenchmark(opts: BenchRunOptions): Promise<BenchRunRepor
   const template = await prepareBenchTemplate({
     referenceDate: spec.dataset.reference_date,
     ...(opts.source ? { source: opts.source } : {}),
-    ...(opts.format ? { format: opts.format } : {})
+    ...(opts.mode ? { mode: opts.mode } : {})
   })
 
   const env: Record<string, string | undefined> = {
@@ -1178,14 +1069,11 @@ export async function runBenchmark(opts: BenchRunOptions): Promise<BenchRunRepor
         let outcome: QuestionOutcome
         try {
           await mkdir(workspaceDir, { recursive: true })
-          for (const file of template.files) {
-            const dst = join(workspaceDir, file)
-            await mkdir(dirname(dst), { recursive: true })
-            await copyFile(join(template.templateDir, file), dst)
-            await chmod(dst, 0o444)
-          }
+          const dst = join(workspaceDir, template.filename)
+          await copyFile(join(template.templateDir, template.filename), dst)
+          await chmod(dst, 0o444)
 
-          const prompt = buildQuestionPrompt(spec, question.id, template.meta)
+          const prompt = buildQuestionPrompt(spec, question.id, template.meta, template.readme)
           const args = buildPiArgs({
             system: prompt.system,
             user: prompt.user,
@@ -1323,14 +1211,13 @@ export async function runBenchmark(opts: BenchRunOptions): Promise<BenchRunRepor
     benchmark_version: spec.benchmark_version,
     spec_release: spec.spec_release,
     otto_version: OTTO_VERSION,
-    dataset_format: template.datasetFormat,
+    mode: template.mode,
     ...(opts.source ? { source: opts.source } : {}),
     harness: `pi ${piVersion}`,
     model: opts.model,
     ...(resolvedModel ? { resolved_model: resolvedModel } : {}),
     ...(resolvedProvider ? { provider: resolvedProvider } : {}),
     ...(opts.thinking ? { thinking: opts.thinking } : {}),
-    prompt_policy: 'canonical',
     run_date: todayParis(),
     score: passedIds.length,
     total: questions.length,
@@ -1387,7 +1274,7 @@ export function formatBenchReport(report: BenchRunReport, opts?: { color?: boole
 
   const scoreLevel = report.score === report.total ? 'ok' : 'bad'
   const lines = [
-    `  ${statusMark(c, scoreLevel)}  ${c.bold}OTTO-bench v${report.benchmark_version}${c.reset} ${c.dim}·${c.reset} ${report.dataset_format}${sourcePart} ${c.dim}·${c.reset} ${report.harness} ${c.dim}·${c.reset} ${c.bold}${modelLabel}${c.reset}${thinkingPart}`,
+    `  ${statusMark(c, scoreLevel)}  ${c.bold}OTTO-bench v${report.benchmark_version}${c.reset} ${c.dim}·${c.reset} sqlite ${report.mode}${sourcePart} ${c.dim}·${c.reset} ${report.harness} ${c.dim}·${c.reset} ${c.bold}${modelLabel}${c.reset}${thinkingPart}`,
     `     Score ${c.bold}${report.score}/${report.total}${c.reset} ${c.dim}·${c.reset} Abstention ${report.abstention_score}/${report.abstention_total} ${c.dim}· ${metrics.join(' · ')}${c.reset}`
   ]
 

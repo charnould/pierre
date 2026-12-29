@@ -5,8 +5,11 @@
     "../shared/core-data.ts",
     "../shared/csv.ts",
     "../shared/github-releases.ts",
+    "../shared/hierarchy.ts",
     "../shared/models.ts",
+    "../shared/pii.ts",
     "../shared/release-tag.ts",
+    "../shared/sqlite-readme.ts",
     "../shared/terminal-sprites.ts",
     "../shared/terminal-ui.ts"
   ]

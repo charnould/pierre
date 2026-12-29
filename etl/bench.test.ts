@@ -1,9 +1,9 @@
 // Tests du benchmark Core Data HLM unifié dans OTTO (`otto bench`) :
 // 1. Intégrité de otto-bench.json et vérification de la vérité terrain Q01..Q50 sur Pierre Habitat SQLite
-// 2. Préparation de gabarit unique sans manifeste (baseline CSV, baseline SQLite, sources externes)
-// 3. Neutralité stricte des 50 prompts (zéro fuite de schéma, de format ou d’indice d’abstention)
+// 2. Préparation de gabarit SQLite nu (baseline, source `.sqlite` externe, mode `raw` vs `readme`)
+// 3. Neutralité stricte des 50 prompts en mode `raw` et injection DDL en mode `readme`
 // 4. Parseur JSONL Pi (texte, tours, outils, tokens, coût USD, erreur fournisseur) et moteur de notation
-// 5. Exécution complète `otto bench` (CLI, lecture seule 0444, --format, --thinking, --json, sync doc)
+// 5. Exécution complète `otto bench` (CLI, lecture seule 0444, --readme, --thinking, --json, sync doc)
 
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
@@ -28,7 +28,6 @@ import {
 import { SQLITE_META_TABLE } from './bundle'
 import { type CliIo, runCli } from './cli'
 import { generateCoreData, writeCoreData } from './demo'
-import { writeZip } from './zip'
 
 const BENCHMARK_DOC_PATH = join(import.meta.dir, '../docs/content/core-data-hlm/otto-bench.md')
 const REF_DATE = BENCHMARK_SPEC.dataset.reference_date
@@ -100,7 +99,7 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
   it('vérifie la forme de otto-bench.json et l’oracle 50/50 (dont 5/5 abstentions)', () => {
     const spec = BENCHMARK_SPEC
     expect(spec.benchmark).toBe('otto-bench')
-    expect(spec.benchmark_version).toBe('1.0-alpha.2')
+    expect(spec.benchmark_version).toBe('1.0-alpha.3')
     expect(spec.spec_release).toBe(CORE_DATA_SPEC_RELEASE)
     expect(spec.questions).toHaveLength(50)
     expect(spec.questions.filter((q) => q.comparison === 'impossible')).toHaveLength(5)
@@ -914,156 +913,99 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
     }
   })
 
-  it('prépare un gabarit CSV ou SQLite sans manifeste et gère les sources externes', async () => {
-    const csvTpl = await prepareBenchTemplate({
-      referenceDate: REF_DATE,
-      format: 'csv'
-    })
+  it('prépare un gabarit SQLite nu (raw ou readme), purge _core_meta/_readme et rejette les sources hors SQLite', async () => {
+    const rawTpl = await prepareBenchTemplate({ referenceDate: REF_DATE })
     try {
-      expect(csvTpl.datasetFormat).toBe('core_data_hlm_csv')
-      expect((await readdir(csvTpl.templateDir)).toSorted()).toEqual([
-        'core.baux.csv',
-        'core.candidatures.csv',
-        'core.communes.csv',
-        'core.ecritures_locataires.csv',
-        'core.patrimoine.csv',
-        'core.prestations_travaux.csv',
-        'core.reclamations.csv'
+      expect(rawTpl.mode).toBe('raw')
+      expect(rawTpl.readme).toBeNull()
+      expect(rawTpl.filename).toBe('core-data-hlm.sqlite')
+      using db = new Database(join(rawTpl.templateDir, rawTpl.filename), { readonly: true })
+      const tables = db
+        .query<{ name: string }, []>(
+          `SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`
+        )
+        .all()
+        .map((r) => r.name)
+      expect(tables).not.toContain(SQLITE_META_TABLE)
+      expect(tables).not.toContain('_readme')
+      expect(tables).toEqual([
+        'baux',
+        'candidatures',
+        'communes',
+        'ecritures_locataires',
+        'patrimoine',
+        'prestations_travaux',
+        'reclamations'
       ])
     } finally {
-      await csvTpl.cleanup()
+      await rawTpl.cleanup()
     }
 
-    const sqliteTpl = await prepareBenchTemplate({
-      referenceDate: REF_DATE,
-      format: 'sqlite'
-    })
+    const readmeTpl = await prepareBenchTemplate({ referenceDate: REF_DATE, mode: 'readme' })
     try {
-      expect(sqliteTpl.datasetFormat).toBe('core_data_hlm_sqlite')
-      expect(sqliteTpl.files).toEqual(['core-data-hlm.sqlite'])
-      const db = new Database(join(sqliteTpl.templateDir, 'core-data-hlm.sqlite'), {
-        readonly: true
-      })
-      try {
-        const tables = db
+      expect(readmeTpl.mode).toBe('readme')
+      expect(readmeTpl.readme).toContain('CREATE TABLE patrimoine')
+      expect(readmeTpl.readme).toContain('REFERENCES baux(id_bail)')
+      expect(readmeTpl.readme).toContain('loyer_principal')
+      // La copie SQLite reste nue (pas de table _readme écrite dedans)
+      using db = new Database(join(readmeTpl.templateDir, readmeTpl.filename), { readonly: true })
+      expect(
+        db
           .query<{ name: string }, []>(
-            `SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`
+            `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_readme'`
           )
-          .all()
-          .map((r) => r.name)
-        expect(tables).not.toContain(SQLITE_META_TABLE)
-        expect(tables).toEqual([
-          'baux',
-          'candidatures',
-          'communes',
-          'ecritures_locataires',
-          'patrimoine',
-          'prestations_travaux',
-          'reclamations'
-        ])
-      } finally {
-        db.close()
-      }
+          .get()
+      ).toBeNull()
     } finally {
-      await sqliteTpl.cleanup()
+      await readmeTpl.cleanup()
     }
 
-    // Source externe .sqlite : lit _core_meta pour <session> puis la supprime de la copie
+    // Source externe .sqlite : lit _core_meta pour <session>, supprime _core_meta et _readme périmé
     const extDir = await mkdtemp(join(tmpdir(), 'otto-bench-ext-'))
     try {
       const extSqlite = join(extDir, 'erp.sqlite')
       await writeCoreData(extSqlite, generateCoreData('2026-11-15'))
+      const rw = new Database(extSqlite)
+      try {
+        rw.run('CREATE TABLE _readme (content TEXT)')
+        rw.run("INSERT INTO _readme VALUES ('stale readme')")
+      } finally {
+        rw.close()
+      }
+
       const extTpl = await prepareBenchTemplate({
         referenceDate: REF_DATE,
-        source: extSqlite
+        source: extSqlite,
+        mode: 'readme'
       })
       try {
-        expect(extTpl.datasetFormat).toBe('custom_sqlite')
-        expect(extTpl.files).toEqual(['erp.sqlite'])
+        expect(extTpl.filename).toBe('erp.sqlite')
         expect(extTpl.meta.extractions['core.patrimoine.csv']).toBe('2026-11-15T06:00:00')
-        const db = new Database(join(extTpl.templateDir, 'erp.sqlite'), {
-          readonly: true
-        })
-        try {
-          const metaRow = db
-            .query<{ name: string }, []>(
-              `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${SQLITE_META_TABLE}'`
-            )
-            .get()
-          expect(metaRow).toBeNull()
-        } finally {
-          db.close()
-        }
+        expect(extTpl.readme).toContain('CREATE TABLE patrimoine')
+        expect(extTpl.readme).not.toContain('stale readme')
+        using db = new Database(join(extTpl.templateDir, 'erp.sqlite'), { readonly: true })
+        const internal = db
+          .query<{ name: string }, []>(
+            `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('${SQLITE_META_TABLE}', '_readme')`
+          )
+          .all()
+        expect(internal).toEqual([])
       } finally {
         await extTpl.cleanup()
       }
 
-      // Source externe fichier autonome (.duckdb, .json…) : copié tel quel + fallback <session>
+      // Sources hors SQLite rejetées (fichier non-SQLite, dossier)
       const extDuck = join(extDir, 'hco.duckdb')
       await Bun.write(extDuck, 'dummy-duckdb')
-      const duckTpl = await prepareBenchTemplate({
-        referenceDate: REF_DATE,
-        source: extDuck
-      })
-      try {
-        expect(duckTpl.datasetFormat).toBe('custom_duckdb')
-        expect(duckTpl.files).toEqual(['hco.duckdb'])
-        expect(duckTpl.meta.extractions['data']).toBe(`${REF_DATE}T06:00:00`)
-      } finally {
-        await duckTpl.cleanup()
-      }
+      await expect(
+        prepareBenchTemplate({ referenceDate: REF_DATE, source: extDuck })
+      ).rejects.toThrow(/\.sqlite/)
 
-      // Source externe dossier imbriqué : préserve les sous-dossiers, ignore dotfiles et retire core.meta.json
       const nestedDir = join(extDir, 'nested')
-      await mkdir(join(nestedDir, 'parquet', 'patrimoine'), {
-        recursive: true
-      })
-      await mkdir(join(nestedDir, '.git'), { recursive: true })
-      await Bun.write(join(nestedDir, '.git', 'HEAD'), 'ref: refs/heads/main\n')
-      await Bun.write(join(nestedDir, '.hidden'), 'skip')
-      await Bun.write(join(nestedDir, 'parquet', 'patrimoine', 'part-0.parquet'), 'PAR1')
-      await Bun.write(
-        join(nestedDir, 'core.meta.json'),
-        JSON.stringify({
-          version_standard: '1.0',
-          fuseau_horaire_iana: 'Europe/Paris',
-          extractions: { data: '2026-12-02T06:00:00' }
-        })
-      )
-      const nestedTpl = await prepareBenchTemplate({
-        referenceDate: REF_DATE,
-        source: nestedDir
-      })
-      try {
-        expect(nestedTpl.datasetFormat).toBe('custom_dir')
-        expect(nestedTpl.files).toEqual(['parquet/patrimoine/part-0.parquet'])
-        expect(
-          await Bun.file(join(nestedTpl.templateDir, 'parquet/patrimoine/part-0.parquet')).text()
-        ).toBe('PAR1')
-      } finally {
-        await nestedTpl.cleanup()
-      }
-
-      // Source externe .zip imbriquée : préserve sous-dossiers sûrs et rejette path traversal `..`
-      const nestedZip = join(extDir, 'proj.zip')
-      await Bun.write(
-        nestedZip,
-        writeZip([
-          { name: 'tables/lots.json', data: '[]' },
-          { name: '../evil.txt', data: 'nope' },
-          { name: 'core.meta.json', data: '{}' }
-        ])
-      )
-      const zipTpl = await prepareBenchTemplate({
-        referenceDate: REF_DATE,
-        source: nestedZip
-      })
-      try {
-        expect(zipTpl.datasetFormat).toBe('custom_zip')
-        expect(zipTpl.files).toEqual(['tables/lots.json'])
-      } finally {
-        await zipTpl.cleanup()
-      }
+      await mkdir(nestedDir, { recursive: true })
+      await expect(
+        prepareBenchTemplate({ referenceDate: REF_DATE, source: nestedDir })
+      ).rejects.toThrow(/\.sqlite/)
     } finally {
       await rm(extDir, { recursive: true, force: true })
     }
@@ -1388,7 +1330,7 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
     expect(gradeAnswer(q46, { value: 45000 }).passed).toBe(false)
   })
 
-  it('exécute `otto bench` de bout en bout (SQLite, lecture seule 0444, --thinking, --json, erreur pi absent)', async () => {
+  it('exécute `otto bench` de bout en bout (SQLite raw et --readme, lecture seule 0444, --thinking, --json, erreur pi absent)', async () => {
     const seenWorkspaces: Array<{
       files: string[]
       modes: number[]
@@ -1398,8 +1340,6 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
     const res = await runCaptured(
       [
         'bench',
-        '--format',
-        'sqlite',
         '--model',
         'claude-sonnet-5-6',
         '--thinking',
@@ -1443,10 +1383,11 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
     expect(seenWorkspaces[0]!.args).toContain('--thinking')
     expect(seenWorkspaces[0]!.args).toContain('medium')
     expect(seenWorkspaces[0]!.args).toContain('--no-themes')
+    expect(seenWorkspaces[0]!.args.join('\n')).not.toContain('CREATE TABLE patrimoine')
 
     const report = JSON.parse(res.out) as {
       benchmark: string
-      dataset_format: string
+      mode: string
       harness: string
       score: number
       total: number
@@ -1457,7 +1398,7 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
       avg_turns: number
     }
     expect(report.benchmark).toBe('otto-bench')
-    expect(report.dataset_format).toBe('core_data_hlm_sqlite')
+    expect(report.mode).toBe('raw')
     expect(report.harness).toBe('pi 0.74.0')
     expect(report.score).toBe(1)
     expect(report.total).toBe(1)
@@ -1466,6 +1407,31 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
     expect(report.cost_usd).toBe(0.004)
     expect(report.avg_tokens).toBe(2000)
     expect(report.avg_turns).toBe(2)
+
+    // Mode --readme : même fichier SQLite 0444, DDL annoté injecté dans le prompt système
+    let readmeSystemPrompt = ''
+    const readmeRun = await runCaptured(
+      ['bench', '--readme', '--model', 'claude-sonnet-5-6', '--question', 'Q46', '--json'],
+      {
+        benchDeps: {
+          detectPiVersion: async () => '0.74.0',
+          runPi: async ({ args }) => {
+            const idx = args.indexOf('--system-prompt')
+            readmeSystemPrompt = idx >= 0 ? (args[idx + 1] ?? '') : ''
+            return {
+              exitCode: 0,
+              stdout: makePiJsonl({ text: '{"impossible": true}' }),
+              stderr: '',
+              timedOut: false
+            }
+          }
+        }
+      }
+    )
+    expect(readmeRun.code).toBe(0)
+    expect(readmeSystemPrompt).toContain('## Schéma de la base')
+    expect(readmeSystemPrompt).toContain('CREATE TABLE patrimoine')
+    expect(JSON.parse(readmeRun.out)).toMatchObject({ mode: 'readme', score: 1 })
 
     // Erreur claire (code 2) si `pi` est absent
     const missingPi = await runCaptured(['bench', '--model', 'claude-sonnet-5-6'], {
@@ -1479,7 +1445,7 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
     expect(missingPi.err).toContain('introuvable')
   })
 
-  it('gère les cas limites de parseAgentAnswer, normalizeAnswerToRows, timeout, erreur exit et sources dossier/.zip', async () => {
+  it('gère les cas limites de parseAgentAnswer, normalizeAnswerToRows, timeout, erreur exit et source .sqlite externe', async () => {
     expect(
       parseAgentAnswer('Brouillon ```json\n{bad}\n``` puis ```json\n{"value": 7}\n```')
     ).toEqual({ value: 7 })
@@ -1494,14 +1460,14 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
     expect(normalizeAnswerToRows({ rows: [] }, 'rows_ordered')).toEqual([])
     expect(() => normalizeAnswerToRows({ bad: 1 }, 'scalar_number')).toThrow(/clé attendue/)
 
-    // Timeout + exit != 0 + provider error via runCli
+    // Timeout + exit != 0 + source externe .sqlite + rejet source non-SQLite via runCli
     const dir = await mkdtemp(join(tmpdir(), 'otto-bench-cases-'))
     try {
-      const zipPath = join(dir, 'src.zip')
-      await writeCoreData(zipPath, generateCoreData(REF_DATE))
+      const sqlitePath = join(dir, 'erp.sqlite')
+      await writeCoreData(sqlitePath, generateCoreData(REF_DATE))
 
       const timedOut = await runCaptured(
-        ['bench', zipPath, '--model', 'test-model', '--question', 'Q46', '--json'],
+        ['bench', sqlitePath, '--model', 'test-model', '--question', 'Q46', '--json'],
         {
           benchDeps: {
             detectPiVersion: async () => '0.74.0',
@@ -1517,9 +1483,11 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
       expect(timedOut.code).toBe(0)
       const timedJson = JSON.parse(timedOut.out) as {
         score: number
+        source: string
         failed: Array<{ reason: string }>
       }
       expect(timedJson.score).toBe(0)
+      expect(timedJson.source).toBe(sqlitePath)
       expect(timedJson.failed[0]?.reason).toContain('Délai dépassé')
 
       const errExit = await runCaptured(
@@ -1542,62 +1510,17 @@ describe('parseur JSONL Pi, notation et commande `otto bench`', () => {
       }
       expect(errJson.failed[0]?.reason).toContain('pi exit 1')
 
-      // Dossier imbriqué cloné en lecture seule 0444 avec son arborescence
-      const projDir = join(dir, 'projection')
-      await mkdir(join(projDir, 'tables'), { recursive: true })
-      await Bun.write(join(projDir, 'tables', 'patrimoine.parquet'), 'PAR1')
-      let nestedMode = 0
-      const nestedRun = await runCaptured(
-        ['bench', projDir, '--model', 'test-model', '--question', 'Q46', '--json'],
+      // Fichier non-SQLite refusé (code 2)
+      const badFile = join(dir, 'hco.parquet')
+      await Bun.write(badFile, 'PAR1')
+      const badRun = await runCaptured(
+        ['bench', badFile, '--model', 'test-model', '--question', 'Q46', '--json'],
         {
-          benchDeps: {
-            detectPiVersion: async () => '0.74.0',
-            runPi: async ({ cwd }) => {
-              nestedMode = (await stat(join(cwd, 'tables', 'patrimoine.parquet'))).mode & 0o777
-              return {
-                exitCode: 0,
-                stdout: makePiJsonl({ text: '{"impossible": true}' }),
-                stderr: '',
-                timedOut: false
-              }
-            }
-          }
+          benchDeps: { detectPiVersion: async () => '0.74.0' }
         }
       )
-      expect(nestedRun.code).toBe(0)
-      expect(nestedMode).toBe(0o444)
-      expect(JSON.parse(nestedRun.out)).toMatchObject({
-        dataset_format: 'custom_dir',
-        score: 1
-      })
-
-      // Fichier autonome (.parquet) accepté directement
-      const singleFile = join(dir, 'hco.parquet')
-      await Bun.write(singleFile, 'PAR1')
-      let fileMode = 0
-      const fileRun = await runCaptured(
-        ['bench', singleFile, '--model', 'test-model', '--question', 'Q46', '--json'],
-        {
-          benchDeps: {
-            detectPiVersion: async () => '0.74.0',
-            runPi: async ({ cwd }) => {
-              fileMode = (await stat(join(cwd, 'hco.parquet'))).mode & 0o777
-              return {
-                exitCode: 0,
-                stdout: makePiJsonl({ text: '{"impossible": true}' }),
-                stderr: '',
-                timedOut: false
-              }
-            }
-          }
-        }
-      )
-      expect(fileRun.code).toBe(0)
-      expect(fileMode).toBe(0o444)
-      expect(JSON.parse(fileRun.out)).toMatchObject({
-        dataset_format: 'custom_parquet',
-        score: 1
-      })
+      expect(badRun.code).toBe(2)
+      expect(badRun.err).toContain('.sqlite')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

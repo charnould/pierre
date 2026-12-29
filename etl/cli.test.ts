@@ -44,7 +44,7 @@ describe('OTTO (8 verbes)', () => {
     expect(home.code).toBe(0)
     expect(home.err).toBe('')
     expect(home.out).toContain('  PIERRE\n  OTTO  ')
-    expect(home.out).toContain('Core Data HLM v1.0.0-beta.7')
+    expect(home.out).toContain('Core Data HLM v1.0.0-beta.8')
     expect(home.out).toContain('audit   <source> [--strict] [--no-pii] [--json]')
     expect(home.out).toContain(
       'build   <source> <sortie> [--no-pii] [--date YYYY-MM-DD[THH:MM:SS]] [--json]'
@@ -58,7 +58,7 @@ describe('OTTO (8 verbes)', () => {
       'schema  [core|datapackage|sqlite|postgres|duckdb|sqlserver|oracle|db2|mysql]'
     )
     expect(home.out).toContain(
-      'bench   [source] --model <id> [--thinking <niveau>] [--format csv|sqlite] [--question <Qxx>] [--concurrency <n>] [--json]'
+      'bench   [source.sqlite] --model <id> [--readme] [--thinking <niveau>] [--question <Qxx>] [--concurrency <n>] [--json]'
     )
     expect(home.out).toContain('update  [--check]')
     expect(hasAnsi(home.out)).toBe(false)
@@ -111,10 +111,8 @@ describe('OTTO (8 verbes)', () => {
     expect((await runCaptured(['bench'])).code).toBe(2)
     expect((await runCaptured(['bench', '--cli', 'grok', '--model', 'x'])).code).toBe(2)
     expect((await runCaptured(['bench', '--model', 'x', '--thinking', 'turbo'])).code).toBe(2)
-    expect((await runCaptured(['bench', '--model', 'x', '--format', 'parquet'])).code).toBe(2)
-    expect((await runCaptured(['bench', './src', '--model', 'x', '--format', 'sqlite'])).code).toBe(
-      2
-    )
+    expect((await runCaptured(['bench', '--model', 'x', '--format', 'sqlite'])).code).toBe(2)
+    expect((await runCaptured(['bench', '--model', 'x', '--format', 'csv'])).code).toBe(2)
     expect((await runCaptured(['update', '--unknown'])).code).toBe(2)
   })
 

@@ -16,9 +16,8 @@ import {
 } from '../shared/terminal-ui'
 import { auditBundle, formatReport } from './audit'
 import {
-  BENCH_FORMATS,
   type BenchDeps,
-  type BenchFormat,
+  type BenchMode,
   formatBenchReport,
   formatProgressLine,
   PI_THINKING_LEVELS,
@@ -70,8 +69,8 @@ const COMMANDS: ReadonlyArray<readonly [verb: string, signature: string, descrip
   ],
   [
     'bench',
-    `[source] --model <id> [--thinking <niveau>] [--format ${BENCH_FORMATS.join('|')}] [--question <Qxx>] [--concurrency <n>] [--json]`,
-    'Exécute le benchmark IA OTTO-bench via Pi'
+    '[source.sqlite] --model <id> [--readme] [--thinking <niveau>] [--question <Qxx>] [--concurrency <n>] [--json]',
+    'Exécute le benchmark IA OTTO-bench (SQLite raw ou + _readme) via Pi'
   ],
   ['update', '[--check]', 'Vérifie et met à jour l’exécutable autonome']
 ]
@@ -442,7 +441,7 @@ async function runBench(
   let source: string | null = null
   let model: string | undefined
   let thinking: PiThinking | undefined
-  let format: BenchFormat | undefined
+  let mode: BenchMode = 'raw'
   let question: string | undefined
   let concurrency: number | undefined
   let json = false
@@ -451,6 +450,8 @@ async function runBench(
     const arg = args[i]!
     if (arg === '--json') {
       json = true
+    } else if (arg === '--readme') {
+      mode = 'readme'
     } else if (arg === '--model' || arg.startsWith('--model=')) {
       ;[model, i] = readOptValue(args, i, '--model')
     } else if (arg === '--thinking' || arg.startsWith('--thinking=')) {
@@ -462,15 +463,6 @@ async function runBench(
         )
       }
       thinking = raw as PiThinking
-    } else if (arg === '--format' || arg.startsWith('--format=')) {
-      const [raw, nextIdx] = readOptValue(args, i, '--format')
-      i = nextIdx
-      if (!(BENCH_FORMATS as readonly string[]).includes(raw)) {
-        throw new Error(
-          `Format --format invalide : « ${raw} » (attendu : ${BENCH_FORMATS.join(', ')}).`
-        )
-      }
-      format = raw as BenchFormat
     } else if (arg === '--question' || arg.startsWith('--question=')) {
       const [raw, nextIdx] = readOptValue(args, i, '--question')
       i = nextIdx
@@ -494,21 +486,16 @@ async function runBench(
 
   if (!model) {
     throw new Error(
-      'Option --model requise : otto bench [source] --model <id> [--thinking <niveau>] [--format csv|sqlite] [--question <Qxx>] [--concurrency <n>] [--json]'
-    )
-  }
-  if (source !== null && format !== undefined) {
-    throw new Error(
-      '--format ne s’utilise pas avec une source explicite (le format est détecté depuis la source).'
+      'Option --model requise : otto bench [source.sqlite] --model <id> [--readme] [--thinking <niveau>] [--question <Qxx>] [--concurrency <n>] [--json]'
     )
   }
 
   const resolvedSource = source !== null ? resolve(io.cwd ?? process.cwd(), source) : undefined
   const report = await runBenchmark({
     model,
+    mode,
     env,
     ...(resolvedSource !== undefined ? { source: resolvedSource } : {}),
-    ...(format !== undefined ? { format } : {}),
     ...(thinking !== undefined ? { thinking } : {}),
     ...(question !== undefined ? { question } : {}),
     ...(concurrency !== undefined ? { concurrency } : {}),
