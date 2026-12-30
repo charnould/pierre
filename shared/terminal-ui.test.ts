@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'bun:test'
 import { join } from 'node:path'
 
-import { OTTO_SPRITE, PIERRE_SPRITE } from './terminal-sprites.ts'
+import {
+  BRAND_SPRITES,
+  OTTO_SPRITE,
+  PIERRE_SPRITE,
+  renderSpriteSvg,
+  validateSprite
+} from './sprites.ts'
 import {
   createPalette,
   detectTerminal,
@@ -38,20 +44,25 @@ describe('terminal capabilities detection', () => {
   })
 })
 
-describe('terminal sprites and banner rendering', () => {
-  it('keeps generated terminal sprites synchronized with brand/sprites/*.svg', async () => {
-    const scriptPath = join(import.meta.dir, '..', 'brand', 'scripts', 'generate-icons.ts')
-    const proc = Bun.spawn([process.execPath, scriptPath, '--check'], {
-      stdout: 'pipe',
-      stderr: 'pipe'
-    })
-    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
-    expect(stderr).toBe('')
-    expect(code).toBe(0)
-    expect(PIERRE_SPRITE.rows).toHaveLength(16)
-    expect(OTTO_SPRITE.rows).toHaveLength(16)
-    for (const row of [...PIERRE_SPRITE.rows, ...OTTO_SPRITE.rows]) {
-      expect(row).toHaveLength(16)
+describe('brand sprites and terminal banner rendering', () => {
+  it('validates all brand sprites and keeps emitted SVGs synchronized', async () => {
+    const repoRoot = join(import.meta.dir, '..')
+    for (const [name, sprite] of Object.entries(BRAND_SPRITES)) {
+      expect(() => validateSprite(name, sprite)).not.toThrow()
+      const expectedSvg = renderSpriteSvg(sprite)
+      const docsSvg = await Bun.file(
+        join(repoRoot, 'docs', 'public', 'brand', `${name}.svg`)
+      ).text()
+      expect(docsSvg).toBe(expectedSvg)
+    }
+
+    const pierreSvg = renderSpriteSvg(PIERRE_SPRITE)
+    for (const relPath of [
+      join('desktop', 'src', 'assets', 'icons', 'icon.svg'),
+      join('server', 'assets', 'icons', 'icon.svg'),
+      join('docs', 'public', 'favicon.svg')
+    ]) {
+      expect(await Bun.file(join(repoRoot, relPath)).text()).toBe(pierreSvg)
     }
   })
 

@@ -1,4 +1,4 @@
-import { PIERRE_SPRITE } from '../../../shared/terminal-sprites.ts'
+import { PIERRE_SPRITE } from '../../../shared/sprites.ts'
 import {
   padDisplay,
   renderBanner,

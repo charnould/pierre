@@ -5,7 +5,7 @@
 import { resolve } from 'node:path'
 
 import { CORE_DATA_SPEC_RELEASE } from '../shared/core-data'
-import { OTTO_SPRITE } from '../shared/terminal-sprites'
+import { OTTO_SPRITE } from '../shared/sprites'
 import {
   createPalette,
   detectTerminal,

@@ -10,7 +10,7 @@
     "../shared/pii.ts",
     "../shared/release-tag.ts",
     "../shared/sqlite-readme.ts",
-    "../shared/terminal-sprites.ts",
+    "../shared/sprites.ts",
     "../shared/terminal-ui.ts"
   ]
 }

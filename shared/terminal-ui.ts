@@ -1,4 +1,4 @@
-import type { TerminalSprite } from './terminal-sprites.ts'
+import type { PixelSprite } from './sprites.ts'
 
 type ColorDepth = 'none' | 'ansi16' | 'ansi256' | 'truecolor'
 
@@ -22,9 +22,31 @@ export type StatusLevel = 'ok' | 'warn' | 'bad'
 
 const MIN_SPRITE_COLUMNS = 56
 const TRUECOLOR_PROGRAMS = new Set(['Ghostty', 'iTerm.app', 'WezTerm', 'vscode'])
+const XTERM_CUBE_LEVELS = [0, 95, 135, 175, 215, 255] as const
 const GRAPHEME_SEGMENTER = new Intl.Segmenter('fr', {
   granularity: 'grapheme'
 })
+
+const XTERM_256_PALETTE: ReadonlyArray<readonly [number, number, number, number]> = (() => {
+  const entries: Array<readonly [number, number, number, number]> = []
+  for (let r = 0; r < 6; r++) {
+    for (let g = 0; g < 6; g++) {
+      for (let b = 0; b < 6; b++) {
+        entries.push([
+          16 + 36 * r + 6 * g + b,
+          XTERM_CUBE_LEVELS[r]!,
+          XTERM_CUBE_LEVELS[g]!,
+          XTERM_CUBE_LEVELS[b]!
+        ])
+      }
+    }
+  }
+  for (let i = 0; i < 24; i++) {
+    const gray = 8 + i * 10
+    entries.push([232 + i, gray, gray, gray])
+  }
+  return entries
+})()
 
 export function detectTerminal(
   env: Record<string, string | undefined>,
@@ -84,47 +106,63 @@ export function statusMark(palette: TerminalPalette, level: StatusLevel): string
   return `${palette.red}■${palette.reset}`
 }
 
-function pixelAt(
-  sprite: TerminalSprite,
-  code: string
-): readonly [number, number, number, number] | null {
-  if (code === '.') return null
-  const charCode = code.charCodeAt(0)
-  const index = charCode >= 48 && charCode <= 57 ? charCode - 48 : charCode - 87
-  return sprite.palette[index] ?? null
-}
-
-function colorCode(
-  entry: readonly [number, number, number, number],
-  mode: 'truecolor' | 'ansi256',
-  background: boolean
-): string {
-  const prefix = background ? '48' : '38'
-  if (mode === 'truecolor') {
-    return `\u001b[${prefix};2;${entry[0]};${entry[1]};${entry[2]}m`
+function nearestAnsi256(r: number, g: number, b: number): number {
+  let bestIndex = 16
+  let bestDistance = Number.POSITIVE_INFINITY
+  for (const [index, cr, cg, cb] of XTERM_256_PALETTE) {
+    const dr = r - cr
+    const dg = g - cg
+    const db = b - cb
+    const rMean = (r + cr) / 2
+    const distance = (2 + rMean / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rMean) / 256) * db * db
+    if (distance < bestDistance) {
+      bestDistance = distance
+      bestIndex = index
+    }
   }
-  return `\u001b[${prefix};5;${entry[3]}m`
+  return bestIndex
 }
 
-function renderSprite(sprite: TerminalSprite, mode: 'truecolor' | 'ansi256'): string[] {
+function hexToAnsi(hex: string, mode: 'truecolor' | 'ansi256', background: boolean): string {
+  const prefix = background ? '48' : '38'
+  const r = Number.parseInt(hex.slice(1, 3), 16)
+  const g = Number.parseInt(hex.slice(3, 5), 16)
+  const b = Number.parseInt(hex.slice(5, 7), 16)
+  if (mode === 'truecolor') {
+    return `\u001b[${prefix};2;${r};${g};${b}m`
+  }
+  return `\u001b[${prefix};5;${nearestAnsi256(r, g, b)}m`
+}
+
+function renderSprite(sprite: PixelSprite, mode: 'truecolor' | 'ansi256'): string[] {
+  const fgByCode = new Map<string, string>()
+  const bgByCode = new Map<string, string>()
+  for (const [code, hex] of Object.entries(sprite.palette)) {
+    fgByCode.set(code, hexToAnsi(hex, mode, false))
+    bgByCode.set(code, hexToAnsi(hex, mode, true))
+  }
+
   const rows: string[] = []
   for (let y = 0; y < sprite.rows.length; y += 2) {
     const topRow = sprite.rows[y] ?? ''
     const bottomRow = sprite.rows[y + 1] ?? ''
     let line = ''
     for (let x = 0; x < topRow.length; x++) {
-      const top = pixelAt(sprite, topRow[x] ?? '.')
-      const bottom = pixelAt(sprite, bottomRow[x] ?? '.')
-      if (!top && !bottom) {
+      const topCode = topRow[x] ?? '.'
+      const bottomCode = bottomRow[x] ?? '.'
+      const top = topCode === '.' ? undefined : fgByCode.get(topCode)
+      const bottomFg = bottomCode === '.' ? undefined : fgByCode.get(bottomCode)
+      const bottomBg = bottomCode === '.' ? undefined : bgByCode.get(bottomCode)
+      if (!top && !bottomFg) {
         line += ' '
-      } else if (top && bottom && top === bottom) {
-        line += `${colorCode(top, mode, false)}█\u001b[0m`
-      } else if (top && bottom) {
-        line += `${colorCode(top, mode, false)}${colorCode(bottom, mode, true)}▀\u001b[0m`
+      } else if (top && bottomFg && topCode === bottomCode) {
+        line += `${top}█\u001b[0m`
+      } else if (top && bottomBg) {
+        line += `${top}${bottomBg}▀\u001b[0m`
       } else if (top) {
-        line += `${colorCode(top, mode, false)}▀\u001b[0m`
-      } else if (bottom) {
-        line += `${colorCode(bottom, mode, false)}▄\u001b[0m`
+        line += `${top}▀\u001b[0m`
+      } else if (bottomFg) {
+        line += `${bottomFg}▄\u001b[0m`
       }
     }
     rows.push(line)
@@ -133,7 +171,7 @@ function renderSprite(sprite: TerminalSprite, mode: 'truecolor' | 'ansi256'): st
 }
 
 export function renderBanner(options: {
-  sprite: TerminalSprite
+  sprite: PixelSprite
   lines: readonly string[]
   terminal: TerminalCapabilities
 }): string {
