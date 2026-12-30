@@ -293,10 +293,6 @@ done
   "$GUEST/PI_SYSTEM_APPEND.md" \
   "$BUILD_VM:/opt/pierre/PI_SYSTEM_APPEND.md"
 
-"$SMOLVM" machine cp \
-  "$GUEST/classify-model.mjs" \
-  "$BUILD_VM:/opt/pierre/classify-model.mjs"
-
 "$SMOLVM" machine exec --name "$BUILD_VM" -- bash -c '
 set -euo pipefail
 mkdir -p /root/.pi/agent
@@ -335,7 +331,6 @@ printf '%s\n' \"\$RPC_SMOKE\" | jq -s -e '
   and any(.[]; .type == \"response\" and .command == \"get_session_stats\" and .success == true)
   and any(.[]; .type == \"response\" and .command == \"get_commands\" and .success == true
     and any(.data.commands[]; .name == \"skill:carl\" and .source == \"skill\")
-    and any(.data.commands[]; .name == \"skill:mario\" and .source == \"skill\")
     and any(.data.commands[]; .name == \"skill:timeline\" and .source == \"skill\")
     and any(.data.commands[]; .name == \"skill:activite\" and .source == \"skill\"))
   and all(.[]; .type != \"extension_error\")
@@ -344,9 +339,6 @@ test -n \"\$(ls -A /opt/pierre/.node-cache)\"
 test -x /usr/local/bin/document-extract
 test -x /usr/local/bin/carl
 test -r /opt/pierre/skills/carl/SKILL.md
-test -x /usr/local/bin/mario
-test -r /opt/pierre/skills/mario/SKILL.md
-test -r /opt/pierre/classify-model.mjs
 test -x /usr/local/bin/timeline
 test -r /opt/pierre/skills/timeline/SKILL.md
 test -x /usr/local/bin/activite
@@ -405,15 +397,12 @@ rg --version
 fd --version
 test -x /usr/local/bin/document-extract
 test -x /usr/local/bin/carl
-test -x /usr/local/bin/mario
 test -x /usr/local/bin/timeline
 test -x /usr/local/bin/activite
 test -f /opt/pierre/extensions/ask-user.js
 test -f /opt/pierre/extensions/hot-runtime.js
 test -n \"\$(ls -A /opt/pierre/.node-cache)\"
 test -r /opt/pierre/skills/carl/SKILL.md
-test -r /opt/pierre/skills/mario/SKILL.md
-test -r /opt/pierre/classify-model.mjs
 test -r /opt/pierre/skills/timeline/SKILL.md
 test -r /opt/pierre/skills/activite/SKILL.md
 test -r /opt/pierre/PI_SYSTEM_APPEND.md
@@ -596,7 +585,7 @@ function toolResultsMap(body) {
   const stats = await send({ type: 'get_session_stats' })
   assert(stats.success, 'get_session_stats failed')
   const cmds = await send({ type: 'get_commands' })
-  for (const skill of ['skill:carl', 'skill:mario', 'skill:timeline', 'skill:activite']) {
+  for (const skill of ['skill:carl', 'skill:timeline', 'skill:activite']) {
     assert(
       cmds.success && cmds.data?.commands?.some((c) => c.name === skill && c.source === 'skill'),
       skill + ' missing'
@@ -773,7 +762,7 @@ function toolResultsMap(body) {
   const sys2 = systemTextOf(req2.body)
   assert(sys2.includes('document-extract'), 'internal prompt should include document-extract bash guideline')
   assert(sys2.includes('carl') && sys2.includes('timeline'), 'internal prompt should include carl and timeline skills')
-  assert(!sys2.includes('/opt/pierre/skills/mario/SKILL.md') && !sys2.includes('/opt/pierre/skills/activite/SKILL.md'), 'internal prompt should exclude mario and activite skills')
+  assert(!sys2.includes('/opt/pierre/skills/activite/SKILL.md'), 'internal prompt should exclude activite skill')
   assert(sys2.includes(MARKER_V2), 'updated AGENTS.md not reflected')
 
   // Verify request 3 (fail-closed when tools.json removed)
