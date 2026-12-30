@@ -21,7 +21,7 @@ import { insurance } from './routes/insurance'
 import { intakes } from './routes/intakes'
 import { knowledge } from './routes/knowledge'
 import { ledger } from './routes/ledger'
-import { classifyCarl, classifyMario } from './routes/models'
+import { classifyCarl } from './routes/models'
 import { otto } from './routes/otto'
 import { publicRoutes } from './routes/public'
 import { publicIntake } from './routes/public-intake'
@@ -272,13 +272,8 @@ export function createApp() {
     allowMethods: ['POST', 'OPTIONS'],
     allowHeaders: ['Content-Type']
   })
-  for (const [path, handler] of [
-    ['/carl', classifyCarl],
-    ['/mario', classifyMario]
-  ] as const) {
-    app.use(path, modelCors)
-    app.post(path, smallJsonLimit, handler)
-  }
+  app.use('/carl', modelCors)
+  app.post('/carl', smallJsonLimit, classifyCarl)
   app.get('/speech', getSpeech)
   app.post('/speech/transcribe', authenticate, speechBodyLimit, postSpeech)
   app.all('/internal/llm/*', (c) => {

@@ -392,13 +392,13 @@ describe('VM registry conversation reservations', () => {
       })
       writeVmRuntimeTools(reportAcquired.entry.instance.slotWorkPath!, {
         tools: ['read', 'sql', 'bash', 'grep', 'find', 'ls'],
-        skills: ['carl', 'mario']
+        skills: ['carl']
       })
       const toolsFile = join(reportAcquired.entry.instance.slotWorkPath!, VM_TOOLS_RELPATH)
       expect(VM_RUNTIME_DIR).toBe('.runtime')
       expect(JSON.parse(await Bun.file(toolsFile).text())).toEqual({
         tools: ['read', 'sql', 'bash', 'grep', 'find', 'ls'],
-        skills: ['carl', 'mario']
+        skills: ['carl']
       })
       releaseVm(reportConv)
       await acquireVm(chatConv, 'default', {

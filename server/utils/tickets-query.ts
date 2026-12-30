@@ -2,16 +2,16 @@ import { Database } from 'bun:sqlite'
 
 import { z } from 'zod'
 
+import { CARL_RECLAMATION_FIELDS, isCarlArrayField } from '../../shared/carl'
 import { firstListLine } from '../../shared/core-data'
 import type { TicketsFacetsResponse, TicketsListResponse } from '../../shared/tickets'
 import { caseStatesCte } from './activities/rows'
-import { FIELDS as CARL_FIELDS } from './carl'
 import { readDatastore } from './datastore-db'
 import {
   tableColumns as sqliteColumnNames,
   tableExists as sqliteTableExists
 } from './datastore-schema'
-import { qualificationOutputKeys } from './qualify-model'
+import { buildQualificationValueFilter } from './qualify-model'
 import { ticketsReady } from './setup-store'
 import {
   buildTicketFiltersWhere,
@@ -119,13 +119,7 @@ function getTableColumns(db: Database): {
     .all()
     .map(({ name, type }) => ({ name, type }))
   const baseNames = new Set(base.map((c) => c.name))
-  const hasQualTable = sqliteTableExists(db, 'model_qualifications')
-  const carlKeys = hasQualTable
-    ? qualificationOutputKeys(db, 'carl', {
-        knownOrder: CARL_FIELDS,
-        fallback: CARL_FIELDS
-      })
-    : []
+  const carlKeys = sqliteTableExists(db, 'model_qualifications') ? CARL_RECLAMATION_FIELDS : []
   const missingCarl = carlKeys.filter((field) => !baseNames.has(field))
   if (missingCarl.length === 0) {
     return { columns: base, joinedCarlFields: new Set() }
@@ -355,13 +349,9 @@ function buildFilters(
 
   for (const [column, values] of Object.entries(filters)) {
     const colSql = qualifyTicketColumn(column, joinedCarlFields)
-    if (values.length === 1) {
-      conditions.push(`${colSql} = ?`)
-      params.push(values[0]!)
-    } else {
-      conditions.push(`${colSql} IN (${values.map(() => '?').join(', ')})`)
-      params.push(...values)
-    }
+    const clause = buildQualificationValueFilter(column, colSql, values)
+    conditions.push(clause.sql)
+    params.push(...clause.params)
   }
 
   return {
@@ -436,6 +426,11 @@ function projectTicketRows(
 ): Record<string, unknown>[] {
   return paged.map((row) => {
     const { _total: _ignored, _case_bucket: rawBucket, _case_tags: rawTags, ...rest } = row
+    for (const key of Object.keys(rest)) {
+      if (isCarlArrayField(key)) {
+        rest[key] = parseTicketTags(rest[key])
+      }
+    }
     const bucket =
       typeof rawBucket === 'string' && validBuckets.has(rawBucket)
         ? rawBucket
@@ -530,7 +525,7 @@ export function listTickets(input: TicketsListInput): TicketsListResult {
   const hasCases = sqliteTableExists(db, 'activites')
   const carlJoin =
     joinedCarlFields.size > 0
-      ? "LEFT JOIN model_qualifications q ON q.model = 'carl' AND q.item_id = reclamations.id_reclamation"
+      ? "LEFT JOIN model_qualifications q ON q.table_name = 'reclamations' AND q.item_id = reclamations.id_reclamation"
       : ''
   const carlSelect =
     joinedCarlFields.size > 0
@@ -649,12 +644,15 @@ export function getTicketColumnFacets(input: TicketsFacetsInput): TicketsFacetsR
   }
 
   const colSql = qualifyTicketColumn(input.column, joinedCarlFields)
-  const fromSql = joinedCarlFields.has(input.column)
-    ? "FROM reclamations LEFT JOIN model_qualifications q ON q.model = 'carl' AND q.item_id = reclamations.id_reclamation"
+  const baseFromSql = joinedCarlFields.has(input.column)
+    ? "FROM reclamations LEFT JOIN model_qualifications q ON q.table_name = 'reclamations' AND q.item_id = reclamations.id_reclamation"
     : 'FROM reclamations'
+  const isArray = isCarlArrayField(input.column)
+  const fromSql = isArray ? `${baseFromSql} JOIN json_each(${colSql}) j` : baseFromSql
+  const valueSql = isArray ? 'j.value' : colSql
 
   const total =
-    db.query<{ n: number }, []>(`SELECT COUNT(DISTINCT ${colSql}) as n ${fromSql}`).get()?.n ?? 0
+    db.query<{ n: number }, []>(`SELECT COUNT(DISTINCT ${valueSql}) as n ${fromSql}`).get()?.n ?? 0
 
   const filterable = total <= MAX_COLUMN_FILTER_DISTINCT_VALUES
   const q = input.q?.trim()
@@ -672,14 +670,14 @@ export function getTicketColumnFacets(input: TicketsFacetsInput): TicketsFacetsR
 
   const escapedQ = q ? q.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_') : ''
   const where = q
-    ? `WHERE ${colSql} IS NOT NULL AND LOWER(CAST(${colSql} AS TEXT)) LIKE LOWER(?) ESCAPE '\\'`
+    ? `WHERE ${valueSql} IS NOT NULL AND LOWER(CAST(${valueSql} AS TEXT)) LIKE LOWER(?) ESCAPE '\\'`
     : ''
   const params = q ? [`${escapedQ}%`] : []
   const limitClause = !filterable ? ` LIMIT ${MAX_COLUMN_FACET_SEARCH_RESULTS}` : ''
 
   const rows = db
     .query<{ value: unknown }, string[]>(
-      `SELECT DISTINCT ${colSql} as value ${fromSql} ${where} ORDER BY ${colSql} ASC${limitClause}`
+      `SELECT DISTINCT ${valueSql} as value ${fromSql} ${where} ORDER BY ${valueSql} ASC${limitClause}`
     )
     .all(...params)
 

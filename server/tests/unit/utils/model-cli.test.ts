@@ -3,43 +3,45 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-const SCRIPTS = {
-  carl: resolve(import.meta.dir, '../../../microvm/guest/skills/carl/scripts/carl.mjs'),
-  mario: resolve(import.meta.dir, '../../../microvm/guest/skills/mario/scripts/mario.mjs')
-} as const
+import type { CarlRegister } from '../../../../shared/carl'
 
-type ModelKey = keyof typeof SCRIPTS
-type MockHandler = (model: ModelKey, texte: string) => Response
+const CARL_SCRIPT = resolve(import.meta.dir, '../../../microvm/guest/skills/carl/scripts/carl.mjs')
+
+type MockHandler = (texte: string, registre: CarlRegister) => Response
 
 let handler: MockHandler = () => new Response('not configured', { status: 500 })
 let server: ReturnType<typeof Bun.serve>
 let workDir: string
 
-function sampleCarl(motif: string) {
+function sampleReclamation(motif: string) {
   return {
     domaine: 'technique',
-    sous_domaine: 'menuiserie',
     motif,
-    integrite_physique: 'intacte',
-    lieu: 'logement',
-    obligation_reglementaire: 'bailleur',
-    ton: 'neutre'
+    integrite: 'intacte',
+    ton: 'neutre',
+    metiers: ['menuiserie'],
+    ouvrages: ['volet'],
+    lieux: ['logement'],
+    espaces: [],
+    imputations: ['bailleur'],
+    signaux: []
   }
 }
 
-function sampleMario(corps: string) {
+function sampleTravaux(metier: string) {
   return {
-    corps_etat: [corps],
-    acte: ['intervention'],
-    lieu: ['logement'],
+    actes: ['remplacement'],
+    metiers: [metier],
+    ouvrages: [],
+    lieux: ['logement'],
     espaces: ['salle_de_bain'],
-    signaux: [],
-    sous_domaines_carl: [corps]
+    imputations: [],
+    signaux: []
   }
 }
 
-async function runCli(model: ModelKey, args: string[], stdin?: string) {
-  const proc = Bun.spawn(['node', SCRIPTS[model], ...args], {
+async function runCli(args: string[], stdin?: string) {
+  const proc = Bun.spawn(['node', CARL_SCRIPT, ...args], {
     env: { ...process.env, PIERRE_URL: server.url.origin },
     stdin: stdin === undefined ? 'ignore' : new TextEncoder().encode(stdin),
     stdout: 'pipe',
@@ -60,11 +62,11 @@ beforeAll(async () => {
     port: 0,
     async fetch(request) {
       const pathname = new URL(request.url).pathname
-      if (request.method !== 'POST' || (pathname !== '/carl' && pathname !== '/mario')) {
+      if (request.method !== 'POST' || pathname !== '/carl') {
         return new Response('Not found', { status: 404 })
       }
-      const body = (await request.json()) as { texte?: string }
-      return handler(pathname.slice(1) as ModelKey, body.texte ?? '')
+      const body = (await request.json()) as { texte?: string; registre?: CarlRegister }
+      return handler(body.texte ?? '', body.registre ?? 'reclamation')
     }
   })
 })
@@ -74,71 +76,78 @@ afterAll(async () => {
   await rm(workDir, { recursive: true, force: true })
 })
 
-describe('guest model CLIs (carl & mario)', () => {
-  it('classifies a direct CLI argument for both carl and mario', async () => {
-    const received: Array<[ModelKey, string]> = []
-    handler = (model, texte) => {
-      received.push([model, texte])
+describe('guest carl CLI', () => {
+  it('classifies a direct CLI argument in both reclamation (default) and travaux registers', async () => {
+    const received: Array<[CarlRegister, string]> = []
+    handler = (texte, registre) => {
+      received.push([registre, texte])
       return Response.json({
         data: {
           input: texte,
           milliseconds: 12,
-          output: model === 'carl' ? sampleCarl('volet_bloque') : sampleMario('plomberie')
+          output:
+            registre === 'reclamation'
+              ? sampleReclamation('volet_defectueux')
+              : sampleTravaux('plomberie')
         }
       })
     }
 
-    const carlRes = await runCli('carl', ['Bonjour, mon volet roulant est bloqué'])
-    expect(carlRes.exitCode).toBe(0)
-    expect(carlRes.stderr).toBe('')
-    expect(JSON.parse(carlRes.stdout)).toEqual(sampleCarl('volet_bloque'))
+    const recRes = await runCli(['Bonjour, mon volet roulant est bloqué'])
+    expect(recRes.exitCode).toBe(0)
+    expect(recRes.stderr).toBe('')
+    expect(JSON.parse(recRes.stdout)).toEqual(sampleReclamation('volet_defectueux'))
 
-    const marioRes = await runCli('mario', ['Salle bain - Remplacement mitigeur douche'])
-    expect(marioRes.exitCode).toBe(0)
-    expect(marioRes.stderr).toBe('')
-    expect(JSON.parse(marioRes.stdout)).toEqual(sampleMario('plomberie'))
+    const travRes = await runCli([
+      '--registre',
+      'travaux',
+      'Salle bain - Remplacement mitigeur douche'
+    ])
+    expect(travRes.exitCode).toBe(0)
+    expect(travRes.stderr).toBe('')
+    expect(JSON.parse(travRes.stdout)).toEqual(sampleTravaux('plomberie'))
 
     expect(received).toEqual([
-      ['carl', 'Bonjour, mon volet roulant est bloqué'],
-      ['mario', 'Salle bain - Remplacement mitigeur douche']
+      ['reclamation', 'Bonjour, mon volet roulant est bloqué'],
+      ['travaux', 'Salle bain - Remplacement mitigeur douche']
     ])
   })
 
-  it('classifies a multiline input from stdin', async () => {
-    const received: string[] = []
-    handler = (_model, texte) => {
-      received.push(texte)
+  it('classifies a multiline input from stdin with --registre travaux', async () => {
+    const received: Array<[CarlRegister, string]> = []
+    handler = (texte, registre) => {
+      received.push([registre, texte])
       return Response.json({
         data: {
           input: texte,
           milliseconds: 9,
-          output: sampleMario('peinture')
+          output: sampleTravaux('peinture')
         }
       })
     }
 
     const bpu = 'Plafonds Peinture 2 couches\nDépose faïence existante\n'
-    const result = await runCli('mario', [], bpu)
+    const result = await runCli(['--registre=travaux'], bpu)
     expect(result.exitCode).toBe(0)
     expect(result.stderr).toBe('')
-    expect(received).toEqual([bpu])
-    expect(JSON.parse(result.stdout)).toEqual(sampleMario('peinture'))
+    expect(received).toEqual([['travaux', bpu]])
+    expect(JSON.parse(result.stdout)).toEqual(sampleTravaux('peinture'))
   })
 
   it('processes --batch line by line while skipping blank lines', async () => {
     const file = join(workDir, 'messages.txt')
     await Bun.write(file, 'Volet bloqué\n\n   \nFuite robinet\n')
 
-    handler = (_model, texte) =>
+    handler = (texte) =>
       Response.json({
         data: {
           input: texte,
           milliseconds: 5,
-          output: sampleCarl(texte.includes('Volet') ? 'volet' : 'fuite')
+          output: sampleReclamation(texte.includes('Volet') ? 'volet_defectueux' : 'robinet_fuite')
         }
       })
 
-    const result = await runCli('carl', ['--batch', file])
+    const result = await runCli(['--batch', file])
     expect(result.exitCode).toBe(0)
     expect(result.stderr).toBe('')
     const lines = result.stdout
@@ -146,17 +155,17 @@ describe('guest model CLIs (carl & mario)', () => {
       .split('\n')
       .map((line) => JSON.parse(line))
     expect(lines).toEqual([
-      { texte: 'Volet bloqué', output: sampleCarl('volet') },
-      { texte: 'Fuite robinet', output: sampleCarl('fuite') }
+      { texte: 'Volet bloqué', output: sampleReclamation('volet_defectueux') },
+      { texte: 'Fuite robinet', output: sampleReclamation('robinet_fuite') }
     ])
   })
 
-  it('processes --batch JSON string array including multiline BPU and per-item HTTP 400 errors', async () => {
+  it('processes --batch --registre travaux with JSON string array and per-item HTTP 400 errors', async () => {
     const file = join(workDir, 'batch.json')
     const items = ['Ligne 1\nLigne 2', '   ', 'Dernier bon']
     await Bun.write(file, JSON.stringify(items))
 
-    handler = (_model, texte) => {
+    handler = (texte, registre) => {
       if (!texte.trim()) {
         return Response.json(
           { error: { code: 'invalid', message: 'Texte vide.' } },
@@ -167,12 +176,12 @@ describe('guest model CLIs (carl & mario)', () => {
         data: {
           input: texte,
           milliseconds: 4,
-          output: sampleMario('plomberie')
+          output: registre === 'travaux' ? sampleTravaux('plomberie') : sampleReclamation('autre')
         }
       })
     }
 
-    const result = await runCli('mario', ['--batch', file])
+    const result = await runCli(['--batch', '--registre', 'travaux', file])
     expect(result.exitCode).toBe(0)
     expect(result.stderr).toBe('')
     const lines = result.stdout
@@ -180,31 +189,31 @@ describe('guest model CLIs (carl & mario)', () => {
       .split('\n')
       .map((line) => JSON.parse(line))
     expect(lines).toEqual([
-      { texte: 'Ligne 1\nLigne 2', output: sampleMario('plomberie') },
+      { texte: 'Ligne 1\nLigne 2', output: sampleTravaux('plomberie') },
       { texte: '   ', error: 'Texte vide.' },
-      { texte: 'Dernier bon', output: sampleMario('plomberie') }
+      { texte: 'Dernier bon', output: sampleTravaux('plomberie') }
     ])
   })
 
   it('fails fast on HTTP 503 during --batch', async () => {
     const received: string[] = []
-    handler = (_model, texte) => {
+    handler = (texte) => {
       received.push(texte)
       return Response.json(
         {
           error: {
             code: 'missing',
-            message: "Le modèle Mario n'est pas installé."
+            message: "Le modèle Carl n'est pas installé."
           }
         },
         { status: 503 }
       )
     }
 
-    const result = await runCli('mario', ['--batch'], 'Premier bon\nDeuxième bon\n')
+    const result = await runCli(['--batch'], 'Premier bon\nDeuxième bon\n')
     expect(result.exitCode).toBe(1)
     expect(result.stdout).toBe('')
-    expect(result.stderr).toContain("Le modèle Mario n'est pas installé.")
+    expect(result.stderr).toContain("Le modèle Carl n'est pas installé.")
     expect(received).toEqual(['Premier bon'])
   })
 
@@ -217,7 +226,7 @@ describe('guest model CLIs (carl & mario)', () => {
     const closedOrigin = closed.url.origin
     await closed.stop(true)
 
-    const proc = Bun.spawn(['node', SCRIPTS.mario, 'Mitigeur'], {
+    const proc = Bun.spawn(['node', CARL_SCRIPT, '--registre', 'travaux', 'Mitigeur'], {
       env: { ...process.env, PIERRE_URL: closedOrigin },
       stdin: 'ignore',
       stdout: 'pipe',

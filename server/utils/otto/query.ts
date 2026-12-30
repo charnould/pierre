@@ -13,7 +13,12 @@ import { type ActiviteDbRow, appendStatusHistory, parseDetails } from '../activi
 import { normalizeEmail, normalizeTelephone } from '../contacts'
 import { openDatastore, readDatastore } from '../datastore-db'
 import { readOttoCoreMeta } from '../knowledge/knowledge-sources'
-import { qualificationOutputKeys, QUALIFIED_TABLES } from '../qualify-model'
+import {
+  buildQualificationValueFilter,
+  hasQualifications,
+  isQualifiedTable,
+  QUALIFIED_TABLES
+} from '../qualify-model'
 
 export const OTTO_MAX_PAGE_LIMIT = 5000
 export const OTTO_DEFAULT_PAGE_LIMIT = 1000
@@ -217,14 +222,14 @@ export function getOttoManifest(): OttoManifest {
       db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM ${quote(contract.table)}`).get()?.n ??
       0
     let updatedAt: string | null = sourceUpdatedAt.get(contract.filename.toLowerCase()) ?? null
-    const qualSpec = QUALIFIED_TABLES[contract.table]
+    const qualSpec = isQualifiedTable(contract.table) ? QUALIFIED_TABLES[contract.table] : undefined
     if (qualSpec && tableExists(db, 'model_qualifications')) {
       const qualMax =
         db
           .query<{ m: string | null }, [string]>(
-            'SELECT MAX(date_heure) AS m FROM model_qualifications WHERE model = ?'
+            'SELECT MAX(date_heure) AS m FROM model_qualifications WHERE table_name = ?'
           )
-          .get(qualSpec.model)?.m ?? null
+          .get(qualSpec.table)?.m ?? null
       updatedAt = latestTimestamp(updatedAt, qualMax)
     }
     if (contract.table === 'baux') {
@@ -662,7 +667,7 @@ export function queryOttoTable(input: QueryOttoTableInput): OttoTablePage {
     }
   }
 
-  // 3) Tables Core Data HLM (avec enrichissements baux / CARL / MARIO)
+  // 3) Tables Core Data HLM (avec enrichissements baux / CARL)
   const contract = coreDataContractForTable(input.table)!
   const baseCols = tableColumns(db, input.table)
   const baseColSet = new Set(baseCols)
@@ -670,18 +675,16 @@ export function queryOttoTable(input: QueryOttoTableInput): OttoTablePage {
   const fileUpdatedAt = sourceUpdatedAt.get(contract.filename.toLowerCase()) ?? null
   const fileChangedSince = !since || (fileUpdatedAt !== null && fileUpdatedAt >= since)
 
-  const qualSpec = QUALIFIED_TABLES[input.table]
+  const qualSpec = isQualifiedTable(input.table) ? QUALIFIED_TABLES[input.table] : undefined
   if (qualSpec && tableExists(db, 'model_qualifications')) {
-    const qualKeys = qualificationOutputKeys(db, qualSpec.model, {
-      knownOrder: qualSpec.knownOrder
-    })
+    const qualKeys: string[] = hasQualifications(db, qualSpec.table) ? [...qualSpec.fields] : []
     const qualSet = new Set<string>([...qualKeys, 'model_version'])
     const keptBase = baseCols.filter((col) => !qualSet.has(col))
     const columns = [...keptBase, ...qualKeys, 'model_version']
     const allowedFilterCols = new Set(keptBase)
 
     const where: string[] = []
-    const params: Array<string | number> = [qualSpec.model]
+    const params: Array<string | number> = [qualSpec.table]
 
     if (since && !fileChangedSince) {
       where.push('q."date_heure" >= ?')
@@ -696,8 +699,11 @@ export function queryOttoTable(input: QueryOttoTableInput): OttoTablePage {
         where.push(`t.${quote(key)} = ?`)
         params.push(value)
       } else if (qualKeys.includes(key)) {
-        where.push(`json_extract(q.output, '$.${key}') = ?`)
-        params.push(value)
+        const clause = buildQualificationValueFilter(key, `json_extract(q.output, '$.${key}')`, [
+          value
+        ])
+        where.push(clause.sql)
+        params.push(...clause.params)
       } else if (key === 'model_version') {
         where.push('q."model_version" = ?')
         params.push(value)
@@ -723,7 +729,7 @@ export function queryOttoTable(input: QueryOttoTableInput): OttoTablePage {
         `SELECT ${selectExprs}
          FROM ${quote(input.table)} t
          LEFT JOIN "model_qualifications" q
-           ON q."model" = ? AND q."item_id" = t.${quote(pk)}
+           ON q."table_name" = ? AND q."item_id" = t.${quote(pk)}
          ${whereClause}
          ORDER BY t.${quote(pk)} ASC
          ${limitClause}`
@@ -915,11 +921,9 @@ export function getOttoRowById(table: OttoPublicTable, id: string): Record<strin
   }
 
   const baseCols = tableColumns(db, table)
-  const qualSpec = QUALIFIED_TABLES[table]
+  const qualSpec = isQualifiedTable(table) ? QUALIFIED_TABLES[table] : undefined
   if (qualSpec && tableExists(db, 'model_qualifications')) {
-    const qualKeys = qualificationOutputKeys(db, qualSpec.model, {
-      knownOrder: qualSpec.knownOrder
-    })
+    const qualKeys: string[] = hasQualifications(db, qualSpec.table) ? [...qualSpec.fields] : []
     const qualSet = new Set<string>([...qualKeys, 'model_version'])
     const keptBase = baseCols.filter((col) => !qualSet.has(col))
     const selectExprs = [
@@ -933,11 +937,11 @@ export function getOttoRowById(table: OttoPublicTable, id: string): Record<strin
           `SELECT ${selectExprs}
            FROM ${quote(table)} t
            LEFT JOIN "model_qualifications" q
-             ON q."model" = ? AND q."item_id" = t.${quote(pk)}
+             ON q."table_name" = ? AND q."item_id" = t.${quote(pk)}
            WHERE t.${quote(pk)} = ?
            LIMIT 1`
         )
-        .get(qualSpec.model, id) ?? null
+        .get(qualSpec.table, id) ?? null
     )
   }
 

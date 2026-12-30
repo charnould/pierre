@@ -152,7 +152,7 @@ describe('prepareAiSession — Agent ∩ Caller attenuation & zero Confused Depu
     expect(ticketsSession.vmGrant?.activity?.invoker).toBe('@tickets')
     expect(ticketsSession.vmGrant?.activity?.maxNotes).toBe(5)
     expect(ticketsSession.vmGrant?.activity?.maxTasks).toBe(10)
-    expect(ticketsSession.runtimeTools.skills).toEqual(['carl', 'mario', 'timeline', 'activite'])
+    expect(ticketsSession.runtimeTools.skills).toEqual(['carl', 'timeline', 'activite'])
 
     // Staff with zero business modules has records & activities:write stripped
     const noModuleSession = prepareAiSession({
@@ -164,7 +164,7 @@ describe('prepareAiSession — Agent ∩ Caller attenuation & zero Confused Depu
     expect(noModuleSession.capabilities).not.toContain('activities:write')
     expect(noModuleSession.projection.includeRecords).toBe(false)
     expect(noModuleSession.vmGrant).toBeNull()
-    expect(noModuleSession.runtimeTools.skills).toEqual(['carl', 'mario'])
+    expect(noModuleSession.runtimeTools.skills).toEqual(['carl'])
   })
 
   it('silently ignores orphan source:<id> and sources reclassified from restricted to internal/public', () => {

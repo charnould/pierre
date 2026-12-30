@@ -519,8 +519,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       fetch: (req) => app.fetch(req)
     })
     const requestBuild = spyOn(projectionModule, 'scheduleCorePostImport').mockResolvedValue()
-    const carlSpy = spyOn(qualifyModel, 'qualifyMissingReclamations').mockResolvedValue(0)
-    const marioSpy = spyOn(qualifyModel, 'qualifyMissingPrestationsTravaux').mockResolvedValue(0)
+    const carlSpy = spyOn(qualifyModel, 'qualifyMissing').mockResolvedValue(0)
     try {
       const targetUrl = `http://127.0.0.1:${server.port}/otto`
       const demoDir = join(dir, 'demo')
@@ -647,7 +646,6 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       expect(sessionXml).not.toContain('version_standard')
     } finally {
       carlSpy.mockRestore()
-      marioSpy.mockRestore()
       requestBuild.mockRestore()
       await server.stop(true)
       await rm(dir, { recursive: true, force: true })

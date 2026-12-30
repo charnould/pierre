@@ -322,7 +322,7 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
     }
   }
 
-  // Optional table: prestations_travaux (contexte_intervention = 'relocation') + MARIO qualifications
+  // Optional table: prestations_travaux (contexte_intervention = 'relocation') + CARL qualifications
   const hasModelQuals = tables.has('model_qualifications')
   const workByLot = new Map<string, Array<{ work: RelocationWorkOrder; id_bail: string | null }>>()
   if (tables.has('prestations_travaux')) {
@@ -336,17 +336,17 @@ export function listRelocationRotations(options: RelocationQueryOptions = {}): R
     ) {
       const selectSql = [
         ...PRESTATIONS_TRAVAUX_COLUMNS.filter((c) => workCols.has(c)).map((c) => `p.${quoteId(c)}`),
-        ...(hasModelQuals ? ['m.output AS "_mario_output"'] : [])
+        ...(hasModelQuals ? ['q.output AS "_carl_output"'] : [])
       ].join(', ')
-      const marioJoin = hasModelQuals
-        ? 'LEFT JOIN "model_qualifications" m ON m."model" = \'mario\' AND m."item_id" = p."id_prestation"'
+      const carlJoin = hasModelQuals
+        ? 'LEFT JOIN "model_qualifications" q ON q."table_name" = \'prestations_travaux\' AND q."item_id" = p."id_prestation"'
         : ''
       const rows = queryChunked(lotIds, (chunk) =>
         db
           .query<SqlRow, string[]>(
             `SELECT ${selectSql}
              FROM "prestations_travaux" p
-             ${marioJoin}
+             ${carlJoin}
              WHERE p."contexte_intervention" = 'relocation'
                AND p."id_lot" IN (${chunk.map(() => '?').join(', ')})`
           )

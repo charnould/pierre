@@ -97,7 +97,7 @@ export function aggregateWorkOrders(
     inlineQualificationFields?: readonly string[]
   } = {}
 ): AggregatedWorkOrder[] {
-  const qualCol = options.qualificationColumn ?? '_mario_output'
+  const qualCol = options.qualificationColumn ?? '_carl_output'
   const inlineFields = options.inlineQualificationFields ?? []
   const byCommande = new Map<string, Accumulator>()
 

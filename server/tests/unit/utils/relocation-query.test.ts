@@ -140,13 +140,13 @@ describe('listRelocationRotations', () => {
     // Current rotation candidature
     db.run(`INSERT INTO candidatures (id_candidature, id_lot, noms_candidats, proposition_emise_le, visite_logement_realisee_le)
             VALUES ('CAND-CUR', 'LOT-VAC', 'Martin Paul', '2026-05-10', '2026-05-20')`)
-    // Current rotation work order + non-relocation work order + MARIO qualification
+    // Current rotation work order + non-relocation work order + CARL qualification
     db.run(`CREATE TABLE model_qualifications (
-      model TEXT NOT NULL,
+      table_name TEXT NOT NULL,
       item_id TEXT NOT NULL,
       model_version TEXT NOT NULL,
       output TEXT NOT NULL,
-      PRIMARY KEY (model, item_id)
+      PRIMARY KEY (table_name, item_id)
     )`)
     db.run(`INSERT INTO prestations_travaux (
       id_prestation, id_commande, id_lot, id_bail, contexte_intervention, nom_prestataire, libelle_prestation,
@@ -156,25 +156,27 @@ describe('listRelocationRotations', () => {
       ('BT-1-02', 'BT-1', 'LOT-VAC', 'B-OUT-1', 'relocation', 'Peinture 21', 'Lessivage plafonds', 400, '2026-05-18', '2026-06-20'),
       ('BT-OTHER-01', 'BT-OTHER', 'LOT-VAC', 'B-OUT-1', 'entretien_courant', 'Plomb', 'Robinet', 200, '2026-05-18', '2026-06-20')`)
     db.run(
-      `INSERT INTO model_qualifications (model, item_id, model_version, output)
-       VALUES ('mario', 'BT-1-01', 'mario-1.0.0', ?),
-              ('mario', 'BT-1-02', 'mario-1.0.0', ?)`,
+      `INSERT INTO model_qualifications (table_name, item_id, model_version, output)
+       VALUES ('prestations_travaux', 'BT-1-01', 'carl-2.0.0', ?),
+              ('prestations_travaux', 'BT-1-02', 'carl-2.0.0', ?)`,
       [
         JSON.stringify({
-          corps_etat: ['peinture'],
-          acte: ['intervention'],
-          lieu: ['logement'],
+          actes: ['entretien'],
+          metiers: ['peinture'],
+          ouvrages: [],
+          lieux: ['logement'],
           espaces: [],
-          signaux: [],
-          sous_domaines_carl: ['revetements']
+          imputations: [],
+          signaux: []
         }),
         JSON.stringify({
-          corps_etat: ['peinture'],
-          acte: ['intervention'],
-          lieu: ['logement'],
+          actes: ['entretien'],
+          metiers: ['peinture'],
+          ouvrages: [],
+          lieux: ['logement'],
           espaces: [],
-          signaux: [],
-          sous_domaines_carl: ['revetements']
+          imputations: [],
+          signaux: []
         })
       ]
     )
@@ -244,8 +246,8 @@ describe('listRelocationRotations', () => {
     expect(vac.candidatures.map((c) => c.id_candidature)).toEqual(['CAND-CUR'])
     expect(vac.travaux.map((t) => t.id_commande)).toEqual(['BT-1'])
     expect(vac.travaux[0]?.prestations).toEqual(['Peinture murs', 'Lessivage plafonds'])
-    expect(vac.travaux[0]?.corps_etat).toEqual(['peinture'])
-    expect(vac.travaux[0]?.sous_domaines_carl).toEqual(['revetements'])
+    expect(vac.travaux[0]?.metiers).toEqual(['peinture'])
+    expect(vac.travaux[0]?.actes).toEqual(['entretien'])
     expect(vac.travaux[0]?.signaux).toBeUndefined()
     expect(vac.jalons.VCO).toEqual({ etat: 'realise', date: '2026-05-04' })
     expect(vac['extra_secteur']).toBe('Nord')

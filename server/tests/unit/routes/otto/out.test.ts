@@ -81,12 +81,31 @@ function seedBaseTables(db: Database) {
   )
 
   db.run(
-    `INSERT INTO model_qualifications (model, item_id, model_version, output, date_heure) VALUES
-       ('carl', 'REC-1', 'carl-1.2.0', ?, '2026-06-10T09:00:00Z'),
-       ('mario', 'BT-1-01', 'mario-1.0.0', ?, '2026-06-02T09:00:00Z')`,
+    `INSERT INTO model_qualifications (table_name, item_id, model_version, output, date_heure) VALUES
+       ('reclamations', 'REC-1', 'carl-2.0.0', ?, '2026-06-10T09:00:00Z'),
+       ('prestations_travaux', 'BT-1-01', 'carl-2.0.0', ?, '2026-06-02T09:00:00Z')`,
     [
-      JSON.stringify({ domaine: 'plomberie', ton: 'neutre' }),
-      JSON.stringify({ corps_etat: ['plomberie'], acte: ['intervention'] })
+      JSON.stringify({
+        domaine: 'technique',
+        motif: 'eau_fuite_indeterminee',
+        integrite: 'intacte',
+        ton: 'neutre',
+        metiers: ['plomberie'],
+        ouvrages: [],
+        lieux: ['logement'],
+        espaces: [],
+        imputations: ['bailleur'],
+        signaux: []
+      }),
+      JSON.stringify({
+        actes: ['remplacement'],
+        metiers: ['plomberie'],
+        ouvrages: ['robinetterie'],
+        lieux: ['logement'],
+        espaces: [],
+        imputations: [],
+        signaux: []
+      })
     ]
   )
 
@@ -207,8 +226,19 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     })
     expect(recRes.status).toBe(200)
     const rec = ((await recRes.json()) as { data: Record<string, unknown> }).data
-    expect(rec['domaine']).toBe('plomberie')
-    expect(rec['model_version']).toBe('carl-1.2.0')
+    expect(rec['domaine']).toBe('technique')
+    expect(rec['model_version']).toBe('carl-2.0.0')
+
+    // Array filter via json_each on qualified reclamations & prestations_travaux
+    const filteredRecs = (await (
+      await app.request('/otto/reclamations?metiers=plomberie', { headers: bearer(token) })
+    ).json()) as { data: Array<Record<string, unknown>> }
+    expect(filteredRecs.data.map((row) => row['id_reclamation'])).toEqual(['REC-1'])
+
+    const filteredTravaux = (await (
+      await app.request('/otto/prestations_travaux?actes=remplacement', { headers: bearer(token) })
+    ).json()) as { data: Array<Record<string, unknown>> }
+    expect(filteredTravaux.data.map((row) => row['id_prestation'])).toEqual(['BT-1-01'])
 
     // CSV RFC 4180 without spreadsheet formula corruption on @alice or +33...
     const csvRes = await app.request('/otto/activites.csv', {

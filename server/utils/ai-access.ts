@@ -484,7 +484,6 @@ export function prepareAiSession(input: {
       : [...INTERACTIVE_INTERNAL_RUNTIME_TOOLS],
     skills: [
       'carl',
-      'mario',
       ...(hasRecords ? ['timeline'] : []),
       ...(hasActivitiesWrite ? ['activite'] : [])
     ]

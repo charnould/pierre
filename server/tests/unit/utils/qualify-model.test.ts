@@ -1,16 +1,15 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
 
-import { type Mention } from '../../../utils/carl'
-import { type MarioResult } from '../../../utils/mario'
+import type { CarlReclamationResult, CarlTravauxResult } from '../../../../shared/carl'
 import { migrateDatastore } from '../../../utils/migrations'
 import {
+  buildQualificationValueFilter,
+  hasQualifications,
   parseQualificationOutput,
   QualificationError,
   qualificationFingerprints,
-  qualificationOutputKeys,
-  qualifyMissingPrestationsTravaux,
-  qualifyMissingReclamations
+  qualifyMissing
 } from '../../../utils/qualify-model'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
@@ -19,24 +18,28 @@ const paths = withTestDatastore('qualify_model', {
   init: 'none'
 })
 
-const mention = {
+const reclamationSample: CarlReclamationResult = {
   domaine: 'technique',
-  sous_domaine: 'chauffage',
-  motif: 'panne',
-  integrite_physique: 'intacte',
-  lieu: 'logement',
-  obligation_reglementaire: 'bailleur',
-  ton: 'neutre'
-} satisfies Mention
+  motif: 'chauffage_panne',
+  integrite: 'intacte',
+  ton: 'neutre',
+  metiers: ['chauffage'],
+  ouvrages: ['radiateur'],
+  lieux: ['logement'],
+  espaces: ['sejour'],
+  imputations: ['bailleur'],
+  signaux: []
+}
 
-const marioSample = {
-  corps_etat: ['plomberie'],
-  acte: ['intervention'],
-  lieu: ['logement'],
+const travauxSample: CarlTravauxResult = {
+  actes: ['remplacement'],
+  metiers: ['plomberie'],
+  ouvrages: ['robinetterie'],
+  lieux: ['logement'],
   espaces: ['salle_de_bain'],
-  signaux: [],
-  sous_domaines_carl: ['eau', 'sanitaires']
-} satisfies MarioResult
+  imputations: [],
+  signaux: []
+}
 
 async function seedReclamations(
   rows: Array<{ id_reclamation: string; message_initial: string | null }>
@@ -79,45 +82,56 @@ describe('qualify-model (versioned delta JSON cache)', () => {
     ])
 
     const seen: string[] = []
-    const first = await qualifyMissingReclamations(async (text) => {
-      seen.push(text)
-      return mention
-    }, 'carl-1.0.1')
+    const first = await qualifyMissing(
+      'reclamations',
+      async (text) => {
+        seen.push(text)
+        return reclamationSample
+      },
+      'carl-2.0.0'
+    )
     expect(first).toBe(3)
     expect(seen).toEqual([''])
 
     // Same model_version: 100% cache hit
     seen.length = 0
-    const second = await qualifyMissingReclamations(async () => {
-      seen.push('unexpected')
-      return { ...mention, domaine: 'administratif' }
-    }, 'carl-1.0.1')
+    const second = await qualifyMissing(
+      'reclamations',
+      async () => {
+        seen.push('unexpected')
+        return { ...reclamationSample, domaine: 'administratif' }
+      },
+      'carl-2.0.0'
+    )
     expect(second).toBe(0)
     expect(seen).toEqual([])
 
     // Model upgrade: invalidates stale version automatically
-    const upgraded = await qualifyMissingReclamations(async () => {
-      return { ...mention, motif: 'radiateur_froid' }
-    }, 'carl-2.0.0')
+    const upgraded = await qualifyMissing(
+      'reclamations',
+      async () => ({ ...reclamationSample, motif: 'chauffage_insuffisant' }),
+      'carl-2.1.0'
+    )
     expect(upgraded).toBe(3)
 
     const db = new Database(paths.database, { readonly: true })
     const row = db
       .query<{ model_version: string; output: string }, [string]>(
-        "SELECT model_version, output FROM model_qualifications WHERE model = 'carl' AND item_id = ?"
+        "SELECT model_version, output FROM model_qualifications WHERE table_name = 'reclamations' AND item_id = ?"
       )
       .get('a')
-    expect(qualificationFingerprints(db).get('carl')).toBe('carl-2.0.0:3')
-    expect(qualificationOutputKeys(db, 'carl')).toContain('domaine')
+    expect(qualificationFingerprints(db).get('reclamations')).toBe('carl-2.1.0:3')
+    expect(hasQualifications(db, 'reclamations')).toBe(true)
+    expect(hasQualifications(db, 'prestations_travaux')).toBe(false)
     db.close()
-    expect(row?.model_version).toBe('carl-2.0.0')
+    expect(row?.model_version).toBe('carl-2.1.0')
     expect(JSON.parse(row!.output)).toEqual({
-      ...mention,
-      motif: 'radiateur_froid'
+      ...reclamationSample,
+      motif: 'chauffage_insuffisant'
     })
   })
 
-  it('classifies prestations_travaux with MARIO, deduplicates identical labels in memory, and skips when libelle_prestation is absent', async () => {
+  it('classifies prestations_travaux with CARL travaux register, deduplicates identical labels, and skips when libelle_prestation is absent', async () => {
     await migrateDatastore(paths.database)
     const db = new Database(paths.database)
     db.run(
@@ -126,7 +140,9 @@ describe('qualify-model (versioned delta JSON cache)', () => {
     db.run("INSERT INTO prestations_travaux VALUES ('BT-1-01', '2026-12-01')")
     db.close()
 
-    expect(await qualifyMissingPrestationsTravaux(async () => marioSample, 'mario-1.0.0')).toBe(0)
+    expect(
+      await qualifyMissing('prestations_travaux', async () => travauxSample, 'carl-2.0.0')
+    ).toBe(0)
 
     await seedPrestationsTravaux([
       { id_prestation: 'BT-1-01', libelle_prestation: 'Remplacement mitigeur douche' },
@@ -135,27 +151,42 @@ describe('qualify-model (versioned delta JSON cache)', () => {
     ])
 
     const seen: string[] = []
-    const count = await qualifyMissingPrestationsTravaux(async (text) => {
-      seen.push(text)
-      return marioSample
-    }, 'mario-1.0.0')
+    const count = await qualifyMissing(
+      'prestations_travaux',
+      async (text) => {
+        seen.push(text)
+        return travauxSample
+      },
+      'carl-2.0.0'
+    )
     expect(count).toBe(3)
     expect(seen).toEqual(['Remplacement mitigeur douche', ''])
 
     const ro = new Database(paths.database, { readonly: true })
     const row = ro
       .query<{ output: string }, [string]>(
-        "SELECT output FROM model_qualifications WHERE model = 'mario' AND item_id = ?"
+        "SELECT output FROM model_qualifications WHERE table_name = 'prestations_travaux' AND item_id = ?"
       )
       .get('BT-2-01')
-    expect(qualificationFingerprints(ro).get('mario')).toBe('mario-1.0.0:3')
+    expect(qualificationFingerprints(ro).get('prestations_travaux')).toBe('carl-2.0.0:3')
     ro.close()
     expect(parseQualificationOutput(row?.output)).toEqual({
-      corps_etat: ['plomberie'],
-      acte: ['intervention'],
-      lieu: ['logement'],
-      espaces: ['salle_de_bain'],
-      sous_domaines_carl: ['eau', 'sanitaires']
+      actes: ['remplacement'],
+      metiers: ['plomberie'],
+      ouvrages: ['robinetterie'],
+      lieux: ['logement'],
+      espaces: ['salle_de_bain']
+    })
+  })
+
+  it('builds scalar and json_each SQL filters cleanly', () => {
+    expect(buildQualificationValueFilter('domaine', 'expr', ['technique'])).toEqual({
+      sql: 'expr = ?',
+      params: ['technique']
+    })
+    expect(buildQualificationValueFilter('metiers', 'expr', ['plomberie', 'gaz'])).toEqual({
+      sql: 'EXISTS (SELECT 1 FROM json_each(expr) WHERE value IN (?, ?))',
+      params: ['plomberie', 'gaz']
     })
   })
 
@@ -165,9 +196,9 @@ describe('qualify-model (versioned delta JSON cache)', () => {
     db.run('CREATE TABLE reclamations (id_reclamation TEXT PRIMARY KEY)')
     db.close()
 
-    await expect(qualifyMissingReclamations(async () => mention, 'carl-1.0.1')).rejects.toThrow(
-      new QualificationError('La colonne message_initial est absente.')
-    )
+    await expect(
+      qualifyMissing('reclamations', async () => reclamationSample, 'carl-2.0.0')
+    ).rejects.toThrow(new QualificationError('La colonne message_initial est absente.'))
   })
 
   it('keeps committed batches when classification fails and resumes the rest', async () => {
@@ -180,27 +211,35 @@ describe('qualify-model (versioned delta JSON cache)', () => {
 
     let calls = 0
     await expect(
-      qualifyMissingReclamations(async () => {
-        calls += 1
-        if (calls === 101) throw new Error('panne')
-        return mention
-      }, 'carl-1.0.1')
+      qualifyMissing(
+        'reclamations',
+        async () => {
+          calls += 1
+          if (calls === 101) throw new Error('panne')
+          return reclamationSample
+        },
+        'carl-2.0.0'
+      )
     ).rejects.toThrow('panne')
 
     const db = new Database(paths.database, { readonly: true })
     const cached = db
       .query<{ n: number }, []>(
-        "SELECT COUNT(*) AS n FROM model_qualifications WHERE model = 'carl'"
+        "SELECT COUNT(*) AS n FROM model_qualifications WHERE table_name = 'reclamations'"
       )
       .get()
     db.close()
     expect(cached?.n).toBe(100)
 
     const resumed: string[] = []
-    const remaining = await qualifyMissingReclamations(async (text) => {
-      resumed.push(text)
-      return mention
-    }, 'carl-1.0.1')
+    const remaining = await qualifyMissing(
+      'reclamations',
+      async (text) => {
+        resumed.push(text)
+        return reclamationSample
+      },
+      'carl-2.0.0'
+    )
     expect(remaining).toBe(1)
     expect(resumed).toEqual(['message-100'])
   })

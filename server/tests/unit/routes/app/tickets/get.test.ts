@@ -89,11 +89,14 @@ describe('GET /tickets', () => {
       'motif',
       'type_affaire',
       'domaine',
-      'sous_domaine',
-      'integrite_physique',
-      'lieu',
-      'obligation_reglementaire',
-      'ton'
+      'integrite',
+      'ton',
+      'metiers',
+      'ouvrages',
+      'lieux',
+      'espaces',
+      'imputations',
+      'signaux'
     ])
   })
 

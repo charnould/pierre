@@ -20,19 +20,20 @@ Consultez `<capabilities>` pour connaître les capacités actives de cette exéc
 
 {{knowledge-schema}}
 
-## Qualification de messages — CARL
+## Qualification — CARL
 
-Pour qualifier des messages bruts de locataires ou de candidats HLM, utilisez la skill `carl`.
+Pour qualifier des messages bruts de locataires ou candidats HLM (registre `reclamation`) ou des libellés unitaires de prestations de travaux HLM (registre `travaux`), utilisez la skill `carl`.
 
-Ne l’utilisez pas pour les questions générales, les notes internes ou les réclamations déjà qualifiées dans `/knowledge/db.sqlite`.
+Ne l’utilisez pas pour les questions générales, les notes internes ou les lignes déjà qualifiées dans `/knowledge/db.sqlite` (colonnes tableaux JSON `actes`, `metiers`, `ouvrages`, `lieux`, `espaces`, `imputations`, `signaux`, interrogeables via `json_each`).
 
 Invocation :
 
 ```sh
 carl "message court"
+carl --registre travaux "libellé prestation"
 ```
 
-Pour un message long ou multiligne :
+Pour un texte long ou multiligne :
 
 ```sh
 carl <<'EOF'
@@ -40,42 +41,13 @@ message
 EOF
 ```
 
-Pour plusieurs messages :
+Pour un lot :
 
 ```sh
-carl --batch fichier.txt
+carl --batch [--registre travaux] fichier.txt
 ```
 
-Utilisez une qualification par message, en retenant le sujet le plus aigu. Si CARL échoue, n’inventez aucune qualification. Ses résultats sont des signaux de triage, non des diagnostics établis.
-
-## Qualification de bons de travaux — MARIO
-
-Pour qualifier des prestations brutes de bons de commande de travaux HLM, utilisez la skill `mario`.
-
-Ne l’utilisez pas pour des questions générales ou des bons de travaux déjà qualifiés dans `/knowledge/db.sqlite` (colonnes tableaux JSON `corps_etat`, `acte`, `lieu`, `espaces`, `signaux`, `sous_domaines_carl`, interrogeables via `json_each`).
-
-Invocation :
-
-```sh
-mario "prestations courtes"
-```
-
-Pour un BPU long ou multi-lignes :
-
-```sh
-mario <<'EOF'
-ligne 1
-ligne 2
-EOF
-```
-
-Pour plusieurs bons :
-
-```sh
-mario --batch fichier.txt
-```
-
-Si MARIO échoue, n’inventez aucune qualification.
+Si CARL échoue, n’inventez aucune qualification. Ses résultats sont des signaux de triage, non des diagnostics établis.
 
 ## Contrat de sortie
 

@@ -266,7 +266,7 @@ describe('telemetry', () => {
   it('splits large bursts into chunks of TELEMETRY_MAX_BATCH_SIZE and flushes immediately', async () => {
     await withFetchSpy(async (spy) => {
       await withHost('ia.bailleur.fr', async () => {
-        recordTelemetry('modele.mario', undefined, TELEMETRY_MAX_BATCH_SIZE + 5)
+        recordTelemetry('modele.carl', undefined, TELEMETRY_MAX_BATCH_SIZE + 5)
         await flushTelemetry()
       })
       expect(spy).toHaveBeenCalledTimes(2)

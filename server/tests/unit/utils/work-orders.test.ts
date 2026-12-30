@@ -23,9 +23,9 @@ describe('aggregateWorkOrders', () => {
         debut_travaux_reel_le: '2026-05-16',
         fin_travaux_reelle_le: '2026-05-21',
         facturation_soldee_le: null,
-        _mario_output: JSON.stringify({
-          corps_etat: ['peinture'],
-          acte: ['intervention'],
+        _carl_output: JSON.stringify({
+          metiers: ['peinture'],
+          actes: ['entretien'],
           espaces: ['sejour']
         })
       },
@@ -47,9 +47,9 @@ describe('aggregateWorkOrders', () => {
         debut_travaux_reel_le: '2026-05-14',
         fin_travaux_reelle_le: '2026-05-26',
         facturation_soldee_le: '2026-06-02',
-        _mario_output: JSON.stringify({
-          corps_etat: ['peinture', 'sol'],
-          acte: ['intervention']
+        _carl_output: JSON.stringify({
+          metiers: ['peinture', 'sol'],
+          actes: ['frais']
         })
       }
     ])
@@ -74,8 +74,8 @@ describe('aggregateWorkOrders', () => {
       fin_travaux_reelle_le: '2026-05-26',
       facturation_soldee_le: '2026-06-02',
       qualification: {
-        corps_etat: ['peinture', 'sol'],
-        acte: ['intervention'],
+        metiers: ['peinture', 'sol'],
+        actes: ['entretien', 'frais'],
         espaces: ['sejour']
       }
     })

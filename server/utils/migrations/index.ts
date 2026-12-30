@@ -248,6 +248,7 @@ function assertCurrentSchemaBaseline(db: Database): void {
     !hasColumn(db, 'activites', 'details') ||
     !hasColumn(db, 'activites', 'technique') ||
     hasColumn(db, 'activites', 'rattachement') ||
+    !hasColumn(db, 'model_qualifications', 'table_name') ||
     !hasColumn(db, 'model_qualifications', 'date_heure') ||
     !hasColumn(db, 'lease_balances', 'id_bail')
   ) {

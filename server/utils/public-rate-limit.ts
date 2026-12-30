@@ -5,8 +5,7 @@ const DEFAULT_TELEMETRY_PER_MINUTE = 120
 const LOCAL_ADDRESSES = new Set(['local', '127.0.0.1', '::1', '100.96.0.1'])
 
 const modelLimiters = {
-  carl: createFixedWindow('CARL_PER_MINUTE', DEFAULT_MODEL_PER_MINUTE),
-  mario: createFixedWindow('MARIO_PER_MINUTE', DEFAULT_MODEL_PER_MINUTE)
+  carl: createFixedWindow('CARL_PER_MINUTE', DEFAULT_MODEL_PER_MINUTE)
 }
 const telemetryLimiter = createFixedWindow('TELEMETRY_PER_MINUTE', DEFAULT_TELEMETRY_PER_MINUTE)
 
@@ -25,6 +24,5 @@ export function checkTelemetryRateLimit(address: string, now = Date.now()): Rate
 
 export function resetPublicRateLimits(): void {
   modelLimiters.carl.reset()
-  modelLimiters.mario.reset()
   telemetryLimiter.reset()
 }

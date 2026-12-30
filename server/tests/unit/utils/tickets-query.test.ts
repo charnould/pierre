@@ -153,11 +153,14 @@ describe('list_tickets', () => {
       'motif',
       'type_affaire',
       'domaine',
-      'sous_domaine',
-      'integrite_physique',
-      'lieu',
-      'obligation_reglementaire',
-      'ton'
+      'integrite',
+      'ton',
+      'metiers',
+      'ouvrages',
+      'lieux',
+      'espaces',
+      'imputations',
+      'signaux'
     ])
     expect(result.meta.defaultSort).toBe(DEFAULT_TICKETS_SORT)
   })
@@ -421,6 +424,63 @@ describe('list_tickets', () => {
     expect(() => listTickets({ ...TicketsPaginationQuerySchema.parse({}), filters: {} })).toThrow(
       TicketsSchemaError
     )
+  })
+
+  it('deserializes CARL array columns and filters & facets them atomically via json_each', async () => {
+    await seedTickets()
+    const db = new Database(DATASTORE_SQLITE)
+    db.run(
+      `INSERT INTO model_qualifications (table_name, item_id, model_version, output, date_heure) VALUES
+        ('reclamations', 'REQ-1', 'carl-2.0.0', ?, '2026-06-01T10:00:00Z'),
+        ('reclamations', 'REQ-2', 'carl-2.0.0', ?, '2026-06-01T10:00:00Z')`,
+      [
+        JSON.stringify({
+          domaine: 'technique',
+          motif: 'toiture_infiltration',
+          integrite: 'intacte',
+          ton: 'neutre',
+          metiers: ['enveloppe', 'platrerie'],
+          ouvrages: [],
+          lieux: ['logement', 'toit_facade'],
+          espaces: ['salle_de_bain', 'toiture'],
+          imputations: ['bailleur'],
+          signaux: ['sinistre']
+        }),
+        JSON.stringify({
+          domaine: 'technique',
+          motif: 'chauffage_panne',
+          integrite: 'menacee',
+          ton: 'agressif',
+          metiers: ['chauffage'],
+          ouvrages: ['chaudiere'],
+          lieux: ['logement'],
+          espaces: [],
+          imputations: ['bailleur'],
+          signaux: []
+        })
+      ]
+    )
+    db.close()
+
+    const facets = getTicketColumnFacets({ column: 'metiers' })
+    expect(facets.values).toEqual(['chauffage', 'enveloppe', 'platrerie'])
+    expect(facets.total).toBe(3)
+    expect(facets.filterable).toBe(true)
+
+    const filtered = listTickets({
+      ...TicketsPaginationQuerySchema.parse({}),
+      filters: { metiers: ['platrerie'] }
+    })
+    expect(filtered.data.map((row) => row['id_reclamation'])).toEqual(['REQ-1'])
+    expect(filtered.data[0]?.['metiers']).toEqual(['enveloppe', 'platrerie'])
+    expect(filtered.data[0]?.['ouvrages']).toEqual([])
+
+    const ruleFiltered = listTickets({
+      ...TicketsPaginationQuerySchema.parse({}),
+      filters: {},
+      filter_rules: [{ kind: 'values', column: 'metiers', values: ['chauffage'] }]
+    })
+    expect(ruleFiltered.data.map((row) => row['id_reclamation'])).toEqual(['REQ-2'])
   })
 })
 

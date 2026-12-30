@@ -23,11 +23,12 @@ import { version } from '../../package.json' with { type: 'json' }
 import { readDatastore } from '../datastore-db'
 import { COMMUNITY_KNOWLEDGE_DIR, datastorePaths } from '../paths'
 import {
+  hasQualifications,
+  isQualifiedTable,
   qualificationFingerprints,
-  qualificationOutputKeys,
+  QUALIFIED_TABLE_NAMES,
   QUALIFIED_TABLES,
-  qualifyMissingPrestationsTravaux,
-  qualifyMissingReclamations
+  qualifyMissing
 } from '../qualify-model'
 import { timezone } from '../setup-store'
 import { coreDataFingerprint, knowledgeOutputName } from './catalog-rules'
@@ -196,38 +197,40 @@ function copySqlTable(db: Database, table: ProfileSqlTable): boolean {
   const target = quote(table.target)
   const source = `canonical.${quote(table.source)}`
 
-  // Project qualified Core Data tables (CARL on reclamations, MARIO on prestations_travaux) in SQLite C.
-  const qualSpec = table.source === table.target ? QUALIFIED_TABLES[table.source] : undefined
-  if (qualSpec && canonicalTableExists(db, 'model_qualifications')) {
-    const qualKeys = qualificationOutputKeys(db, qualSpec.model, {
-      schema: 'canonical',
-      knownOrder: qualSpec.knownOrder
-    })
-    if (qualKeys.length > 0) {
-      const qualSet = new Set<string>(qualKeys)
-      const baseCols = columns.filter((col) => !qualSet.has(col.name))
-      const defs = [
-        ...baseCols.map((col) => `${quote(col.name)} ${col.type || 'TEXT'}`),
-        ...qualKeys.map((key) => `${quote(key)} TEXT`)
-      ].join(', ')
-      const insertCols = [
-        ...baseCols.map((col) => quote(col.name)),
-        ...qualKeys.map((key) => quote(key))
-      ].join(', ')
-      const selectCols = [
-        ...baseCols.map((col) => `t.${quote(col.name)}`),
-        ...qualKeys.map((key) => `json_extract(q.output, '$.${key}')`)
-      ].join(', ')
-      db.run(`CREATE TABLE ${target} (${defs})`)
-      db.run(
-        `INSERT INTO ${target} (${insertCols})
-         SELECT ${selectCols}
-         FROM ${source} t
-         LEFT JOIN canonical.model_qualifications q
-           ON q.model = '${qualSpec.model}' AND q.item_id = t.${quote(qualSpec.idCol)}`
-      )
-      return true
-    }
+  // Project qualified Core Data tables (CARL on reclamations & prestations_travaux) in SQLite C.
+  const qualSpec =
+    table.source === table.target && isQualifiedTable(table.source)
+      ? QUALIFIED_TABLES[table.source]
+      : undefined
+  if (
+    qualSpec &&
+    canonicalTableExists(db, 'model_qualifications') &&
+    hasQualifications(db, qualSpec.table, 'canonical')
+  ) {
+    const qualKeys = qualSpec.fields
+    const qualSet = new Set<string>(qualKeys)
+    const baseCols = columns.filter((col) => !qualSet.has(col.name))
+    const defs = [
+      ...baseCols.map((col) => `${quote(col.name)} ${col.type || 'TEXT'}`),
+      ...qualKeys.map((key) => `${quote(key)} TEXT`)
+    ].join(', ')
+    const insertCols = [
+      ...baseCols.map((col) => quote(col.name)),
+      ...qualKeys.map((key) => quote(key))
+    ].join(', ')
+    const selectCols = [
+      ...baseCols.map((col) => `t.${quote(col.name)}`),
+      ...qualKeys.map((key) => `json_extract(q.output, '$.${key}')`)
+    ].join(', ')
+    db.run(`CREATE TABLE ${target} (${defs})`)
+    db.run(
+      `INSERT INTO ${target} (${insertCols})
+       SELECT ${selectCols}
+       FROM ${source} t
+       LEFT JOIN canonical.model_qualifications q
+         ON q.table_name = '${qualSpec.table}' AND q.item_id = t.${quote(qualSpec.idCol)}`
+    )
+    return true
   }
 
   const definitions = columns
@@ -601,11 +604,10 @@ function computeStamps(
   const qualStamps: Record<string, string> = {}
   if (spec.includeRecords) {
     const allQuals = qualificationFingerprints(db)
-    if (presentCoreTables.includes('reclamations') && allQuals.has('carl')) {
-      qualStamps['carl'] = allQuals.get('carl')!
-    }
-    if (presentCoreTables.includes('prestations_travaux') && allQuals.has('mario')) {
-      qualStamps['mario'] = allQuals.get('mario')!
+    for (const table of QUALIFIED_TABLE_NAMES) {
+      if (presentCoreTables.includes(table) && allQuals.has(table)) {
+        qualStamps[table] = allQuals.get(table)!
+      }
     }
   }
 
@@ -969,21 +971,18 @@ let postImportRun: Promise<void> | null = null
 let postImportPending = false
 
 async function executeCorePostImport(): Promise<void> {
-  try {
-    await qualifyMissingReclamations()
-  } catch (error) {
-    console.error('[knowledge.postImport.carl]', error)
-  }
-  try {
-    await qualifyMissingPrestationsTravaux()
-  } catch (error) {
-    console.error('[knowledge.postImport.mario]', error)
+  for (const table of QUALIFIED_TABLE_NAMES) {
+    try {
+      await qualifyMissing(table)
+    } catch (error) {
+      console.error(`[knowledge.postImport.carl:${table}]`, error)
+    }
   }
   await prewarmActiveInternalProjections()
 }
 
 /**
- * Non-blocking singleflight background task: qualifies missing CARL/MARIO rows and prewarms
+ * Non-blocking singleflight background task: qualifies missing CARL rows and prewarms
  * canonical projections. Re-chains one pass if triggered while already running.
  */
 export function scheduleCorePostImport(): Promise<void> {

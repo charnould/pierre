@@ -1,4 +1,4 @@
-export type NormalizationMode = 'N0' | 'N1' | 'N2'
+import type { CarlRegister } from '../../shared/carl'
 
 export type FffdTableRaw = {
   regles: Array<{ de: string; vers: string }>
@@ -23,7 +23,7 @@ export function prepareFffdTable(raw: FffdTableRaw): PreparedFffdTable {
 }
 
 // ---------------------------------------------------------------------------
-// Text normalization (S1 -> S10, bit-exact with MARIO/training/normalize.py)
+// Text normalization (S1 -> S7, bit-exact with CARL/normalize.py & CARL/carl.ts)
 // ---------------------------------------------------------------------------
 
 const FFFD = '\ufffd'
@@ -208,29 +208,8 @@ function s2(texte: string): string {
   )
 }
 
-function splitSegments(texte: string): string[] {
-  const points = Array.from(texte)
-  const segments: string[] = []
-  let tampon: string[] = []
-  let indice = 0
-  while (indice < points.length) {
-    const trio = points.slice(indice, indice + 3).join('')
-    if (trio === '###' || '\r\n\t|'.includes(points[indice]!)) {
-      if (tampon.length) segments.push(tampon.join(''))
-      tampon = []
-      while (indice < points.length) {
-        const suite = points.slice(indice, indice + 3).join('')
-        if (suite === '###') indice += 3
-        else if ('\r\n\t|'.includes(points[indice]!)) indice += 1
-        else break
-      }
-      continue
-    }
-    tampon.push(points[indice]!)
-    indice += 1
-  }
-  if (tampon.length) segments.push(tampon.join(''))
-  return segments
+function s2Reclamation(texte: string): string {
+  return translateChars(translateChars(texte.normalize('NFKC'), DASHES), APOSTROPHES)
 }
 
 function trimSegment(segment: string): string {
@@ -480,22 +459,14 @@ function stripEmail(segment: string): string {
       let debut = indice
       while (debut > 0 && EMAIL_LOCAL.has(points[debut - 1]!)) debut -= 1
       let curseur = indice + 1
-      let domaine = 0
-      while (curseur < points.length && EMAIL_DOM.has(points[curseur]!)) {
-        curseur += 1
-        domaine += 1
-      }
-      if (debut < indice && domaine && curseur < points.length && points[curseur] === '.') {
-        curseur += 1
-        let tld = 0
-        while (curseur < points.length && isAsciiAlpha(points[curseur]!)) {
-          curseur += 1
-          tld += 1
-        }
-        if (tld >= 2) {
-          indice = curseur
-          continue
-        }
+      while (curseur < points.length && EMAIL_DOM.has(points[curseur]!)) curseur += 1
+      const hote = points.slice(indice + 1, curseur).join('')
+      const point = hote.lastIndexOf('.')
+      const tld = point >= 0 ? hote.slice(point + 1) : ''
+      if (debut < indice && point > 0 && tld.length >= 2 && Array.from(tld).every(isAsciiAlpha)) {
+        morceaux.splice(morceaux.length - (indice - debut), indice - debut)
+        indice = curseur
+        continue
       }
     }
     morceaux.push(points[indice]!)
@@ -775,7 +746,7 @@ function repairFffd(texte: string, table: PreparedFffdTable): string {
   ).normalize('NFKC')
 }
 
-function s7(segment: string): string {
+function collapseSpaces(segment: string): string {
   let texte = ''
   let blanc = false
   for (const caractere of segment) {
@@ -787,7 +758,11 @@ function s7(segment: string): string {
     blanc = false
     texte += caractere
   }
-  texte = texte.trim()
+  return texte.trim()
+}
+
+function s7(segment: string): string {
+  let texte = collapseSpaces(segment)
   while (true) {
     const points = Array.from(texte)
     let debut = 0
@@ -812,37 +787,21 @@ function finalizeSegment(segment: string, table: PreparedFffdTable): string {
   }
 }
 
-function dedupeSegments(segments: string[]): string[] {
-  const vus = new Set<string>()
-  const gardes: string[] = []
-  for (const segment of segments) {
-    const cle = foldCase(segment).split(/\s+/u).filter(Boolean).join(' ')
-    if (vus.has(cle)) continue
-    vus.add(cle)
-    gardes.push(segment)
-  }
-  return gardes
+function normalizeTravaux(raw: string, fffd: PreparedFffdTable): string {
+  let texte = s2(s1(raw)).replaceAll('###', ' ')
+  texte = trimSegment(texte)
+  if (!texte.trim() || isZeroQuantity(texte)) return ''
+  return finalizeSegment(stripNoise(texte), fffd)
 }
 
-function projectMode(texte: string, mode: NormalizationMode): string {
-  if (mode === 'N0') return texte
-  const minuscules = texte.toLowerCase()
-  if (mode === 'N1') return minuscules
-  return minuscules.normalize('NFD').replace(/\p{M}/gu, '')
+function normalizeReclamation(raw: string, fffd: PreparedFffdTable): string {
+  let texte = s2Reclamation(s1(raw))
+  texte = repairFffd(texte, fffd)
+  texte = stripIban(stripPhone(stripEmail(texte)))
+  texte = collapseSpaces(texte)
+  return Array.from(texte).some(isAlnumOrSpec) ? texte : ''
 }
 
-export function normalize(
-  raw: string,
-  fffd: PreparedFffdTable,
-  mode: NormalizationMode = 'N0'
-): string {
-  const texte = s2(s1(raw))
-  const prets: string[] = []
-  for (const segment of splitSegments(texte)) {
-    const rogne = trimSegment(segment)
-    if (!rogne.trim() || isZeroQuantity(rogne)) continue
-    const nettoye = finalizeSegment(stripNoise(rogne), fffd)
-    if (nettoye) prets.push(nettoye)
-  }
-  return projectMode(dedupeSegments(prets).join(' | '), mode)
+export function normalize(raw: string, registre: CarlRegister, fffd: PreparedFffdTable): string {
+  return registre === 'reclamation' ? normalizeReclamation(raw, fffd) : normalizeTravaux(raw, fffd)
 }

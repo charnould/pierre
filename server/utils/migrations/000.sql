@@ -324,7 +324,7 @@ CREATE TABLE settings (
 ) STRICT;
 
 CREATE TABLE model_qualifications (
-  model TEXT NOT NULL,
+  table_name TEXT NOT NULL,
   item_id TEXT NOT NULL,
   model_version TEXT NOT NULL,
   output TEXT NOT NULL CHECK (json_valid(output) AND json_type(output) = 'object'),
@@ -332,8 +332,8 @@ CREATE TABLE model_qualifications (
     length(date_heure) = 20
     AND date_heure GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]Z'
   ),
-  PRIMARY KEY (model, item_id)
+  PRIMARY KEY (table_name, item_id)
 ) STRICT, WITHOUT ROWID;
 
 CREATE INDEX idx_model_qualifications_date
-  ON model_qualifications (model, date_heure, item_id);
+  ON model_qualifications (table_name, date_heure, item_id);

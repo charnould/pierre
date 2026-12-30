@@ -1,4 +1,5 @@
 import { isRecord } from '../../shared/primitives'
+import { buildQualificationValueFilter } from './qualify-model'
 
 export type TicketsColumnMeta = { name: string; type: string }
 
@@ -64,13 +65,9 @@ export function buildTicketFiltersWhere(
   for (const rule of valid) {
     const colSql = qualifyColumn(rule.column)
     if (rule.kind === 'values') {
-      if (rule.values.length === 1) {
-        conditions.push(`${colSql} = ?`)
-        params.push(rule.values[0]!)
-      } else {
-        conditions.push(`${colSql} IN (${rule.values.map(() => '?').join(', ')})`)
-        params.push(...rule.values)
-      }
+      const clause = buildQualificationValueFilter(rule.column, colSql, rule.values)
+      conditions.push(clause.sql)
+      params.push(...clause.params)
     } else {
       conditions.push(`${colSql} ${COMPARE_SQL[rule.operator]} ?`)
       params.push(rule.value.trim())

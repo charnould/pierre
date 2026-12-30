@@ -232,12 +232,12 @@ describe('getTimeline — EXPLAIN QUERY PLAN (zero SCAN, zero TEMP B-TREE)', () 
         ['candidatures lot', 'SELECT * FROM "candidatures" WHERE "id_lot" = ?', ['LOT-10']],
         [
           'reclamations bail + CARL',
-          `SELECT r.id_reclamation, q.output FROM "reclamations" r LEFT JOIN "model_qualifications" q ON q.model = 'carl' AND q.item_id = r.id_reclamation WHERE r.id_bail = ?`,
+          `SELECT r.id_reclamation, q.output FROM "reclamations" r LEFT JOIN "model_qualifications" q ON q.table_name = 'reclamations' AND q.item_id = r.id_reclamation WHERE r.id_bail = ?`,
           ['BAIL-10']
         ],
         [
-          'prestations_travaux bail + MARIO',
-          `SELECT p.id_prestation, m.output FROM "prestations_travaux" p LEFT JOIN "model_qualifications" m ON m.model = 'mario' AND m.item_id = p.id_prestation WHERE p."id_bail" = ?`,
+          'prestations_travaux bail + CARL',
+          `SELECT p.id_prestation, q.output FROM "prestations_travaux" p LEFT JOIN "model_qualifications" q ON q.table_name = 'prestations_travaux' AND q.item_id = p.id_prestation WHERE p."id_bail" = ?`,
           ['BAIL-10']
         ],
         [
@@ -417,35 +417,40 @@ describe('getTimeline — 3-layer envelope, anchors, alerts, finances, threads &
          VALUES ('REC-42', 'BAIL-412', 'LOT-412', '2026-05-12T08:40:00Z', 'telephone', 'agence_nord', 'Fuite sous évier')`
       )
       db.run(
-        `INSERT INTO model_qualifications (model, item_id, model_version, output, date_heure)
-         VALUES ('carl', 'REC-42', 'carl-1.0.1', ?, '2026-05-12T09:00:00Z'),
-                ('mario', 'BT-210-01', 'mario-1.0.0', ?, '2026-05-14T09:00:00Z'),
-                ('mario', 'BT-210-02', 'mario-1.0.0', ?, '2026-05-14T09:00:00Z')`,
+        `INSERT INTO model_qualifications (table_name, item_id, model_version, output, date_heure)
+         VALUES ('reclamations', 'REC-42', 'carl-2.0.0', ?, '2026-05-12T09:00:00Z'),
+                ('prestations_travaux', 'BT-210-01', 'carl-2.0.0', ?, '2026-05-14T09:00:00Z'),
+                ('prestations_travaux', 'BT-210-02', 'carl-2.0.0', ?, '2026-05-14T09:00:00Z')`,
         [
           JSON.stringify({
-            domaine: 'plomberie',
-            sous_domaine: 'fuite',
-            motif: 'fuite_sous_evier',
-            integrite_physique: 'menacee',
-            lieu: 'logement',
-            obligation_reglementaire: 'bailleur',
-            ton: 'sans_objet'
+            domaine: 'technique',
+            motif: 'lavabo_evier_fuite',
+            integrite: 'menacee',
+            ton: null,
+            metiers: ['plomberie'],
+            ouvrages: ['sanitaire'],
+            lieux: ['logement'],
+            espaces: ['cuisine'],
+            imputations: ['bailleur'],
+            signaux: []
           }),
           JSON.stringify({
-            corps_etat: ['plomberie'],
-            acte: ['intervention'],
-            lieu: ['logement'],
+            actes: ['remplacement'],
+            metiers: ['plomberie'],
+            ouvrages: ['sanitaire'],
+            lieux: ['logement'],
             espaces: ['cuisine'],
-            signaux: [],
-            sous_domaines_carl: ['eau', 'sanitaires']
+            imputations: [],
+            signaux: []
           }),
           JSON.stringify({
-            corps_etat: ['plomberie'],
-            acte: ['intervention'],
-            lieu: ['logement'],
-            espaces: ['cuisine'],
-            signaux: [],
-            sous_domaines_carl: ['eau']
+            actes: ['frais'],
+            metiers: [],
+            ouvrages: [],
+            lieux: [],
+            espaces: [],
+            imputations: [],
+            signaux: []
           })
         ]
       )
@@ -521,7 +526,7 @@ describe('getTimeline — 3-layer envelope, anchors, alerts, finances, threads &
 
       const alertCodes = new Set((res.alertes ?? []).map((a) => a.code))
       expect(alertCodes.has('assurance_expiree')).toBe(true)
-      expect(alertCodes.has('integrite_physique_menacee')).toBe(true)
+      expect(alertCodes.has('integrite_menacee')).toBe(true)
       expect(alertCodes.has('jalon_depasse')).toBe(true)
       expect(alertCodes.has('commande_en_retard')).toBe(true)
       expect(alertCodes.has('tache_en_retard')).toBe(true)
@@ -579,23 +584,24 @@ describe('getTimeline — 3-layer envelope, anchors, alerts, finances, threads &
       expect(res.en_cours.communications[0]?.fil).toBe('F1')
       expect(res.en_cours.communications[1]?.canal).toBe('lettre_recommandee_electronique')
 
-      // Open claim omits 'sans_objet' CARL field and links work order
+      // Open claim omits null CARL fields and links work order
       expect(res.en_cours.reclamations[0]?.ton).toBeUndefined()
+      expect(res.en_cours.reclamations[0]?.metiers).toEqual(['plomberie'])
       expect(res.en_cours.reclamations[0]?.commandes_liees).toEqual(['BT-210'])
 
-      // Open work order & commande.emise event aggregate prestations, sums, and MARIO fields
+      // Open work order & commande.emise event aggregate prestations, sums, and CARL travaux fields
       expect(res.en_cours.commandes_travaux[0]?.montant_engage_ht_en_euros).toBe(185)
       expect(res.en_cours.commandes_travaux[0]?.prestations).toEqual([
         'Remplacement siphon',
         'Forfait déplacement'
       ])
-      expect(res.en_cours.commandes_travaux[0]?.corps_etat).toEqual(['plomberie'])
-      expect(res.en_cours.commandes_travaux[0]?.sous_domaines_carl).toEqual(['eau', 'sanitaires'])
+      expect(res.en_cours.commandes_travaux[0]?.metiers).toEqual(['plomberie'])
+      expect(res.en_cours.commandes_travaux[0]?.actes).toEqual(['remplacement', 'frais'])
       expect(res.en_cours.commandes_travaux[0]?.signaux).toBeUndefined()
       const workEmis = res.evenements.find((e) => e.type === 'commande.emise')
       expect(workEmis?.['montant_engage_ht_en_euros']).toBe(185)
-      expect(workEmis?.['corps_etat']).toEqual(['plomberie'])
-      expect(workEmis?.['sous_domaines_carl']).toEqual(['eau', 'sanitaires'])
+      expect(workEmis?.['metiers']).toEqual(['plomberie'])
+      expect(workEmis?.['actes']).toEqual(['remplacement', 'frais'])
 
       // Layer 3 — Chronologie
       expect(res.evenements.some((e) => e.type === 'dossier_impayes.action')).toBe(true)

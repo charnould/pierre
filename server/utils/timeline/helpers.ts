@@ -1,11 +1,10 @@
 import type { Database } from 'bun:sqlite'
 
+import { CARL_RECLAMATION_FIELDS, isCarlArrayField } from '../../../shared/carl'
 import { isPiiColumn } from '../../../shared/pii'
 import { isRecord } from '../../../shared/primitives'
 import { parseRelocationConfig, RELOCATION_DATE_COLUMNS } from '../../../shared/relocation'
 import type { LeaseStatus, TimelineEvent, TimelineLot } from '../../../shared/timeline'
-import { FIELDS as CARL_FIELDS } from '../carl'
-import { FIELDS as MARIO_FIELDS } from '../mario'
 import { quoteIdentifier } from '../sql-helpers'
 
 export const RECENT_COMM_DAYS = 30
@@ -82,9 +81,6 @@ export const LEDGER_CATEGORY_EVENT_TYPES: Readonly<Record<string, string>> = {
 
 export const LEDGER_JOURNAL_CATEGORIES = Object.keys(LEDGER_CATEGORY_EVENT_TYPES)
 
-const CARL_FIELD_SET = new Set<string>(CARL_FIELDS)
-export const CARL_OMIT = new Set<string>(['sans_objet'])
-const MARIO_FIELD_SET = new Set<string>(MARIO_FIELDS)
 const MULTILINE_LIST_FIELDS = new Set<string>(['motifs_refus_candidat', 'ids_lots_annexes'])
 const NUMERIC_FIELDS = new Set<string>([
   'rang_caleol',
@@ -127,7 +123,7 @@ const PATRIMOINE_LOT_FIELDS = [
 export const CLAIM_EVENT_FIELDS = [
   'canal_entree',
   'service_en_charge_hierarchie',
-  ...CARL_FIELDS,
+  ...CARL_RECLAMATION_FIELDS,
   'message_initial'
 ] as const
 
@@ -229,7 +225,7 @@ export function pickErpFields(row: SqlRow, fields: readonly string[]): Record<st
     if (isPiiColumn(field)) continue
     const raw = row[field]
     if (raw === null || raw === undefined) continue
-    if (MARIO_FIELD_SET.has(field)) {
+    if (isCarlArrayField(field)) {
       const list = parseJsonStringArray(raw)
       if (list) out[field] = list
       continue
@@ -251,7 +247,6 @@ export function pickErpFields(row: SqlRow, fields: readonly string[]): Record<st
     }
     const text = asText(raw)
     if (!text) continue
-    if (CARL_FIELD_SET.has(field) && text === 'sans_objet') continue
     out[field] = text
   }
   return out

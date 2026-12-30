@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite'
 
 import { type ActivityModule, activityTimestamp } from '../../shared/activities'
+import { CARL_RECLAMATION_FIELDS, CARL_TRAVAUX_FIELDS } from '../../shared/carl'
 import {
   coreDataContractForFilename,
   DATASTORE_TABLES,
@@ -24,9 +25,7 @@ import type {
   TimelineOpenWorkOrder,
   TimelineResponse
 } from '../../shared/timeline'
-import { FIELDS as CARL_FIELDS } from './carl'
 import { readOttoCoreMetaBytesInDb } from './knowledge/knowledge-sources'
-import { FIELDS as MARIO_FIELDS } from './mario'
 import { parseQualificationOutput } from './qualify-model'
 import { queryLotRotationLeaseIds } from './relocation/sql'
 import { quoteIdentifier } from './sql-helpers'
@@ -37,7 +36,6 @@ import {
   addDays,
   asNumber,
   asText,
-  CARL_OMIT,
   CLAIM_EVENT_FIELDS,
   EMPTY_MASK_SET,
   existingTables,
@@ -288,14 +286,14 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         'canal_entree',
         'service_en_charge_hierarchie',
         'message_initial',
-        ...(hasModelQuals ? [] : CARL_FIELDS)
+        ...(hasModelQuals ? [] : CARL_RECLAMATION_FIELDS)
       ])
       const selectSql = [
         ...baseCols.map((col) => `r.${quoteIdentifier(col)}`),
         ...(hasModelQuals ? ['q."output" AS "_carl_output"'] : [])
       ].join(', ')
       const carlJoin = hasModelQuals
-        ? 'LEFT JOIN "model_qualifications" q ON q."model" = \'carl\' AND q."item_id" = r."id_reclamation"'
+        ? 'LEFT JOIN "model_qualifications" q ON q."table_name" = \'reclamations\' AND q."item_id" = r."id_reclamation"'
         : ''
       return (
         db
@@ -786,14 +784,14 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         'fin_travaux_prevue_le',
         'fin_travaux_reelle_le',
         'facturation_soldee_le',
-        ...(hasModelQuals ? [] : MARIO_FIELDS)
+        ...(hasModelQuals ? [] : CARL_TRAVAUX_FIELDS)
       ])
       const workSelectSql = [
         ...workCols.map((col) => `p.${quoteIdentifier(col)}`),
-        ...(hasModelQuals ? ['m."output" AS "_mario_output"'] : [])
+        ...(hasModelQuals ? ['q."output" AS "_carl_output"'] : [])
       ].join(', ')
-      const marioJoin = hasModelQuals
-        ? 'LEFT JOIN "model_qualifications" m ON m."model" = \'mario\' AND m."item_id" = p."id_prestation"'
+      const carlWorkJoin = hasModelQuals
+        ? 'LEFT JOIN "model_qualifications" q ON q."table_name" = \'prestations_travaux\' AND q."item_id" = p."id_prestation"'
         : ''
       const seenPrestations = new Set<string>()
       const workRows: SqlRow[] = []
@@ -809,7 +807,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         addWork(
           db
             .query<SqlRow, [string]>(
-              `SELECT ${workSelectSql} FROM "prestations_travaux" p ${marioJoin} WHERE p."id_bail" = ?`
+              `SELECT ${workSelectSql} FROM "prestations_travaux" p ${carlWorkJoin} WHERE p."id_bail" = ?`
             )
             .all(leaseId)
         )
@@ -818,7 +816,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         addWork(
           db
             .query<SqlRow, [string]>(
-              `SELECT ${workSelectSql} FROM "prestations_travaux" p ${marioJoin} WHERE p."id_reclamation" = ?`
+              `SELECT ${workSelectSql} FROM "prestations_travaux" p ${carlWorkJoin} WHERE p."id_reclamation" = ?`
             )
             .all(anchor.id)
         )
@@ -827,7 +825,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         addWork(
           db
             .query<SqlRow, [string]>(
-              `SELECT ${workSelectSql} FROM "prestations_travaux" p ${marioJoin} WHERE p."id_lot" = ?`
+              `SELECT ${workSelectSql} FROM "prestations_travaux" p ${carlWorkJoin} WHERE p."id_lot" = ?`
             )
             .all(anchor.id)
         )
@@ -835,7 +833,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
 
       const aggregatedOrders = aggregateWorkOrders(
         workRows,
-        hasModelQuals ? undefined : { inlineQualificationFields: MARIO_FIELDS }
+        hasModelQuals ? undefined : { inlineQualificationFields: CARL_TRAVAUX_FIELDS }
       )
 
       for (const order of aggregatedOrders) {
@@ -969,14 +967,14 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
         'canal_entree',
         'service_en_charge_hierarchie',
         'message_initial',
-        ...(hasModelQuals ? [] : CARL_FIELDS)
+        ...(hasModelQuals ? [] : CARL_RECLAMATION_FIELDS)
       ])
       const selectSql = [
         ...baseCols.map((col) => `r.${quoteIdentifier(col)}`),
         ...(hasModelQuals ? ['q."output" AS "_carl_output"'] : [])
       ].join(', ')
       const carlJoin = hasModelQuals
-        ? 'LEFT JOIN "model_qualifications" q ON q."model" = \'carl\' AND q."item_id" = r."id_reclamation"'
+        ? 'LEFT JOIN "model_qualifications" q ON q."table_name" = \'reclamations\' AND q."item_id" = r."id_reclamation"'
         : ''
 
       const seenClaims = new Set<string>()
@@ -1024,7 +1022,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
               acteur: 'erp',
               ref,
               ...pickErpFields(row, CLAIM_EVENT_FIELDS),
-              ...parseQualificationOutput(row['_carl_output'], CARL_OMIT)
+              ...parseQualificationOutput(row['_carl_output'])
             }
           })
         }
@@ -1371,7 +1369,7 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
           id_reclamation: id,
           date_heure_creation: createdAt,
           ...pickErpFields(row, CLAIM_EVENT_FIELDS),
-          ...parseQualificationOutput(row['_carl_output'], CARL_OMIT),
+          ...parseQualificationOutput(row['_carl_output']),
           ...(linkedWork && linkedWork.length > 0
             ? { commandes_liees: [...linkedWork].toSorted(asciiCompare) }
             : {}),
@@ -1426,9 +1424,9 @@ export function getTimeline(db: Database, options: TimelineOptions): TimelineRes
       }
     }
     for (const claim of openClaims) {
-      if (claim.integrite_physique === 'menacee') {
+      if (claim.integrite === 'menacee' || claim.integrite === 'atteinte') {
         alertes.push({
-          code: 'integrite_physique_menacee',
+          code: 'integrite_menacee',
           ref: claim.id_reclamation,
           depuis_le: claim.date_heure_creation
         })
