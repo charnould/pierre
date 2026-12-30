@@ -31,7 +31,7 @@ import type {
   LlmToolRecord
 } from '../../shared/llm-usage'
 import { isRecord } from '../../shared/primitives'
-import { isPromptId } from '../../shared/prompts'
+import { isPromptId, promptById } from '../../shared/prompts'
 import { zonedDateParts } from '../../shared/zoned-date'
 import type { PiImageContent } from './ai-attachments'
 import reportExample from './automations/report-example.html' with { type: 'text' }
@@ -46,10 +46,13 @@ import { todayIs } from './today-is'
 import {
   acquireVm,
   cancelPendingUiRequest,
+  hasTimelineGrantScope,
   hasVm,
   registerPendingUiRequest,
   releaseVm,
-  type VmGrantSpec
+  type RuntimeToolsManifest,
+  type VmGrantSpec,
+  writeVmRuntimeTools
 } from './vm-registry'
 import { injectWorkflowPayload, type WorkflowPayload } from './workflow-payload'
 
@@ -460,6 +463,42 @@ export type StreamCopilotDeps = {
   recordLlmRun: typeof recordLlmRun
 }
 
+const PUBLIC_RUNTIME_TOOLS = ['read', 'sql', 'ask_user'] as const
+const INTERACTIVE_INTERNAL_RUNTIME_TOOLS = [
+  'read',
+  'sql',
+  'bash',
+  'edit',
+  'write',
+  'grep',
+  'find',
+  'ls',
+  'ask_user'
+] as const
+const AUTONOMOUS_INTERNAL_RUNTIME_TOOLS = ['read', 'sql', 'bash', 'grep', 'find', 'ls'] as const
+
+export function resolveRuntimeToolsManifest(
+  configId: string,
+  vmGrant?: VmGrantSpec | null
+): RuntimeToolsManifest {
+  if (configId === 'default') {
+    return {
+      tools: [...PUBLIC_RUNTIME_TOOLS],
+      skills: []
+    }
+  }
+  const autonomous = configId === 'mention' || promptById(configId)?.autonomous === true
+  const skills = ['carl', 'mario']
+  if (hasTimelineGrantScope(vmGrant?.timeline)) skills.push('timeline')
+  if (vmGrant?.activity) skills.push('activite')
+  return {
+    tools: autonomous
+      ? [...AUTONOMOUS_INTERNAL_RUNTIME_TOOLS]
+      : [...INTERACTIVE_INTERNAL_RUNTIME_TOOLS],
+    skills
+  }
+}
+
 export async function* streamCopilot(
   convId: string,
   configId: string,
@@ -583,6 +622,10 @@ export async function* streamCopilot(
       options?.vmGrant,
       options?.knowledgeProfileId
     )
+    const workRoot = acquired.instance?.slotWorkPath ?? acquired.instance?.workspacePath
+    if (workRoot) {
+      writeVmRuntimeTools(workRoot, resolveRuntimeToolsManifest(configId, options?.vmGrant))
+    }
     const client = acquired.piClient
     piClient = client
     options?.onVmAcquired?.()

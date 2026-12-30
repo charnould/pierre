@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
-import { type CopilotChunk, streamCopilot } from '../../../utils/copilot-agent'
+import {
+  type CopilotChunk,
+  resolveRuntimeToolsManifest,
+  streamCopilot
+} from '../../../utils/copilot-agent'
 import type { NewLlmRun } from '../../../utils/llm-runs'
+import { VM_TOOLS_RELPATH } from '../../../utils/vm-registry'
 
 type EventListener = (event: Record<string, unknown>) => void
 
@@ -219,5 +227,105 @@ describe('streamCopilot execution', () => {
     await expect(run()).rejects.toThrow('context window')
     expect(fake.eventListeners.size).toBe(0)
     expect(fake.closeListeners.size).toBe(0)
+  })
+
+  it('resolves runtime tools per surface and writes .runtime/tools.json atomically to workRoot', async () => {
+    expect(resolveRuntimeToolsManifest('default')).toEqual({
+      tools: ['read', 'sql', 'ask_user'],
+      skills: []
+    })
+    expect(
+      resolveRuntimeToolsManifest('about', {
+        timeline: {
+          allowedLeaseIds: new Set(['BAIL-1']),
+          allowLedger: false,
+          allowedContexts: new Set(['reclamations'])
+        }
+      })
+    ).toEqual({
+      tools: ['read', 'sql', 'bash', 'edit', 'write', 'grep', 'find', 'ls', 'ask_user'],
+      skills: ['carl', 'mario', 'timeline']
+    })
+    expect(
+      resolveRuntimeToolsManifest('mention', {
+        timeline: {
+          allowedLeaseIds: new Set(['BAIL-1']),
+          allowLedger: false,
+          allowedContexts: new Set(['reclamations'])
+        },
+        activity: {
+          module: 'reclamations',
+          targetRef: 'REC-1',
+          invoker: '@alice',
+          sourceActivityId: 1,
+          convId: 'conv-1',
+          allowedTaskActions: ['Appeler'],
+          maxNotes: 1,
+          maxTasks: 5
+        }
+      })
+    ).toEqual({
+      tools: ['read', 'sql', 'bash', 'grep', 'find', 'ls'],
+      skills: ['carl', 'mario', 'timeline', 'activite']
+    })
+
+    const workDir = await mkdtemp(join(tmpdir(), 'pierre-runtime-tools-'))
+    try {
+      const fake = makeFakePiClient((emit) => {
+        queueMicrotask(() => {
+          emit({
+            type: 'message_end',
+            message: {
+              role: 'assistant',
+              content: [{ type: 'text', text: 'OK' }],
+              stopReason: 'stop',
+              model: 'claude-sonnet'
+            }
+          })
+          emit({ type: 'agent_end' })
+          emit({ type: 'agent_settled', status: 'completed' })
+        })
+      })
+
+      for await (const _chunk of streamCopilot(
+        'conv-tools',
+        'default',
+        'Bonjour',
+        'claude-sonnet',
+        undefined,
+        undefined,
+        'medium',
+        {
+          deps: {
+            hasVm: () => false,
+            buildAgents: async () => {},
+            acquireVm: async () =>
+              ({
+                instance: { workspacePath: workDir, slotWorkPath: workDir },
+                piClient: fake.client,
+                thinkingLevel: 'medium'
+              }) as never,
+            releaseVm: () => {},
+            readAi: () =>
+              ({
+                type: 'anthropic',
+                model: 'claude-sonnet',
+                effort: 'medium'
+              }) as never,
+            recordLlmRun: () => {}
+          }
+        }
+      )) {
+        // consume
+      }
+
+      const manifest = JSON.parse(await Bun.file(join(workDir, VM_TOOLS_RELPATH)).text())
+      expect(manifest).toEqual({
+        tools: ['read', 'sql', 'ask_user'],
+        skills: []
+      })
+    } finally {
+      await rm(workDir, { recursive: true, force: true })
+    }
   })
 })

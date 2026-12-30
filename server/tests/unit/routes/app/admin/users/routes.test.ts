@@ -34,7 +34,7 @@ import {
   hasVm,
   releaseVm,
   resolveVmBearerGrant,
-  VM_TOKEN_FILENAME
+  VM_TOKEN_RELPATH
 } from '../../../../../../utils/vm-registry'
 import { withTestDatastore } from '../../../../../helpers/with-test-datastore'
 import { createTestUser } from '../../../../../test-user'
@@ -545,7 +545,7 @@ describe('administrator users API', () => {
           allowedContexts: new Set(['reclamations'])
         }
       })
-      const tokenPath = join(getConversationWorkspacePath('default', vmConvId), VM_TOKEN_FILENAME)
+      const tokenPath = join(getConversationWorkspacePath('default', vmConvId), VM_TOKEN_RELPATH)
       const token = (await Bun.file(tokenPath).text()).trim()
       releaseVm(vmConvId)
 

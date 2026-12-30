@@ -164,7 +164,7 @@ async function defaultWarmPi(name: string): Promise<WarmPiResult> {
       thinkingLevel: null
     }
   }
-  const { piProcess, thinkingLevel } = spawnPiProcess(name, false)
+  const { piProcess, thinkingLevel } = spawnPiProcess(name)
   const piClient = new PiRpcClient(piProcess)
   try {
     await piClient.waitForReady()

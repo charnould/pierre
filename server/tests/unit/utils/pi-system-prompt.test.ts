@@ -33,7 +33,7 @@ const paths = withTestDatastore('pi_system_prompt', {
 })
 
 describe('Pi native system prompt and launch args', () => {
-  it('appends the immutable PIERRE prompt, thinking level, and local package to the native Pi command', () => {
+  it('appends the immutable PIERRE prompt, thinking level, and local package without --tools', () => {
     const command = buildPiCommand('vm-test', {
       provider: 'anthropic',
       envArgs: ['-e', 'ANTHROPIC_API_KEY=test'],
@@ -44,19 +44,7 @@ describe('Pi native system prompt and launch args', () => {
     expect(command).toContain('--append-system-prompt')
     expect(command[command.indexOf('--append-system-prompt') + 1]).toBe(PI_SYSTEM_PROMPT_PATH)
     expect(command[command.indexOf('--thinking') + 1]).toBe('high')
-    expect(command).toContain('read,bash,edit,write,grep,find,ls,ask_user')
-    const piArgs = command.slice(command.indexOf('--') + 1)
-    expect(piArgs[piArgs.indexOf('-e') + 1]).toBe(PI_PACKAGE_PATH)
-  })
-
-  it('omits ask_user, write, and edit from tools for autonomous runs while keeping the local package', () => {
-    const command = buildPiCommand('vm-test', {
-      provider: 'anthropic',
-      envArgs: ['-e', 'ANTHROPIC_API_KEY=test'],
-      model: 'test-model',
-      autonomous: true
-    })
-    expect(command[command.indexOf('--tools') + 1]).toBe('read,bash,grep,find,ls')
+    expect(command).not.toContain('--tools')
     const piArgs = command.slice(command.indexOf('--') + 1)
     expect(piArgs[piArgs.indexOf('-e') + 1]).toBe(PI_PACKAGE_PATH)
   })

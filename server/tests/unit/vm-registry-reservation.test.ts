@@ -24,8 +24,11 @@ import {
   reserveConversation,
   resolveVmBearerGrant,
   tryReserveConversation,
-  VM_TOKEN_FILENAME,
-  vmOwnerKey
+  VM_RUNTIME_DIR,
+  VM_TOKEN_RELPATH,
+  VM_TOOLS_RELPATH,
+  vmOwnerKey,
+  writeVmRuntimeTools
 } from '../../utils/vm-registry'
 
 const CONV_ID = '0198f1a0-7b6c-7000-8000-000000000001'
@@ -290,13 +293,10 @@ describe('VM registry conversation reservations', () => {
     }
   })
 
-  test('passes autonomous=true for automation profiles and false for chat', async () => {
-    const root = testDatastoreRoot(`vm-autonomous-${Bun.randomUUIDv7()}`)
+  test('reuses hot pool VMs for report runs without respawning Pi and writes .runtime/tools.json atomically', async () => {
+    const root = testDatastoreRoot(`vm-hot-report-${Bun.randomUUIDv7()}`)
     setDatastoreRoot(root)
-    const calls: Array<{
-      kind: 'pool' | 'create'
-      autonomous: boolean | undefined
-    }> = []
+    const calls: Array<{ kind: 'pool' | 'create'; configId: string }> = []
     let poolNext: HotPoolVm | undefined = {
       name: 'pierre-pool-1',
       slotKnowledgePath: join(root, 'k'),
@@ -313,21 +313,21 @@ describe('VM registry conversation reservations', () => {
         poolNext = undefined
         return current
       },
-      activateHotPoolVm: async (slot, knowledgePath, workspacePath, autonomous) => {
-        calls.push({ kind: 'pool', autonomous })
+      activateHotPoolVm: async (slot, knowledgePath, workspacePath) => {
+        calls.push({ kind: 'pool', configId: knowledgePath.split('/').at(-1) ?? '' })
         return {
           name: slot.name,
           knowledgePath,
           workspacePath,
           slotWorkPath: slot.slotWorkPath,
           fromPool: true,
-          piProcess: fakeProcess(),
-          piClient: fakeClient(),
+          piProcess: slot.piProcess!,
+          piClient: slot.piClient!,
           thinkingLevel: 'medium'
         }
       },
-      createInstance: async (convId, configId, autonomous) => {
-        calls.push({ kind: 'create', autonomous })
+      createInstance: async (convId, configId) => {
+        calls.push({ kind: 'create', configId })
         return {
           name: convId,
           knowledgePath: getKnowledgePath(configId),
@@ -345,13 +345,23 @@ describe('VM registry conversation reservations', () => {
     const chatConv = '0198f1a0-7b6c-7000-8000-000000000011'
 
     try {
-      await acquireVm(reportConv, 'report', dependencies)
+      const reportEntry = await acquireVm(reportConv, 'report', dependencies)
+      writeVmRuntimeTools(reportEntry.instance.slotWorkPath!, {
+        tools: ['read', 'sql', 'bash', 'grep', 'find', 'ls'],
+        skills: ['carl', 'mario']
+      })
+      const toolsFile = join(reportEntry.instance.slotWorkPath!, VM_TOOLS_RELPATH)
+      expect(VM_RUNTIME_DIR).toBe('.runtime')
+      expect(JSON.parse(await Bun.file(toolsFile).text())).toEqual({
+        tools: ['read', 'sql', 'bash', 'grep', 'find', 'ls'],
+        skills: ['carl', 'mario']
+      })
       releaseVm(reportConv)
       await acquireVm(chatConv, 'default', dependencies)
       releaseVm(chatConv)
       expect(calls).toEqual([
-        { kind: 'pool', autonomous: true },
-        { kind: 'create', autonomous: false }
+        { kind: 'pool', configId: 'report' },
+        { kind: 'create', configId: 'default' }
       ])
     } finally {
       await destroyVm(reportConv)
@@ -424,9 +434,9 @@ describe('VM registry conversation reservations', () => {
 
       const activeTokenPath = join(
         getConversationWorkspacePath('default', aliceActive),
-        VM_TOKEN_FILENAME
+        VM_TOKEN_RELPATH
       )
-      const bobTokenPath = join(getConversationWorkspacePath('default', bobIdle), VM_TOKEN_FILENAME)
+      const bobTokenPath = join(getConversationWorkspacePath('default', bobIdle), VM_TOKEN_RELPATH)
       const activeToken = (await Bun.file(activeTokenPath).text()).trim()
       const bobToken = (await Bun.file(bobTokenPath).text()).trim()
       expect(resolveVmBearerGrant(fakeContext(activeToken)).ok).toBe(true)

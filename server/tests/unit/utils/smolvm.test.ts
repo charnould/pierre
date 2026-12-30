@@ -187,7 +187,7 @@ describe('startSmolvmMachine', () => {
 
 describe('createPierreInstance', () => {
   const convId = '0198f1a0-7b6c-7000-8000-000000000099'
-  type ColdDeps = NonNullable<Parameters<typeof createPierreInstance>[3]>
+  type ColdDeps = NonNullable<Parameters<typeof createPierreInstance>[2]>
 
   function makeDeps(overrides: Partial<ColdDeps> = {}) {
     const events: string[] = []
@@ -204,8 +204,8 @@ describe('createPierreInstance', () => {
       start: async (name) => {
         events.push(`start:${name}`)
       },
-      spawn: (name, autonomous) => {
-        events.push(`spawn:${name}:${autonomous}`)
+      spawn: (name) => {
+        events.push(`spawn:${name}`)
         return { piProcess: fakePiProcess, thinkingLevel: 'medium' }
       },
       remove: async (name) => {
@@ -233,20 +233,20 @@ describe('createPierreInstance', () => {
 
     const logSpy = spyOn(console, 'log').mockImplementation(() => {})
     try {
-      await expect(createPierreInstance(convId, 'default', false, deps)).rejects.toThrow(
+      await expect(createPierreInstance(convId, 'default', deps)).rejects.toThrow(
         'krun_start_enter returned: -22'
       )
       expect(events).toEqual([`create:${convId}`, `start:${convId}`, `remove:${convId}`])
       expect(existing.size).toBe(0)
 
-      const instance = await createPierreInstance(convId, 'default', true, deps)
+      const instance = await createPierreInstance(convId, 'default', deps)
       expect(instance.name).toBe(convId)
       expect(instance.fromPool).toBe(false)
       expect(instance.piProcess).toBe(fakePiProcess)
       expect(instance.thinkingLevel).toBe('medium')
       expect(existsSync(instance.workspacePath)).toBe(true)
       expect(existing.has(convId)).toBe(true)
-      expect(events.at(-1)).toBe(`spawn:${convId}:true`)
+      expect(events.at(-1)).toBe(`spawn:${convId}`)
     } finally {
       logSpy.mockRestore()
     }
@@ -270,7 +270,7 @@ describe('createPierreInstance', () => {
       }, 'low')
     }
 
-    await expect(createPierreInstance(convId, 'default', false, deps)).rejects.toThrow('spawn boom')
+    await expect(createPierreInstance(convId, 'default', deps)).rejects.toThrow('spawn boom')
     await lowPromise
 
     expect(events).toEqual([
@@ -293,9 +293,7 @@ describe('createPierreInstance', () => {
       }
     })
 
-    await expect(createPierreInstance(convId, 'default', false, deps)).rejects.toThrow(
-      'create failed'
-    )
+    await expect(createPierreInstance(convId, 'default', deps)).rejects.toThrow('create failed')
     expect(events).toEqual([`create:${convId}`])
   })
 
@@ -315,9 +313,7 @@ describe('createPierreInstance', () => {
     })
 
     try {
-      await expect(createPierreInstance(convId, 'default', false, deps)).rejects.toThrow(
-        'start boom'
-      )
+      await expect(createPierreInstance(convId, 'default', deps)).rejects.toThrow('start boom')
       expect(events).toEqual([`create:${convId}`, `start:${convId}`, `remove:${convId}`])
       expect(errorSpy).toHaveBeenCalledTimes(1)
     } finally {

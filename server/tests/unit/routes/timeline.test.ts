@@ -17,7 +17,7 @@ import {
   destroyVm,
   MAX_TIMELINE_CALLS_PER_VM,
   releaseVm,
-  VM_TOKEN_FILENAME
+  VM_TOKEN_RELPATH
 } from '../../../utils/vm-registry'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
@@ -379,7 +379,7 @@ describe('GET /timeline VM Bearer capability', () => {
   it('provisions a 0600 token file per VM, enforces anchor scope + RBAC + call cap, rotates on reuse, and revokes on destroy', async () => {
     const workDir = await mkdtemp(join(tmpdir(), 'pierre-timeline-vm-'))
     const convId = '0198f1a0-7b6c-7000-8000-000000000101'
-    const tokenPath = join(workDir, VM_TOKEN_FILENAME)
+    const tokenPath = join(workDir, VM_TOKEN_RELPATH)
     try {
       await acquireVm(convId, 'about', mockVmDeps(workDir), 'rep@example.com', {
         timeline: {
@@ -506,7 +506,7 @@ describe('GET /timeline VM Bearer capability', () => {
     try {
       await acquireVm(convId, 'about', mockVmDeps(workDir), 'rep@example.com', null)
       releaseVm(convId)
-      expect(existsSync(join(workDir, VM_TOKEN_FILENAME))).toBe(false)
+      expect(existsSync(join(workDir, VM_TOKEN_RELPATH))).toBe(false)
     } finally {
       await destroyVm(convId).catch(() => {})
       await rm(workDir, { recursive: true, force: true })

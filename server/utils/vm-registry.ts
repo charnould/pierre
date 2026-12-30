@@ -1,12 +1,19 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import type { Context } from 'hono'
 
 import type { ActivityModule } from '../../shared/activities'
 import { constantTimeEqual, randomToken, sha512, sha512Hex } from '../../shared/crypto'
-import { promptById } from '../../shared/prompts'
 import type { TimelineAnchor } from '../../shared/timeline'
 import { cleanupConversationWorkspace } from './ai-attachments'
 import { datastorePaths, resolvePathWithin } from './paths'
@@ -36,9 +43,16 @@ export const UI_RESPONSE_TIMEOUT_MS = Number.isFinite(CONFIGURED_UI_RESPONSE_TIM
 // VM registry
 // ---------------------------------------------------------------------------
 
-export const VM_TOKEN_FILENAME = '.pierre-token'
+export const VM_RUNTIME_DIR = '.runtime'
+export const VM_TOKEN_RELPATH = `${VM_RUNTIME_DIR}/token`
+export const VM_TOOLS_RELPATH = `${VM_RUNTIME_DIR}/tools.json`
 export const MAX_TIMELINE_CALLS_PER_VM = 30
 const PROXY_HEADERS = ['x-forwarded-for', 'forwarded', 'x-real-ip', 'via'] as const
+
+export type RuntimeToolsManifest = {
+  tools: readonly string[]
+  skills: readonly string[]
+}
 
 export type TimelineGrantSpec = {
   allowedLeaseIds?: ReadonlySet<string>
@@ -241,7 +255,7 @@ function generateVmToken(): string {
   return randomToken(32)
 }
 
-function hasTimelineGrantScope(
+export function hasTimelineGrantScope(
   grant: TimelineGrantSpec | null | undefined
 ): grant is TimelineGrantSpec {
   if (!grant) return false
@@ -252,13 +266,34 @@ function hasTimelineGrantScope(
   )
 }
 
+function writeFileAtomic(filePath: string, content: string, mode?: number): void {
+  const dir = dirname(filePath)
+  mkdirSync(dir, { recursive: true })
+  const tmpPath = `${filePath}.tmp-${process.pid}-${randomToken(6)}`
+  try {
+    writeFileSync(tmpPath, content, mode !== undefined ? { mode } : undefined)
+    renameSync(tmpPath, filePath)
+  } catch (error) {
+    try {
+      rmSync(tmpPath, { force: true })
+    } catch {
+      // Best-effort cleanup of temp file.
+    }
+    throw error
+  }
+}
+
+export function writeVmRuntimeTools(workRoot: string, manifest: RuntimeToolsManifest): void {
+  writeFileAtomic(join(workRoot, VM_TOOLS_RELPATH), `${JSON.stringify(manifest)}\n`)
+}
+
 function setEntryVmGrant(entry: VmEntry, grant: VmGrantSpec | null): void {
   if (entry.vmGrantHash !== null) {
     vmGrantsByHash.delete(entry.vmGrantHash)
     entry.vmGrantHash = null
   }
   const workRoot = entry.instance.slotWorkPath ?? entry.instance.workspacePath
-  const tokenPath = join(workRoot, VM_TOKEN_FILENAME)
+  const tokenPath = join(workRoot, VM_TOKEN_RELPATH)
   const timeline = hasTimelineGrantScope(grant?.timeline) ? grant.timeline : undefined
   const activity = grant?.activity
   if (!timeline && !activity) {
@@ -267,8 +302,7 @@ function setEntryVmGrant(entry: VmEntry, grant: VmGrantSpec | null): void {
   }
   const token = generateVmToken()
   const hash = hashVmToken(token)
-  mkdirSync(workRoot, { recursive: true })
-  writeFileSync(tokenPath, `${token}\n`, { mode: 0o600 })
+  writeFileAtomic(tokenPath, `${token}\n`, 0o600)
   vmGrantsByHash.set(hash, {
     ...(timeline ? { timeline: { ...timeline, calls: 0 } } : {}),
     ...(activity ? { activity: { ...activity, notes: 0, tasks: 0 } } : {})
@@ -475,24 +509,17 @@ async function acquireVmInternal(
   console.log(`[VM_REGISTRY] Creating VM for conv=${convId} config=${configId}`)
   const knowledgePath = getKnowledgePath(knowledgeProfileId ?? configId)
   const workspacePath = getConversationWorkspacePath(configId, convId)
-  const autonomous = configId === 'mention' || promptById(configId)?.autonomous === true
   const poolSlot = dependencies.takePoolVm()
   let instance: PierreInstance
   try {
     if (poolSlot) {
       console.log(`[VM_REGISTRY] Using hot pool VM ${poolSlot.name} for conv=${convId}`)
-      instance = await dependencies.activateHotPoolVm(
-        poolSlot,
-        knowledgePath,
-        workspacePath,
-        autonomous
-      )
+      instance = await dependencies.activateHotPoolVm(poolSlot, knowledgePath, workspacePath)
     } else {
       console.log(`[VM_REGISTRY] Pool empty — creating VM from .smolmachine for conv=${convId}`)
       instance = await dependencies.createInstance(
         convId,
         configId,
-        autonomous,
         undefined,
         knowledgeProfileId ?? configId
       )

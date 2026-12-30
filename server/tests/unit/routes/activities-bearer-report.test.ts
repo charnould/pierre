@@ -18,7 +18,7 @@ import {
   type AcquireVmDependencies,
   destroyVm,
   releaseVm,
-  VM_TOKEN_FILENAME
+  VM_TOKEN_RELPATH
 } from '../../../utils/vm-registry'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
@@ -161,7 +161,7 @@ describe('POST /activities VM Bearer mode', () => {
         }
       })
       releaseVm(timelineOnlyConvId)
-      const timelineOnlyToken = readFileSync(join(workDir, VM_TOKEN_FILENAME), 'utf8').trim()
+      const timelineOnlyToken = readFileSync(join(workDir, VM_TOKEN_RELPATH), 'utf8').trim()
       expect(
         (
           await app.request('/activities', {
@@ -190,7 +190,7 @@ describe('POST /activities VM Bearer mode', () => {
         }
       })
       releaseVm(convId)
-      const token = readFileSync(join(workDir, VM_TOKEN_FILENAME), 'utf8').trim()
+      const token = readFileSync(join(workDir, VM_TOKEN_RELPATH), 'utf8').trim()
 
       // Rejects extra keys (module/targetRef) and unsupported types
       expect(
@@ -361,7 +361,7 @@ describe('POST /activities VM Bearer mode', () => {
         }
       })
       releaseVm(emptyActionsConvId)
-      const emptyToken = readFileSync(join(workDir, VM_TOKEN_FILENAME), 'utf8').trim()
+      const emptyToken = readFileSync(join(workDir, VM_TOKEN_RELPATH), 'utf8').trim()
       const noActionsTaskRes = await app.request('/activities', {
         method: 'POST',
         headers: {

@@ -64,8 +64,6 @@ const NODE_COMPILE_CACHE_PATH = '/opt/pierre/.node-cache'
 
 /** Faster Pi RPC boot: skip extension/skill/template discovery and startup network I/O. */
 const PI_LEAN_ARGS = ['--no-extensions', '-ns', '-np', '--no-themes', '--offline'] as const
-const PI_TOOLS = 'read,bash,edit,write,grep,find,ls,ask_user'
-const PI_AUTOMATION_TOOLS = 'read,bash,grep,find,ls'
 export const PI_PACKAGE_PATH = '/opt/pierre'
 export const PI_SYSTEM_PROMPT_PATH = '/opt/pierre/PI_SYSTEM_APPEND.md'
 
@@ -456,10 +454,8 @@ export function buildPiCommand(
     envArgs: string[]
     model: string
     thinking?: string
-    autonomous?: boolean
   }
 ): string[] {
-  const autonomous = input.autonomous === true
   return [
     SMOLVM_BIN,
     'machine',
@@ -480,8 +476,6 @@ export function buildPiCommand(
     input.model,
     ...(input.thinking ? ['--thinking', input.thinking] : []),
     ...PI_LEAN_ARGS,
-    '--tools',
-    autonomous ? PI_AUTOMATION_TOOLS : PI_TOOLS,
     '--append-system-prompt',
     PI_SYSTEM_PROMPT_PATH,
     '-e',
@@ -489,10 +483,10 @@ export function buildPiCommand(
   ]
 }
 
-export function spawnPiProcess(
-  name: string,
-  autonomous = false
-): { piProcess: Subprocess<'pipe', 'pipe', 'inherit'>; thinkingLevel: string } {
+export function spawnPiProcess(name: string): {
+  piProcess: Subprocess<'pipe', 'pipe', 'inherit'>
+  thinkingLevel: string
+} {
   const proxyToken = issueLlmProxyToken()
   const { provider, envArgs } = piLaunch(readProviders(), proxyToken)
   const ai = readAi()
@@ -501,8 +495,7 @@ export function spawnPiProcess(
       provider,
       envArgs,
       model: ai.model,
-      thinking: ai.effort,
-      autonomous
+      thinking: ai.effort
     }),
     {
       stdin: 'pipe',
@@ -618,15 +611,13 @@ export function emptyDirectory(dir: string): void {
 export async function activateHotPoolVm(
   slot: HotPoolVm,
   knowledgePath: string,
-  workspacePath: string,
-  autonomous = false
+  workspacePath: string
 ): Promise<PierreInstance> {
   syncDirectoryToSlot(knowledgePath, slot.slotKnowledgePath)
   syncDirectoryToSlot(workspacePath, slot.slotWorkPath)
 
   const currentFp = providerFingerprint()
   if (
-    !autonomous &&
     slot.piClient &&
     slot.piProcess &&
     currentFp !== null &&
@@ -651,7 +642,7 @@ export async function activateHotPoolVm(
     // Process may already have exited.
   }
 
-  const { piProcess, thinkingLevel } = spawnPiProcess(slot.name, autonomous)
+  const { piProcess, thinkingLevel } = spawnPiProcess(slot.name)
   const piClient = new PiRpcClient(piProcess)
   try {
     await piClient.waitForReady()
@@ -665,9 +656,7 @@ export async function activateHotPoolVm(
     throw error
   }
 
-  console.log(
-    `[SMOLVM] Hot pool VM ${slot.name} activated with fresh Pi (autonomous=${autonomous})`
-  )
+  console.log(`[SMOLVM] Hot pool VM ${slot.name} activated with fresh Pi`)
   return {
     name: slot.name,
     knowledgePath,
@@ -683,7 +672,7 @@ export async function activateHotPoolVm(
 type ColdInstanceDeps = {
   create: (input: CreateSmolvmMachineInput) => Promise<void>
   start: (name: string) => Promise<void>
-  spawn: (name: string, autonomous: boolean) => ReturnType<typeof spawnPiProcess>
+  spawn: (name: string) => ReturnType<typeof spawnPiProcess>
   remove: (name: string) => Promise<void>
 }
 
@@ -703,7 +692,6 @@ const defaultColdInstanceDeps: ColdInstanceDeps = {
 export async function createPierreInstance(
   convId: string,
   configId: string,
-  autonomous = false,
   deps: ColdInstanceDeps = defaultColdInstanceDeps,
   knowledgeProfileId = configId
 ): Promise<PierreInstance> {
@@ -717,7 +705,7 @@ export async function createPierreInstance(
     await deps.create({ name, knowledgePath, workspacePath, cpus, memoryMiB })
     try {
       await deps.start(name)
-      return deps.spawn(name, autonomous)
+      return deps.spawn(name)
     } catch (error) {
       await deps.remove(name).catch((cleanupError) => {
         console.error(`[SMOLVM] Failed to clean up VM ${name}:`, cleanupError)
