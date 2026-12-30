@@ -34,6 +34,11 @@ export default function askUserExtension(pi) {
     label: 'Ask user',
     description:
       'Ask the user clarifying questions when their request is ambiguous. Provide one or more questions, each with exactly 3 short, distinct answer choices. The user can also answer in their own words.',
+    promptSnippet: 'Ask the user clarifying questions with 3 short answer choices',
+    promptGuidelines: [
+      'Use ask_user to ask focused clarifying questions when the request is ambiguous and the answer would materially change the result.'
+    ],
+    defaultActive: false,
     executionMode: 'sequential',
     parameters: Type.Object(
       {

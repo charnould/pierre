@@ -29,7 +29,7 @@ async function runTimeline(args: string[], options: { tokenPath?: string; url?: 
     env: {
       ...process.env,
       PIERRE_URL: options.url ?? server.url.origin,
-      PIERRE_TOKEN_PATH: options.tokenPath ?? join(workDir, '.pierre-token')
+      PIERRE_TOKEN_PATH: options.tokenPath ?? join(workDir, '.runtime', 'token')
     },
     stdin: 'ignore',
     stdout: 'pipe',

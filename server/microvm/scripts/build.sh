@@ -300,7 +300,7 @@ done
 "$SMOLVM" machine exec --name "$BUILD_VM" -- bash -c '
 set -euo pipefail
 mkdir -p /root/.pi/agent
-printf "%s\n" "{\"cacheWarming\":\"streaming\"}" > /root/.pi/agent/settings.json
+printf "%s\n" "{\"cacheWarming\":\"streaming\",\"defaultTools\":[\"read\"]}" > /root/.pi/agent/settings.json
 '
 
 for file in texte.pdf scan-francais.pdf dossier.docx donnees.xlsx; do
@@ -326,7 +326,6 @@ RPC_SMOKE=\$(printf '%s\n' \
       -np \
       --no-themes \
       --offline \
-      --tools read,bash,edit,write,grep,find,ls,ask_user \
       --append-system-prompt /opt/pierre/PI_SYSTEM_APPEND.md \
       -e /opt/pierre \
 )
@@ -373,6 +372,20 @@ echo "microVM image: $IMAGE_BYTES bytes"
 
 mkdir -p "$SMOKE_KNOWLEDGE" "$SMOKE_WORK"
 printf '%s\n' 'knowledge-marker' > "$SMOKE_KNOWLEDGE/marker.txt"
+python3 - "$SMOKE_KNOWLEDGE/db.sqlite" <<'PY'
+import sqlite3, sys
+conn = sqlite3.connect(sys.argv[1])
+conn.execute('CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT NOT NULL)')
+rows = [(1, 'a;b')] + [(i, f'item-{i}') for i in range(2, 251)]
+conn.executemany('INSERT INTO items (id, label) VALUES (?, ?)', rows)
+conn.execute("CREATE VIRTUAL TABLE documents USING fts5(filename, content, tokenize='unicode61 remove_diacritics 2 tokenchars ''-''')")
+conn.execute("INSERT INTO documents (filename, content) VALUES (?, ?)", (
+    'procedure.md',
+    "Procédure de régularisation des charges d'eau en sous-location."
+))
+conn.commit()
+conn.close()
+PY
 "$SMOLVM" machine create \
   --from "$CANDIDATE.smolmachine" \
   --name "$SMOKE_VM" \
@@ -405,7 +418,9 @@ test -r /opt/pierre/skills/timeline/SKILL.md
 test -r /opt/pierre/skills/activite/SKILL.md
 test -r /opt/pierre/PI_SYSTEM_APPEND.md
 test \"\$(jq -r .cacheWarming /root/.pi/agent/settings.json)\" = streaming
+test \"\$(jq -c .defaultTools /root/.pi/agent/settings.json)\" = '[\"read\"]'
 test -r /knowledge/marker.txt
+test -r /knowledge/db.sqlite
 ! touch /knowledge/forbidden
 
 node - <<'JS'
@@ -414,13 +429,55 @@ const fs = require('node:fs')
 const { spawn } = require('node:child_process')
 
 const MARKER = 'HOT_CONTEXT_SMOKE_MARKER_42'
+const MARKER_V2 = 'HOT_CONTEXT_SMOKE_MARKER_99'
 let sawHead = false
-let chatReq = null
-let resolveChatReq
-const gotChatReq = new Promise((r) => { resolveChatReq = r })
 let systemMessage = null
 let resolveSystem
 const gotSystem = new Promise((r) => { resolveSystem = r })
+
+const chatRequests = []
+let scriptStep = 0
+const scriptedTurns = []
+
+function sseText(content) {
+  return (
+    'data: ' + JSON.stringify({
+      id: 'smoke',
+      object: 'chat.completion.chunk',
+      choices: [{ index: 0, delta: { content }, finish_reason: null }]
+    }) + '\n\n' +
+    'data: ' + JSON.stringify({
+      id: 'smoke',
+      object: 'chat.completion.chunk',
+      choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 }
+    }) + '\n\n' +
+    'data: [DONE]\n\n'
+  )
+}
+
+function sseToolCalls(calls) {
+  const deltaCalls = calls.map((call, index) => ({
+    index,
+    id: call.id,
+    type: 'function',
+    function: { name: call.name, arguments: JSON.stringify(call.args) }
+  }))
+  return (
+    'data: ' + JSON.stringify({
+      id: 'smoke',
+      object: 'chat.completion.chunk',
+      choices: [{ index: 0, delta: { role: 'assistant', tool_calls: deltaCalls }, finish_reason: null }]
+    }) + '\n\n' +
+    'data: ' + JSON.stringify({
+      id: 'smoke',
+      object: 'chat.completion.chunk',
+      choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 }
+    }) + '\n\n' +
+    'data: [DONE]\n\n'
+  )
+}
 
 const server = http.createServer((req, res) => {
   if (req.method === 'HEAD') {
@@ -434,14 +491,11 @@ const server = http.createServer((req, res) => {
     req.setEncoding('utf8')
     req.on('data', (chunk) => { raw += chunk })
     req.on('end', () => {
-      chatReq = { url: req.url, auth: req.headers.authorization, body: JSON.parse(raw) }
-      resolveChatReq()
+      const body = JSON.parse(raw)
+      chatRequests.push({ url: req.url, auth: req.headers.authorization, body })
+      const reply = scriptedTurns[scriptStep++] ?? sseText('done')
       res.writeHead(200, { 'content-type': 'text/event-stream' })
-      res.end(
-        'data: {"id":"smoke","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"pong"},"finish_reason":null}]}\n\n' +
-        'data: {"id":"smoke","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":1,"total_tokens":11}}\n\n' +
-        'data: [DONE]\n\n'
-      )
+      res.end(reply)
     })
     return
   }
@@ -449,11 +503,42 @@ const server = http.createServer((req, res) => {
   res.end()
 })
 
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg)
+}
+
+function writeTools(tools, skills) {
+  fs.mkdirSync('/work/.runtime', { recursive: true })
+  fs.writeFileSync('/work/.runtime/tools.json', JSON.stringify({ tools, skills }) + '\n')
+}
+
+function systemTextOf(body) {
+  return (body.messages ?? [])
+    .filter((m) => m.role === 'system')
+    .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)))
+    .join('\n')
+}
+
+function toolNamesOf(body) {
+  return (body.tools ?? []).map((t) => t.function?.name).filter(Boolean).sort()
+}
+
+function toolResultsMap(body) {
+  const map = new Map()
+  for (const m of body.messages ?? []) {
+    if (m.role === 'tool' && m.tool_call_id) {
+      map.set(m.tool_call_id, typeof m.content === 'string' ? m.content : JSON.stringify(m.content))
+    }
+  }
+  return map
+}
+
 ;(async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const port = server.address().port
   const baseUrl = 'http://127.0.0.1:' + port
 
+  // 1. Hot-pool Anthropic RPC smoke (no --tools flag, BOM strip, HEAD warmup)
   const pi = spawn('pi', [
     '--mode', 'rpc',
     '--no-session',
@@ -462,7 +547,6 @@ const server = http.createServer((req, res) => {
     '--thinking', 'medium',
     '--no-extensions',
     '-ns', '-np', '--no-themes', '--offline',
-    '--tools', 'read,bash,edit,write,grep,find,ls,ask_user',
     '--append-system-prompt', '/opt/pierre/PI_SYSTEM_APPEND.md',
     '-e', '/opt/pierre'
   ], {
@@ -508,23 +592,21 @@ const server = http.createServer((req, res) => {
   })
 
   const state = await send({ type: 'get_state' })
-  if (!state.success || state.data?.autoCompactionEnabled !== true) {
-    throw new Error('get_state failed: ' + JSON.stringify(state))
-  }
+  assert(state.success && state.data?.autoCompactionEnabled === true, 'get_state failed: ' + JSON.stringify(state))
   const stats = await send({ type: 'get_session_stats' })
-  if (!stats.success) throw new Error('get_session_stats failed')
+  assert(stats.success, 'get_session_stats failed')
   const cmds = await send({ type: 'get_commands' })
-  if (
-    !cmds.success ||
-    !cmds.data?.commands?.some((c) => c.name === 'skill:carl' && c.source === 'skill') ||
-    !cmds.data?.commands?.some((c) => c.name === 'skill:mario' && c.source === 'skill')
-  ) {
-    throw new Error('skill:carl or skill:mario missing')
+  for (const skill of ['skill:carl', 'skill:mario', 'skill:timeline', 'skill:activite']) {
+    assert(
+      cmds.success && cmds.data?.commands?.some((c) => c.name === skill && c.source === 'skill'),
+      skill + ' missing'
+    )
   }
 
+  writeTools(['read', 'sql', 'ask_user'], [])
   fs.writeFileSync('/work/AGENTS.md', '\uFEFF' + MARKER + '\n')
   const promptAck = await send({ type: 'prompt', message: 'ping' })
-  if (!promptAck.success) throw new Error('prompt failed: ' + JSON.stringify(promptAck))
+  assert(promptAck.success, 'prompt failed: ' + JSON.stringify(promptAck))
 
   await Promise.race([
     gotSystem,
@@ -533,21 +615,52 @@ const server = http.createServer((req, res) => {
 
   pi.stdin.write(JSON.stringify({ type: 'abort' }) + '\n')
   pi.kill('SIGKILL')
-  fs.rmSync('/work/AGENTS.md', { force: true })
 
-  if (extensionErrors.length > 0) {
-    throw new Error('extension_error: ' + JSON.stringify(extensionErrors))
-  }
-  if (!sawHead) {
-    throw new Error('PIERRE_WARM_URL HEAD was not received')
-  }
+  assert(extensionErrors.length === 0, 'extension_error: ' + JSON.stringify(extensionErrors))
+  assert(sawHead, 'PIERRE_WARM_URL HEAD was not received')
   const projectContext = systemMessage?.sections?.project_context ?? ''
-  if (!projectContext.includes(MARKER)) {
-    throw new Error('AGENTS.md marker not found in system project_context: ' + projectContext)
-  }
-  if (projectContext.includes('\uFEFF')) {
-    throw new Error('BOM was not stripped from AGENTS.md')
-  }
+  assert(projectContext.includes(MARKER), 'AGENTS.md marker not found: ' + projectContext)
+  assert(!projectContext.includes('\uFEFF'), 'BOM was not stripped from AGENTS.md')
+  assert(systemMessage?.sections?.skills === undefined, 'skills should be omitted when skills=[]')
+
+  // 2. Full OpenAI-compatible end-to-end smoke: sql, setActiveTools, skills filtering, read confinement, fail-closed
+  fs.mkdirSync('/work/.runtime', { recursive: true })
+  fs.writeFileSync('/work/.runtime/token', 'top-secret-token\n')
+  fs.writeFileSync('/work/allowed.txt', 'hello-allowed\n')
+  fs.writeFileSync('/work/AGENTS.md', 'secret-agents\n')
+  fs.symlinkSync('/etc/hostname', '/work/link-etc.txt')
+  fs.symlinkSync('/work/.runtime/token', '/work/link-token.txt')
+  fs.symlinkSync('/work/AGENTS.md', '/work/link-agents.txt')
+  writeTools(['read', 'sql', 'ask_user'], [])
+
+  scriptedTurns.push(
+    // Turn 1 step 1: test sql tool & read confinement under public loadout
+    sseToolCalls([
+      { id: 'sql_literal', name: 'sql', args: { query: \"SELECT id, label FROM items WHERE label = 'a;b';\" } },
+      { id: 'sql_cte', name: 'sql', args: { query: '-- lead\n/* block */\nWITH top AS (SELECT id FROM items WHERE id <= 2) SELECT COUNT(*) AS n FROM top' } },
+      { id: 'sql_fts_ok', name: 'sql', args: { query: \"SELECT filename FROM documents WHERE documents MATCH 'regularisation \\\"sous-location\\\"'\" } },
+      { id: 'sql_fts_err', name: 'sql', args: { query: \"SELECT filename FROM documents WHERE documents MATCH 'sous-location'\" } },
+      { id: 'sql_cap', name: 'sql', args: { query: 'SELECT id FROM items' } },
+      { id: 'sql_pragma', name: 'sql', args: { query: 'PRAGMA table_info(items)' } },
+      { id: 'sql_attach', name: 'sql', args: { query: \"ATTACH DATABASE '/tmp/x.db' AS x\" } },
+      { id: 'sql_multi', name: 'sql', args: { query: 'SELECT 1; SELECT 2' } },
+      { id: 'sql_readonly', name: 'sql', args: { query: 'WITH c AS (SELECT 1) DELETE FROM items' } },
+      { id: 'read_ok', name: 'read', args: { path: 'allowed.txt' } },
+      { id: 'read_at_ok', name: 'read', args: { path: '@allowed.txt' } },
+      { id: 'read_token', name: 'read', args: { path: '/work/.runtime/token' } },
+      { id: 'read_agents', name: 'read', args: { path: '/work/AGENTS.md' } },
+      { id: 'read_proc', name: 'read', args: { path: '/proc/self/environ' } },
+      { id: 'read_link_etc', name: 'read', args: { path: '/work/link-etc.txt' } },
+      { id: 'read_link_token', name: 'read', args: { path: '/work/link-token.txt' } },
+      { id: 'read_link_agents', name: 'read', args: { path: '/work/link-agents.txt' } }
+    ]),
+    // Turn 1 step 2: finalize
+    sseText('turn1-ok'),
+    // Turn 2: internal loadout with filtered skills & bash guidelines
+    sseText('turn2-ok'),
+    // Turn 3: missing tools.json -> fail-closed
+    sseText('turn3-ok')
+  )
 
   const localPi = spawn('pi', [
     '--mode', 'rpc',
@@ -557,7 +670,6 @@ const server = http.createServer((req, res) => {
     '--thinking', 'medium',
     '--no-extensions',
     '-ns', '-np', '--no-themes', '--offline',
-    '--tools', 'read,bash,grep,find,ls',
     '--append-system-prompt', '/opt/pierre/PI_SYSTEM_APPEND.md',
     '-e', '/opt/pierre'
   ], {
@@ -573,8 +685,11 @@ const server = http.createServer((req, res) => {
   })
   const localErrors = []
   let localBuf = ''
-  let resolveSettled
-  const settled = new Promise((r) => { resolveSettled = r })
+  let resolveNextSettled = null
+  const waitSettled = () => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timed out waiting for agent_settled')), 15000)
+    resolveNextSettled = () => { clearTimeout(timer); resolveNextSettled = null; resolve() }
+  })
   localPi.stdout.setEncoding('utf8')
   localPi.stdout.on('data', (chunk) => {
     localBuf += chunk
@@ -585,35 +700,85 @@ const server = http.createServer((req, res) => {
       if (!trimmed) continue
       const msg = JSON.parse(trimmed)
       if (msg.type === 'extension_error') localErrors.push(msg)
-      if (msg.type === 'agent_settled') resolveSettled()
+      if (msg.type === 'agent_settled' && resolveNextSettled) resolveNextSettled()
     }
   })
-  localPi.stdin.write(JSON.stringify({ type: 'prompt', message: 'ping', id: 'local-1' }) + '\n')
-  await Promise.race([
-    Promise.all([gotChatReq, settled]),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('timed out waiting for openai-compatible smoke')), 15000))
-  ])
+
+  // Turn 1
+  let settledPromise = waitSettled()
+  localPi.stdin.write(JSON.stringify({ type: 'prompt', message: 'turn 1', id: 'local-1' }) + '\n')
+  await settledPromise
+
+  // Turn 2: switch tools.json dynamically + update AGENTS.md
+  writeTools(['read', 'sql', 'bash', 'grep', 'find', 'ls'], ['carl', 'timeline'])
+  fs.writeFileSync('/work/AGENTS.md', MARKER_V2 + '\n')
+  settledPromise = waitSettled()
+  localPi.stdin.write(JSON.stringify({ type: 'prompt', message: 'turn 2', id: 'local-2' }) + '\n')
+  await settledPromise
+
+  // Turn 3: remove tools.json (fail-closed)
+  fs.rmSync('/work/.runtime/tools.json', { force: true })
+  settledPromise = waitSettled()
+  localPi.stdin.write(JSON.stringify({ type: 'prompt', message: 'turn 3', id: 'local-3' }) + '\n')
+  await settledPromise
+
   localPi.kill('SIGKILL')
   server.close()
 
-  if (localErrors.length > 0) {
-    throw new Error('local extension_error: ' + JSON.stringify(localErrors))
+  fs.rmSync('/work/AGENTS.md', { force: true })
+  fs.rmSync('/work/allowed.txt', { force: true })
+  fs.rmSync('/work/link-etc.txt', { force: true })
+  fs.rmSync('/work/link-token.txt', { force: true })
+  fs.rmSync('/work/link-agents.txt', { force: true })
+  fs.rmSync('/work/.runtime', { recursive: true, force: true })
+
+  assert(localErrors.length === 0, 'local extension_error: ' + JSON.stringify(localErrors))
+  assert(chatRequests.length === 4, 'expected 4 LLM requests, got ' + chatRequests.length)
+
+  // Verify request 0 (public loadout)
+  const req0 = chatRequests[0]
+  assert(req0.url === '/v1/chat/completions', 'unexpected url: ' + req0.url)
+  assert(req0.body?.model === 'smoke-local', 'unexpected model: ' + req0.body?.model)
+  assert(req0.body?.messages?.[0]?.role === 'system', 'expected system role')
+  assert(req0.body?.store === undefined && req0.body?.reasoning_effort === undefined, 'unexpected compat fields')
+  assert(req0.auth === 'Bearer local', 'expected Bearer local auth')
+  assert(JSON.stringify(toolNamesOf(req0.body)) === JSON.stringify(['ask_user', 'read', 'sql']), 'public tools mismatch: ' + JSON.stringify(toolNamesOf(req0.body)))
+  const sys0 = systemTextOf(req0.body)
+  assert(!sys0.includes('document-extract'), 'public prompt must not mention document-extract')
+  assert(!sys0.includes('<skills>'), 'public prompt must not contain <skills>')
+
+  // Verify request 1 (tool results from turn 1)
+  const results = toolResultsMap(chatRequests[1].body)
+  assert(JSON.stringify(JSON.parse(results.get('sql_literal'))) === JSON.stringify({ rows: [{ id: 1, label: 'a;b' }], truncated: false }), 'sql_literal failed: ' + results.get('sql_literal'))
+  assert(JSON.stringify(JSON.parse(results.get('sql_cte'))) === JSON.stringify({ rows: [{ n: 2 }], truncated: false }), 'sql_cte failed: ' + results.get('sql_cte'))
+  assert(JSON.stringify(JSON.parse(results.get('sql_fts_ok'))) === JSON.stringify({ rows: [{ filename: 'procedure.md' }], truncated: false }), 'sql_fts_ok failed: ' + results.get('sql_fts_ok'))
+  assert((results.get('sql_fts_err') ?? '').includes('Astuce FTS5'), 'sql_fts_err missing hint: ' + results.get('sql_fts_err'))
+  const capRes = JSON.parse(results.get('sql_cap'))
+  assert(capRes.rows.length === 200 && capRes.truncated === true, 'sql_cap failed: ' + results.get('sql_cap'))
+  for (const id of ['sql_pragma', 'sql_attach', 'sql_multi', 'sql_readonly']) {
+    const out = results.get(id) ?? ''
+    assert(!out.startsWith('{\"rows\"'), id + ' should have failed, got: ' + out)
   }
-  if (!chatReq || chatReq.url !== '/v1/chat/completions') {
-    throw new Error('expected /v1/chat/completions request, got: ' + JSON.stringify(chatReq))
+  assert((results.get('read_ok') ?? '').includes('hello-allowed'), 'read_ok failed: ' + results.get('read_ok'))
+  assert((results.get('read_at_ok') ?? '').includes('hello-allowed'), 'read_at_ok failed: ' + results.get('read_at_ok'))
+  for (const id of ['read_token', 'read_agents', 'read_proc', 'read_link_etc', 'read_link_token', 'read_link_agents']) {
+    const out = results.get(id) ?? ''
+    assert(out.includes('Access denied'), id + ' should be blocked, got: ' + out)
+    assert(!out.includes('top-secret-token') && !out.includes('secret-agents'), id + ' leaked secret: ' + out)
   }
-  if (chatReq.body?.model !== 'smoke-local') {
-    throw new Error('unexpected model: ' + JSON.stringify(chatReq.body?.model))
-  }
-  if (chatReq.body?.messages?.[0]?.role !== 'system') {
-    throw new Error('expected system role, got: ' + JSON.stringify(chatReq.body?.messages?.[0]?.role))
-  }
-  if (chatReq.body?.store !== undefined || chatReq.body?.reasoning_effort !== undefined) {
-    throw new Error('unexpected unsupported compat fields: ' + JSON.stringify(chatReq.body))
-  }
-  if (chatReq.auth !== 'Bearer local') {
-    throw new Error('expected fallback local auth, got: ' + JSON.stringify(chatReq.auth))
-  }
+
+  // Verify request 2 (internal loadout: bash + filtered skills + updated AGENTS.md without duplication)
+  const req2 = chatRequests[2]
+  assert(JSON.stringify(toolNamesOf(req2.body)) === JSON.stringify(['bash', 'find', 'grep', 'ls', 'read', 'sql']), 'internal tools mismatch: ' + JSON.stringify(toolNamesOf(req2.body)))
+  const sys2 = systemTextOf(req2.body)
+  assert(sys2.includes('document-extract'), 'internal prompt should include document-extract bash guideline')
+  assert(sys2.includes('carl') && sys2.includes('timeline'), 'internal prompt should include carl and timeline skills')
+  assert(!sys2.includes('/opt/pierre/skills/mario/SKILL.md') && !sys2.includes('/opt/pierre/skills/activite/SKILL.md'), 'internal prompt should exclude mario and activite skills')
+  assert(sys2.includes(MARKER_V2), 'updated AGENTS.md not reflected')
+
+  // Verify request 3 (fail-closed when tools.json removed)
+  const req3 = chatRequests[3]
+  assert(toolNamesOf(req3.body).length === 0, 'fail-closed should expose 0 tools, got: ' + JSON.stringify(toolNamesOf(req3.body)))
 })().catch((err) => {
   console.error(err)
   process.exit(1)

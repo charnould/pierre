@@ -29,7 +29,7 @@ async function runActivite(
     env: {
       ...process.env,
       PIERRE_URL: options.url ?? server.url.origin,
-      PIERRE_TOKEN_PATH: options.tokenPath ?? join(workDir, '.pierre-token')
+      PIERRE_TOKEN_PATH: options.tokenPath ?? join(workDir, '.runtime', 'token')
     },
     stdin: options.stdin !== undefined ? new Blob([options.stdin]) : 'ignore',
     stdout: 'pipe',
@@ -161,6 +161,86 @@ describe('activite CLI', () => {
     ])
   })
 
+  it('supports --module and --dossier together on note and tache for open mode', async () => {
+    const tokenPath = join(workDir, 'open-token')
+    await Bun.write(tokenPath, 'open-vm-token\n')
+
+    const seen: CapturedRequest[] = []
+    handler = (req) => {
+      seen.push(req)
+      const body = req.body as { type?: string }
+      return Response.json({ data: { id: 99, type: body.type ?? 'note' } }, { status: 201 })
+    }
+
+    const openNote = await runActivite(
+      ['note', '--module', 'impayes', '--dossier', 'BAIL-42', 'Relance effectuée.'],
+      { tokenPath }
+    )
+    expect(openNote.exitCode).toBe(0)
+
+    const openNoteStdin = await runActivite(
+      ['note', '--dossier', 'REC-7', '--module', 'reclamations', '-'],
+      { tokenPath, stdin: 'Constat sur place\n' }
+    )
+    expect(openNoteStdin.exitCode).toBe(0)
+
+    const openTask = await runActivite(
+      [
+        'tache',
+        '--module',
+        'relocation',
+        '--dossier',
+        'LOT-12',
+        '--action',
+        'Planifier une visite',
+        '--echeance',
+        '2026-08-15',
+        '--assigne',
+        '@alice'
+      ],
+      { tokenPath }
+    )
+    expect(openTask.exitCode).toBe(0)
+
+    expect(seen).toEqual([
+      {
+        method: 'POST',
+        pathname: '/activities',
+        authorization: 'Bearer open-vm-token',
+        body: {
+          type: 'note',
+          module: 'impayes',
+          targetRef: 'BAIL-42',
+          content: 'Relance effectuée.'
+        }
+      },
+      {
+        method: 'POST',
+        pathname: '/activities',
+        authorization: 'Bearer open-vm-token',
+        body: {
+          type: 'note',
+          module: 'reclamations',
+          targetRef: 'REC-7',
+          content: 'Constat sur place'
+        }
+      },
+      {
+        method: 'POST',
+        pathname: '/activities',
+        authorization: 'Bearer open-vm-token',
+        body: {
+          type: 'tache',
+          module: 'relocation',
+          targetRef: 'LOT-12',
+          subject: 'Planifier une visite',
+          dueOn: '2026-08-15',
+          assignees: ['@alice']
+        }
+      }
+    ])
+  })
+
   it('fails cleanly when the token file is absent', async () => {
     const result = await runActivite(['note', 'Bonjour'], {
       tokenPath: join(workDir, 'missing-token')
@@ -179,7 +259,28 @@ describe('activite CLI', () => {
       ['note'],
       ['note', '   '],
       ['note', 'a', 'b'],
+      ['note', '--module', 'impayes', 'Texte sans dossier'],
+      ['note', '--dossier', 'BAIL-1', 'Texte sans module'],
+      ['note', '--module', 'impayes', '--dossier'],
       ['tache'],
+      [
+        'tache',
+        '--module',
+        'impayes',
+        '--action',
+        'Analyser le dossier',
+        '--echeance',
+        '2026-07-01'
+      ],
+      [
+        'tache',
+        '--dossier',
+        'BAIL-1',
+        '--action',
+        'Analyser le dossier',
+        '--echeance',
+        '2026-07-01'
+      ],
       ['tache', '--action', 'Analyser le dossier'],
       ['tache', '--echeance', '2026-07-01'],
       ['tache', '--action', 'Analyser le dossier', '--echeance', '2026-02-30'],

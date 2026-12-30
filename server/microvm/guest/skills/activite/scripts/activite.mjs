@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs'
 import { text as readStreamText } from 'node:stream/consumers'
 
 const BASE_URL = (process.env.PIERRE_URL || 'http://100.96.0.1:3000').replace(/\/+$/, '')
-const TOKEN_PATH = process.env.PIERRE_TOKEN_PATH || '/work/.pierre-token'
+const TOKEN_PATH = process.env.PIERRE_TOKEN_PATH || '/work/.runtime/token'
 const TIMEOUT_MS = 15_000
 const USAGE = [
   'usage:',
-  '  activite note [texte | -]',
-  '  activite tache --action "<verbe>" --echeance YYYY-MM-DD [--assigne @login[,@login2]] [--note "<texte>"|-]'
+  '  activite note [--module <m> --dossier <ref>] [texte | -]',
+  '  activite tache [--module <m> --dossier <ref>] --action "<verbe>" --echeance YYYY-MM-DD [--assigne @login[,@login2]] [--note "<texte>"|-]'
 ].join('\n')
 
 function isCivilDate(value) {
@@ -31,21 +31,52 @@ async function readStdin() {
 async function parseArgs(args) {
   const subcommand = args[0]
   if (subcommand === 'note') {
-    const rest = args.slice(1)
+    let moduleName = null
+    let targetRef = null
+    const positionals = []
+
+    for (let i = 1; i < args.length; i += 1) {
+      const arg = args[i]
+      if (arg === '--module') {
+        if (moduleName !== null || i + 1 >= args.length) return null
+        const value = args[i + 1].trim()
+        if (!value || value.startsWith('--')) return null
+        moduleName = value
+        i += 1
+      } else if (arg === '--dossier') {
+        if (targetRef !== null || i + 1 >= args.length) return null
+        const value = args[i + 1].trim()
+        if (!value || value.startsWith('--')) return null
+        targetRef = value
+        i += 1
+      } else if (arg.startsWith('--')) {
+        return null
+      } else {
+        positionals.push(arg)
+      }
+    }
+
+    if ((moduleName === null) !== (targetRef === null)) return null
+    if (positionals.length > 1) return null
+
     let raw
-    if (rest.length === 0 || (rest.length === 1 && rest[0] === '-')) {
+    if (positionals.length === 0 || positionals[0] === '-') {
       raw = await readStdin()
-    } else if (rest.length === 1 && !rest[0].startsWith('--')) {
-      raw = rest[0]
     } else {
-      return null
+      raw = positionals[0]
     }
     const content = raw.trim()
     if (!content) return null
-    return { type: 'note', content }
+    return {
+      type: 'note',
+      ...(moduleName !== null ? { module: moduleName, targetRef } : {}),
+      content
+    }
   }
 
   if (subcommand === 'tache') {
+    let moduleName = null
+    let targetRef = null
     let subject = null
     let dueOn = null
     let assignees = null
@@ -57,7 +88,13 @@ async function parseArgs(args) {
       const value = args[i + 1]
       i += 1
 
-      if (flag === '--action') {
+      if (flag === '--module') {
+        if (moduleName !== null || !value.trim() || value.trim().startsWith('--')) return null
+        moduleName = value.trim()
+      } else if (flag === '--dossier') {
+        if (targetRef !== null || !value.trim() || value.trim().startsWith('--')) return null
+        targetRef = value.trim()
+      } else if (flag === '--action') {
         if (subject !== null || !value.trim()) return null
         subject = value.trim()
       } else if (flag === '--echeance') {
@@ -81,9 +118,11 @@ async function parseArgs(args) {
       }
     }
 
+    if ((moduleName === null) !== (targetRef === null)) return null
     if (!subject || !dueOn) return null
     return {
       type: 'tache',
+      ...(moduleName !== null ? { module: moduleName, targetRef } : {}),
       subject,
       dueOn,
       ...(assignees ? { assignees } : {}),
