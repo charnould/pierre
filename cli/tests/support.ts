@@ -127,10 +127,6 @@ export async function writeCarlZip(directory: string) {
   await writeModelZip(directory, MODEL_SPECS.carl.files)
 }
 
-export async function writeMarioZip(directory: string) {
-  await writeModelZip(directory, MODEL_SPECS.mario.files)
-}
-
 export function testContext(root: string, overrides: RuntimeOverrides = {}) {
   let out = ''
   let err = ''

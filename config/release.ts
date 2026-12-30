@@ -62,7 +62,7 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const SHA256_HEX = /^[a-f0-9]{64}$/
 const CHANNELS_TAG = 'channels'
 const CHANNELS_NOTES =
-  'Canaux techniques de découverte des dernières versions stables (otto, cli, server, carl, mario, morse). Ne pas télécharger manuellement.'
+  'Canaux techniques de découverte des dernières versions stables (otto, cli, server, carl, morse). Ne pas télécharger manuellement.'
 const CHANNEL_INSTALLERS: Partial<Record<ChannelProduct, readonly ChannelInstaller[]>> = {
   cli: [{ asset: 'install.sh', channelName: 'cli-install.sh' }],
   otto: [

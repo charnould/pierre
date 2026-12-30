@@ -140,11 +140,6 @@ const MODEL_PROBES: Record<ModelName, { url: string; body?: string; timeoutMs: n
     body: '{"texte":"la chaudière est en panne"}',
     timeoutMs: 8000
   },
-  mario: {
-    url: 'http://127.0.0.1:3000/mario',
-    body: '{"texte":"Remplacement mitigeur douche"}',
-    timeoutMs: 8000
-  },
   morse: {
     url: 'http://127.0.0.1:3000/speech',
     timeoutMs: 5000

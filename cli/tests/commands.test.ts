@@ -21,7 +21,6 @@ import {
   writeCarlZip,
   writeConfigured,
   writeExe,
-  writeMarioZip,
   writeMasterKey,
   writeMorseModel,
   writeServerBundle,
@@ -108,7 +107,6 @@ describe('environment and health', () => {
       request: async (url) => {
         if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
         if (url.includes('127.0.0.1:3000/carl')) return { status: 200, body: '{}', url }
-        if (url.includes('127.0.0.1:3000/mario')) return { status: 200, body: '{}', url }
         if (url.includes('api.anthropic.com')) return { status: 200, body: '', url }
         return { status: 200, body: 'ok', url }
       }
@@ -118,7 +116,6 @@ describe('environment and health', () => {
     expect(lines.find((line) => line.label === 'server')?.level).toBe('ok')
     expect(lines.find((line) => line.label === 'server')?.value).toBe('server-0.40.6')
     expect(lines.find((line) => line.label === 'carl')?.level).toBe('ok')
-    expect(lines.find((line) => line.label === 'mario')?.level).toBe('ok')
     expect(
       lines.some((line) => line.label === 'llm' || line.label === 'rcs' || line.label === 'email')
     ).toBe(false)
@@ -142,7 +139,6 @@ describe('environment and health', () => {
     const failed = await collectStatus(down.ctx)
     expect(failed.find((line) => line.label === 'server')?.level).toBe('bad')
     expect(failed.find((line) => line.label === 'carl')?.level).toBe('bad')
-    expect(failed.find((line) => line.label === 'mario')?.level).toBe('bad')
     expect(failed.find((line) => line.label === 'www')?.level).toBe('ok')
   })
 })
@@ -274,14 +270,7 @@ describe('atomic installation', () => {
         if (url.endsWith('/channels/carl.json')) {
           return {
             status: 200,
-            body: JSON.stringify({ tag: 'carl-1.2.0', assets: {} }),
-            url
-          }
-        }
-        if (url.endsWith('/channels/mario.json')) {
-          return {
-            status: 200,
-            body: JSON.stringify({ tag: 'mario-1.0.0', assets: {} }),
+            body: JSON.stringify({ tag: 'carl-2.0.0', assets: {} }),
             url
           }
         }
@@ -304,7 +293,7 @@ describe('atomic installation', () => {
     await writeExe(join(root, 'pierre'), '#!/bin/sh\necho server-0.41.0\n')
     await writeFile(join(root, 'libonnxruntime.so.1'), 'library')
     await writeFile(join(root, 'pierre-linux-amd64.smolmachine'), 'image')
-    await writeMarioZip(root)
+    await writeCarlZip(root)
     await writeMorseModel(root)
     await writeServerChecksums(root)
     const code = await installCommand(ctx.ctx, ['--host', 'example.org'])
@@ -332,11 +321,7 @@ async function readyInstallation(root: string) {
   const carl = join(root, 'home', 'models', 'carl')
   await mkdir(carl, { recursive: true })
   for (const name of MODEL_SPECS.carl.files) await writeFile(join(carl, name), name)
-  await writeFile(join(carl, 'version'), 'carl-1.0.0\n')
-  const mario = join(root, 'home', 'models', 'mario')
-  await mkdir(mario, { recursive: true })
-  for (const name of MODEL_SPECS.mario.files) await writeFile(join(mario, name), name)
-  await writeFile(join(mario, 'version'), 'mario-1.0.0\n')
+  await writeFile(join(carl, 'version'), 'carl-2.0.0\n')
   const morse = join(root, 'home', 'models', 'morse')
   await mkdir(morse, { recursive: true })
   await writeFile(join(morse, 'model.gguf'), 'model.gguf')
@@ -604,20 +589,6 @@ async function writeInstalledCarl(root: string, tag: string) {
   await writeFile(join(dir, 'version'), `${tag}\n`)
 }
 
-function marioReleases(tag: string) {
-  return async (url: string) => {
-    if (url.endsWith('/channels/mario.json')) {
-      return {
-        status: 200,
-        body: JSON.stringify({ tag, assets: { 'model.zip': 'ab'.repeat(32) } }),
-        url
-      }
-    }
-    if (url.includes('/releases/download/channels/')) return { status: 404, body: '', url }
-    return { status: 200, body: 'ok', url }
-  }
-}
-
 function carlReleases(tag: string) {
   return async (url: string) => {
     if (url.endsWith('/channels/carl.json')) {
@@ -676,41 +647,20 @@ describe('separate updates', () => {
     await writeConfigured(root)
     const ctx = testContext(root, {
       env: { PIERRE_SERVER_TAG: 'server-0.40.6', PIERRE_ASSET_DIR: assets },
-      request: carlReleases('carl-1.2.0')
+      request: carlReleases('carl-2.0.0')
     })
     expect(await updateServer(ctx.ctx)).toBe(0)
     expect(readFileSync(join(root, 'home', 'models', 'carl', 'version'), 'utf8')).toBe(
-      'carl-1.2.0\n'
+      'carl-2.0.0\n'
     )
-    expect(ctx.out()).toContain('carl-1.2.0 est installé.')
+    expect(ctx.out()).toContain('carl-2.0.0 est installé.')
     expect(existsSync(join(root, 'home', 'models', 'carl', 'labels.json'))).toBe(true)
+    expect(existsSync(join(root, 'home', 'models', 'carl', 'ontology.index.json'))).toBe(true)
+    expect(existsSync(join(root, 'home', 'models', 'carl', 'fffd_table.json'))).toBe(true)
     const restarts = ctx.calls.filter(
       (call) => call.command === 'systemctl' && call.args[0] === 'restart'
     )
     expect(restarts).toHaveLength(1)
-  })
-
-  it('installs a missing mario with taxonomy and fffd files and restarts once', async () => {
-    const root = await tempRoot('pierre-mario-missing-')
-    const assets = join(root, 'assets')
-    await mkdir(assets)
-    await writeMarioZip(assets)
-    await writeServerBundle(root, 'server-0.40.6')
-    await writeConfigured(root)
-    const ctx = testContext(root, {
-      env: { PIERRE_SERVER_TAG: 'server-0.40.6', PIERRE_ASSET_DIR: assets },
-      request: marioReleases('mario-1.0.0')
-    })
-    expect(await updateServer(ctx.ctx)).toBe(0)
-    expect(readFileSync(join(root, 'home', 'models', 'mario', 'version'), 'utf8')).toBe(
-      'mario-1.0.0\n'
-    )
-    expect(ctx.out()).toContain('mario-1.0.0 est installé.')
-    expect(existsSync(join(root, 'home', 'models', 'mario', 'taxonomy.index.json'))).toBe(true)
-    expect(existsSync(join(root, 'home', 'models', 'mario', 'fffd_table.json'))).toBe(true)
-    expect(
-      ctx.calls.filter((call) => call.command === 'systemctl' && call.args[0] === 'restart')
-    ).toHaveLength(1)
   })
 
   it('reinstalls carl when the version matches but a model file is missing', async () => {
