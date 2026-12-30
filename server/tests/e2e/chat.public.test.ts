@@ -2,7 +2,7 @@ import { expect, it } from 'bun:test'
 
 import { createE2eView, currentUrl, e2eUrl, evaluate, navigate, waitForDom } from './launch-browser'
 
-it('serves the public chatbot on / and embeds ?data= in the boot payload', async () => {
+it('serves the public chatbot on / without embedding ?data= in the boot payload', async () => {
   await using view = createE2eView()
 
   await navigate(view, e2eUrl('/'))
@@ -13,7 +13,7 @@ it('serves the public chatbot on / and embeds ?data= in the boot payload', async
     view,
     'document.getElementById("pierre-data")?.textContent ?? ""'
   )
-  expect(initialBoot).toContain('"dataParam":""')
+  expect(initialBoot).not.toContain('dataParam')
   expect(initialBoot).toContain('"Question"')
 
   await navigate(view, e2eUrl('/?data=L-42'))
@@ -23,6 +23,6 @@ it('serves the public chatbot on / and embeds ?data= in the boot payload', async
     view,
     'document.getElementById("pierre-data")?.textContent ?? ""'
   )
-  expect(boot).toContain('"dataParam":"L-42"')
-  expect(boot).toContain('L-42')
+  expect(boot).not.toContain('dataParam')
+  expect(boot).not.toContain('L-42')
 })
