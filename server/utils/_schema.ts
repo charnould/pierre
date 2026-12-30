@@ -1,10 +1,26 @@
 import { z } from 'zod'
 
-import type { ChatbotAccess } from '../../shared/access'
+import { type Capability, type ChatbotAccess, STATIC_CAPABILITIES } from '../../shared/access'
 import { TRACE_MODES } from '../../shared/chat'
 import { type BusinessModuleId, isBusinessModuleId } from '../../shared/modules'
 
 const BusinessModuleIdSchema = z.custom<BusinessModuleId>(isBusinessModuleId)
+const StaticCapabilitySchema = z.enum(STATIC_CAPABILITIES)
+const SourceCapabilitySchema = z
+  .string()
+  .trim()
+  .regex(/^source:\S.*$/u) as z.ZodType<`source:${string}`>
+
+export const CapabilitySchema: z.ZodType<Capability> = z.union([
+  StaticCapabilitySchema,
+  SourceCapabilitySchema
+])
+
+const PUBLIC_FORBIDDEN_CAPABILITIES = new Set<string>([
+  'records',
+  'activities:write',
+  'knowledge:internal'
+])
 
 export const ChatbotAccessSchema: z.ZodType<ChatbotAccess> = z.union([
   z.literal('all'),
@@ -23,7 +39,7 @@ export const UserSchema = z.object({
 const AGENT_FIELDS = {
   id: z.string(),
   display: z.string(),
-  community_knowledge: z.boolean(),
+  capabilities: z.array(CapabilitySchema),
   trace: z.enum(TRACE_MODES)
 }
 
@@ -43,12 +59,30 @@ export const ChatbotConfigSchema = z
   .object(SHARED_CHATBOT_FIELDS)
   .strict()
   .superRefine((config, ctx) => {
-    if (config.id === 'default' && config.access !== undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['access'],
-        message: 'access is forbidden on default chatbot'
-      })
+    if (config.id === 'default') {
+      if (config.access !== undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['access'],
+          message: 'access is forbidden on default chatbot'
+        })
+      }
+      if (config.attachments) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['attachments'],
+          message: 'attachments must be false on default chatbot'
+        })
+      }
+      for (const [index, cap] of config.capabilities.entries()) {
+        if (PUBLIC_FORBIDDEN_CAPABILITIES.has(cap)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['capabilities', index],
+            message: `capability ${cap} is forbidden on default chatbot`
+          })
+        }
+      }
     }
   })
 
@@ -77,7 +111,6 @@ export function chatbotSiteFields(config: ChatbotConfig): {
   }
 }
 
-//
 // Reflects datastore database schema
 const ReplySchema = z.object({
   conv_id: z.string(),
@@ -87,46 +120,16 @@ const ReplySchema = z.object({
   user_email: z.string().trim().toLowerCase().nullish().default(null)
 })
 
-//
-// Structured JSON LLM must output for each request
-const AugmentedQuerySchema = z.object({
-  lang: z.string(),
-  contains_profanity: z.boolean(),
-  bm25_keywords: z.array(z.string()),
-  search_queries: z.array(z.string()),
-  standalone_questions: z.array(z.string())
-})
-
-//
 // AI Context
-export const AiContextSchema = z.object({
-  ...ReplySchema.extend({
-    query: AugmentedQuerySchema.nullable().default(null)
-  }).shape,
-  ...z.object({
-    chunks: z
-      .object({
-        community: z
-          .array(z.object({ chunk_text: z.string(), chunk_file: z.string() }))
-          .default([]),
-        proprietary: z
-          .array(z.object({ chunk_text: z.string(), chunk_file: z.string() }))
-          .default([])
+export const AiContextSchema = ReplySchema.extend({
+  conversation: z
+    .array(
+      z.object({
+        role: z.enum(['assistant', 'user', 'system']),
+        content: z.string()
       })
-      .default({ community: [], proprietary: [] }),
-    custom_data: z.object({
-      raw: z.array(z.string()),
-      transformed: z.string().default('')
-    }),
-    conversation: z
-      .array(
-        z.object({
-          role: z.enum(['assistant', 'user', 'system']),
-          content: z.string()
-        })
-      )
-      .default([])
-  }).shape
+    )
+    .default([])
 })
 
 export type User = z.infer<typeof UserSchema>

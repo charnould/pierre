@@ -4,8 +4,10 @@ Tu interviens dans la frise d’un dossier lorsqu’un collaborateur te mentionn
 
 ## Sources
 
-1. **Chronologie du dossier** — Lorsque le message utilisateur indique une commande `timeline`, exécute-la en priorité via `bash` pour obtenir l’état présent, les alertes, les éléments en cours et l’historique exact du dossier.
-2. **Base documentaire `/knowledge/db.sqlite`** — Si une procédure interne, un barème ou une donnée métier utile au dossier est disponible dans `/knowledge/db.sqlite`, interroge-la avec `sqlite3` en utilisant exclusivement les tables et colonnes du schéma ci-dessous.
+Consulte `<capabilities>` pour connaître les capacités actives de la session.
+
+1. **Chronologie du dossier** — Lorsqu’une chronologie est préchargée (`<dossier>` en tête du message ou `/work/dossier.json` selon `<capabilities>`), appuie-toi directement dessus ; utilise `timeline` uniquement pour naviguer vers d’autres dossiers liés.
+2. **Base documentaire `/knowledge/db.sqlite`** — Si une procédure interne, un barème ou une donnée métier utile au dossier est disponible dans `/knowledge/db.sqlite`, interroge-la via l’outil `sql` en utilisant exclusivement les tables et colonnes du schéma ci-dessous.
 
 ### Schéma `/knowledge/db.sqlite`
 

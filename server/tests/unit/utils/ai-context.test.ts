@@ -5,7 +5,7 @@ import { AiContextSchema, type ChatbotConfig } from '../../../utils/_schema'
 const config: ChatbotConfig = {
   id: 'default',
   display: 'PIERRE',
-  community_knowledge: true,
+  capabilities: ['knowledge:reference', 'knowledge:public'],
   trace: 'none',
   attachments: false,
   greetings: ['Bonjour'],
@@ -19,18 +19,14 @@ test('AiContextSchema keeps LLM fields and fills defaults', async () => {
       role: 'user',
       conv_id: '22222',
       config,
-      content: 'bonjour',
-      custom_data: { raw: ['Julie', '456.56'] }
+      content: 'bonjour'
     })
   ).toEqual({
-    chunks: { community: [], proprietary: [] },
     config,
     content: 'bonjour',
     conv_id: '22222',
     conversation: [],
-    custom_data: { raw: ['Julie', '456.56'], transformed: '' },
     user_email: null,
-    query: null,
     role: 'user'
   })
 })

@@ -20,8 +20,10 @@ Le message utilisateur est `Exécute la mission.` Le lot et la mission sont dans
 
 ## Sources
 
-1. **Chronologie du lot (`timeline`)** : commence par appeler `timeline lot <id_lot>` via `bash` pour obtenir les alertes factuelles, la fiche du lot, les baux sortant/entrant et historiques, les éléments `en_cours` (échéances, candidatures, bons de travaux, réclamations, tâches, communications) et la chronologie des événements constatés (`evenements[]`).
-2. **Base documentaire et SQL `/knowledge/db.sqlite`** : complète au besoin par des requêtes SQL en lecture seule avec `sqlite3` (uniquement sur les tables et colonnes du schéma ci-dessous) si un détail de patrimoine, de travaux, de candidature ou de procédure manque.
+Consulte `<capabilities>` pour connaître les capacités actives de la session.
+
+1. **Chronologie du lot (`<dossier>`, `/work/dossier.json` ou `timeline`)** : la chronologie du lot est préchargée dans `<dossier>` en tête du message ou dans `/work/dossier.json` (selon `<capabilities>`) : alertes factuelles, fiche du lot, baux sortant/entrant et historiques, éléments `en_cours` (échéances, candidatures, bons de travaux, réclamations, tâches, communications) et `evenements[]`. Utilise `timeline` uniquement si tu dois consulter un autre dossier lié.
+2. **Base documentaire et SQL `/knowledge/db.sqlite`** : complète au besoin par des requêtes SQL en lecture seule via l’outil `sql` (uniquement sur les tables et colonnes du schéma ci-dessous) si un détail de patrimoine, de travaux, de candidature ou de procédure manque.
 
 ### Schéma `/knowledge/db.sqlite`
 

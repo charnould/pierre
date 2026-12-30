@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import { stream } from 'hono/streaming'
 
 import type { AiContext } from './_schema'
+import type { PreparedAiSession } from './ai-access'
 import type { PiImageContent, ProcessedPiAttachments } from './ai-attachments'
 import { saveReply } from './handle-conversation'
 import { streamChatAnswer } from './stream-chat'
@@ -13,7 +14,7 @@ type StreamChatRequestDependencies = {
 }
 
 const defaultDependencies: StreamChatRequestDependencies = {
-  saveReply: saveReply,
+  saveReply,
   streamAnswer: streamChatAnswer
 }
 
@@ -21,6 +22,7 @@ const defaultDependencies: StreamChatRequestDependencies = {
 export async function streamChatRequest(
   c: Context,
   context: AiContext,
+  session: PreparedAiSession,
   attachments?: PiImageContent[],
   attachmentLifecycle?: Pick<ProcessedPiAttachments, 'claim' | 'rollback'>,
   dependencies: StreamChatRequestDependencies = defaultDependencies,
@@ -28,7 +30,7 @@ export async function streamChatRequest(
 ) {
   c.header('Content-Type', 'application/x-ndjson; charset=utf-8')
   try {
-    await dependencies.saveReply(context)
+    await dependencies.saveReply(context, session.ownerKey)
   } catch (error) {
     await attachmentLifecycle?.rollback()
     throw error
@@ -46,6 +48,7 @@ export async function streamChatRequest(
 
         const { textStream } = dependencies.streamAnswer(
           context,
+          session,
           abortController.signal,
           attachments,
           attachmentLifecycle

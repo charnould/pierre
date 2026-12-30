@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import type { TimelineResponse } from '../../../../shared/timeline'
 import { createApp } from '../../../app'
 import { parseTimelineQuery } from '../../../routes/timeline'
-import { resolveWorkflowTimelineGrant } from '../../../routes/workflows/generate'
+import { prepareAiSession } from '../../../utils/ai-access'
 import { closeReadonlyDatastore, openDatastore } from '../../../utils/datastore-db'
 import { ensureDatastoreIndexes } from '../../../utils/datastore-indexes'
 import { deleteAllUsers } from '../../../utils/handle-user'
@@ -235,17 +235,18 @@ describe('GET /timeline', () => {
     expect(noLedgerBody.autres_baux?.[0]?.solde_exigible_en_euros).toBeUndefined()
     expect(noLedgerBody.evenements.some((e) => e.type === 'compte.frais')).toBe(false)
 
-    // 3. Tickets-only user requesting comptes=1 -> 200 without finances (never 403), impayes activities & tasks hidden
+    // 3. Tickets-only user requesting comptes=1 -> 200 WITH finances (records/ledger accompanies any business module),
+    // while impayes activities & tasks remain strictly hidden!
     const resTic = await app.request('/timeline?id_bail=BAIL-100&comptes=1', {
       headers: { Cookie: ticketsOnlyCookie }
     })
     expect(resTic.status).toBe(200)
     const ticBody = (await resTic.json()) as TimelineResponse
     expect(ticBody.bail?.id_client).toBe('CLI-100')
-    expect(ticBody.bail?.finances).toBeUndefined()
+    expect(ticBody.bail?.finances?.solde_exigible_en_euros).toBe(550)
     expect(ticBody.autres_baux).toHaveLength(1)
-    expect(ticBody.autres_baux?.[0]?.solde_exigible_en_euros).toBeUndefined()
-    expect(ticBody.evenements.some((e) => e.type === 'compte.frais')).toBe(false)
+    expect(ticBody.autres_baux?.[0]?.solde_exigible_en_euros).toBe(120)
+    expect(ticBody.evenements.some((e) => e.type === 'compte.frais')).toBe(true)
     expect(ticBody.evenements.filter((e) => e.type === 'note')).toHaveLength(1)
     expect(ticBody.evenements.find((e) => e.type === 'note')?.['contenu']).toBe('Note ticket')
     expect(ticBody.en_cours.taches).toHaveLength(0)
@@ -376,18 +377,22 @@ describe('GET /timeline VM Bearer capability', () => {
     }
   })
 
-  it('provisions a 0600 token file per VM, enforces anchor scope + RBAC + call cap, rotates on reuse, and revokes on destroy', async () => {
+  it('provisions a 0600 token file per VM, enforces RBAC + call cap, rotates on reuse, and revokes on destroy', async () => {
     const workDir = await mkdtemp(join(tmpdir(), 'pierre-timeline-vm-'))
     const convId = '0198f1a0-7b6c-7000-8000-000000000101'
     const tokenPath = join(workDir, VM_TOKEN_RELPATH)
     try {
-      await acquireVm(convId, 'about', mockVmDeps(workDir), 'rep@example.com', {
-        timeline: {
-          allowedLeaseIds: new Set(['BAIL-100']),
-          allowedReclamationIds: new Set(['REC-COMMUN']),
-          allowLedger: true,
-          allowedContexts: new Set(['impayes', 'reclamations'])
-        }
+      await acquireVm(convId, 'about', {
+        projectionDbPath: join(workDir, 'db.sqlite'),
+        ownerKey: 'staff:rep@example.com',
+        accessFingerprint: 'fp-1',
+        vmGrant: {
+          timeline: {
+            maxCalls: MAX_TIMELINE_CALLS_PER_VM,
+            allowedModules: new Set(['impayes', 'reclamations'])
+          }
+        },
+        dependencies: mockVmDeps(workDir)
       })
       releaseVm(convId)
 
@@ -396,7 +401,7 @@ describe('GET /timeline VM Bearer capability', () => {
       const token1 = readFileSync(tokenPath, 'utf8').trim()
       expect(token1.length).toBeGreaterThan(20)
 
-      // Authorized lease with comptes=1 -> 200 with finances & activities, id_activite omitted on Bearer
+      // Lease with comptes=1 -> 200 with finances & activities, id_activite omitted on Bearer
       const okWithLedger = await app.request('/timeline?id_bail=BAIL-100&comptes=1', {
         headers: { Authorization: `Bearer ${token1}` }
       })
@@ -408,29 +413,29 @@ describe('GET /timeline VM Bearer capability', () => {
       expect(bodyWithLedger.evenements.every((e) => e.id_activite === undefined)).toBe(true)
       expect(bodyWithLedger.en_cours.taches[0]?.id_activite).toBeUndefined()
 
-      // Authorized reclamation anchor -> 200
-      const okRec = await app.request('/timeline?id_reclamation=REC-COMMUN', {
-        headers: { Authorization: `Bearer ${token1}` }
-      })
-      expect(okRec.status).toBe(200)
+      // Reclamation & lot anchors navigable with records grant -> 200
+      expect(
+        (
+          await app.request('/timeline?id_reclamation=REC-COMMUN', {
+            headers: { Authorization: `Bearer ${token1}` }
+          })
+        ).status
+      ).toBe(200)
+      expect(
+        (
+          await app.request('/timeline?id_lot=LOT-100', {
+            headers: { Authorization: `Bearer ${token1}` }
+          })
+        ).status
+      ).toBe(200)
 
-      // Authorized lease without comptes=1 -> finances omitted (fail-closed default on Bearer)
+      // Lease without comptes=1 -> finances omitted (fail-closed default on Bearer)
       const okNoLedger = await app.request('/timeline?id_bail=BAIL-100', {
         headers: { Authorization: `Bearer ${token1}` }
       })
       expect(okNoLedger.status).toBe(200)
       const bodyNoLedger = (await okNoLedger.json()) as TimelineResponse
       expect(bodyNoLedger.bail?.finances).toBeUndefined()
-
-      // Unauthorized lease / lot -> 403
-      const forbiddenLease = await app.request('/timeline?id_bail=BAIL-101&comptes=1', {
-        headers: { Authorization: `Bearer ${token1}` }
-      })
-      expect(forbiddenLease.status).toBe(403)
-      const forbiddenLot = await app.request('/timeline?id_lot=LOT-100', {
-        headers: { Authorization: `Bearer ${token1}` }
-      })
-      expect(forbiddenLot.status).toBe(403)
 
       // Proxy header even with valid token -> 403
       const proxied = await app.request('/timeline?id_bail=BAIL-100&comptes=1', {
@@ -441,13 +446,18 @@ describe('GET /timeline VM Bearer capability', () => {
       })
       expect(proxied.status).toBe(403)
 
-      // Reusing same convId with updated target rotates token and narrows RBAC
-      await acquireVm(convId, 'about', mockVmDeps(workDir), 'tickets@example.com', {
-        timeline: {
-          allowedLeaseIds: new Set(['BAIL-101']),
-          allowLedger: false,
-          allowedContexts: new Set(['reclamations'])
-        }
+      // Reusing same convId rotates token and applies updated allowedModules
+      await acquireVm(convId, 'about', {
+        projectionDbPath: join(workDir, 'db.sqlite'),
+        ownerKey: 'staff:tickets@example.com',
+        accessFingerprint: 'fp-1',
+        vmGrant: {
+          timeline: {
+            maxCalls: MAX_TIMELINE_CALLS_PER_VM,
+            allowedModules: new Set(['reclamations'])
+          }
+        },
+        dependencies: mockVmDeps(workDir)
       })
       releaseVm(convId)
 
@@ -460,20 +470,17 @@ describe('GET /timeline VM Bearer capability', () => {
       })
       expect(oldTokenRes.status).toBe(401)
 
-      // Old lease forbidden under new grant -> 403
-      const oldLeaseRes = await app.request('/timeline?id_bail=BAIL-100', {
-        headers: { Authorization: `Bearer ${token2}` }
-      })
-      expect(oldLeaseRes.status).toBe(403)
-
-      // New lease allowed; comptes=1 ignored because allowLedger=false
-      const newLeaseRes = await app.request('/timeline?id_bail=BAIL-101&comptes=1', {
+      // New token: finances included on comptes=1, impayes activities hidden by allowedModules
+      const newLeaseRes = await app.request('/timeline?id_bail=BAIL-100&comptes=1', {
         headers: { Authorization: `Bearer ${token2}` }
       })
       expect(newLeaseRes.status).toBe(200)
       const newLeaseBody = (await newLeaseRes.json()) as TimelineResponse
-      expect(newLeaseBody.cible).toEqual({ type: 'bail', id: 'BAIL-101' })
-      expect(newLeaseBody.bail?.finances).toBeUndefined()
+      expect(newLeaseBody.bail?.finances?.solde_exigible_en_euros).toBe(550)
+      expect(newLeaseBody.evenements.filter((e) => e.type === 'note')).toHaveLength(1)
+      expect(newLeaseBody.evenements.find((e) => e.type === 'note')?.['contenu']).toBe(
+        'Note ticket'
+      )
 
       // Call cap: 29 more authorized calls succeed, 31st returns 429
       for (let i = 1; i < MAX_TIMELINE_CALLS_PER_VM; i++) {
@@ -500,11 +507,17 @@ describe('GET /timeline VM Bearer capability', () => {
     }
   })
 
-  it('writes no token file when vmGrant is null (e.g. batiment)', async () => {
+  it('writes no token file when vmGrant is null', async () => {
     const workDir = await mkdtemp(join(tmpdir(), 'pierre-timeline-none-'))
     const convId = '0198f1a0-7b6c-7000-8000-000000000102'
     try {
-      await acquireVm(convId, 'about', mockVmDeps(workDir), 'rep@example.com', null)
+      await acquireVm(convId, 'about', {
+        projectionDbPath: join(workDir, 'db.sqlite'),
+        ownerKey: 'staff:rep@example.com',
+        accessFingerprint: 'fp-none',
+        vmGrant: null,
+        dependencies: mockVmDeps(workDir)
+      })
       releaseVm(convId)
       expect(existsSync(join(workDir, VM_TOKEN_RELPATH))).toBe(false)
     } finally {
@@ -513,7 +526,7 @@ describe('GET /timeline VM Bearer capability', () => {
     }
   })
 
-  it('resolves workflow timeline grants for id_bail, id_client, id_reclamation, id_lot, and returns null for batiment', () => {
+  it('prepares attenuated timeline grants & preloaded dossiers via prepareAiSession', () => {
     const repUser = {
       email: 'rep@example.com',
       isAdministrator: false,
@@ -527,59 +540,44 @@ describe('GET /timeline VM Bearer capability', () => {
       profileId: null
     }
 
-    const leaseGrant = resolveWorkflowTimelineGrant(repUser as never, {
-      id_bail: 'BAIL-100',
-      year_from: 2020,
-      year_to: 2026
+    const leaseSession = prepareAiSession({
+      convId: '0198f1a0-7b6c-7000-8000-000000000110',
+      surface: {
+        kind: 'workflow',
+        skillId: 'about',
+        payload: { id_bail: 'BAIL-100', year_from: 2020, year_to: 2026 }
+      },
+      caller: { kind: 'staff', user: repUser as never }
     })
-    expect(leaseGrant?.allowedLeaseIds).toEqual(new Set(['BAIL-100']))
-    expect(leaseGrant?.allowLedger).toBe(true)
-    expect(leaseGrant?.allowedContexts.has('impayes')).toBe(true)
+    expect(leaseSession.vmGrant?.timeline?.maxCalls).toBe(MAX_TIMELINE_CALLS_PER_VM)
+    expect(leaseSession.vmGrant?.timeline?.allowedModules.has('impayes')).toBe(true)
+    expect(leaseSession.dossierJson).toContain('BAIL-100')
+    expect(leaseSession.inlineDossier).toBe(true)
 
-    const clientGrant = resolveWorkflowTimelineGrant(ticketsUser as never, {
-      id_client: 'CLI-100',
-      year_from: 2020,
-      year_to: 2026
+    const clientSession = prepareAiSession({
+      convId: '0198f1a0-7b6c-7000-8000-000000000111',
+      surface: {
+        kind: 'workflow',
+        skillId: 'about',
+        payload: { id_client: 'CLI-100', year_from: 2020, year_to: 2026 }
+      },
+      caller: { kind: 'staff', user: ticketsUser as never }
     })
-    expect(clientGrant?.allowedLeaseIds).toEqual(new Set(['BAIL-100', 'BAIL-101']))
-    expect(clientGrant?.allowLedger).toBe(false)
-    expect(clientGrant?.allowedContexts.has('impayes')).toBe(false)
-    expect(clientGrant?.allowedContexts.has('reclamations')).toBe(true)
+    expect(clientSession.vmGrant?.timeline?.allowedModules.has('impayes')).toBe(false)
+    expect(clientSession.vmGrant?.timeline?.allowedModules.has('reclamations')).toBe(true)
+    expect(clientSession.dossierJson).toContain('BAIL-100')
 
-    const recGrant = resolveWorkflowTimelineGrant(ticketsUser as never, {
-      id_reclamation: 'REC-1',
-      context: 'Répondre'
+    const batimentSession = prepareAiSession({
+      convId: '0198f1a0-7b6c-7000-8000-000000000112',
+      surface: {
+        kind: 'workflow',
+        skillId: 'about',
+        payload: { batiment: 'BAT-1', year_from: 2020, year_to: 2026 }
+      },
+      caller: { kind: 'staff', user: repUser as never }
     })
-    expect(recGrant?.allowedReclamationIds).toEqual(new Set(['REC-1']))
-    expect(recGrant?.allowedLeaseIds).toEqual(new Set(['BAIL-100']))
-
-    const lotGrant = resolveWorkflowTimelineGrant(repUser as never, {
-      id_lot: 'LOT-100',
-      year_from: 2020,
-      year_to: 2026
-    })
-    expect(lotGrant?.allowedLotIds).toEqual(new Set(['LOT-100']))
-    expect(lotGrant?.allowedLeaseIds).toEqual(new Set(['BAIL-100']))
-
-    expect(
-      resolveWorkflowTimelineGrant(repUser as never, {
-        batiment: 'BAT-1',
-        year_from: 2020,
-        year_to: 2026
-      })
-    ).toBeNull()
-
-    {
-      using db = openDatastore()
-      db.run('DROP TABLE baux')
-    }
-    expect(
-      resolveWorkflowTimelineGrant(repUser as never, {
-        id_client: 'CLI-100',
-        year_from: 2020,
-        year_to: 2026
-      })
-    ).toBeNull()
+    expect(batimentSession.vmGrant?.timeline?.maxCalls).toBe(MAX_TIMELINE_CALLS_PER_VM)
+    expect(batimentSession.dossierJson).toBeNull()
   })
 
   it('GET /timeline?id_lot= projects all lot leases, scopes deadlines, and masks manual dateSources only on current couple', async () => {

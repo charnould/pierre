@@ -43,13 +43,24 @@ describe('stored JSON', () => {
   })
 
   test('persists automation config and user preferences with snake_case keys', () => {
-    const stored = storedAutomationConfig({ prompt: 'Impayés', maxReports: 4 })
-    expect(stored).toEqual({ prompt: 'Impayés', max_reports: 4 })
+    const stored = storedAutomationConfig({
+      prompt: 'Impayés',
+      maxReports: 4,
+      capabilities: ['records', 'knowledge:public']
+    })
+    expect(stored).toEqual({
+      prompt: 'Impayés',
+      max_reports: 4,
+      capabilities: ['records', 'knowledge:public']
+    })
     expect(parseStoredAutomationConfig(stored)).toEqual({
       prompt: 'Impayés',
-      maxReports: 4
+      maxReports: 4,
+      capabilities: ['records', 'knowledge:public']
     })
-    expect(() => parseStoredAutomationConfig({ prompt: 'Impayés', maxReports: 4 })).toThrow()
+    expect(() =>
+      parseStoredAutomationConfig({ prompt: 'Impayés', maxReports: 4, capabilities: [] })
+    ).toThrow()
     expect(
       parseStoredAutomationState({
         type: 'report',
@@ -63,7 +74,7 @@ describe('stored JSON', () => {
       status: 'scheduled',
       lastRunStatus: null,
       schedule: { frequency: 'weekly', days: [1], hour: 8, minute: 0 },
-      config: { prompt: 'Impayés', maxReports: 4 }
+      config: { prompt: 'Impayés', maxReports: 4, capabilities: ['records', 'knowledge:public'] }
     })
     expect(() =>
       parseStoredAutomationState({

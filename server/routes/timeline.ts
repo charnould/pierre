@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { isCivilDate } from '../../shared/activities'
 import type { TimelineAnchor } from '../../shared/timeline'
 import { authenticate, type AuthEnv } from '../utils/authenticate-user'
-import { activityModulesForUser, userCanAccessModule } from '../utils/authorize-role'
+import { activityModulesForUser } from '../utils/authorize-role'
 import { readDatastore } from '../utils/datastore-db'
 import { getTimeline, resolveLeaseIdForClient } from '../utils/timeline'
 import {
@@ -212,14 +212,14 @@ timeline.get(
     if (!parsed.ok) {
       return c.json({ error: { code: 'invalid_query', message: parsed.message } }, 400)
     }
-    const decision = authorizeTimelineGrantCall(grant, parsed.anchor)
+    const decision = authorizeTimelineGrantCall(grant)
     if (!decision.ok) {
       return c.json({ error: { code: decision.code, message: decision.message } }, decision.status)
     }
     const result = getTimeline(readDatastore().db, {
       anchor: parsed.anchor,
-      includeLedger: grant.allowLedger && parsed.comptes === '1',
-      allowedModules: grant.allowedContexts,
+      includeLedger: parsed.comptes === '1',
+      allowedModules: grant.allowedModules,
       since: parsed.depuis
     })
     if (!result) {
@@ -250,7 +250,7 @@ timeline.get(
     if (user.moduleIds.length === 0) {
       return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
     }
-    const includeLedger = userCanAccessModule(user, 'repayment') && parsed.comptes !== '0'
+    const includeLedger = parsed.comptes !== '0'
     const allowedModules = new Set(activityModulesForUser(user))
     const result = getTimeline(db, {
       anchor,

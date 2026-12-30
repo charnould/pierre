@@ -1,3 +1,4 @@
+import { DEFAULT_PUBLIC_CAPABILITIES } from '../../shared/access'
 import { REPAYMENT_DOCUMENT_IDS, writeSetup } from '../utils/setup-store'
 
 function text(value: unknown) {
@@ -79,7 +80,7 @@ export async function seedInstanceSetup(): Promise<void> {
     text({
       id: 'default',
       display: 'PIERRE',
-      community_knowledge: true,
+      capabilities: [...DEFAULT_PUBLIC_CAPABILITIES],
       trace: 'none',
       attachments: false,
       greetings: ['Bonjour'],

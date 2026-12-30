@@ -6,9 +6,9 @@ import { type ProcessedPiAttachments, processUploadedAttachments } from '../../u
 import { setDatastoreRoot, testDatastoreRoot } from '../../utils/paths'
 import type { HotPoolVm } from '../../utils/smolvm'
 import {
+  getConversationKnowledgePath,
   getConversationUploadsPath,
   getConversationWorkspacePath,
-  getKnowledgePath,
   getWorkspacesPath
 } from '../../utils/smolvm'
 import {
@@ -82,7 +82,7 @@ describe('VM registry conversation reservations', () => {
         events.push(`create:${configId}`)
         return {
           name: `${convId}:${configId}`,
-          knowledgePath: getKnowledgePath(configId),
+          knowledgePath: getConversationKnowledgePath(configId, convId),
           workspacePath: getConversationWorkspacePath(configId, convId),
           fromPool: false,
           piProcess: fakeProcess(),
@@ -98,14 +98,20 @@ describe('VM registry conversation reservations', () => {
       },
       createClient: (instance) =>
         fakeClient({
-          dispose: () => disposed.push(instance.knowledgePath.split('/').at(-1) ?? '')
+          dispose: () => disposed.push(instance.name.split(':').at(-1) ?? '')
         })
     }
 
     let releaseFirst: () => void = () => {}
     let releaseSecond: () => void = () => {}
     try {
-      await acquireVm(CONV_ID, 'old-config', dependencies)
+      await acquireVm(CONV_ID, 'old-config', {
+        projectionDbPath: join(root, 'p.sqlite'),
+        ownerKey: null,
+        accessFingerprint: 'fp-old',
+        vmGrant: null,
+        dependencies
+      })
       releaseVm(CONV_ID)
       releaseFirst = reserveConversation(CONV_ID)
       releaseSecond = reserveConversation(CONV_ID)
@@ -120,7 +126,13 @@ describe('VM registry conversation reservations', () => {
       const inodeBefore = (await Bun.file(stagingPath).stat()).ino
 
       await destroyVm(CONV_ID)
-      await acquireVm(CONV_ID, 'new-config', dependencies)
+      await acquireVm(CONV_ID, 'new-config', {
+        projectionDbPath: join(root, 'p.sqlite'),
+        ownerKey: null,
+        accessFingerprint: 'fp-new',
+        vmGrant: null,
+        dependencies
+      })
 
       expect(events).toEqual(['create:old-config', 'destroy:old-config', 'create:new-config'])
       expect(disposed).toEqual(['old-config'])
@@ -161,7 +173,7 @@ describe('VM registry conversation reservations', () => {
       takePoolVm: () => undefined,
       createInstance: async (convId, configId) => ({
         name: convId,
-        knowledgePath: getKnowledgePath(configId),
+        knowledgePath: getConversationKnowledgePath(configId, convId),
         workspacePath: getConversationWorkspacePath(configId, convId),
         fromPool: false,
         piProcess: fakeProcess(),
@@ -180,9 +192,21 @@ describe('VM registry conversation reservations', () => {
     const active = '0198f1a0-7b6c-7000-8000-000000000003'
 
     try {
-      await acquireVm(idle, 'default', dependencies)
+      await acquireVm(idle, 'default', {
+        projectionDbPath: join(root, 'p.sqlite'),
+        ownerKey: null,
+        accessFingerprint: 'fp-1',
+        vmGrant: null,
+        dependencies
+      })
       releaseVm(idle)
-      await acquireVm(active, 'default', dependencies)
+      await acquireVm(active, 'default', {
+        projectionDbPath: join(root, 'p.sqlite'),
+        ownerKey: null,
+        accessFingerprint: 'fp-1',
+        vmGrant: null,
+        dependencies
+      })
 
       await invalidateAllVms(async () => {
         refreshed += 1
@@ -264,9 +288,16 @@ describe('VM registry conversation reservations', () => {
 
     const convId = '0198f1a0-7b6c-7000-8000-000000000020'
     try {
-      const turn1 = await acquireVm(convId, 'default', dependencies)
-      expect(turn1.piClient).toBe(hotClient)
-      expect(turn1.thinkingLevel).toBe('high')
+      const turn1 = await acquireVm(convId, 'default', {
+        projectionDbPath: join(root, 'public.sqlite'),
+        ownerKey: null,
+        accessFingerprint: 'fp-hot',
+        vmGrant: null,
+        dependencies
+      })
+      expect(turn1.reused).toBe(false)
+      expect(turn1.entry.piClient).toBe(hotClient)
+      expect(turn1.entry.thinkingLevel).toBe('high')
       expect(waitForReadyCalls).toBe(0)
       expect(commandsSent).toEqual([])
       releaseVm(convId)
@@ -278,8 +309,15 @@ describe('VM registry conversation reservations', () => {
       writeFileSync(turn2File, '%PDF-turn-2')
       const canonicalInode = statSync(turn2File).ino
 
-      const turn2 = await acquireVm(convId, 'default', dependencies)
-      expect(turn2).toBe(turn1)
+      const turn2 = await acquireVm(convId, 'default', {
+        projectionDbPath: join(root, 'public.sqlite'),
+        ownerKey: null,
+        accessFingerprint: 'fp-hot',
+        vmGrant: null,
+        dependencies
+      })
+      expect(turn2.reused).toBe(true)
+      expect(turn2.entry).toBe(turn1.entry)
       const slotUploadedFile = join(slotWorkPath, '_uploads', 'facture.pdf')
       expect(statSync(slotUploadedFile).ino).toBe(canonicalInode)
 
@@ -330,7 +368,7 @@ describe('VM registry conversation reservations', () => {
         calls.push({ kind: 'create', configId })
         return {
           name: convId,
-          knowledgePath: getKnowledgePath(configId),
+          knowledgePath: getConversationKnowledgePath(configId, convId),
           workspacePath: getConversationWorkspacePath(configId, convId),
           fromPool: false,
           piProcess: fakeProcess(),
@@ -345,22 +383,34 @@ describe('VM registry conversation reservations', () => {
     const chatConv = '0198f1a0-7b6c-7000-8000-000000000011'
 
     try {
-      const reportEntry = await acquireVm(reportConv, 'report', dependencies)
-      writeVmRuntimeTools(reportEntry.instance.slotWorkPath!, {
+      const reportAcquired = await acquireVm(reportConv, 'report', {
+        projectionDbPath: join(root, 'report.sqlite'),
+        ownerKey: 'automation:a1',
+        accessFingerprint: 'fp-rep',
+        vmGrant: null,
+        dependencies
+      })
+      writeVmRuntimeTools(reportAcquired.entry.instance.slotWorkPath!, {
         tools: ['read', 'sql', 'bash', 'grep', 'find', 'ls'],
         skills: ['carl', 'mario']
       })
-      const toolsFile = join(reportEntry.instance.slotWorkPath!, VM_TOOLS_RELPATH)
+      const toolsFile = join(reportAcquired.entry.instance.slotWorkPath!, VM_TOOLS_RELPATH)
       expect(VM_RUNTIME_DIR).toBe('.runtime')
       expect(JSON.parse(await Bun.file(toolsFile).text())).toEqual({
         tools: ['read', 'sql', 'bash', 'grep', 'find', 'ls'],
         skills: ['carl', 'mario']
       })
       releaseVm(reportConv)
-      await acquireVm(chatConv, 'default', dependencies)
+      await acquireVm(chatConv, 'default', {
+        projectionDbPath: join(root, 'public.sqlite'),
+        ownerKey: null,
+        accessFingerprint: 'fp-pub',
+        vmGrant: null,
+        dependencies
+      })
       releaseVm(chatConv)
       expect(calls).toEqual([
-        { kind: 'pool', configId: 'report' },
+        { kind: 'pool', configId: 'report.sqlite' },
         { kind: 'create', configId: 'default' }
       ])
     } finally {
@@ -382,7 +432,7 @@ describe('VM registry conversation reservations', () => {
       takePoolVm: () => undefined,
       createInstance: async (convId, configId) => ({
         name: convId,
-        knowledgePath: getKnowledgePath(configId),
+        knowledgePath: getConversationKnowledgePath(configId, convId),
         workspacePath: getConversationWorkspacePath(configId, convId),
         fromPool: false,
         piProcess: fakeProcess(),
@@ -408,9 +458,8 @@ describe('VM registry conversation reservations', () => {
     const bobIdle = '0198f1a0-7b6c-7000-8000-000000000033'
     const grant = {
       timeline: {
-        allowedLeaseIds: new Set(['B-1']),
-        allowLedger: false,
-        allowedContexts: new Set(['reclamations' as const])
+        maxCalls: 30,
+        allowedModules: new Set(['reclamations' as const])
       }
     }
 
@@ -423,10 +472,28 @@ describe('VM registry conversation reservations', () => {
     }
 
     try {
-      await acquireVm(aliceIdle, 'default', dependencies, 'staff:alice@example.org', grant)
+      await acquireVm(aliceIdle, 'default', {
+        projectionDbPath: join(root, 'p.sqlite'),
+        ownerKey: 'staff:alice@example.org',
+        accessFingerprint: 'fp-a',
+        vmGrant: grant,
+        dependencies
+      })
       releaseVm(aliceIdle)
-      await acquireVm(aliceActive, 'default', dependencies, 'staff:alice@example.org', grant)
-      await acquireVm(bobIdle, 'default', dependencies, 'staff:bob@example.org', grant)
+      await acquireVm(aliceActive, 'default', {
+        projectionDbPath: join(root, 'p.sqlite'),
+        ownerKey: 'staff:alice@example.org',
+        accessFingerprint: 'fp-a',
+        vmGrant: grant,
+        dependencies
+      })
+      await acquireVm(bobIdle, 'default', {
+        projectionDbPath: join(root, 'p.sqlite'),
+        ownerKey: 'staff:bob@example.org',
+        accessFingerprint: 'fp-b',
+        vmGrant: grant,
+        dependencies
+      })
       releaseVm(bobIdle)
 
       expect(vmOwnerKey(aliceIdle)).toBe('staff:alice@example.org')

@@ -17,9 +17,9 @@ function makeUser(overrides: Partial<User> = {}): User {
 const publicOn: ChatbotConfig = {
   id: 'default',
   display: 'Public',
-  community_knowledge: true,
+  capabilities: ['knowledge:reference', 'knowledge:public'],
   trace: 'none',
-  attachments: true,
+  attachments: false,
   examples: [],
   disclaimer: null
 }
@@ -28,7 +28,7 @@ const allInternal: ChatbotConfig = {
   id: 'interne',
   display: 'Interne',
   access: 'all',
-  community_knowledge: false,
+  capabilities: ['knowledge:public'],
   trace: 'none',
   attachments: false
 }

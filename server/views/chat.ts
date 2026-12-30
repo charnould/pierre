@@ -5,15 +5,12 @@ import { buildChatBoot } from '../utils/chat-boot'
 import { CHAT_JS, widgetAssets } from './assets'
 import { htmlPage } from './document'
 
-export function chatPage(params: {
-  active_config: ChatbotConfig
-  dataParam?: string
-  embed?: boolean
-}) {
+export function chatPage(params: { active_config: ChatbotConfig; embed?: boolean }) {
   const embed = params.embed === true
-  const bootData = JSON.stringify(
-    buildChatBoot(params.active_config, [], params.dataParam, embed)
-  ).replace(/</g, '\\u003c')
+  const bootData = JSON.stringify(buildChatBoot(params.active_config, [], embed)).replace(
+    /</g,
+    '\\u003c'
+  )
 
   return htmlPage({
     title: 'Comment puis-je vous aider ?',

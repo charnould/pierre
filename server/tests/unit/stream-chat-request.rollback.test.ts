@@ -3,7 +3,27 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import { Hono } from 'hono'
 
 import type { AiContext } from '../../utils/_schema'
+import type { PreparedAiSession } from '../../utils/ai-access'
 import { streamChatRequest } from '../../utils/stream-chat-request'
+
+const stubSession = {
+  capabilities: ['knowledge:public'],
+  projection: {
+    projectionKey: 'public',
+    includeRecords: false,
+    allowedActivitesModules: [],
+    includeReference: false,
+    visibilities: ['public'],
+    restrictedSourceIds: []
+  },
+  runtimeTools: { tools: ['read', 'sql', 'ask_user'], skills: [] },
+  accessFingerprint: 'fp-public',
+  dossierJson: null,
+  inlineDossier: false,
+  vmGrant: null,
+  capabilitiesMarkdown: '',
+  ownerKey: null
+} satisfies PreparedAiSession
 
 function lifecycle() {
   let claimed = false
@@ -28,7 +48,7 @@ describe('streamChatRequest attachment ownership', () => {
     const app = new Hono()
     app.onError(() => new Response('failed', { status: 500 }))
     app.post('/chat', (c) =>
-      streamChatRequest(c, {} as AiContext, [], transaction.value, {
+      streamChatRequest(c, {} as AiContext, stubSession, [], transaction.value, {
         saveReply: async () => {
           throw new Error('database unavailable')
         },
@@ -46,7 +66,7 @@ describe('streamChatRequest attachment ownership', () => {
     const failed = lifecycle()
     const failingApp = new Hono()
     failingApp.post('/chat', (c) =>
-      streamChatRequest(c, {} as AiContext, [], failed.value, {
+      streamChatRequest(c, {} as AiContext, stubSession, [], failed.value, {
         saveReply: async () => {},
         streamAnswer: () => ({
           textStream: (async function* () {
@@ -66,7 +86,7 @@ describe('streamChatRequest attachment ownership', () => {
     const claimed = lifecycle()
     const successfulApp = new Hono()
     successfulApp.post('/chat', (c) =>
-      streamChatRequest(c, {} as AiContext, [], claimed.value, {
+      streamChatRequest(c, {} as AiContext, stubSession, [], claimed.value, {
         saveReply: async () => {},
         streamAnswer: () => {
           claimed.value.claim()

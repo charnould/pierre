@@ -30,7 +30,7 @@ function seedUser(email: string, isAdministrator = false): Promise<void> {
   return createTestUser({
     email,
     isAdministrator,
-    moduleIds: [],
+    moduleIds: ['automations'],
     profileId: null
   })
 }

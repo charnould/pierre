@@ -295,10 +295,6 @@ export async function removeSmolvmMachine(name: string): Promise<void> {
   await withVmCreationSlot(() => rawSmolvm.remove(name), 'low')
 }
 
-export function getKnowledgePath(configId: string): string {
-  return resolvePathWithin(datastorePaths().knowledge, configId)
-}
-
 /** Stable attachment storage, deliberately outside directories rebuilt by the knowledge pipeline. */
 export function getWorkspacesPath(configId: string): string {
   const workspacesRoot = resolvePathWithin(datastorePaths().root, 'workspaces')
@@ -307,6 +303,14 @@ export function getWorkspacesPath(configId: string): string {
 
 export function getConversationWorkspacePath(configId: string, convId: string): string {
   return resolvePathWithin(getWorkspacesPath(configId), assertCanonicalConversationId(convId))
+}
+
+/** Per-cold-VM read-only knowledge mount directory (sibling of workspacePath, never inside /work). */
+export function getConversationKnowledgePath(configId: string, convId: string): string {
+  return resolvePathWithin(
+    getWorkspacesPath(configId),
+    `.knowledge-${assertCanonicalConversationId(convId)}`
+  )
 }
 
 export function getConversationUploadsPath(configId: string, convId: string): string {
@@ -534,6 +538,26 @@ function linkOrCopyFile(sourceFile: string, targetFile: string): void {
 }
 
 /**
+ * Hardlinks a projected SQLite file into `<targetDir>/db.sqlite` (falling back to copy on EXDEV).
+ * Always replaces any previous link so the VM receives the exact immutable projection inode.
+ */
+export function mountProjectionDb(projectionDbPath: string, targetDir: string): string {
+  mkdirSync(targetDir, { recursive: true })
+  const targetFile = join(targetDir, 'db.sqlite')
+  rmSync(targetFile, { force: true })
+  try {
+    linkSync(projectionDbPath, targetFile)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EXDEV') {
+      copyFileSync(projectionDbPath, targetFile)
+    } else {
+      throw error
+    }
+  }
+  return targetFile
+}
+
+/**
  * Incrementally hardlinks files from `sourceDir` into `targetDir` (falling back to copy on EXDEV).
  * Ignores symlinks that escape `sourceDir` and preserves existing files/inodes in `targetDir`.
  */
@@ -605,15 +629,15 @@ export function emptyDirectory(dir: string): void {
 }
 
 /**
- * Attaches a conversation's knowledge and workspace files to a pre-booted hot pool VM.
+ * Attaches a conversation's projected SQLite database and workspace files to a pre-booted hot pool VM.
  * Reuses the already-running Pi RPC client on hot hits (0 RPC before the first prompt).
  */
 export async function activateHotPoolVm(
   slot: HotPoolVm,
-  knowledgePath: string,
+  projectionDbPath: string,
   workspacePath: string
 ): Promise<PierreInstance> {
-  syncDirectoryToSlot(knowledgePath, slot.slotKnowledgePath)
+  mountProjectionDb(projectionDbPath, slot.slotKnowledgePath)
   syncDirectoryToSlot(workspacePath, slot.slotWorkPath)
 
   const currentFp = providerFingerprint()
@@ -625,7 +649,7 @@ export async function activateHotPoolVm(
   ) {
     return {
       name: slot.name,
-      knowledgePath,
+      knowledgePath: slot.slotKnowledgePath,
       workspacePath,
       slotWorkPath: slot.slotWorkPath,
       fromPool: true,
@@ -659,7 +683,7 @@ export async function activateHotPoolVm(
   console.log(`[SMOLVM] Hot pool VM ${slot.name} activated with fresh Pi`)
   return {
     name: slot.name,
-    knowledgePath,
+    knowledgePath: slot.slotKnowledgePath,
     workspacePath,
     slotWorkPath: slot.slotWorkPath,
     fromPool: true,
@@ -685,18 +709,18 @@ const defaultColdInstanceDeps: ColdInstanceDeps = {
 
 /**
  * Creates and starts a smolVM instance for a Pierre conversation (slow fallback path).
- * Used when the VM pool is empty. Rolls back the VM inside the same high-priority slot
- * if start or spawn fails; `create` stays outside the rollback try so an "already exists"
- * failure cannot delete a live VM.
+ * Used when the VM pool is empty. Hardlinks the projection DB into a sibling `.knowledge-<convId>`
+ * directory mounted `:ro` at `/knowledge` (isolated from `/work` and LRU eviction).
  */
 export async function createPierreInstance(
   convId: string,
   configId: string,
-  deps: ColdInstanceDeps = defaultColdInstanceDeps,
-  knowledgeProfileId = configId
+  projectionDbPath: string,
+  deps: ColdInstanceDeps = defaultColdInstanceDeps
 ): Promise<PierreInstance> {
   const name = convId
-  const knowledgePath = getKnowledgePath(knowledgeProfileId)
+  const knowledgePath = getConversationKnowledgePath(configId, convId)
+  mountProjectionDb(projectionDbPath, knowledgePath)
   const workspacePath = getConversationWorkspacePath(configId, convId)
   const { cpus, memoryMiB } = vmResources()
   mkdirSync(workspacePath, { recursive: true })

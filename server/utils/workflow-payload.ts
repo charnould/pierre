@@ -54,7 +54,7 @@ export type WorkflowPayload =
 export function parseWorkflowPayload(raw: string, skillId = 'about'): WorkflowPayload | null {
   try {
     const schema =
-      skillId === 'repayment'
+      skillId === 'repayment' || skillId === 'insurance'
         ? RepaymentWorkflowPayloadSchema
         : skillId === 'replies'
           ? RepliesWorkflowPayloadSchema

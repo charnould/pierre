@@ -1,10 +1,5 @@
 import type { AiContext } from './_schema'
-
-/** Prefix `custom_data.format()` onto the model prompt, not the user bubble. */
-export function modelPrompt(context: AiContext): string {
-  const prefix = context.custom_data.transformed.trim()
-  return prefix === '' ? context.content : `${prefix}\n\n${context.content}`
-}
+import type { PreparedAiSession } from './ai-access'
 import type { PiImageContent, ProcessedPiAttachments } from './ai-attachments'
 import { streamCopilot } from './copilot-agent'
 import { saveReply } from './handle-conversation'
@@ -15,6 +10,7 @@ import { copilotChunkToNdjson, ndjsonLine } from './stream-to-ndjson'
  */
 export function streamChatAnswer(
   context: AiContext,
+  session: PreparedAiSession,
   signal?: AbortSignal,
   attachments?: PiImageContent[],
   attachmentLifecycle?: Pick<ProcessedPiAttachments, 'claim' | 'rollback' | 'usage'>,
@@ -51,15 +47,15 @@ export function streamChatAnswer(
       for await (const chunk of stream(
         context.conv_id,
         context.config.id,
-        modelPrompt(context),
-        undefined,
-        signal,
-        attachments,
-        undefined,
+        context.content,
         {
+          session,
           usage: { operation: 'chat', userEmail: context.user_email },
           ...(attachmentLifecycle ? { onVmAcquired: claimAttachments } : {})
-        }
+        },
+        undefined,
+        signal,
+        attachments
       )) {
         const attachmentEvent = readyEvent()
         if (attachmentEvent) yield attachmentEvent
@@ -77,7 +73,7 @@ export function streamChatAnswer(
 
       context.role = 'assistant'
       context.content = fullContent
-      await persistReply(context)
+      await persistReply(context, session.ownerKey)
     } catch (err) {
       const attachmentEvent = readyEvent()
       if (attachmentEvent) yield attachmentEvent

@@ -1,8 +1,8 @@
 import type { AuthContext } from '../../utils/authenticate-user'
 import { readDatastore } from '../../utils/datastore-db'
-import { syncKnowledgeProfiles } from '../../utils/knowledge/build-coordinator'
 import {
   aboutReady,
+  AI_CAPABILITIES_SETUP_ID,
   anyChatbotReady,
   deleteInternalChatbot,
   emailReady,
@@ -16,6 +16,7 @@ import {
 
 const TEXT = new Set([
   'global',
+  AI_CAPABILITIES_SETUP_ID,
   'email/html',
   'about/AGENTS.md',
   'report/AGENTS.md',
@@ -82,22 +83,6 @@ export function getAdminSetup(c: AuthContext) {
   })
 }
 
-function affectsKnowledgeProfiles(id: string): boolean {
-  return (
-    id === 'about/AGENTS.md' ||
-    id === 'report/AGENTS.md' ||
-    id === 'tickets' ||
-    id.startsWith('tickets/') ||
-    id === 'repayment' ||
-    (id.startsWith('repayment/') && id !== 'repayment/messages') ||
-    id === 'relocation' ||
-    id === 'relocation/AGENTS.md' ||
-    id === 'insurance' ||
-    id === 'insurance/AGENTS.md' ||
-    id.startsWith('chatbots/')
-  )
-}
-
 export async function putAdminSetup(c: AuthContext) {
   const id = c.req.param('path') ?? ''
   if (!id || id.includes('..')) {
@@ -105,7 +90,6 @@ export async function putAdminSetup(c: AuthContext) {
   }
   try {
     await writeSetup(id, new Uint8Array(await c.req.arrayBuffer()))
-    if (affectsKnowledgeProfiles(id)) await syncKnowledgeProfiles()
   } catch (error) {
     if (error instanceof SetupError) {
       return c.json({ error: { code: 'invalid', message: error.message } }, 400)
@@ -124,11 +108,10 @@ export async function putAdminSetup(c: AuthContext) {
   return c.json({ data: { id } })
 }
 
-export async function deleteAdminChatbot(c: AuthContext) {
+export function deleteAdminChatbot(c: AuthContext) {
   const id = c.req.param('id') ?? ''
   try {
     deleteInternalChatbot(id)
-    await syncKnowledgeProfiles()
   } catch (error) {
     const message = error instanceof SetupError ? error.message : 'Suppression impossible.'
     return c.json({ error: { code: 'invalid', message } }, 400)

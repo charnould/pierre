@@ -9,7 +9,7 @@ import { emptyPage } from '../../../views/empty'
 const defaultConfig: ChatbotConfig = {
   id: 'default',
   display: 'PIERRE',
-  community_knowledge: true,
+  capabilities: ['knowledge:reference', 'knowledge:public'],
   trace: 'none',
   attachments: false,
   greetings: ['Bonjour'],
@@ -39,11 +39,11 @@ describe('chat web assets', () => {
 
 describe('pages', () => {
   it('serves the public chat shell without a build stamp', async () => {
-    const html = await render(chatPage({ active_config: defaultConfig, dataParam: 'L-42' }))
+    const html = await render(chatPage({ active_config: defaultConfig }))
     expect(html).toContain(`href="${CHAT_CSS}"`)
     expect(html).toContain(`src="${CHAT_JS}"`)
     expect(html).toContain('id="pierre-data"')
-    expect(html).toContain('"dataParam":"L-42"')
+    expect(html).not.toContain('dataParam')
     expect(html).toContain('id="root"')
     expect(html).not.toContain('id="pierre-embed-modal"')
     expect(html).not.toContain(widgetAssets.embedJs)

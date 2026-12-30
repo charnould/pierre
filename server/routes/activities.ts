@@ -2,10 +2,12 @@ import { type Context, Hono } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import { z } from 'zod'
 
+import { isAiWritableModule } from '../../shared/access'
 import {
   ACTIVITY_MODULES,
   ACTIVITY_TYPES,
   type ActivityFeedSyncData,
+  type ActivityModule,
   ACTOR_HANDLE_RE,
   actorToken,
   TASK_STATUSES
@@ -17,7 +19,7 @@ import {
   isMentionRunning
 } from '../utils/activities/mention-runner'
 import { listActivities as queryActivities, queryActivityFeed } from '../utils/activities/query'
-import { getActivity } from '../utils/activities/rows'
+import { assertTargetRefExists, getActivity } from '../utils/activities/rows'
 import {
   ActivitiesError,
   ActivityPatchInputSchema,
@@ -37,6 +39,7 @@ import {
 } from '../utils/collaborator-access'
 import { readDatastore } from '../utils/datastore-db'
 import { jsonDomainError, parseJsonBody } from '../utils/http-body'
+import { moduleActions } from '../utils/setup-store'
 import {
   authorizeActivityGrantCall,
   extractBearerToken,
@@ -246,8 +249,65 @@ async function createVmActivity(c: Context) {
   const parsed = await parseJsonBody(c, VmCreateActivityInputSchema, 'Invalid JSON body')
   if (!parsed.ok) return parsed.response
   const body = parsed.data
+
+  let module: ActivityModule
+  let targetRef: string
+  let noteIdempotencyKey: string | undefined
+
+  if (grant.anchor) {
+    if (
+      (body.module !== undefined && body.module !== grant.anchor.module) ||
+      (body.targetRef !== undefined && body.targetRef !== grant.anchor.targetRef)
+    ) {
+      return c.json(
+        {
+          error: {
+            code: 'forbidden',
+            message: 'Target not authorized for this anchored session'
+          }
+        },
+        403
+      )
+    }
+    module = grant.anchor.module
+    targetRef = grant.anchor.targetRef
+    noteIdempotencyKey = grant.anchor.noteIdempotencyKey
+  } else {
+    if (!body.module || !body.targetRef) {
+      return c.json(
+        {
+          error: {
+            code: 'invalid_body',
+            message: 'module et targetRef requis'
+          }
+        },
+        400
+      )
+    }
+    if (!grant.allowedModules.has(body.module) || !isAiWritableModule(body.module)) {
+      return c.json(
+        {
+          error: {
+            code: 'forbidden',
+            message: 'Module non autorisé pour la publication d’activités'
+          }
+        },
+        403
+      )
+    }
+    try {
+      assertTargetRefExists(readDatastore().db, body.module, body.targetRef)
+    } catch (error) {
+      if (error instanceof ActivitiesError) return jsonDomainError(c, error)
+      throw error
+    }
+    module = body.module
+    targetRef = body.targetRef
+  }
+
   if (body.type === 'tache') {
-    if (grant.allowedTaskActions.length === 0) {
+    const allowedTaskActions = moduleActions(module).dossier
+    if (allowedTaskActions.length === 0) {
       return c.json(
         {
           error: {
@@ -258,12 +318,12 @@ async function createVmActivity(c: Context) {
         403
       )
     }
-    if (!grant.allowedTaskActions.includes(body.subject)) {
+    if (!allowedTaskActions.includes(body.subject)) {
       return c.json(
         {
           error: {
             code: 'invalid_body',
-            message: `Action non autorisée : « ${body.subject} ». Actions autorisées : ${grant.allowedTaskActions.join(', ')}`
+            message: `Action non autorisée : « ${body.subject} ». Actions autorisées : ${allowedTaskActions.join(', ')}`
           }
         },
         400
@@ -274,25 +334,30 @@ async function createVmActivity(c: Context) {
   if (!quota.ok) {
     return c.json({ error: { code: quota.code, message: quota.message } }, quota.status)
   }
+  const writeOptions = {
+    conversationId: grant.provenance.convId,
+    invokedBy: grant.invoker,
+    ...(grant.provenance.automationId ? { automationId: grant.provenance.automationId } : {})
+  }
   try {
     const created =
       body.type === 'note'
         ? insertActivity(
             DESKTOP_AGENT_ACTOR,
             {
-              module: grant.module,
-              targetRef: grant.targetRef,
+              module,
+              targetRef,
               type: 'note',
               content: body.content,
-              idempotencyKey: `mention:${grant.sourceActivityId}:note`
+              ...(noteIdempotencyKey ? { idempotencyKey: noteIdempotencyKey } : {})
             },
-            { conversationId: grant.convId }
+            writeOptions
           )
         : insertActivity(
             DESKTOP_AGENT_ACTOR,
             {
-              module: grant.module,
-              targetRef: grant.targetRef,
+              module,
+              targetRef,
               type: 'tache',
               status: 'ouvert',
               subject: body.subject,
@@ -300,7 +365,7 @@ async function createVmActivity(c: Context) {
               assignees: body.assignees?.length ? body.assignees : [grant.invoker],
               content: body.content ?? null
             },
-            { conversationId: grant.convId }
+            writeOptions
           )
     return c.json({ data: { id: created.id, type: created.type } }, 201)
   } catch (error) {

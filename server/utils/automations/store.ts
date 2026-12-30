@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite'
 
+import { DEFAULT_INTERNAL_CAPABILITIES } from '../../../shared/access'
 import {
   type AutomationLifecycleStatus,
   type AutomationRecord,
@@ -8,6 +9,7 @@ import {
   type PatchAutomationBody
 } from '../../../shared/automations'
 import type { UserPreferences } from '../../../shared/user-preferences'
+import { validateAutomationCapabilitiesForOwner } from '../ai-access'
 import {
   canManageCollaboratorResource,
   canonicalMentions,
@@ -18,6 +20,7 @@ import {
 } from '../collaborator-access'
 import { openDatastore, readDatastore } from '../datastore-db'
 import { formatMarkdown } from '../format-markdown'
+import { getUser } from '../handle-user'
 import { computeNextOccurrence, nextMinuteBoundary } from '../schedule'
 import { timezone } from '../setup-store'
 import { parseStoredUserPreferences, storedUserPreferences } from '../user-preferences-stored'
@@ -186,11 +189,21 @@ export async function createAutomation(
   owner: string,
   body: CreateAutomationBody
 ): Promise<AutomationRecord> {
+  const canonicalOwner = normalizeCollaboratorPrincipal(owner)
+  const ownerUser = await getUser(canonicalOwner)
+  if (!ownerUser) {
+    throw new AutomationsError('Propriétaire introuvable.', 'forbidden')
+  }
+  const requestedCaps = body.capabilities ?? [...DEFAULT_INTERNAL_CAPABILITIES]
+  const checked = validateAutomationCapabilitiesForOwner(ownerUser, requestedCaps)
+  if (!checked.ok) {
+    throw new AutomationsError(checked.message, 'forbidden')
+  }
   const config = {
     prompt: await formatMarkdown(body.prompt),
-    maxReports: body.maxReports ?? 6
+    maxReports: body.maxReports ?? 6,
+    capabilities: checked.capabilities
   }
-  const canonicalOwner = normalizeCollaboratorPrincipal(owner)
   const id = Bun.randomUUIDv7()
   const nextRunAt = computeNextOccurrence(body.schedule, timezone())
   {
@@ -247,10 +260,23 @@ export async function updateAutomation(
   }
 
   const report = existing.config
+  let nextCapabilities = report.capabilities
+  if (patch.capabilities !== undefined) {
+    const ownerUser = await getUser(existing.owner)
+    if (!ownerUser) {
+      throw new AutomationsError('Propriétaire de l’automatisation introuvable.', 'forbidden')
+    }
+    const checked = validateAutomationCapabilitiesForOwner(ownerUser, patch.capabilities)
+    if (!checked.ok) {
+      throw new AutomationsError(checked.message, 'forbidden')
+    }
+    nextCapabilities = checked.capabilities
+  }
   const nextMax = patch.maxReports ?? report.maxReports
   const config = {
     prompt: patch.prompt !== undefined ? await formatMarkdown(patch.prompt) : report.prompt,
-    maxReports: nextMax
+    maxReports: nextMax,
+    capabilities: nextCapabilities
   }
   const trimReportsTo =
     patch.maxReports !== undefined && patch.maxReports < report.maxReports ? patch.maxReports : null

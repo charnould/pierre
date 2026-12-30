@@ -26,7 +26,7 @@ import {
 import { createAutomation, getAutomationRaw } from '../../../../../../utils/automations/store'
 import { initMentionConversation } from '../../../../../../utils/handle-conversation'
 import { deleteAllUsers, getUser, getUsers } from '../../../../../../utils/handle-user'
-import { getConversationWorkspacePath, getKnowledgePath } from '../../../../../../utils/smolvm'
+import { getConversationWorkspacePath } from '../../../../../../utils/smolvm'
 import {
   acquireVm,
   type AcquireVmDependencies,
@@ -511,9 +511,9 @@ describe('administrator users API', () => {
     const vmConvId = '0198f1a0-7b6c-7000-8000-000000000088'
     const dependencies: AcquireVmDependencies = {
       takePoolVm: () => undefined,
-      createInstance: async (convId, configId) => ({
+      createInstance: async (convId, configId, projectionDbPath) => ({
         name: convId,
-        knowledgePath: getKnowledgePath(configId),
+        knowledgePath: projectionDbPath,
         workspacePath: getConversationWorkspacePath(configId, convId),
         fromPool: false,
         piProcess: { kill() {} } as never,
@@ -538,12 +538,17 @@ describe('administrator users API', () => {
     }
 
     try {
-      await acquireVm(vmConvId, 'default', dependencies, `staff:${NON_ADMIN.email}`, {
-        timeline: {
-          allowedLeaseIds: new Set(['B-1']),
-          allowLedger: false,
-          allowedContexts: new Set(['reclamations'])
-        }
+      await acquireVm(vmConvId, 'default', {
+        projectionDbPath: join(paths.knowledge, 'projections', 'public.sqlite'),
+        ownerKey: `staff:${NON_ADMIN.email}`,
+        accessFingerprint: 'fp-test',
+        vmGrant: {
+          timeline: {
+            maxCalls: 30,
+            allowedModules: new Set(['reclamations'])
+          }
+        },
+        dependencies
       })
       const tokenPath = join(getConversationWorkspacePath('default', vmConvId), VM_TOKEN_RELPATH)
       const token = (await Bun.file(tokenPath).text()).trim()

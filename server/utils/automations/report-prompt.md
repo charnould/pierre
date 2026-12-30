@@ -8,9 +8,9 @@ La demande est prioritaire. Si elle est imprécise, interprétez son intention r
 
 ## Sources
 
-La seule source de données est `/knowledge/db.sqlite`.
+Consultez `<capabilities>` pour connaître les capacités actives de cette exécution (base `/knowledge/db.sqlite`, CLI `timeline` ou `activite` si autorisés).
 
-- Interrogez-la exclusivement avec `sqlite3`.
+- Interrogez `/knowledge/db.sqlite` en lecture seule avec l’outil `sql`.
 - Utilisez uniquement les tables et colonnes du schéma ci-dessous.
 - N’inventez ni donnée, ni table, ni colonne, ni relation.
 - Vérifiez les résultats surprenants avant de les commenter.

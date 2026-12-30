@@ -110,7 +110,7 @@ describe('setup store', () => {
           display: 'PIERRE',
           enabled: true,
           reasoning_effort: 'medium',
-          community_knowledge: false,
+          capabilities: ['knowledge:public'],
           attachments: false,
           trace: 'none',
           greetings: ['Bonjour'],
@@ -285,7 +285,12 @@ describe('setup store', () => {
         JSON.stringify({
           id: 'cadre-astreinte',
           display: "Cadre d'astreinte",
-          community_knowledge: true,
+          capabilities: [
+            'records',
+            'knowledge:reference',
+            'knowledge:public',
+            'knowledge:internal'
+          ],
           trace: 'collapsed',
           attachments: true,
           greetings: ["Que s'est-il passé ?"],
@@ -309,7 +314,12 @@ describe('setup store', () => {
           id: 'cadre-astreinte',
           display: "Cadre d'astreinte",
           access: { modules: ['tickets', 'tickets', 'repayment'] },
-          community_knowledge: true,
+          capabilities: [
+            'records',
+            'knowledge:reference',
+            'knowledge:public',
+            'knowledge:internal'
+          ],
           trace: 'collapsed',
           attachments: true,
           greetings: ["Que s'est-il passé ?"],
@@ -331,7 +341,7 @@ describe('setup store', () => {
             id: 'default',
             display: 'Public',
             access: 'all',
-            community_knowledge: true,
+            capabilities: ['knowledge:reference', 'knowledge:public'],
             trace: 'collapsed',
             attachments: false,
             greetings: ['Bonjour'],
@@ -353,7 +363,7 @@ describe('setup store', () => {
         JSON.stringify({
           id: 'default',
           display: 'Public',
-          community_knowledge: true,
+          capabilities: ['knowledge:reference', 'knowledge:public'],
           trace: 'collapsed',
           attachments: false,
           greetings: ['Bonjour'],

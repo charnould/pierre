@@ -1,12 +1,27 @@
 import { describe, expect, it } from 'bun:test'
 
+import { DEFAULT_INTERNAL_CAPABILITIES } from '../../../../../shared/access'
 import type { AutomationRecord } from '../../../../../shared/automations'
 import { assertCanonicalConversationId } from '../../../../utils/ai-attachments'
 import { executeAutomation } from '../../../../utils/automations/execute'
 import { insertAutomationPrompt } from '../../../../utils/copilot-agent'
 import { WORKFLOW_USER_PROMPT } from '../../../../utils/workflow-payload'
+import { withTestDatastore } from '../../../helpers/with-test-datastore'
+import { createTestUser } from '../../../test-user'
 
-const report = {
+withTestDatastore('automation_execute', {
+  scope: 'each',
+  afterInit: async () => {
+    await createTestUser({
+      email: 'alice@example.org',
+      isAdministrator: false,
+      moduleIds: ['automations', 'repayment'],
+      profileId: null
+    })
+  }
+})
+
+const report: AutomationRecord = {
   id: 'auto-1',
   type: 'report',
   name: 'Points chauds',
@@ -18,8 +33,12 @@ const report = {
   nextRunAt: null,
   lastRunAt: null,
   lastRunStatus: null,
-  config: { prompt: 'Les impayés de la semaine.', maxReports: 6 }
-} satisfies AutomationRecord
+  config: {
+    prompt: 'Les impayés de la semaine.',
+    maxReports: 6,
+    capabilities: [...DEFAULT_INTERNAL_CAPABILITIES]
+  }
+}
 
 function run(
   content: Array<
@@ -53,17 +72,21 @@ describe('report consigne', () => {
 })
 
 describe('report execution', () => {
-  it('stores the single article from the final message and ignores earlier turns', async () => {
+  it('stores the single article from the final message and attenuates session via owner', async () => {
     let mission = ''
     let automationPrompt: string | undefined
+    let capturedOwnerKey: string | null | undefined
     const result = await executeAutomation(
       report,
       { runToken: 'run-1', signal: new AbortController().signal },
-      async function* (convId, configId, prompt, _model, _signal, _images, _effort, options) {
+      async function* (convId, configId, prompt, options) {
         expect(assertCanonicalConversationId(convId)).toBe(convId)
         expect(configId).toBe('report')
         mission = prompt
-        automationPrompt = options?.automationPrompt
+        automationPrompt = options.automationPrompt
+        capturedOwnerKey = options.session.ownerKey
+        expect(options.session.runtimeTools.tools).not.toContain('ask_user')
+        expect(options.session.projection.allowedActivitesModules).toContain('impayes')
         yield {
           type: 'message_end' as const,
           message: {
@@ -87,7 +110,20 @@ describe('report execution', () => {
     )
     expect(mission).toBe(WORKFLOW_USER_PROMPT)
     expect(automationPrompt).toBe('Les impayés de la semaine.')
+    expect(capturedOwnerKey).toBe('automation:auto-1')
     expect(result.content).toBe('<article class="report"><p>Les impayés.</p></article>')
+  })
+
+  it('fails cleanly when the automation owner no longer exists in users', async () => {
+    await expect(
+      executeAutomation(
+        { ...report, owner: 'deleted@example.org' },
+        { runToken: 'run-1', signal: new AbortController().signal },
+        (() => {
+          throw new Error('must not stream')
+        }) as never
+      )
+    ).rejects.toThrow('Propriétaire de l’automatisation introuvable.')
   })
 
   it('rejects a final message without exactly one report article', async () => {

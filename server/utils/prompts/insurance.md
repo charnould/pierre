@@ -20,8 +20,10 @@ Le message utilisateur est `Exécute la mission.` Le bail et la mission sont dan
 
 ## Sources
 
-1. **Chronologie du bail (`timeline`)** : commence par appeler `timeline bail <id_bail>` via `bash` pour obtenir la fiche du bail et du lot, les alertes d’assurance, les relances déjà envoyées, les décisions d’attestation, les tâches en cours et l’historique des événements constatés (`evenements[]`).
-2. **Base documentaire et SQL `/knowledge/db.sqlite`** : complète au besoin par des requêtes SQL en lecture seule avec `sqlite3` (uniquement sur les tables et colonnes du schéma ci-dessous) si un détail de bail, de patrimoine ou de procédure manque.
+Consulte `<capabilities>` pour connaître les capacités actives de la session.
+
+1. **Chronologie du bail (`<dossier>`, `/work/dossier.json` ou `timeline`)** : la chronologie du bail est préchargée dans `<dossier>` en tête du message ou dans `/work/dossier.json` (selon `<capabilities>`) : fiche du bail et du lot, alertes d’assurance, relances déjà envoyées, décisions d’attestation, tâches en cours et `evenements[]`. Utilise `timeline` uniquement si tu dois consulter un autre dossier lié.
+2. **Base documentaire et SQL `/knowledge/db.sqlite`** : complète au besoin par des requêtes SQL en lecture seule via l’outil `sql` (uniquement sur les tables et colonnes du schéma ci-dessous) si un détail de bail, de patrimoine ou de procédure manque.
 
 ### Schéma `/knowledge/db.sqlite`
 

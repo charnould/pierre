@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { CapabilitySchema } from '../_schema'
 import { RecurrenceScheduleSchema } from '../schedule'
 
 export const CreateAutomationBodySchema = z
@@ -10,7 +11,8 @@ export const CreateAutomationBodySchema = z
     mentions: z.array(z.string().trim().min(1)).default([]),
     schedule: RecurrenceScheduleSchema,
     prompt: z.string(),
-    maxReports: z.number().int().positive().max(100).default(6)
+    maxReports: z.number().int().positive().max(100).default(6),
+    capabilities: z.array(CapabilitySchema).optional()
   })
   .strict()
 
@@ -22,6 +24,7 @@ export const PatchAutomationBodySchema = z
     status: z.enum(['scheduled', 'paused']).optional(),
     schedule: RecurrenceScheduleSchema.optional(),
     prompt: z.string().optional(),
-    maxReports: z.number().int().positive().max(100).optional()
+    maxReports: z.number().int().positive().max(100).optional(),
+    capabilities: z.array(CapabilitySchema).optional()
   })
   .strict()

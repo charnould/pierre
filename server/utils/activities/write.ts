@@ -73,12 +73,19 @@ function insertOrConflict(
 export function createActivity(
   actor: string,
   input: CreateActivityInput,
-  options?: { existingDb?: Database; conversationId?: string }
+  options?: {
+    existingDb?: Database
+    conversationId?: string
+    invokedBy?: string
+    automationId?: string
+  }
 ): Activity {
   const parsed = CreateActivityInputSchema.parse(input)
   const actorHandle = toActorHandle(actor)
   const existingDb = options?.existingDb
   const conversationId = options?.conversationId
+  const invokedBy = options?.invokedBy
+  const automationId = options?.automationId
   const db = existingDb ?? openDatastore()
 
   try {
@@ -96,7 +103,9 @@ export function createActivity(
         const interactions = buildInteractions(db, parsed.content, parsed.recipients ?? [])
         const technique = {
           ...(Object.keys(interactions).length > 0 ? { interactions } : {}),
-          ...(conversationId ? { id_conversation: conversationId } : {})
+          ...(conversationId ? { id_conversation: conversationId } : {}),
+          ...(invokedBy ? { invoque_par: invokedBy } : {}),
+          ...(automationId ? { id_automatisation: automationId } : {})
         }
         const row = insertOrConflict(db, {
           module: parsed.module,
@@ -128,7 +137,9 @@ export function createActivity(
           recipients: parsed.recipients,
           createdAt: now,
           idempotencyKey: parsed.idempotencyKey ?? null,
-          conversationId
+          conversationId,
+          invokedBy,
+          automationId
         })
       }
 

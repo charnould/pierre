@@ -1,4 +1,10 @@
-import type { ChatbotAccess } from '../../shared/access'
+import {
+  type Capability,
+  type ChatbotAccess,
+  DEFAULT_INTERNAL_CAPABILITIES,
+  type ModuleCapabilitiesMap,
+  normalizeCapabilities
+} from '../../shared/access'
 import type { ActivityModule } from '../../shared/activities'
 import { TRACE_MODES } from '../../shared/chat'
 import { validateExternalApplication } from '../../shared/external-application'
@@ -13,6 +19,7 @@ import {
   type ModuleActions,
   parseModuleActions
 } from '../../shared/module-actions'
+import { isPromptId, type PromptId } from '../../shared/prompts'
 import {
   DEFAULT_RELOCATION_CONFIG,
   parseRelocationConfig,
@@ -20,7 +27,7 @@ import {
 } from '../../shared/relocation'
 import { MAX_SCHEDULE_MONTHS } from '../../shared/repayment-case-file'
 import { RECLASSIFY_PHASE, resolveRepaymentPhase } from '../../shared/repayment-phases'
-import { ChatbotAccessSchema } from './_schema'
+import { CapabilitySchema, ChatbotAccessSchema } from './_schema'
 import reportPrompt from './automations/report-prompt.md' with { type: 'text' }
 import { openDatastore, readDatastore } from './datastore-db'
 import { formatMarkdown } from './format-markdown'
@@ -89,8 +96,10 @@ type RepaymentSetup = Record<string, unknown> & {
 type ChatbotSetup = Record<string, unknown> & {
   id: string
   display: string
-  community_knowledge: boolean
+  capabilities: Capability[]
 }
+
+export const AI_CAPABILITIES_SETUP_ID = 'ai/capabilities'
 
 type SetupCache = {
   version: string
@@ -270,12 +279,42 @@ function isIana(tz: string): boolean {
   }
 }
 
+const PUBLIC_FORBIDDEN_CAPABILITIES = new Set<string>([
+  'records',
+  'activities:write',
+  'knowledge:internal'
+])
+
+function parseCapabilitiesArray(
+  raw: unknown,
+  scope: 'public' | 'internal',
+  label: string
+): Capability[] {
+  if (!Array.isArray(raw)) throw new SetupError(`${label} requis.`)
+  const validated: Capability[] = []
+  for (const [index, entry] of raw.entries()) {
+    const parsed = CapabilitySchema.safeParse(entry)
+    if (!parsed.success) throw new SetupError(`${label}[${index}] invalide.`)
+    if (scope === 'public' && PUBLIC_FORBIDDEN_CAPABILITIES.has(parsed.data)) {
+      throw new SetupError(`Capacité « ${parsed.data} » interdite sur l’agent public.`)
+    }
+    validated.push(parsed.data)
+  }
+  return normalizeCapabilities(validated, scope)
+}
+
 function chatbotFields(root: Record<string, unknown>, id: string): ChatbotSetup {
   if (root['id'] !== id) throw new SetupError('id incohérent.')
   const display = requireString(root['display'], 'display')
-  if (typeof root['community_knowledge'] !== 'boolean')
-    throw new SetupError('community_knowledge requis.')
+  if ('community_knowledge' in root) {
+    throw new SetupError('community_knowledge remplacé par capabilities.')
+  }
+  const scope = id === 'default' ? 'public' : 'internal'
+  const capabilities = parseCapabilitiesArray(root['capabilities'], scope, 'capabilities')
   if (typeof root['attachments'] !== 'boolean') throw new SetupError('attachments requis.')
+  if (id === 'default' && root['attachments']) {
+    throw new SetupError('Les pièces jointes sont interdites sur l’agent public.')
+  }
   if (!(TRACE_MODES as readonly string[]).includes(String(root['trace'])))
     throw new SetupError('trace requis.')
   requireStringList(root['greetings'], 'greetings')
@@ -288,8 +327,20 @@ function chatbotFields(root: Record<string, unknown>, id: string): ChatbotSetup 
     ...clean,
     id,
     display,
-    community_knowledge: root['community_knowledge']
+    capabilities,
+    attachments: id === 'default' ? false : root['attachments']
   }
+}
+
+function parseAiCapabilities(root: Record<string, unknown>): ModuleCapabilitiesMap {
+  const result: ModuleCapabilitiesMap = {}
+  for (const [key, value] of Object.entries(root)) {
+    if (!isPromptId(key)) {
+      throw new SetupError(`ai/capabilities.${key} : module IA inconnu.`)
+    }
+    result[key] = parseCapabilitiesArray(value, 'internal', `ai/capabilities.${key}`)
+  }
+  return result
 }
 
 function optionalEmail(root: Record<string, unknown>, label: string) {
@@ -669,6 +720,16 @@ export function builtinPrompt(id: BuiltinPromptId): string {
   return BUILTIN_PROMPTS[id]
 }
 
+export function moduleCapabilities(promptId: PromptId): Capability[] {
+  const root = jsonText(AI_CAPABILITIES_SETUP_ID)
+  if (!root || !(promptId in root)) return [...DEFAULT_INTERNAL_CAPABILITIES]
+  try {
+    return parseCapabilitiesArray(root[promptId], 'internal', `ai/capabilities.${promptId}`)
+  } catch {
+    return [...DEFAULT_INTERNAL_CAPABILITIES]
+  }
+}
+
 export function moduleInstructions(module: ActivityModule | 'about'): string | null {
   if (module === 'reclamations') return agentsText('tickets/AGENTS.md')
   if (module === 'impayes') return agentsText('repayment/AGENTS.md')
@@ -894,6 +955,7 @@ export async function writeSetup(id: string, content: Uint8Array): Promise<void>
   }
   if (
     id === 'global' ||
+    id === AI_CAPABILITIES_SETUP_ID ||
     id === 'tickets' ||
     id === 'repayment' ||
     id === 'relocation' ||
@@ -903,6 +965,7 @@ export async function writeSetup(id: string, content: Uint8Array): Promise<void>
     const root = objectOf(textOf(content))
     let stored: unknown
     if (id === 'global') stored = parseGlobal(root)
+    else if (id === AI_CAPABILITIES_SETUP_ID) stored = parseAiCapabilities(root)
     else if (id === 'tickets') stored = parseTickets(root)
     else if (id === 'repayment') stored = parseRepayment(root)
     else if (id === 'relocation') stored = parseRelocation(root)

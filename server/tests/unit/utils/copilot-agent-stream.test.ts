@@ -1,24 +1,48 @@
 import { describe, expect, it } from 'bun:test'
+import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import {
-  type CopilotChunk,
-  resolveRuntimeToolsManifest,
-  streamCopilot
-} from '../../../utils/copilot-agent'
+import type { PreparedAiSession } from '../../../utils/ai-access'
+import { type CopilotChunk, streamCopilot } from '../../../utils/copilot-agent'
 import type { NewLlmRun } from '../../../utils/llm-runs'
 import { VM_TOOLS_RELPATH } from '../../../utils/vm-registry'
 
 type EventListener = (event: Record<string, unknown>) => void
 
+function makeSession(overrides: Partial<PreparedAiSession> = {}): PreparedAiSession {
+  return {
+    capabilities: ['knowledge:reference', 'knowledge:public'],
+    projection: {
+      projectionKey: 'public',
+      includeRecords: false,
+      allowedActivitesModules: [],
+      includeReference: true,
+      visibilities: ['public'],
+      restrictedSourceIds: []
+    },
+    runtimeTools: { tools: ['read', 'sql', 'ask_user'], skills: [] },
+    accessFingerprint: 'fp-public',
+    dossierJson: null,
+    inlineDossier: false,
+    vmGrant: null,
+    capabilitiesMarkdown: '<capabilities>\n- public\n</capabilities>',
+    ownerKey: null,
+    ...overrides
+  }
+}
+
 function makeFakePiClient(
-  onPrompt?: (emit: (event: Record<string, unknown>) => void) => Promise<void> | void
+  onPrompt?: (
+    emit: (event: Record<string, unknown>) => void,
+    message: string
+  ) => Promise<void> | void
 ) {
   const eventListeners = new Set<EventListener>()
   const closeListeners = new Set<() => void>()
   const sentRaw: Array<Record<string, unknown>> = []
+  const sentPrompts: string[] = []
 
   function emit(event: Record<string, unknown>) {
     for (const listener of eventListeners) listener(event)
@@ -56,14 +80,25 @@ function makeFakePiClient(
         }
       }
       if (cmd['type'] === 'prompt') {
-        await onPrompt?.(emit)
+        const message = typeof cmd['message'] === 'string' ? cmd['message'] : ''
+        sentPrompts.push(message)
+        await onPrompt?.(emit, message)
         return { ok: true }
       }
       return { ok: true }
     }
   }
 
-  return { client, eventListeners, closeListeners, sentRaw, emit }
+  return { client, eventListeners, closeListeners, sentRaw, sentPrompts, emit }
+}
+
+function stubProjection() {
+  return Promise.resolve({
+    dbPath: join(tmpdir(), 'public.sqlite'),
+    fingerprint: 'fp-proj',
+    readme: '-- schema',
+    tableNames: new Set<string>()
+  })
 }
 
 describe('streamCopilot execution', () => {
@@ -72,11 +107,11 @@ describe('streamCopilot execution', () => {
       queueMicrotask(() => {
         emit({
           type: 'message_update',
-          assistantMessageEvent: { type: 'text_delta', delta: 'Bonjour ' }
+          assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'Bonjour ' }
         })
         emit({
           type: 'message_update',
-          assistantMessageEvent: { type: 'text_delta', delta: 'PIERRE' }
+          assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'PIERRE' }
         })
         emit({
           type: 'message_end',
@@ -99,16 +134,17 @@ describe('streamCopilot execution', () => {
       'conv-happy',
       'default',
       'Dis bonjour',
-      'claude-sonnet',
-      undefined,
-      undefined,
-      'medium',
       {
+        session: makeSession(),
         usage: { operation: 'chat', userEmail: 'ada@example.org' },
         deps: {
-          hasVm: () => false,
-          buildAgents: async () => {},
-          acquireVm: async () => ({ piClient: fake.client, thinkingLevel: 'medium' }) as never,
+          ensureKnowledgeProjection: stubProjection,
+          buildAgentsContent: () => '# AGENTS',
+          acquireVm: async () =>
+            ({
+              entry: { piClient: fake.client, thinkingLevel: 'medium' },
+              reused: false
+            }) as never,
           releaseVm: () => {
             released += 1
           },
@@ -122,7 +158,11 @@ describe('streamCopilot execution', () => {
             recordedRuns.push(run)
           }
         }
-      }
+      },
+      'claude-sonnet',
+      undefined,
+      undefined,
+      'medium'
     )) {
       chunks.push(chunk)
     }
@@ -147,15 +187,16 @@ describe('streamCopilot execution', () => {
         'conv-fail-prompt',
         'default',
         'Bonjour',
-        'claude-sonnet',
-        undefined,
-        undefined,
-        'medium',
         {
+          session: makeSession(),
           deps: {
-            hasVm: () => true,
-            buildAgents: async () => {},
-            acquireVm: async () => ({ piClient: fake.client, thinkingLevel: 'medium' }) as never,
+            ensureKnowledgeProjection: stubProjection,
+            buildAgentsContent: () => '# AGENTS',
+            acquireVm: async () =>
+              ({
+                entry: { piClient: fake.client, thinkingLevel: 'medium' },
+                reused: true
+              }) as never,
             releaseVm: () => {
               released += 1
             },
@@ -167,7 +208,11 @@ describe('streamCopilot execution', () => {
               }) as never,
             recordLlmRun: () => {}
           }
-        }
+        },
+        'claude-sonnet',
+        undefined,
+        undefined,
+        'medium'
       )) {
         // consume
       }
@@ -200,15 +245,16 @@ describe('streamCopilot execution', () => {
         'conv-length',
         'default',
         'Longue réponse',
-        'claude-sonnet',
-        undefined,
-        undefined,
-        'medium',
         {
+          session: makeSession(),
           deps: {
-            hasVm: () => false,
-            buildAgents: async () => {},
-            acquireVm: async () => ({ piClient: fake.client, thinkingLevel: 'medium' }) as never,
+            ensureKnowledgeProjection: stubProjection,
+            buildAgentsContent: () => '# AGENTS',
+            acquireVm: async () =>
+              ({
+                entry: { piClient: fake.client, thinkingLevel: 'medium' },
+                reused: false
+              }) as never,
             releaseVm: () => {},
             readAi: () =>
               ({
@@ -218,7 +264,11 @@ describe('streamCopilot execution', () => {
               }) as never,
             recordLlmRun: () => {}
           }
-        }
+        },
+        'claude-sonnet',
+        undefined,
+        undefined,
+        'medium'
       )) {
         // consume
       }
@@ -229,46 +279,7 @@ describe('streamCopilot execution', () => {
     expect(fake.closeListeners.size).toBe(0)
   })
 
-  it('resolves runtime tools per surface and writes .runtime/tools.json atomically to workRoot', async () => {
-    expect(resolveRuntimeToolsManifest('default')).toEqual({
-      tools: ['read', 'sql', 'ask_user'],
-      skills: []
-    })
-    expect(
-      resolveRuntimeToolsManifest('about', {
-        timeline: {
-          allowedLeaseIds: new Set(['BAIL-1']),
-          allowLedger: false,
-          allowedContexts: new Set(['reclamations'])
-        }
-      })
-    ).toEqual({
-      tools: ['read', 'sql', 'bash', 'edit', 'write', 'grep', 'find', 'ls', 'ask_user'],
-      skills: ['carl', 'mario', 'timeline']
-    })
-    expect(
-      resolveRuntimeToolsManifest('mention', {
-        timeline: {
-          allowedLeaseIds: new Set(['BAIL-1']),
-          allowLedger: false,
-          allowedContexts: new Set(['reclamations'])
-        },
-        activity: {
-          module: 'reclamations',
-          targetRef: 'REC-1',
-          invoker: '@alice',
-          sourceActivityId: 1,
-          convId: 'conv-1',
-          allowedTaskActions: ['Appeler'],
-          maxNotes: 1,
-          maxTasks: 5
-        }
-      })
-    ).toEqual({
-      tools: ['read', 'sql', 'bash', 'grep', 'find', 'ls'],
-      skills: ['carl', 'mario', 'timeline', 'activite']
-    })
-
+  it('writes AGENTS.md only on !reused, writes .runtime/tools.json, and handles inline vs file dossier preload', async () => {
     const workDir = await mkdtemp(join(tmpdir(), 'pierre-runtime-tools-'))
     try {
       const fake = makeFakePiClient((emit) => {
@@ -287,23 +298,31 @@ describe('streamCopilot execution', () => {
         })
       })
 
+      let agentsBuildCalls = 0
+      // Turn 1 (!reused) with inline dossier (< 24 KiB)
       for await (const _chunk of streamCopilot(
-        'conv-tools',
-        'default',
-        'Bonjour',
-        'claude-sonnet',
-        undefined,
-        undefined,
-        'medium',
+        'conv-inline',
+        'repayment',
+        'Exécute la mission.',
         {
+          session: makeSession({
+            dossierJson: '{"cible":{"type":"bail","id":"BAIL-1"}}',
+            inlineDossier: true
+          }),
           deps: {
-            hasVm: () => false,
-            buildAgents: async () => {},
+            ensureKnowledgeProjection: stubProjection,
+            buildAgentsContent: () => {
+              agentsBuildCalls += 1
+              return '# AGENTS TURN 1'
+            },
             acquireVm: async () =>
               ({
-                instance: { workspacePath: workDir, slotWorkPath: workDir },
-                piClient: fake.client,
-                thinkingLevel: 'medium'
+                entry: {
+                  instance: { workspacePath: workDir, slotWorkPath: workDir },
+                  piClient: fake.client,
+                  thinkingLevel: 'medium'
+                },
+                reused: false
               }) as never,
             releaseVm: () => {},
             readAi: () =>
@@ -314,16 +333,116 @@ describe('streamCopilot execution', () => {
               }) as never,
             recordLlmRun: () => {}
           }
-        }
+        },
+        'claude-sonnet',
+        undefined,
+        undefined,
+        'medium'
       )) {
         // consume
       }
 
-      const manifest = JSON.parse(await Bun.file(join(workDir, VM_TOOLS_RELPATH)).text())
-      expect(manifest).toEqual({
+      expect(agentsBuildCalls).toBe(1)
+      expect(await Bun.file(join(workDir, 'AGENTS.md')).text()).toBe('# AGENTS TURN 1')
+      expect(existsSync(join(workDir, 'dossier.json'))).toBe(false)
+      expect(fake.sentPrompts[0]).toBe(
+        '<dossier>\n{"cible":{"type":"bail","id":"BAIL-1"}}\n</dossier>\n\nExécute la mission.'
+      )
+      expect(JSON.parse(await Bun.file(join(workDir, VM_TOOLS_RELPATH)).text())).toEqual({
         tools: ['read', 'sql', 'ask_user'],
         skills: []
       })
+
+      // Turn 2 (reused=true) does NOT rewrite AGENTS.md and does NOT re-inline <dossier>
+      for await (const _chunk of streamCopilot(
+        'conv-inline',
+        'repayment',
+        'Question suite',
+        {
+          session: makeSession({
+            dossierJson: '{"cible":{"type":"bail","id":"BAIL-1"}}',
+            inlineDossier: true
+          }),
+          deps: {
+            ensureKnowledgeProjection: stubProjection,
+            buildAgentsContent: () => {
+              agentsBuildCalls += 1
+              return '# AGENTS TURN 2'
+            },
+            acquireVm: async () =>
+              ({
+                entry: {
+                  instance: { workspacePath: workDir, slotWorkPath: workDir },
+                  piClient: fake.client,
+                  thinkingLevel: 'medium'
+                },
+                reused: true
+              }) as never,
+            releaseVm: () => {},
+            readAi: () =>
+              ({
+                type: 'anthropic',
+                model: 'claude-sonnet',
+                effort: 'medium'
+              }) as never,
+            recordLlmRun: () => {}
+          }
+        },
+        'claude-sonnet',
+        undefined,
+        undefined,
+        'medium'
+      )) {
+        // consume
+      }
+
+      expect(agentsBuildCalls).toBe(1)
+      expect(await Bun.file(join(workDir, 'AGENTS.md')).text()).toBe('# AGENTS TURN 1')
+      expect(fake.sentPrompts[1]).toBe('Question suite')
+
+      // Large dossier (>= 24 KiB -> inlineDossier: false) writes /work/dossier.json instead of prefixing prompt
+      const largeJson = JSON.stringify({ data: 'x'.repeat(25_000) })
+      for await (const _chunk of streamCopilot(
+        'conv-large',
+        'repayment',
+        'Exécute la mission.',
+        {
+          session: makeSession({
+            dossierJson: largeJson,
+            inlineDossier: false
+          }),
+          deps: {
+            ensureKnowledgeProjection: stubProjection,
+            buildAgentsContent: () => '# AGENTS LARGE',
+            acquireVm: async () =>
+              ({
+                entry: {
+                  instance: { workspacePath: workDir, slotWorkPath: workDir },
+                  piClient: fake.client,
+                  thinkingLevel: 'medium'
+                },
+                reused: false
+              }) as never,
+            releaseVm: () => {},
+            readAi: () =>
+              ({
+                type: 'anthropic',
+                model: 'claude-sonnet',
+                effort: 'medium'
+              }) as never,
+            recordLlmRun: () => {}
+          }
+        },
+        'claude-sonnet',
+        undefined,
+        undefined,
+        'medium'
+      )) {
+        // consume
+      }
+
+      expect(fake.sentPrompts[2]).toBe('Exécute la mission.')
+      expect(await Bun.file(join(workDir, 'dossier.json')).text()).toBe(largeJson)
     } finally {
       await rm(workDir, { recursive: true, force: true })
     }

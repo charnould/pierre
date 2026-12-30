@@ -24,7 +24,16 @@ const attachmentLifecycle = { claim() {}, async rollback() {} }
 
 const controller = createPostAiController({
   workspacesPath: (configName) => `/workspaces/${configName}`,
-  loadConfig: async (configName) => ({ id: configName, attachments: true }),
+  loadConfig: async (configName) => ({
+    id: configName,
+    display: configName,
+    capabilities:
+      configName === 'default'
+        ? ['knowledge:reference', 'knowledge:public']
+        : ['records', 'knowledge:public', 'knowledge:internal'],
+    trace: 'none',
+    attachments: configName !== 'default'
+  }),
   parseContext: async (value) => value as never,
   processAttachments: async (files, workspaceRoot, message, convId) => {
     capturedFiles = files
@@ -38,7 +47,7 @@ const controller = createPostAiController({
       ...attachmentLifecycle
     }
   },
-  streamRequest: async (c, context, attachments, lifecycle) => {
+  streamRequest: async (c, context, _session, attachments, lifecycle) => {
     capturedContext = context
     capturedAttachments = attachments
     lifecycle?.claim()
@@ -156,7 +165,6 @@ describe('POST /chat multipart and stream boundary', () => {
     expect(capturedFiles.map((file) => file.name)).toEqual(['photo.png'])
     expect(capturedWorkspaceRoot).toBe('/workspaces/interne')
     expect(capturedContext).toMatchObject({
-      custom_data: { raw: ['tenant-1', 'ticket-2'] },
       user_email: 'alice@example.org',
       content: `Question|${CONV_ID}|processed`,
       conv_id: CONV_ID,
@@ -239,11 +247,29 @@ describe('POST /chat multipart and stream boundary', () => {
   it('rolls back newly staged files when context validation fails before streaming', async () => {
     let rollbacks = 0
     const failingApp = new Hono()
+    failingApp.use('*', async (c, next) => {
+      c.set(
+        'user' as never,
+        {
+          email: 'alice@example.org',
+          isAdministrator: false,
+          moduleIds: [],
+          profileId: null
+        } as never
+      )
+      await next()
+    })
     failingApp.post(
       '/chat',
       createPostAiController({
-        workspacesPath: () => '/workspaces/public',
-        loadConfig: async (id) => ({ id, attachments: true }),
+        workspacesPath: () => '/workspaces/interne',
+        loadConfig: async (id) => ({
+          id,
+          display: id,
+          capabilities: ['knowledge:public'],
+          trace: 'none',
+          attachments: true
+        }),
         processAttachments: async () => ({
           content: 'processed',
           images: [],
@@ -260,7 +286,7 @@ describe('POST /chat multipart and stream boundary', () => {
       })
     )
     const form = new FormData()
-    form.set('configId', 'default')
+    form.set('configId', 'interne')
     form.set('conversationId', CONV_ID)
     form.append('files', new File(['x'], 'note.txt', { type: 'text/plain' }))
 
@@ -319,7 +345,13 @@ describe('POST /chat multipart and stream boundary', () => {
       '/chat',
       createPostAiController({
         workspacesPath: () => '/workspaces/public',
-        loadConfig: async (id) => ({ id, attachments: true }),
+        loadConfig: async (id) => ({
+          id,
+          display: 'Public',
+          capabilities: ['knowledge:reference', 'knowledge:public'],
+          trace: 'none',
+          attachments: false
+        }),
         parseContext: async (value) => value as never,
         processAttachments: async (_files, _path, message) => {
           processed = true
@@ -330,7 +362,7 @@ describe('POST /chat multipart and stream boundary', () => {
             ...attachmentLifecycle
           }
         },
-        streamRequest: async (c, _context, _attachments, lifecycle) => {
+        streamRequest: async (c, _context, _session, _attachments, lifecycle) => {
           lifecycle?.claim()
           return c.json({ ok: true })
         }

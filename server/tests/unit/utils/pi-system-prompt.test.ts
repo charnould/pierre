@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'bun:test'
-import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
 
-import { buildConversationAgentsFile } from '../../../utils/copilot-agent'
+import { buildConversationAgentsContent } from '../../../utils/copilot-agent'
 import { datastorePaths, SMOLVM_BIN } from '../../../utils/paths'
 import { emptyProviders } from '../../../utils/providers'
 import {
   buildPiCommand,
-  getConversationWorkspacePath,
   guestBaseUrl,
   PI_PACKAGE_PATH,
   PI_SYSTEM_PROMPT_PATH,
@@ -17,14 +14,12 @@ import {
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 
-const CONV_ID = '0198f1a0-7b6c-7000-8000-000000000001'
 const ORIGINAL_BUN_PORT = Bun.env['BUN_PORT']
 
 const paths = withTestDatastore('pi_system_prompt', {
   scope: 'each',
-  afterInit: async (p) => {
+  afterInit: async () => {
     await seedInstanceSetup()
-    await mkdir(join(p.knowledge, 'default'), { recursive: true })
   },
   beforeCleanup: () => {
     if (ORIGINAL_BUN_PORT === undefined) delete Bun.env['BUN_PORT']
@@ -143,28 +138,34 @@ describe('Pi native system prompt and launch args', () => {
     expect(providerFingerprint({ ...base, llmType: 'openai' })).not.toBe(fp)
   })
 
-  it('keeps the conversation AGENTS file limited to dynamic context', async () => {
-    await buildConversationAgentsFile(CONV_ID, 'default')
+  it('keeps the conversation AGENTS content limited to dynamic context', () => {
+    const agents = buildConversationAgentsContent({
+      configId: 'default',
+      readme: '',
+      tableNames: new Set(),
+      capabilitiesMarkdown: '<capabilities>\n- public\n</capabilities>'
+    })
 
-    const agents = await Bun.file(
-      join(getConversationWorkspacePath('default', CONV_ID), 'AGENTS.md')
-    ).text()
     expect(agents).toContain('<session>')
+    expect(agents).toContain('<capabilities>')
     expect(agents).not.toContain('<environment>')
     expect(agents).not.toContain('Do not install apt')
     expect(agents).not.toContain('<article class="report">')
     expect(datastorePaths().knowledge).toBe(paths.knowledge)
   })
 
-  it('injects the built-in report prompt, automation prompt, and HTML/ECharts reference for report runs only', async () => {
-    await mkdir(join(paths.knowledge, 'report'), { recursive: true })
-    await buildConversationAgentsFile(CONV_ID, 'report', undefined, 'Analyser les impayés.')
+  it('injects the built-in report prompt, automation prompt, and HTML/ECharts reference for report runs only', () => {
+    const agents = buildConversationAgentsContent({
+      configId: 'report',
+      readme: '-- schema',
+      tableNames: new Set(['baux']),
+      capabilitiesMarkdown: '<capabilities>\n- internal\n</capabilities>',
+      automationPrompt: 'Analyser les impayés.'
+    })
 
-    const agents = await Bun.file(
-      join(getConversationWorkspacePath('report', CONV_ID), 'AGENTS.md')
-    ).text()
     expect(agents).toContain('Analyser les impayés.')
     expect(agents).toContain('/knowledge/db.sqlite')
+    expect(agents).toContain('-- schema')
     expect(agents).toContain('<article class="report">')
     expect(agents).toContain('data-echarts')
   })

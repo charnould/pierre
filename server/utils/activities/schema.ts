@@ -121,23 +121,31 @@ export const CreateActivityInputSchema = z.discriminatedUnion('type', [
 
 export type CreateActivityInput = z.infer<typeof CreateActivityInputSchema>
 
-export const VmCreateActivityInputSchema = z.discriminatedUnion('type', [
-  z
-    .object({
-      type: z.literal('note'),
-      content: nonEmptyText
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('tache'),
-      subject: nonEmptyText,
-      dueOn: civilDate,
-      assignees: z.array(nonEmptyText).min(1).optional(),
-      content: z.string().nullable().optional()
-    })
-    .strict()
-])
+export const VmCreateActivityInputSchema = z
+  .discriminatedUnion('type', [
+    z
+      .object({
+        type: z.literal('note'),
+        module: z.enum(ACTIVITY_MODULES).optional(),
+        targetRef: nonEmptyText.optional(),
+        content: nonEmptyText
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal('tache'),
+        module: z.enum(ACTIVITY_MODULES).optional(),
+        targetRef: nonEmptyText.optional(),
+        subject: nonEmptyText,
+        dueOn: civilDate,
+        assignees: z.array(nonEmptyText).min(1).optional(),
+        content: z.string().nullable().optional()
+      })
+      .strict()
+  ])
+  .refine((data) => Boolean(data.module) === Boolean(data.targetRef), {
+    message: 'module and targetRef must be provided together'
+  })
 
 export const ActivityPatchInputSchema = z.discriminatedUnion('operation', [
   z

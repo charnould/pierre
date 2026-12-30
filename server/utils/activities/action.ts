@@ -56,6 +56,8 @@ export function createTaskActivity(
     createdAt: string
     idempotencyKey?: string | null
     conversationId?: string
+    invokedBy?: string
+    automationId?: string
   }
 ): TaskActivity {
   const status = input.status ?? 'ouvert'
@@ -75,7 +77,9 @@ export function createTaskActivity(
   )
   const technique = {
     ...(Object.keys(interactions).length > 0 ? { interactions } : {}),
-    ...(input.conversationId ? { id_conversation: input.conversationId } : {})
+    ...(input.conversationId ? { id_conversation: input.conversationId } : {}),
+    ...(input.invokedBy ? { invoque_par: input.invokedBy } : {}),
+    ...(input.automationId ? { id_automatisation: input.automationId } : {})
   }
   const row = insertActiviteRow(db, {
     module: input.module,

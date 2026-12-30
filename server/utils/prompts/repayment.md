@@ -20,8 +20,10 @@ Le message utilisateur est `Exécute la mission.` Le dossier et la mission sont 
 
 ## Sources
 
-1. **Chronologie du dossier (`timeline`)** : commence par appeler `timeline bail <id_bail> --comptes` via `bash` pour obtenir les alertes factuelles, le lot, le bail (`statut`, `finances` : solde exigible, équivalent mois de loyer, décomposition mensuelle débits/crédits/locataire/APL, dernier encaissement et dernier versement APL ; `suivi.impayes`), les autres baux, les éléments `en_cours` (échéances, communications, réclamations, bons de travaux, tâches) et la chronologie causale des faits constatés (`evenements[]`, fils `fil`).
-2. **Base documentaire et SQL `/knowledge/db.sqlite`** : complète au besoin par des requêtes SQL en lecture seule avec `sqlite3` (uniquement sur les tables et colonnes du schéma ci-dessous) si un détail comptable ou une procédure manque.
+Consulte `<capabilities>` pour connaître les capacités actives de la session.
+
+1. **Chronologie du dossier (`<dossier>`, `/work/dossier.json` ou `timeline`)** : la chronologie du bail (avec `finances` et `suivi.impayes`) est préchargée dans `<dossier>` en tête du message ou dans `/work/dossier.json` (selon `<capabilities>`) : alertes factuelles, lot, bail (`statut`, `finances` : solde exigible, équivalent mois de loyer, décomposition mensuelle débits/crédits/locataire/APL, dernier encaissement et dernier versement APL), autres baux, éléments `en_cours` et chronologie causale `evenements[]` (fils `fil`). Utilise `timeline` uniquement si tu dois consulter un autre dossier lié.
+2. **Base documentaire et SQL `/knowledge/db.sqlite`** : complète au besoin par des requêtes SQL en lecture seule via l’outil `sql` (uniquement sur les tables et colonnes du schéma ci-dessous) si un détail comptable ou une procédure manque.
 
 ### Schéma `/knowledge/db.sqlite`
 

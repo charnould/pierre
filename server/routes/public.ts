@@ -6,19 +6,13 @@ import { ChatbotConfigError, loadChatbotConfig } from '../utils/chatbot-config'
 import { chatPage } from '../views/chat'
 import { emptyPage } from '../views/empty'
 
-function dataQuery(c: Context): string {
-  const value = c.req.query('data')
-  if (value === undefined || value === 'undefined') return ''
-  return value
-}
-
 async function getHome(c: Context) {
   try {
     const config = await loadChatbotConfig('default')
     if (!isDefaultChatbotConfig(config)) {
       return c.html(emptyPage(), 404)
     }
-    return c.html(chatPage({ active_config: config, dataParam: dataQuery(c) }))
+    return c.html(chatPage({ active_config: config }))
   } catch (error) {
     if (!(error instanceof ChatbotConfigError))
       console.error('Error loading public chatbot:', error)
@@ -35,7 +29,7 @@ export async function getEmbed(c: Context) {
     if (!isDefaultChatbotConfig(config)) {
       return c.html(emptyPage(), 404)
     }
-    return c.html(chatPage({ active_config: config, dataParam: '', embed: true }))
+    return c.html(chatPage({ active_config: config, embed: true }))
   } catch (error) {
     if (!(error instanceof ChatbotConfigError)) console.error('Error loading embed chatbot:', error)
     return c.html(emptyPage(), 404)

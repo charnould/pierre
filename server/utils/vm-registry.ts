@@ -14,16 +14,15 @@ import type { Context } from 'hono'
 
 import type { ActivityModule } from '../../shared/activities'
 import { constantTimeEqual, randomToken, sha512, sha512Hex } from '../../shared/crypto'
-import type { TimelineAnchor } from '../../shared/timeline'
 import { cleanupConversationWorkspace } from './ai-attachments'
 import { datastorePaths, resolvePathWithin } from './paths'
 import { PiRpcClient } from './pi-rpc'
 import {
   activateHotPoolVm,
   createPierreInstance,
+  getConversationKnowledgePath,
   getConversationUploadsPath,
   getConversationWorkspacePath,
-  getKnowledgePath,
   getWorkspacesPath,
   listSmolvmMachines,
   type PierreInstance,
@@ -54,21 +53,16 @@ export type RuntimeToolsManifest = {
   skills: readonly string[]
 }
 
-export type TimelineGrantSpec = {
-  allowedLeaseIds?: ReadonlySet<string>
-  allowedReclamationIds?: ReadonlySet<string>
-  allowedLotIds?: ReadonlySet<string>
-  allowLedger: boolean
-  allowedContexts: ReadonlySet<ActivityModule>
+type TimelineGrantSpec = {
+  maxCalls: number
+  allowedModules: ReadonlySet<ActivityModule>
 }
 
 type ActivityGrantSpec = {
-  module: ActivityModule
-  targetRef: string
+  anchor?: { module: ActivityModule; targetRef: string; noteIdempotencyKey?: string }
+  allowedModules: ReadonlySet<ActivityModule>
   invoker: string
-  sourceActivityId: number
-  convId: string
-  allowedTaskActions: readonly string[]
+  provenance: { convId: string; automationId?: string }
   maxNotes: number
   maxTasks: number
 }
@@ -96,6 +90,7 @@ type VmEntry = {
   instance: PierreInstance
   configId: string
   ownerKey: string | null
+  accessFingerprint: string
   piClient: PiRpcClient
   thinkingLevel: string
   recyclePoolVm: typeof recyclePoolVm
@@ -105,6 +100,19 @@ type VmEntry = {
   pendingUiRequest: PendingUiRequest | null
   vmGrantHash: string | null
   uploadsSignature: string
+}
+
+export type AcquireVmResult = {
+  entry: VmEntry
+  reused: boolean
+}
+
+export type AcquireVmOptions = {
+  projectionDbPath: string
+  ownerKey: string | null
+  accessFingerprint: string
+  vmGrant: VmGrantSpec | null
+  dependencies?: AcquireVmDependencies
 }
 
 function uploadsDirSignature(uploadsDir: string): string {
@@ -145,7 +153,7 @@ const vmGrantsByHash = new Map<string, ActiveVmGrant>()
 const conversationReservations = new Map<string, number>()
 const deferredDestructions = new Set<string>()
 const pendingCreations = new Set<string>()
-const pendingAcquisitions = new Map<string, Promise<VmEntry>>()
+const pendingAcquisitions = new Map<string, Promise<AcquireVmResult>>()
 
 function maxActiveVms(): number {
   const value = Number(Bun.env['SMOLVM_MAX_ACTIVE'] ?? 96)
@@ -255,18 +263,13 @@ function generateVmToken(): string {
   return randomToken(32)
 }
 
-export function hasTimelineGrantScope(
+function hasTimelineGrantScope(
   grant: TimelineGrantSpec | null | undefined
 ): grant is TimelineGrantSpec {
-  if (!grant) return false
-  return (
-    (grant.allowedLeaseIds?.size ?? 0) > 0 ||
-    (grant.allowedReclamationIds?.size ?? 0) > 0 ||
-    (grant.allowedLotIds?.size ?? 0) > 0
-  )
+  return Boolean(grant && grant.maxCalls > 0)
 }
 
-function writeFileAtomic(filePath: string, content: string, mode?: number): void {
+export function writeFileAtomic(filePath: string, content: string, mode?: number): void {
   const dir = dirname(filePath)
   mkdirSync(dir, { recursive: true })
   const tmpPath = `${filePath}.tmp-${process.pid}-${randomToken(6)}`
@@ -361,24 +364,9 @@ export function resolveVmBearerGrant(c: Context):
 }
 
 export function authorizeTimelineGrantCall(
-  grant: ActiveTimelineGrant,
-  anchor: TimelineAnchor
-): { ok: true } | { ok: false; status: 403 | 429; code: string; message: string } {
-  const authorized =
-    anchor.type === 'bail'
-      ? (grant.allowedLeaseIds?.has(anchor.id) ?? false)
-      : anchor.type === 'reclamation'
-        ? (grant.allowedReclamationIds?.has(anchor.id) ?? false)
-        : (grant.allowedLotIds?.has(anchor.id) ?? false)
-  if (!authorized) {
-    return {
-      ok: false,
-      status: 403,
-      code: 'forbidden',
-      message: 'Target not authorized'
-    }
-  }
-  if (grant.calls >= MAX_TIMELINE_CALLS_PER_VM) {
+  grant: ActiveTimelineGrant
+): { ok: true } | { ok: false; status: 429; code: 'rate_limited'; message: string } {
+  if (grant.calls >= grant.maxCalls) {
     return {
       ok: false,
       status: 429,
@@ -427,30 +415,20 @@ export function vmActivityGrantCounts(convId: string): { notes: number; tasks: n
 
 /**
  * Returns the VM entry for `convId`, acquiring a hot pool VM or creating a cold VM if needed.
- * Increments the active-request counter and pauses the inactivity timer so a
- * long-running turn cannot be killed mid-stream. Call `releaseVm` when done.
+ * Recycles the VM (`preserveUploads: true`, `reused: false`) whenever `configId` or
+ * `accessFingerprint` changes on an existing conversation.
  */
 export async function acquireVm(
   convId: string,
   configId: string,
-  dependencies: AcquireVmDependencies = defaultAcquireVmDependencies,
-  ownerKey: string | null = null,
-  vmGrant?: VmGrantSpec | null,
-  knowledgeProfileId?: string
-): Promise<VmEntry> {
+  options: AcquireVmOptions
+): Promise<AcquireVmResult> {
   const inflight = pendingAcquisitions.get(convId)
   if (inflight) {
     await inflight.catch(() => {})
-    return acquireVm(convId, configId, dependencies, ownerKey, vmGrant, knowledgeProfileId)
+    return acquireVm(convId, configId, options)
   }
-  const acquisition = acquireVmInternal(
-    convId,
-    configId,
-    dependencies,
-    ownerKey,
-    vmGrant,
-    knowledgeProfileId
-  )
+  const acquisition = acquireVmInternal(convId, configId, options)
   pendingAcquisitions.set(convId, acquisition)
   try {
     return await acquisition
@@ -464,17 +442,15 @@ export async function acquireVm(
 async function acquireVmInternal(
   convId: string,
   configId: string,
-  dependencies: AcquireVmDependencies = defaultAcquireVmDependencies,
-  ownerKey: string | null = null,
-  vmGrant?: VmGrantSpec | null,
-  knowledgeProfileId?: string
-): Promise<VmEntry> {
+  options: AcquireVmOptions
+): Promise<AcquireVmResult> {
+  const dependencies = options.dependencies ?? defaultAcquireVmDependencies
   let entry = registry.get(convId)
 
   if (entry) {
-    if (entry.configId !== configId) {
+    if (entry.configId !== configId || entry.accessFingerprint !== options.accessFingerprint) {
       console.warn(
-        `[VM_REGISTRY] configId mismatch for conv=${convId}: destroying VM (was ${entry.configId}, need ${configId})`
+        `[VM_REGISTRY] Access/config mismatch for conv=${convId}: recycling VM (config ${entry.configId}→${configId}, fp ${entry.accessFingerprint}→${options.accessFingerprint})`
       )
       await teardownVmEntry(convId, entry, {
         preserveUploads: true,
@@ -486,9 +462,7 @@ async function acquireVmInternal(
         entry.timer = null
       }
       entry.activeRequests++
-      if (vmGrant !== undefined) {
-        setEntryVmGrant(entry, vmGrant)
-      }
+      setEntryVmGrant(entry, options.vmGrant)
       if (entry.instance.slotWorkPath) {
         const uploadsPath = getConversationUploadsPath(configId, convId)
         const signature = uploadsDirSignature(uploadsPath)
@@ -497,7 +471,7 @@ async function acquireVmInternal(
           entry.uploadsSignature = signature
         }
       }
-      return entry
+      return { entry, reused: true }
     }
   }
 
@@ -507,22 +481,20 @@ async function acquireVmInternal(
   }
   pendingCreations.add(convId)
   console.log(`[VM_REGISTRY] Creating VM for conv=${convId} config=${configId}`)
-  const knowledgePath = getKnowledgePath(knowledgeProfileId ?? configId)
   const workspacePath = getConversationWorkspacePath(configId, convId)
   const poolSlot = dependencies.takePoolVm()
   let instance: PierreInstance
   try {
     if (poolSlot) {
       console.log(`[VM_REGISTRY] Using hot pool VM ${poolSlot.name} for conv=${convId}`)
-      instance = await dependencies.activateHotPoolVm(poolSlot, knowledgePath, workspacePath)
+      instance = await dependencies.activateHotPoolVm(
+        poolSlot,
+        options.projectionDbPath,
+        workspacePath
+      )
     } else {
       console.log(`[VM_REGISTRY] Pool empty — creating VM from .smolmachine for conv=${convId}`)
-      instance = await dependencies.createInstance(
-        convId,
-        configId,
-        undefined,
-        knowledgeProfileId ?? configId
-      )
+      instance = await dependencies.createInstance(convId, configId, options.projectionDbPath)
     }
   } catch (error) {
     pendingCreations.delete(convId)
@@ -558,6 +530,11 @@ async function acquireVmInternal(
         await dependencies
           .destroyColdMachine(instance.name)
           .catch((e) => console.error('[VM_REGISTRY] Cleanup error:', e))
+        try {
+          rmSync(getConversationKnowledgePath(configId, convId), { recursive: true, force: true })
+        } catch {
+          // Best-effort cleanup
+        }
       }
       throw err
     } finally {
@@ -569,7 +546,8 @@ async function acquireVmInternal(
   entry = {
     instance,
     configId,
-    ownerKey,
+    ownerKey: options.ownerKey,
+    accessFingerprint: options.accessFingerprint,
     piClient: readyClient,
     thinkingLevel: instance.thinkingLevel,
     recyclePoolVm: dependencies.recyclePoolVm,
@@ -582,9 +560,7 @@ async function acquireVmInternal(
       ? uploadsDirSignature(getConversationUploadsPath(configId, convId))
       : ''
   }
-  if (vmGrant !== undefined) {
-    setEntryVmGrant(entry, vmGrant)
-  }
+  setEntryVmGrant(entry, options.vmGrant)
   registry.set(convId, entry)
   readyClient.onClose(() => {
     const current = registry.get(convId)
@@ -596,7 +572,7 @@ async function acquireVmInternal(
     }
     void teardownVmEntry(convId, current, { preserveUploads: false })
   })
-  return entry
+  return { entry, reused: false }
 }
 
 /**
@@ -817,6 +793,12 @@ async function teardownVmEntry(
   } catch (error) {
     console.error(`[VM_REGISTRY] Failed to destroy VM ${entry.instance.name}:`, error)
     if (options.throwOnDestroyError) throw error
+  } finally {
+    try {
+      rmSync(entry.instance.knowledgePath, { recursive: true, force: true })
+    } catch {
+      // Best-effort cleanup of cold VM knowledge hardlink directory.
+    }
   }
 }
 

@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 
+import { DEFAULT_INTERNAL_CAPABILITIES, DEFAULT_PUBLIC_CAPABILITIES } from '../../../shared/access'
 import { DEFAULT_INSURANCE_CONFIG, DEFAULT_INSURANCE_MESSAGES } from '../../../shared/insurance'
 import { SERVER_ROOT } from '../../utils/paths'
 import { writeSetup } from '../../utils/setup-store'
@@ -289,7 +290,7 @@ Tu accompagnes le suivi annuel des attestations d’assurance habitation (art. 7
 const DEFAULT_CHATBOT_CONFIG = {
   id: 'default',
   display: 'PIERRE',
-  community_knowledge: true,
+  capabilities: [...DEFAULT_PUBLIC_CAPABILITIES],
   trace: 'none',
   attachments: false,
   greetings: [
@@ -317,7 +318,7 @@ Oriente vers l’agence compétente pour toute demande personnelle nécessitant 
 const INTERNAL_CHATBOT_CONFIG = {
   id: 'cadre-astreinte',
   display: 'Cadre d’astreinte',
-  community_knowledge: true,
+  capabilities: [...DEFAULT_INTERNAL_CAPABILITIES],
   trace: 'collapsed',
   attachments: true,
   greetings: ['Bonjour !', 'Astreinte Pierre Habitat — prêt à vous aider.'],

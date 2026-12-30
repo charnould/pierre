@@ -11,7 +11,7 @@ import { closeReadonlyDatastore, openDatastore } from '../../../utils/datastore-
 import { ensureDatastoreIndexes } from '../../../utils/datastore-indexes'
 import { getConversation, initMentionConversation } from '../../../utils/handle-conversation'
 import { deleteAllUsers } from '../../../utils/handle-user'
-import { buildProfileDatabase } from '../../../utils/knowledge/project-profile'
+import { buildKnowledgeDatabase } from '../../../utils/knowledge/projection'
 import { getTimeline } from '../../../utils/timeline'
 import {
   acquireVm,
@@ -153,12 +153,17 @@ describe('POST /activities VM Bearer mode', () => {
     const emptyActionsConvId = '0198f1a0-7b6c-7000-8000-000000000203'
     try {
       // Token with timeline-only grant cannot POST /activities -> 403
-      await acquireVm(timelineOnlyConvId, 'about', mockVmDeps(workDir), 'alice@example.org', {
-        timeline: {
-          allowedLeaseIds: new Set(['BAIL-10']),
-          allowLedger: false,
-          allowedContexts: new Set(['reclamations'])
-        }
+      await acquireVm(timelineOnlyConvId, 'about', {
+        projectionDbPath: join(workDir, 'db.sqlite'),
+        ownerKey: 'staff:alice@example.org',
+        accessFingerprint: 'fp-tl',
+        vmGrant: {
+          timeline: {
+            maxCalls: 30,
+            allowedModules: new Set(['reclamations'])
+          }
+        },
+        dependencies: mockVmDeps(workDir)
       })
       releaseVm(timelineOnlyConvId)
       const timelineOnlyToken = readFileSync(join(workDir, VM_TOKEN_RELPATH), 'utf8').trim()
@@ -176,23 +181,31 @@ describe('POST /activities VM Bearer mode', () => {
       ).toBe(403)
       await destroyVm(timelineOnlyConvId)
 
-      // Token with activity grant
-      await acquireVm(convId, 'mention', mockVmDeps(workDir), 'alice@example.org', {
-        activity: {
-          module: 'reclamations',
-          targetRef: 'REC-10',
-          invoker: '@alice',
-          sourceActivityId: 777,
-          convId,
-          allowedTaskActions: ['Analyser le dossier', 'Joindre le locataire'],
-          maxNotes: 1,
-          maxTasks: 5
-        }
+      // Token with anchored activity grant
+      await acquireVm(convId, 'mention', {
+        projectionDbPath: join(workDir, 'db.sqlite'),
+        ownerKey: 'staff:alice@example.org',
+        accessFingerprint: 'fp-mention',
+        vmGrant: {
+          activity: {
+            anchor: {
+              module: 'reclamations',
+              targetRef: 'REC-10',
+              noteIdempotencyKey: 'mention:777:note'
+            },
+            allowedModules: new Set(['reclamations']),
+            invoker: '@alice',
+            provenance: { convId },
+            maxNotes: 1,
+            maxTasks: 5
+          }
+        },
+        dependencies: mockVmDeps(workDir)
       })
       releaseVm(convId)
       const token = readFileSync(join(workDir, VM_TOKEN_RELPATH), 'utf8').trim()
 
-      // Rejects extra keys (module/targetRef) and unsupported types
+      // Rejects cross-target module/targetRef in anchored mode (-> 403) and unsupported types (-> 400)
       expect(
         (
           await app.request('/activities', {
@@ -209,7 +222,7 @@ describe('POST /activities VM Bearer mode', () => {
             })
           })
         ).status
-      ).toBe(400)
+      ).toBe(403)
       expect(
         (
           await app.request('/activities', {
@@ -266,7 +279,9 @@ describe('POST /activities VM Bearer mode', () => {
         expect(row?.module).toBe('reclamations')
         expect(row?.id_dossier).toBe('REC-10')
         expect(row?.cle_idempotence).toBe('mention:777:note')
-        expect(JSON.parse(row?.technique ?? '{}').id_conversation).toBe(convId)
+        const tech = JSON.parse(row?.technique ?? '{}')
+        expect(tech.id_conversation).toBe(convId)
+        expect(tech.invoque_par).toBe('@alice')
       }
 
       // Second note hits quota -> 429
@@ -297,7 +312,7 @@ describe('POST /activities VM Bearer mode', () => {
       const badTaskBody = (await badTaskRes.json()) as {
         error: { message: string }
       }
-      expect(badTaskBody.error.message).toContain('Analyser le dossier, Joindre le locataire')
+      expect(badTaskBody.error.message).toContain('Analyser le dossier')
 
       // Invalid assignee (@agent) -> 400 without burning task quota
       const agentAssigneeRes = await app.request('/activities', {
@@ -325,7 +340,7 @@ describe('POST /activities VM Bearer mode', () => {
           },
           body: JSON.stringify({
             type: 'tache',
-            subject: i % 2 === 0 ? 'Analyser le dossier' : 'Joindre le locataire',
+            subject: 'Analyser le dossier',
             dueOn: '2026-07-01',
             ...(i === 1 ? { assignees: ['@bob'], content: 'Rappeler le matin' } : {})
           })
@@ -348,17 +363,25 @@ describe('POST /activities VM Bearer mode', () => {
       await destroyVm(convId)
 
       // Module without configured task actions -> 403
-      await acquireVm(emptyActionsConvId, 'mention', mockVmDeps(workDir), 'alice@example.org', {
-        activity: {
-          module: 'automatisations',
-          targetRef: 'AUTO-1',
-          invoker: '@alice',
-          sourceActivityId: 778,
-          convId: emptyActionsConvId,
-          allowedTaskActions: [],
-          maxNotes: 1,
-          maxTasks: 5
-        }
+      await acquireVm(emptyActionsConvId, 'mention', {
+        projectionDbPath: join(workDir, 'db.sqlite'),
+        ownerKey: 'staff:alice@example.org',
+        accessFingerprint: 'fp-empty',
+        vmGrant: {
+          activity: {
+            anchor: {
+              module: 'automatisations',
+              targetRef: 'AUTO-1',
+              noteIdempotencyKey: 'mention:778:note'
+            },
+            allowedModules: new Set(['automatisations']),
+            invoker: '@alice',
+            provenance: { convId: emptyActionsConvId },
+            maxNotes: 1,
+            maxTasks: 5
+          }
+        },
+        dependencies: mockVmDeps(workDir)
       })
       releaseVm(emptyActionsConvId)
       const emptyToken = readFileSync(join(workDir, VM_TOKEN_RELPATH), 'utf8').trim()
@@ -375,6 +398,129 @@ describe('POST /activities VM Bearer mode', () => {
         })
       })
       expect(noActionsTaskRes.status).toBe(403)
+
+      // Open-mode Bearer grant (chatbot/workflow/automation): requires module+targetRef, validates allowedModules & assertTargetRefExists, stores automation provenance
+      const openConvId = '0198f1a0-7b6c-7000-8000-000000000204'
+      {
+        using db = openDatastore()
+        db.run('CREATE TABLE patrimoine (id_lot TEXT PRIMARY KEY)')
+        db.run("INSERT INTO patrimoine VALUES ('LOT-10')")
+      }
+      await acquireVm(openConvId, 'report', {
+        projectionDbPath: join(workDir, 'db.sqlite'),
+        ownerKey: 'automation:auto-42',
+        accessFingerprint: 'fp-open',
+        vmGrant: {
+          activity: {
+            allowedModules: new Set(['reclamations', 'impayes', 'relocation']),
+            invoker: '@alice',
+            provenance: { convId: openConvId, automationId: 'auto-42' },
+            maxNotes: 5,
+            maxTasks: 10
+          }
+        },
+        dependencies: mockVmDeps(workDir)
+      })
+      releaseVm(openConvId)
+      const openToken = readFileSync(join(workDir, VM_TOKEN_RELPATH), 'utf8').trim()
+
+      // Missing module/targetRef -> 400
+      expect(
+        (
+          await app.request('/activities', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${openToken}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ type: 'note', content: 'Sans ancre' })
+          })
+        ).status
+      ).toBe(400)
+
+      // Disallowed module -> 403
+      expect(
+        (
+          await app.request('/activities', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${openToken}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              type: 'note',
+              module: 'assurances',
+              targetRef: 'BAIL-10',
+              content: 'Hors périmètre'
+            })
+          })
+        ).status
+      ).toBe(403)
+
+      // Unknown targetRef -> 404 (assertTargetRefExists)
+      expect(
+        (
+          await app.request('/activities', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${openToken}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              type: 'note',
+              module: 'impayes',
+              targetRef: 'BAIL-INCONNU',
+              content: 'Fantôme'
+            })
+          })
+        ).status
+      ).toBe(404)
+
+      // Valid open-mode note on existing bail + relocation lot -> 201 with full provenance
+      const openNoteRes = await app.request('/activities', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${openToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          type: 'note',
+          module: 'impayes',
+          targetRef: 'BAIL-10',
+          content: '@alice Alerte automate'
+        })
+      })
+      expect(openNoteRes.status).toBe(201)
+      const openNoteId = ((await openNoteRes.json()) as { data: { id: number } }).data.id
+      {
+        using db = openDatastore({ readonly: true })
+        const row = db
+          .query<{ technique: string | null }, [number]>(
+            'SELECT technique FROM activites WHERE id_activite = ?'
+          )
+          .get(openNoteId)
+        expect(JSON.parse(row?.technique ?? '{}')).toMatchObject({
+          id_conversation: openConvId,
+          invoque_par: '@alice',
+          id_automatisation: 'auto-42'
+        })
+      }
+
+      const relocNoteRes = await app.request('/activities', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${openToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          type: 'note',
+          module: 'relocation',
+          targetRef: 'LOT-10::BAIL-10',
+          content: 'Relocation vérifiée'
+        })
+      })
+      expect(relocNoteRes.status).toBe(201)
+      await destroyVm(openConvId)
     } finally {
       await destroyVm(convId).catch(() => {})
       await destroyVm(timelineOnlyConvId).catch(() => {})
@@ -476,7 +622,7 @@ describe('AI note reporting, admin unreport/delete, and LLM quarantine', () => {
     const tempDir = await mkdtemp(join(tmpdir(), 'pierre-quarantine-'))
     try {
       const profilePath = join(tempDir, 'db.sqlite')
-      buildProfileDatabase({
+      buildKnowledgeDatabase({
         path: profilePath,
         datastorePath: paths.database,
         sqlTables: [],

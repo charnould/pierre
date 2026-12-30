@@ -55,7 +55,12 @@ describe('setup chatbot readiness routes', () => {
         JSON.stringify({
           id: 'cadre-astreinte',
           display: "Cadre d'astreinte",
-          community_knowledge: true,
+          capabilities: [
+            'records',
+            'knowledge:reference',
+            'knowledge:public',
+            'knowledge:internal'
+          ],
           trace: 'collapsed',
           attachments: true,
           greetings: ["Que s'est-il passé ?"],

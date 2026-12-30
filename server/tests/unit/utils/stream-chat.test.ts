@@ -1,25 +1,42 @@
 import { describe, expect, it } from 'bun:test'
 
 import type { AiContext } from '../../../utils/_schema'
+import type { PreparedAiSession } from '../../../utils/ai-access'
 import { streamChatAnswer } from '../../../utils/stream-chat'
 
-const context = {
+const context: AiContext = {
   conv_id: '0198f1a0-7b6c-7000-8000-000000000001',
   config: {
     id: 'default',
     display: 'Pierre',
-    community_knowledge: false,
+    capabilities: ['knowledge:public'],
     trace: 'none',
     attachments: false
   },
   role: 'user',
   content: 'Bonjour',
   user_email: null,
-  query: null,
-  chunks: { community: [], proprietary: [] },
-  custom_data: { raw: [''], transformed: '' },
   conversation: []
-} as AiContext
+}
+
+const session: PreparedAiSession = {
+  capabilities: ['knowledge:public'],
+  projection: {
+    projectionKey: 'public',
+    includeRecords: false,
+    allowedActivitesModules: [],
+    includeReference: false,
+    visibilities: ['public'],
+    restrictedSourceIds: []
+  },
+  runtimeTools: { tools: ['read', 'sql', 'ask_user'], skills: [] },
+  accessFingerprint: 'fp-public',
+  dossierJson: null,
+  inlineDossier: false,
+  vmGrant: null,
+  capabilitiesMarkdown: '',
+  ownerKey: null
+}
 
 async function collect(answer: ReturnType<typeof streamChatAnswer>) {
   const lines: string[] = []
@@ -31,7 +48,7 @@ describe('streamChatAnswer', () => {
   it('persists the final reply after a completed stream', async () => {
     let saved = ''
     const lines = await collect(
-      streamChatAnswer(context, undefined, undefined, undefined, {
+      streamChatAnswer(context, session, undefined, undefined, undefined, {
         streamCopilot: async function* () {
           yield { type: 'done', fullContent: 'Réponse' }
         },
@@ -49,6 +66,7 @@ describe('streamChatAnswer', () => {
     const lines = await collect(
       streamChatAnswer(
         context,
+        session,
         undefined,
         undefined,
         {

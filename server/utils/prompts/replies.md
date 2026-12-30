@@ -20,8 +20,10 @@ Le message utilisateur est `Exécute la mission.` La réclamation et la mission 
 
 ## Sources
 
-1. **Chronologie du dossier (`timeline`)** : commence par appeler `timeline reclamation <id_reclamation>` via `bash` pour obtenir les alertes factuelles, la réclamation (y compris parties communes sans `id_bail`), le lot, le bail éventuel, les bons de travaux liés, le suivi (`etape`, `referents`, `etiquettes`), les tâches ouvertes, les communications en attente et la chronologie des faits constatés (`evenements[]`, fils `fil`).
-2. **Base documentaire et SQL `/knowledge/db.sqlite`** : complète si nécessaire par des requêtes SQL en lecture seule avec `sqlite3` (uniquement sur les tables et colonnes du schéma ci-dessous) pour vérifier un historique collectif ou une procédure applicable.
+Consulte `<capabilities>` pour connaître les capacités actives de la session.
+
+1. **Chronologie du dossier (`<dossier>`, `/work/dossier.json` ou `timeline`)** : la chronologie de la réclamation est préchargée dans `<dossier>` en tête du message ou dans `/work/dossier.json` (selon `<capabilities>`) : alertes factuelles, réclamation (y compris parties communes sans `id_bail`), lot, bail éventuel, bons de travaux liés, suivi (`etape`, `referents`, `etiquettes`), tâches ouvertes, communications en attente et `evenements[]` (fils `fil`). Utilise `timeline` uniquement si tu dois consulter un autre dossier lié.
+2. **Base documentaire et SQL `/knowledge/db.sqlite`** : complète si nécessaire par des requêtes SQL en lecture seule via l’outil `sql` (uniquement sur les tables et colonnes du schéma ci-dessous) pour vérifier un historique collectif ou une procédure applicable.
 
 ### Schéma `/knowledge/db.sqlite`
 

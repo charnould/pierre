@@ -1,30 +1,18 @@
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-
 import { type Activity, type ActivityModule, actorToken } from '../../../shared/activities'
 import { DESKTOP_AGENT_ACTOR } from '../../../shared/agent-identity'
 import type { User } from '../_schema'
-import { activityModulesForUser, userCanAccessModule } from '../authorize-role'
+import { prepareAiSession } from '../ai-access'
 import { streamCopilot } from '../copilot-agent'
 import { readDatastore } from '../datastore-db'
 import { appendMentionReply, initMentionConversation } from '../handle-conversation'
-import { datastorePaths } from '../paths'
 import { moduleActions, moduleInstructions } from '../setup-store'
 import { providerFingerprint } from '../smolvm'
-import { resolveClientLeaseIds } from '../sql-helpers'
-import {
-  destroyVm,
-  type TimelineGrantSpec,
-  vmActivityGrantCounts,
-  type VmGrantSpec
-} from '../vm-registry'
+import { destroyVm, vmActivityGrantCounts } from '../vm-registry'
 import { parseTechnique } from './rows'
 import { ActivitiesError } from './schema'
 import { createActivity } from './write'
 
 const MAX_CONCURRENT_MENTIONS = 4
-const MAX_NOTES_PER_MENTION = 1
-const MAX_TASKS_PER_MENTION = 5
 const RECENT_ACTIVITIES_FALLBACK_LIMIT = 10
 
 export type MentionRunnerDeps = {
@@ -32,13 +20,15 @@ export type MentionRunnerDeps = {
   destroyVm: typeof destroyVm
   providerFingerprint: typeof providerFingerprint
   getActivityCounts: typeof vmActivityGrantCounts
+  prepareSession: typeof prepareAiSession
 }
 
 const defaultDeps: MentionRunnerDeps = {
   stream: streamCopilot,
   destroyVm,
   providerFingerprint,
-  getActivityCounts: vmActivityGrantCounts
+  getActivityCounts: vmActivityGrantCounts,
+  prepareSession: prepareAiSession
 }
 
 const inFlightIds = new Set<number>()
@@ -77,30 +67,6 @@ export function hasAgentMention(activity: Activity): boolean {
 
 export function isMentionRunning(module: ActivityModule, targetRef: string): boolean {
   return (runningByDossier.get(dossierKey(module, targetRef)) ?? 0) > 0
-}
-
-function buildTimelineGrant(user: User, activity: Activity): TimelineGrantSpec | undefined {
-  const allowedLeaseIds = new Set<string>()
-  const allowedReclamationIds = new Set<string>()
-  const allowedLotIds = new Set<string>()
-
-  if (activity.id_reclamation) allowedReclamationIds.add(activity.id_reclamation)
-  if (activity.id_lot) allowedLotIds.add(activity.id_lot)
-  if (activity.id_bail) allowedLeaseIds.add(activity.id_bail)
-  if (activity.id_client) {
-    for (const id of resolveClientLeaseIds(activity.id_client)) allowedLeaseIds.add(id)
-  }
-
-  if (allowedLeaseIds.size === 0 && allowedReclamationIds.size === 0 && allowedLotIds.size === 0) {
-    return undefined
-  }
-  return {
-    ...(allowedLeaseIds.size > 0 ? { allowedLeaseIds } : {}),
-    ...(allowedReclamationIds.size > 0 ? { allowedReclamationIds } : {}),
-    ...(allowedLotIds.size > 0 ? { allowedLotIds } : {}),
-    allowLedger: userCanAccessModule(user, 'repayment'),
-    allowedContexts: new Set(activityModulesForUser(user))
-  }
 }
 
 function recentDossierActivitiesExcerpt(module: ActivityModule, targetRef: string): string {
@@ -146,34 +112,14 @@ function recentDossierActivitiesExcerpt(module: ActivityModule, targetRef: strin
     .join('\n')
 }
 
-function timelineCommandsFor(activity: Activity, grant: TimelineGrantSpec): string[] {
-  const commands: string[] = []
-  if (activity.module === 'relocation' && activity.id_lot) {
-    commands.push(`timeline lot ${activity.id_lot}`)
-  }
-  if (activity.id_reclamation) {
-    commands.push(`timeline reclamation ${activity.id_reclamation}`)
-  }
-  if (activity.id_bail) {
-    commands.push(`timeline bail ${activity.id_bail}${grant.allowLedger ? ' --comptes' : ''}`)
-  } else if (activity.module !== 'relocation' && !activity.id_reclamation && activity.id_lot) {
-    commands.push(`timeline lot ${activity.id_lot}`)
-  } else if (commands.length === 0 && grant.allowedLeaseIds?.size) {
-    const firstLease = [...grant.allowedLeaseIds][0]
-    if (firstLease) {
-      commands.push(`timeline bail ${firstLease}${grant.allowLedger ? ' --comptes' : ''}`)
-    }
-  }
-  return commands
-}
-
 function buildMentionUserPrompt(input: {
   activity: Activity
   invoker: string
-  timelineGrant: TimelineGrantSpec | undefined
+  hasPreloadedDossier: boolean
+  inlineDossier: boolean
   allowedTaskActions: readonly string[]
 }): string {
-  const { activity, invoker, timelineGrant, allowedTaskActions } = input
+  const { activity, invoker, hasPreloadedDossier, inlineDossier, allowedTaskActions } = input
   const triggerBody = [
     activity.subject ? `Objet : ${activity.subject}` : null,
     activity.content ? `Contenu : ${activity.content}` : null
@@ -181,12 +127,10 @@ function buildMentionUserPrompt(input: {
     .filter(Boolean)
     .join('\n')
 
-  const contextSection = timelineGrant
-    ? [
-        '## Contexte dossier (`timeline`)',
-        'Exécute en priorité :',
-        ...timelineCommandsFor(activity, timelineGrant).map((cmd) => `- \`${cmd}\``)
-      ].join('\n')
+  const contextSection = hasPreloadedDossier
+    ? inlineDossier
+      ? '## Contexte dossier\nLa chronologie du dossier courant est préchargée dans `<dossier>` ci-dessus. Utilise `timeline` uniquement pour consulter d’autres dossiers liés.'
+      : '## Contexte dossier\nLa chronologie du dossier courant est préchargée dans `/work/dossier.json` (lis-la avec `read` ou `jq`). Utilise `timeline` uniquement pour consulter d’autres dossiers liés.'
     : [
         '## Activités récentes du dossier',
         recentDossierActivitiesExcerpt(activity.module, activity.targetRef)
@@ -264,37 +208,11 @@ function publishFallbackNote(
         content: ensureInvokerMention(text, invoker),
         idempotencyKey: `mention:${activity.id}:note`
       },
-      { conversationId: convId }
+      { conversationId: convId, invokedBy: invoker }
     )
   } catch (error) {
     if (error instanceof ActivitiesError && error.code === 'conflict') return
     console.warn('[MENTION_RUNNER] Failed to publish fallback note:', error)
-  }
-}
-
-function resolveMentionBrain(module: ActivityModule): {
-  knowledgeProfileId: string
-  moduleInstructions: string | null
-} {
-  const preferredProfile =
-    module === 'reclamations'
-      ? 'replies'
-      : module === 'impayes'
-        ? 'repayment'
-        : module === 'relocation'
-          ? 'relocation'
-          : module === 'assurances'
-            ? 'insurance'
-            : module === 'automatisations'
-              ? 'report'
-              : '_base'
-  const knowledgeRoot = datastorePaths().knowledge
-  const hasPreferred = existsSync(join(knowledgeRoot, preferredProfile, 'db.sqlite'))
-  const hasBase = existsSync(join(knowledgeRoot, '_base', 'db.sqlite'))
-  const knowledgeProfileId = hasPreferred || !hasBase ? preferredProfile : '_base'
-  return {
-    knowledgeProfileId,
-    moduleInstructions: moduleInstructions(module)
   }
 }
 
@@ -329,29 +247,20 @@ export function enqueueMentionReply(
       let finalText = ''
       let assistantSummary = '(réponse publiée dans la frise)'
       try {
-        const brain = resolveMentionBrain(activity.module)
+        const session = resolvedDeps.prepareSession({
+          convId,
+          surface: { kind: 'mention', activity },
+          caller: { kind: 'staff', user }
+        })
         console.log(
-          `[MENTION_RUNNER] Enqueue activity=${activity.id} module=${activity.module} target=${activity.targetRef} profile=${brain.knowledgeProfileId}`
+          `[MENTION_RUNNER] Enqueue activity=${activity.id} module=${activity.module} target=${activity.targetRef} projection=${session.projection.projectionKey}`
         )
-        const timelineGrant = buildTimelineGrant(user, activity)
         const allowedTaskActions = [...moduleActions(activity.module).dossier]
-        const vmGrant: VmGrantSpec = {
-          ...(timelineGrant ? { timeline: timelineGrant } : {}),
-          activity: {
-            module: activity.module,
-            targetRef: activity.targetRef,
-            invoker,
-            sourceActivityId: activity.id,
-            convId,
-            allowedTaskActions,
-            maxNotes: MAX_NOTES_PER_MENTION,
-            maxTasks: MAX_TASKS_PER_MENTION
-          }
-        }
         const userMessage = buildMentionUserPrompt({
           activity,
           invoker,
-          timelineGrant,
+          hasPreloadedDossier: session.dossierJson !== null,
+          inlineDossier: session.inlineDossier,
           allowedTaskActions
         })
 
@@ -362,25 +271,15 @@ export function enqueueMentionReply(
         })
         conversationInitialized = true
 
-        for await (const chunk of resolvedDeps.stream(
-          convId,
-          'mention',
-          userMessage,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          {
-            knowledgeProfileId: brain.knowledgeProfileId,
-            moduleInstructions: brain.moduleInstructions,
-            vmGrant,
-            usage: {
-              operation: 'mention',
-              userEmail: user.email,
-              module: activity.module
-            }
+        for await (const chunk of resolvedDeps.stream(convId, 'mention', userMessage, {
+          session,
+          moduleInstructions: moduleInstructions(activity.module),
+          usage: {
+            operation: 'mention',
+            userEmail: user.email,
+            module: activity.module
           }
-        )) {
+        })) {
           if (chunk.type === 'done') finalText = chunk.fullContent
         }
 

@@ -3,19 +3,18 @@
  *
  * Manages per-conversation Pi sessions backed by isolated smolVMs.
  * Each conversation (`convId`) gets its own VM where Pi runs in RPC mode
- * (stdin/stdout JSONL). System instructions are written to the conversation
- * workspace before VM creation so Pi reads them without mutating shared knowledge.
+ * (stdin/stdout JSONL). System instructions (`AGENTS.md`), runtime tools manifest
+ * (`.runtime/tools.json`), optional Bearer token (`.runtime/token`), and optional
+ * preloaded dossier (`dossier.json`) are written atomically directly into `workRoot`
+ * after `acquireVm()`.
  *
  * VM lifecycle is managed by `vm-registry.ts` (10 min inactivity timeout).
  *
- * Pi works in `/work`; profile knowledge is mounted read-only at `/knowledge`.
+ * Pi works in `/work`; projected knowledge SQLite is mounted read-only at `/knowledge/db.sqlite`.
  */
 
-import { Database } from 'bun:sqlite'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { automationOwnerKey, staffOwnerKey } from '../../shared/access'
 import type { ActivityModule } from '../../shared/activities'
 import {
   type AiStreamEvent,
@@ -31,27 +30,24 @@ import type {
   LlmToolRecord
 } from '../../shared/llm-usage'
 import { isRecord } from '../../shared/primitives'
-import { isPromptId, promptById } from '../../shared/prompts'
+import { isPromptId } from '../../shared/prompts'
 import { zonedDateParts } from '../../shared/zoned-date'
+import type { PreparedAiSession } from './ai-access'
 import type { PiImageContent } from './ai-attachments'
 import reportExample from './automations/report-example.html' with { type: 'text' }
 import { chatbotInstructions } from './chatbot-config'
 import { readOttoCoreMeta } from './knowledge/knowledge-sources'
+import { ensureKnowledgeProjection } from './knowledge/projection'
 import { neutralError, parseSessionCounters, recordLlmRun, type SessionCounters } from './llm-runs'
-import { datastorePaths } from './paths'
 import { readAi } from './providers'
 import { builtinPrompt, moduleInstructions, timezone } from './setup-store'
-import { getConversationWorkspacePath } from './smolvm'
 import { todayIs } from './today-is'
 import {
   acquireVm,
   cancelPendingUiRequest,
-  hasTimelineGrantScope,
-  hasVm,
   registerPendingUiRequest,
   releaseVm,
-  type RuntimeToolsManifest,
-  type VmGrantSpec,
+  writeFileAtomic,
   writeVmRuntimeTools
 } from './vm-registry'
 import { injectWorkflowPayload, type WorkflowPayload } from './workflow-payload'
@@ -60,15 +56,6 @@ const CONFIGURED_GENERATION_TIMEOUT = Number(Bun.env['LLM_GENERATION_TIMEOUT_MS'
 const LLM_GENERATION_TIMEOUT_MS = Number.isFinite(CONFIGURED_GENERATION_TIMEOUT)
   ? Math.min(30 * 60 * 1000, Math.max(30_000, CONFIGURED_GENERATION_TIMEOUT))
   : 600_000
-
-// Stable project root anchored to this file's location (utils/ → ../)
-function knowledgePathOnHost(configId: string): string {
-  const p = join(datastorePaths().knowledge, configId)
-  if (!existsSync(p)) {
-    throw new Error(`[AGENT] Knowledge directory not found: ${p}`)
-  }
-  return p
-}
 
 // ---------------------------------------------------------------------------
 // Per-conversation lock (prevents concurrent turns on the same session)
@@ -80,11 +67,6 @@ const locks = new Map<string, Promise<void>>()
 // AGENTS.md builder — system instructions for Pi
 // ---------------------------------------------------------------------------
 
-/**
- * Writes an AGENTS.md file into the conversation workspace on the host.
- * Pi reads this file from its working directory (`/work`) at startup.
- * Content: current date + AGENTS.md sections + SQLite schema (+ report HTML reference).
- */
 const AUTOMATION_PROMPT_SLOT = '{{automation-prompt}}'
 const KNOWLEDGE_SCHEMA_SLOT = '{{knowledge-schema}}'
 
@@ -96,22 +78,6 @@ function loadReportExample(asset: unknown): string {
 }
 
 const REPORT_EXAMPLE = loadReportExample(reportExample)
-
-const readmeCache = new Map<string, { mtimeMs: number; size: number; content: string }>()
-
-function readKnowledgeReadme(dbPath: string): string {
-  if (!existsSync(dbPath)) return ''
-  const stat = statSync(dbPath)
-  const cached = readmeCache.get(dbPath)
-  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-    return cached.content
-  }
-  using db = new Database(dbPath, { readonly: true })
-  const row = db.query<{ content: string }, []>('SELECT content FROM _readme').get()
-  const content = row?.content?.trim() ?? ''
-  readmeCache.set(dbPath, { mtimeMs: stat.mtimeMs, size: stat.size, content })
-  return content
-}
 
 /** Replaces the slot. Does not insert the slot when the consigne has none. */
 export function insertAutomationPrompt(markdown: string, prompt: string | undefined): string {
@@ -128,31 +94,15 @@ function localIsoNow(now: Date, tz: string): string {
   return `${String(p.year).padStart(4, '0')}-${pad2(p.month)}-${pad2(p.day)}T${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}`
 }
 
-function profileTableNames(dbPath: string): Set<string> {
-  if (!existsSync(dbPath)) return new Set()
-  try {
-    using db = new Database(dbPath, { readonly: true })
-    return new Set(
-      db
-        .query<{ name: string }, []>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
-        .all()
-        .map((row) => row.name)
-    )
-  } catch {
-    return new Set()
-  }
-}
-
 export function formatSessionBlock(
-  dbPath: string,
+  tableNames: ReadonlySet<string>,
   meta: CoreMeta | null = readOttoCoreMeta(),
   now = new Date()
 ): string {
   if (meta) {
-    const present = profileTableNames(dbPath)
     const grouped = new Map<string, string[]>()
     for (const contract of CORE_DATA_CONTRACT) {
-      if (!present.has(contract.table)) continue
+      if (!tableNames.has(contract.table)) continue
       const stamp = meta.extractions[contract.filename]
       if (!stamp) continue
       const list = grouped.get(stamp)
@@ -180,52 +130,45 @@ function resolveDefaultModuleInstructions(configId: string): string | null {
   if (configId === 'replies') return moduleInstructions('reclamations')
   if (configId === 'repayment') return moduleInstructions('impayes')
   if (configId === 'relocation') return moduleInstructions('relocation')
+  if (configId === 'insurance') return moduleInstructions('assurances')
   if (configId === 'about') return moduleInstructions('about')
   if (configId === 'report') return moduleInstructions('automatisations')
   return null
 }
 
-export async function buildConversationAgentsFile(
-  convId: string,
-  configId: string,
-  workflowPayload?: WorkflowPayload,
-  automationPrompt?: string,
-  options?: {
-    knowledgeProfileId?: string
-    moduleInstructions?: string | null
+export function buildConversationAgentsContent(input: {
+  configId: string
+  readme: string
+  tableNames: ReadonlySet<string>
+  capabilitiesMarkdown: string
+  workflowPayload?: WorkflowPayload
+  automationPrompt?: string
+  moduleInstructions?: string | null
+}): string {
+  const { configId } = input
+  const parts: string[] = [formatSessionBlock(input.tableNames)]
+
+  if (input.capabilitiesMarkdown.trim()) {
+    parts.push(input.capabilitiesMarkdown.trim())
   }
-): Promise<void> {
-  const knowledgePath = knowledgePathOnHost(options?.knowledgeProfileId ?? configId)
-  const workspacePath = getConversationWorkspacePath(configId, convId)
-  const dbPath = join(knowledgePath, 'db.sqlite')
 
-  const parts: string[] = [formatSessionBlock(dbPath)]
-
-  const isBuiltin = configId === 'mention' || isPromptId(configId)
+  const isBuiltin = configId === 'mention' || configId === 'report' || isPromptId(configId)
   let raw = (isBuiltin ? builtinPrompt(configId) : chatbotInstructions(configId)).trim()
 
   if (raw) {
     if (raw.includes(KNOWLEDGE_SCHEMA_SLOT)) {
-      try {
-        const schema = readKnowledgeReadme(dbPath)
-        if (schema || existsSync(dbPath)) {
-          raw = raw.replace(KNOWLEDGE_SCHEMA_SLOT, () => schema)
-        }
-      } catch (err) {
-        console.warn('[AGENT] Could not read db schema:', err)
-      }
+      raw = raw.replace(KNOWLEDGE_SCHEMA_SLOT, () => input.readme)
     }
 
-    raw = injectWorkflowPayload(raw, workflowPayload)
-
-    raw = insertAutomationPrompt(raw, automationPrompt)
+    raw = injectWorkflowPayload(raw, input.workflowPayload)
+    raw = insertAutomationPrompt(raw, input.automationPrompt)
 
     if (raw) parts.push(raw)
   }
 
   const extraInstructions =
-    options?.moduleInstructions !== undefined
-      ? options.moduleInstructions
+    input.moduleInstructions !== undefined
+      ? input.moduleInstructions
       : resolveDefaultModuleInstructions(configId)
   if (extraInstructions?.trim()) {
     parts.push(`## Consignes métier du bailleur\n\n${extraInstructions.trim()}`)
@@ -237,9 +180,7 @@ export async function buildConversationAgentsFile(
     )
   }
 
-  mkdirSync(workspacePath, { recursive: true })
-  await Bun.write(join(workspacePath, 'AGENTS.md'), parts.join('\n\n'))
-  console.log(`[AGENT] AGENTS.md written (${parts.length} sections)`)
+  return parts.join('\n\n')
 }
 
 // ---------------------------------------------------------------------------
@@ -444,95 +385,55 @@ const EMPTY_SESSION_COUNTERS: SessionCounters = {
   contextUsage: null
 }
 
-/**
- * Stream a response from Pi as incremental chunks.
- *
- * Yields:
- * Yields structured message/tool lifecycle events plus an internal `done`
- * record carrying persistence and telemetry metadata.
- *
- * Each conversation (`convId`) runs in its own smolVM. The VM is created on
- * the first call and reused for subsequent messages of the same conversation.
- */
-export type StreamCopilotDeps = {
+type StreamCopilotDeps = {
   acquireVm: typeof acquireVm
-  hasVm: typeof hasVm
   releaseVm: typeof releaseVm
-  buildAgents: typeof buildConversationAgentsFile
+  ensureKnowledgeProjection: typeof ensureKnowledgeProjection
+  buildAgentsContent: typeof buildConversationAgentsContent
   readAi: typeof readAi
   recordLlmRun: typeof recordLlmRun
 }
 
-const PUBLIC_RUNTIME_TOOLS = ['read', 'sql', 'ask_user'] as const
-const INTERACTIVE_INTERNAL_RUNTIME_TOOLS = [
-  'read',
-  'sql',
-  'bash',
-  'edit',
-  'write',
-  'grep',
-  'find',
-  'ls',
-  'ask_user'
-] as const
-const AUTONOMOUS_INTERNAL_RUNTIME_TOOLS = ['read', 'sql', 'bash', 'grep', 'find', 'ls'] as const
-
-export function resolveRuntimeToolsManifest(
-  configId: string,
-  vmGrant?: VmGrantSpec | null
-): RuntimeToolsManifest {
-  if (configId === 'default') {
-    return {
-      tools: [...PUBLIC_RUNTIME_TOOLS],
-      skills: []
-    }
+export type StreamCopilotOptions = {
+  session: PreparedAiSession
+  workflowPayload?: WorkflowPayload
+  automationPrompt?: string
+  moduleInstructions?: string | null
+  onVmAcquired?: () => void
+  usage?: {
+    operation: LlmOperation
+    userEmail?: string | null
+    automationId?: string | null
+    module?: ActivityModule | null
   }
-  const autonomous = configId === 'mention' || promptById(configId)?.autonomous === true
-  const skills = ['carl', 'mario']
-  if (hasTimelineGrantScope(vmGrant?.timeline)) skills.push('timeline')
-  if (vmGrant?.activity) skills.push('activite')
-  return {
-    tools: autonomous
-      ? [...AUTONOMOUS_INTERNAL_RUNTIME_TOOLS]
-      : [...INTERACTIVE_INTERNAL_RUNTIME_TOOLS],
-    skills
-  }
+  deps?: Partial<StreamCopilotDeps>
 }
 
+/**
+ * Stream a response from Pi as incremental chunks.
+ * Requires a `PreparedAiSession` produced by `prepareAiSession()` so every AI invocation
+ * passes through `Agent ∩ Caller` attenuation and lazy `/knowledge/db.sqlite` projection.
+ */
 export async function* streamCopilot(
   convId: string,
   configId: string,
   prompt: string,
+  options: StreamCopilotOptions,
   model = readAi().model,
   signal?: AbortSignal,
   images?: PiImageContent[],
-  reasoningEffort = readAi().effort,
-  options?: {
-    workflowPayload?: WorkflowPayload
-    automationPrompt?: string
-    knowledgeProfileId?: string
-    moduleInstructions?: string | null
-    ownerKey?: string | null
-    vmGrant?: VmGrantSpec | null
-    onVmAcquired?: () => void
-    usage?: {
-      operation: LlmOperation
-      userEmail?: string | null
-      automationId?: string | null
-      module?: ActivityModule | null
-    }
-    deps?: Partial<StreamCopilotDeps>
-  }
+  reasoningEffort = readAi().effort
 ): AsyncGenerator<CopilotChunk> {
   const runtimeDeps: StreamCopilotDeps = {
     acquireVm,
-    hasVm,
     releaseVm,
-    buildAgents: buildConversationAgentsFile,
+    ensureKnowledgeProjection,
+    buildAgentsContent: buildConversationAgentsContent,
     readAi,
     recordLlmRun,
-    ...options?.deps
+    ...options.deps
   }
+  const { session } = options
   const t0 = Date.now()
   console.log(`\n${'='.repeat(60)}`)
   console.log(`[AGENT] New request`)
@@ -560,7 +461,7 @@ export async function* streamCopilot(
 
   const startedAt = new Date()
   const provider = runtimeDeps.readAi().type
-  let piClient: Awaited<ReturnType<typeof acquireVm>>['piClient'] | undefined
+  let piClient: Awaited<ReturnType<typeof acquireVm>>['entry']['piClient'] | undefined
   let before: SessionCounters | null = null
   let after: SessionCounters | null = null
   let runStatus: LlmRunStatus = 'error'
@@ -584,53 +485,50 @@ export async function* streamCopilot(
 
   try {
     if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError')
-    // Step 1 — Get (or create) the VM and Pi RPC client for this conversation
-    console.log(`[AGENT] Step 1/2 — Getting VM...`)
+    // Step 1 — Ensure projection, acquire (or reuse/recycle) VM, and provision workRoot atomically
+    console.log(`[AGENT] Step 1/2 — Preparing projection & VM...`)
     const t1 = Date.now()
-    const hadVm = runtimeDeps.hasVm(convId)
-    // Refresh AGENTS.md with the current date/time before creating a new VM
-    if (!hadVm) {
-      await runtimeDeps.buildAgents(
-        convId,
-        configId,
-        options?.workflowPayload,
-        options?.automationPrompt,
-        {
-          ...(options?.knowledgeProfileId !== undefined
-            ? { knowledgeProfileId: options.knowledgeProfileId }
-            : {}),
-          ...(options?.moduleInstructions !== undefined
-            ? { moduleInstructions: options.moduleInstructions }
-            : {})
-        }
-      )
-    }
+    const projection = await runtimeDeps.ensureKnowledgeProjection(session.projection)
     if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError')
-    const ownerKey =
-      options?.ownerKey !== undefined
-        ? options.ownerKey
-        : options?.usage?.operation === 'automation' && options.usage.automationId
-          ? automationOwnerKey(options.usage.automationId)
-          : options?.usage?.userEmail
-            ? staffOwnerKey(options.usage.userEmail)
-            : null
-    const acquired = await runtimeDeps.acquireVm(
-      convId,
-      configId,
-      undefined,
-      ownerKey,
-      options?.vmGrant,
-      options?.knowledgeProfileId
-    )
+
+    const { entry: acquired, reused } = await runtimeDeps.acquireVm(convId, configId, {
+      projectionDbPath: projection.dbPath,
+      ownerKey: session.ownerKey,
+      accessFingerprint: session.accessFingerprint,
+      vmGrant: session.vmGrant
+    })
+
     const workRoot = acquired.instance?.slotWorkPath ?? acquired.instance?.workspacePath
     if (workRoot) {
-      writeVmRuntimeTools(workRoot, resolveRuntimeToolsManifest(configId, options?.vmGrant))
+      if (!reused) {
+        const agentsContent = runtimeDeps.buildAgentsContent({
+          configId,
+          readme: projection.readme,
+          tableNames: projection.tableNames,
+          capabilitiesMarkdown: session.capabilitiesMarkdown,
+          ...(options.workflowPayload !== undefined
+            ? { workflowPayload: options.workflowPayload }
+            : {}),
+          ...(options.automationPrompt !== undefined
+            ? { automationPrompt: options.automationPrompt }
+            : {}),
+          ...(options.moduleInstructions !== undefined
+            ? { moduleInstructions: options.moduleInstructions }
+            : {})
+        })
+        writeFileAtomic(join(workRoot, 'AGENTS.md'), agentsContent)
+      }
+      writeVmRuntimeTools(workRoot, session.runtimeTools)
+      if (!session.inlineDossier && session.dossierJson) {
+        writeFileAtomic(join(workRoot, 'dossier.json'), session.dossierJson)
+      }
     }
+
     const client = acquired.piClient
     piClient = client
-    options?.onVmAcquired?.()
+    options.onVmAcquired?.()
     if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError')
-    console.log(`[AGENT] Step 1/2 — VM ready (${Date.now() - t1}ms)`)
+    console.log(`[AGENT] Step 1/2 — VM ready (${Date.now() - t1}ms, reused=${reused})`)
 
     // Only change reasoning effort when it differs from the level Pi already runs with
     if (acquired.thinkingLevel !== reasoningEffort) {
@@ -980,7 +878,7 @@ export async function* streamCopilot(
       // Safety timeout counts generation time only; it is paused during native Pi UI input.
       armGenerationTimeout()
 
-      if (!hadVm) {
+      if (!reused) {
         before = EMPTY_SESSION_COUNTERS
       } else {
         try {
@@ -995,13 +893,19 @@ export async function* streamCopilot(
         throw new DOMException('Request aborted', 'AbortError')
       }
 
-      // Step 2 — Send prompt (Pi acks immediately, then streams events)
+      // Step 2 — Send prompt (Pi acks immediately, then streams events).
+      // Inline <dossier> prefix is sent ONLY to Pi on turn 1 of a fresh VM (never persisted).
+      const effectivePrompt =
+        !reused && session.inlineDossier && session.dossierJson
+          ? `<dossier>\n${session.dossierJson}\n</dossier>\n\n${prompt}`
+          : prompt
+
       console.log(`[AGENT] Step 2/2 — Sending prompt...`)
       const t3 = Date.now()
       await client.sendCommand(
         {
           type: 'prompt',
-          message: prompt,
+          message: effectivePrompt,
           ...(images?.length ? { images } : {})
         },
         10_000
@@ -1037,7 +941,7 @@ export async function* streamCopilot(
     else settle('error', err)
     throw err
   } finally {
-    if (options?.usage) {
+    if (options.usage) {
       try {
         if (piClient && !after) {
           const stats = await piClient.sendCommand({ type: 'get_session_stats' }, 10_000)

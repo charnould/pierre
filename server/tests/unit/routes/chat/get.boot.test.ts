@@ -10,9 +10,9 @@ import { listAccessibleChatbots } from '../../../../utils/chatbot-config'
 const publicOn: ChatbotConfig = {
   id: 'default',
   display: 'Public',
-  community_knowledge: true,
+  capabilities: ['knowledge:reference', 'knowledge:public'],
   trace: 'none',
-  attachments: true,
+  attachments: false,
   examples: [],
   disclaimer: null
 }
@@ -21,7 +21,7 @@ const interne: ChatbotConfig = {
   id: 'interne',
   display: 'Interne',
   access: 'all',
-  community_knowledge: false,
+  capabilities: ['knowledge:public'],
   trace: 'none',
   attachments: false
 }
@@ -30,7 +30,7 @@ const restricted: ChatbotConfig = {
   id: 'direction',
   display: 'Direction',
   access: 'admin',
-  community_knowledge: false,
+  capabilities: ['knowledge:internal'],
   trace: 'none',
   attachments: false
 }
@@ -78,11 +78,9 @@ describe('GET /chat/config', () => {
     const { data: boot } = (await response.json()) as {
       data: {
         configId: string
-        dataParam: string
         displayableConfigs: { id: string }[]
       }
     }
-    expect(boot.dataParam).toBe('')
     expect(boot.configId).toBe('interne')
     expect(boot.displayableConfigs.map(({ id }) => id).toSorted()).toEqual(['default', 'interne'])
   })

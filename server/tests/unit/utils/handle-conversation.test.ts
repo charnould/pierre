@@ -19,7 +19,7 @@ const paths = withTestDatastore('handle_conversation', {
 const config: ChatbotConfig = {
   id: 'default',
   display: 'PIERRE',
-  community_knowledge: true,
+  capabilities: ['knowledge:reference', 'knowledge:public'],
   trace: 'none',
   attachments: false,
   greetings: ['Bonjour'],

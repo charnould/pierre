@@ -9,15 +9,14 @@ import {
 } from '../../../utils/activities/mention-runner'
 import { listActivities } from '../../../utils/activities/query'
 import { createActivity, patchActivity } from '../../../utils/activities/write'
+import type { PreparedAiSession } from '../../../utils/ai-access'
 import type { CopilotChunk } from '../../../utils/copilot-agent'
 import { closeReadonlyDatastore, openDatastore } from '../../../utils/datastore-db'
 import { ensureDatastoreIndexes } from '../../../utils/datastore-indexes'
 import { getConversation } from '../../../utils/handle-conversation'
 import { deleteAllUsers } from '../../../utils/handle-user'
-import { listKnowledgeProfiles } from '../../../utils/knowledge/profiles'
 import { listLlmRuns, recordLlmRun } from '../../../utils/llm-runs'
 import { builtinPrompt, writeSetup } from '../../../utils/setup-store'
-import type { VmGrantSpec } from '../../../utils/vm-registry'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 import { createTestUser } from '../../test-user'
@@ -84,9 +83,8 @@ type StreamCall = {
   convId: string
   configId: string
   prompt: string
-  knowledgeProfileId: string | undefined
+  session: PreparedAiSession
   moduleInstructions: string | null | undefined
-  vmGrant: VmGrantSpec | null | undefined
   usage:
     | {
         operation: string
@@ -97,12 +95,10 @@ type StreamCall = {
 }
 
 describe('mention runner', () => {
-  it('exposes built-in mention prompt, omits mention from knowledge profiles, and rejects skillId=mention on POST /workflows', async () => {
+  it('exposes built-in mention prompt and rejects skillId=mention on POST /workflows', async () => {
     const prompt = builtinPrompt('mention')
     expect(prompt).toContain('activite note')
     expect(prompt).toContain('{{knowledge-schema}}')
-    const profiles = await listKnowledgeProfiles()
-    expect(profiles.some((p) => p.id === 'mention')).toBe(false)
 
     const signIn = await app.request('/auth/sign-in/email', {
       method: 'POST',
@@ -124,7 +120,7 @@ describe('mention runner', () => {
     expect(res.status).toBe(404)
   })
 
-  it('builds generic VmGrant, routes each module to its own brain + instructions, and falls back to _base', async () => {
+  it('attenuates session via prepareAiSession, preloads dossier, and keeps fallback excerpt without anchor', async () => {
     await writeSetup(
       'tickets/AGENTS.md',
       new TextEncoder().encode('Réponds avec un ton médiéval !')
@@ -138,21 +134,20 @@ describe('mention runner', () => {
         destroyed.push(convId)
       },
       getActivityCounts: () => ({ notes: 1, tasks: 0 }),
-      stream: async function* (convId, configId, prompt, _m, _s, _i, _r, options) {
+      stream: async function* (convId, configId, prompt, options) {
         calls.push({
           convId,
           configId,
           prompt,
-          knowledgeProfileId: options?.knowledgeProfileId,
-          moduleInstructions: options?.moduleInstructions,
-          vmGrant: options?.vmGrant,
-          usage: options?.usage
+          session: options.session,
+          moduleInstructions: options.moduleInstructions,
+          usage: options.usage
         })
         yield { type: 'done', fullContent: 'Fait.' } satisfies CopilotChunk
       }
     }
 
-    // 1. Private reclamation with repayment+tickets user -> includes client leases + allowLedger=true
+    // 1. Private reclamation with repayment+tickets user -> dossier preloaded, impayes allowed
     const recAct = createActivity('alice@example.org', {
       module: 'reclamations',
       targetRef: 'REC-1',
@@ -161,7 +156,7 @@ describe('mention runner', () => {
     })
     await enqueueMentionReply(repUser, recAct, deps)
 
-    // 2. Common-area reclamation with tickets-only user -> no lease, allowLedger=false
+    // 2. Common-area reclamation with tickets-only user -> impayes excluded
     const commonAct = createActivity('bob@example.org', {
       module: 'reclamations',
       targetRef: 'REC-COMMUN',
@@ -170,7 +165,7 @@ describe('mention runner', () => {
     })
     await enqueueMentionReply(ticketsOnlyUser, commonAct, deps)
 
-    // 3. Non-HLM module (automatisations) -> no timeline grant, recent notes included in prompt, empty task actions
+    // 3. Non-HLM module (automatisations) -> no dossier anchor, recent notes fallback in prompt
     createActivity('alice@example.org', {
       module: 'automatisations',
       targetRef: 'AUTO-9',
@@ -190,31 +185,32 @@ describe('mention runner', () => {
 
     // Check call 1
     expect(calls[0]?.configId).toBe('mention')
-    expect(calls[0]?.knowledgeProfileId).toBe('replies')
     expect(calls[0]?.moduleInstructions).toBe('Réponds avec un ton médiéval !')
     expect(calls[0]?.usage).toEqual({
       operation: 'mention',
       userEmail: 'alice@example.org',
       module: 'reclamations'
     })
-    expect(calls[0]?.vmGrant?.timeline?.allowedReclamationIds).toEqual(new Set(['REC-1']))
-    expect(calls[0]?.vmGrant?.timeline?.allowedLotIds).toEqual(new Set(['LOT-1']))
-    expect(calls[0]?.vmGrant?.timeline?.allowedLeaseIds).toEqual(new Set(['BAIL-1', 'BAIL-2']))
-    expect(calls[0]?.vmGrant?.timeline?.allowLedger).toBe(true)
-    expect(calls[0]?.vmGrant?.activity?.allowedTaskActions).toEqual(['Analyser le dossier'])
+    expect(calls[0]?.session.vmGrant?.timeline?.allowedModules.has('impayes')).toBe(true)
+    expect(calls[0]?.session.vmGrant?.activity?.anchor).toEqual({
+      module: 'reclamations',
+      targetRef: 'REC-1',
+      noteIdempotencyKey: `mention:${recAct.id}:note`
+    })
+    expect(calls[0]?.session.dossierJson).toContain('REC-1')
+    // <dossier> is NEVER persisted in conversations.messages
+    const conv0 = getConversation(calls[0]!.convId)
+    expect(conv0?.messages[0]?.content).not.toContain('<dossier>\n{')
 
     // Check call 2
-    expect(calls[1]?.knowledgeProfileId).toBe('replies')
     expect(calls[1]?.moduleInstructions).toBe('Réponds avec un ton médiéval !')
-    expect(calls[1]?.vmGrant?.timeline?.allowedReclamationIds).toEqual(new Set(['REC-COMMUN']))
-    expect(calls[1]?.vmGrant?.timeline?.allowedLeaseIds).toBeUndefined()
-    expect(calls[1]?.vmGrant?.timeline?.allowLedger).toBe(false)
-    expect(calls[1]?.vmGrant?.timeline?.allowedContexts.has('impayes')).toBe(false)
+    expect(calls[1]?.session.vmGrant?.timeline?.allowedModules.has('impayes')).toBe(false)
+    expect(calls[1]?.session.vmGrant?.timeline?.allowedModules.has('reclamations')).toBe(true)
+    expect(calls[1]?.session.dossierJson).toContain('REC-COMMUN')
 
     // Check call 3
-    expect(calls[2]?.knowledgeProfileId).toBe('report')
-    expect(calls[2]?.vmGrant?.timeline).toBeUndefined()
-    expect(calls[2]?.vmGrant?.activity?.allowedTaskActions).toEqual([])
+    expect(calls[2]?.session.dossierJson).toBeNull()
+    expect(calls[2]?.session.vmGrant?.activity?.anchor?.module).toBe('automatisations')
     expect(calls[2]?.prompt).toContain('Note précédente sur l’automatisation.')
 
     // Conversations persisted with config_id='mention', user + assistant messages
@@ -458,24 +454,14 @@ describe('mention runner', () => {
       providerFingerprint: () => 'test-fp',
       destroyVm: async () => {},
       getActivityCounts: () => ({ notes: 1, tasks: 0 }),
-      stream: async function* (
-        convId,
-        configId,
-        prompt,
-        _h,
-        _s,
-        _i,
-        _a,
-        options
-      ): AsyncGenerator<CopilotChunk> {
+      stream: async function* (convId, configId, prompt, options): AsyncGenerator<CopilotChunk> {
         calls.push({
           convId,
           configId,
           prompt,
-          knowledgeProfileId: options?.knowledgeProfileId,
-          moduleInstructions: options?.moduleInstructions,
-          vmGrant: options?.vmGrant,
-          usage: options?.usage
+          session: options.session,
+          moduleInstructions: options.moduleInstructions,
+          usage: options.usage
         })
         yield { type: 'done', fullContent: 'ok' }
       }
@@ -483,8 +469,8 @@ describe('mention runner', () => {
 
     await enqueueMentionReply(relocUser, activity, deps)
     expect(calls).toHaveLength(1)
-    expect(calls[0]?.prompt).toContain('`timeline lot LOT-1`')
     expect(calls[0]?.moduleInstructions).toBe('Priorise les travaux de relocation.')
-    expect(calls[0]?.vmGrant?.timeline?.allowedLotIds).toEqual(new Set(['LOT-1']))
+    expect(calls[0]?.session.vmGrant?.timeline?.allowedModules.has('relocation')).toBe(true)
+    expect(calls[0]?.session.vmGrant?.activity?.anchor?.targetRef).toBe('LOT-1::BAIL-1')
   })
 })

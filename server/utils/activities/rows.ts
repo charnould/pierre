@@ -37,6 +37,7 @@ import {
 import type { TelemetryEvent } from '../../../shared/telemetry'
 import { readDatastore } from '../datastore-db'
 import { tableColumns } from '../datastore-schema'
+import { validateRelocationTargetRef } from '../relocation/change-policy'
 import { name } from '../setup-store'
 import { recordTelemetry } from '../telemetry'
 import { ActivitiesError } from './schema'
@@ -98,6 +99,8 @@ export function serializeTechnique(technique: TechniquePayload): string | null {
   if (technique.attestation) cleaned.attestation = technique.attestation
   if (technique.modifie_par) cleaned.modifie_par = technique.modifie_par
   if (technique.id_conversation) cleaned.id_conversation = technique.id_conversation
+  if (technique.invoque_par) cleaned.invoque_par = technique.invoque_par
+  if (technique.id_automatisation) cleaned.id_automatisation = technique.id_automatisation
   if (technique.signalement) cleaned.signalement = technique.signalement
   return Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned) : null
 }
@@ -458,6 +461,51 @@ function resolveClientFromBail(db: Database, bailId: string | null): string | nu
     )
     .get(bailId)
   return row?.id_client || null
+}
+
+export function assertTargetRefExists(
+  db: Database,
+  module: ActivityModule,
+  targetRef: string
+): void {
+  const ref = targetRef.trim()
+  if (module === 'impayes' || module === 'assurances' || module === 'bail') {
+    if (!tableColumns(db, 'baux').has('id_bail')) {
+      throw new ActivitiesError('Dossier introuvable', 'not_found')
+    }
+    const found = db
+      .query<{ ok: number }, [string]>('SELECT 1 AS ok FROM "baux" WHERE "id_bail" = ? LIMIT 1')
+      .get(ref)
+    if (!found) throw new ActivitiesError('Dossier introuvable', 'not_found')
+    return
+  }
+  if (module === 'reclamations') {
+    if (!tableColumns(db, 'reclamations').has('id_reclamation')) {
+      throw new ActivitiesError('Dossier introuvable', 'not_found')
+    }
+    const found = db
+      .query<{ ok: number }, [string]>(
+        'SELECT 1 AS ok FROM "reclamations" WHERE "id_reclamation" = ? LIMIT 1'
+      )
+      .get(ref)
+    if (!found) throw new ActivitiesError('Dossier introuvable', 'not_found')
+    return
+  }
+  if (module === 'relocation') {
+    validateRelocationTargetRef(ref)
+    const unitId = parseRelocationTargetRef(ref)?.id_lot ?? ref
+    if (!tableColumns(db, 'patrimoine').has('id_lot')) {
+      throw new ActivitiesError('Dossier introuvable', 'not_found')
+    }
+    const found = db
+      .query<{ ok: number }, [string]>(
+        'SELECT 1 AS ok FROM "patrimoine" WHERE "id_lot" = ? LIMIT 1'
+      )
+      .get(unitId)
+    if (!found) throw new ActivitiesError('Dossier introuvable', 'not_found')
+    return
+  }
+  throw new ActivitiesError('Dossier introuvable', 'not_found')
 }
 
 export function resolveActivityFacets(

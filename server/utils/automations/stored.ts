@@ -1,13 +1,16 @@
 import { z } from 'zod'
 
+import { DEFAULT_INTERNAL_CAPABILITIES, normalizeCapabilities } from '../../../shared/access'
 import type { AutomationConfig, AutomationRecord } from '../../../shared/automations'
 import type { RecurrenceSchedule } from '../../../shared/schedule'
+import { CapabilitySchema } from '../_schema'
 import { RecurrenceScheduleSchema } from '../schedule'
 
 const StoredReportConfigSchema = z
   .object({
     prompt: z.string(),
-    max_reports: z.number().int().positive().max(100)
+    max_reports: z.number().int().positive().max(100),
+    capabilities: z.array(CapabilitySchema).default([...DEFAULT_INTERNAL_CAPABILITIES])
   })
   .strict()
 
@@ -32,13 +35,18 @@ type AutomationState = Pick<
 export function storedAutomationConfig(config: AutomationConfig) {
   return StoredReportConfigSchema.parse({
     prompt: config.prompt,
-    max_reports: config.maxReports
+    max_reports: config.maxReports,
+    capabilities: normalizeCapabilities(config.capabilities, 'internal')
   })
 }
 
 export function parseStoredAutomationConfig(raw: unknown): AutomationConfig {
   const stored = StoredAutomationConfigSchema.parse(raw)
-  return { prompt: stored.prompt, maxReports: stored.max_reports }
+  return {
+    prompt: stored.prompt,
+    maxReports: stored.max_reports,
+    capabilities: normalizeCapabilities(stored.capabilities, 'internal')
+  }
 }
 
 export function parseStoredRecurrenceSchedule(raw: string): RecurrenceSchedule {
@@ -54,7 +62,8 @@ export function parseStoredAutomationState(raw: unknown): AutomationState {
     schedule: stored.schedule,
     config: {
       prompt: stored.config.prompt,
-      maxReports: stored.config.max_reports
+      maxReports: stored.config.max_reports,
+      capabilities: normalizeCapabilities(stored.config.capabilities, 'internal')
     }
   }
 }

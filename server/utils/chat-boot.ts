@@ -7,14 +7,12 @@ export type { ChatBoot }
 export function buildChatBoot(
   activeConfig: ChatbotConfig,
   displayable: Array<{ id: string; display: string }>,
-  dataParam = '',
   embed = false
 ): ChatBoot {
   const site = chatbotSiteFields(activeConfig)
   return {
     convId: Bun.randomUUIDv7(),
     configId: activeConfig.id,
-    dataParam,
     greetings: site.greetings,
     disclaimer: site.disclaimer,
     examples: site.examples,
@@ -24,7 +22,7 @@ export function buildChatBoot(
       isActive: c.id === activeConfig.id
     })),
     trace: activeConfig.trace,
-    attachments: activeConfig.attachments,
+    attachments: activeConfig.id === 'default' ? false : activeConfig.attachments,
     embed
   }
 }

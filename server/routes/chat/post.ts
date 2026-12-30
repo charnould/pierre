@@ -1,5 +1,6 @@
 import { staffOwnerKey } from '../../../shared/access'
 import { type AiContext, AiContextSchema } from '../../utils/_schema'
+import { prepareAiSession } from '../../utils/ai-access'
 import {
   assertAttachmentLimits,
   assertCanonicalConversationId,
@@ -25,6 +26,7 @@ type PostAiDependencies = {
   parseContext: (value: unknown) => Promise<AiContext>
   loadConfig: (configName: string) => Promise<unknown>
   findOwner: typeof findConversationOwner
+  prepareSession: typeof prepareAiSession
   streamRequest: typeof streamChatRequest
   streamError: typeof streamChatRequestError
 }
@@ -35,6 +37,7 @@ const defaultDependencies: PostAiDependencies = {
   parseContext: (value) => AiContextSchema.parseAsync(value),
   loadConfig: loadChatbotConfig,
   findOwner: findConversationOwner,
+  prepareSession: prepareAiSession,
   streamRequest: streamChatRequest,
   streamError: streamChatRequestError
 }
@@ -80,11 +83,6 @@ export function createPostAiController(dependencies: Partial<PostAiDependencies>
           return c.json({ error: { code: 'forbidden', message: 'Forbidden conversation' } }, 403)
         }
       }
-      const dataRaw = formData.get('data') as string | null
-      const customRaw =
-        dataRaw === null || dataRaw === undefined || dataRaw === 'undefined'
-          ? ['']
-          : dataRaw.split('|')
 
       const config = await resolveAuthorizedChatConfig(configName, user, deps.loadConfig)
       const fileParts = formData.getAll('files')
@@ -92,7 +90,7 @@ export function createPostAiController(dependencies: Partial<PostAiDependencies>
         throw new AttachmentRequestError('invalid_multipart', 'Invalid multipart file field')
       }
       const rawFiles = fileParts
-      if (rawFiles.length > 0 && !config.attachments) {
+      if (rawFiles.length > 0 && (config.id === 'default' || !config.attachments)) {
         throw new AttachmentRequestError(
           'attachments_disabled',
           'Attachments are disabled for this chatbot',
@@ -116,16 +114,22 @@ export function createPostAiController(dependencies: Partial<PostAiDependencies>
 
       const context = await deps.parseContext({
         config,
-        custom_data: { raw: customRaw },
         user_email: user?.email ?? null,
         content,
         conv_id: convId,
         role: 'user'
       })
 
+      const session = deps.prepareSession({
+        convId,
+        surface: { kind: 'chatbot', config: context.config },
+        caller: user ? { kind: 'staff', user } : { kind: 'anonymous' }
+      })
+
       const response = await deps.streamRequest(
         c,
         context,
+        session,
         images,
         processed,
         undefined,

@@ -2,7 +2,8 @@ import { stream } from 'hono/streaming'
 
 import { staffOwnerKey } from '../../../shared/access'
 import { businessModuleForSkillId } from '../../../shared/modules'
-import type { User } from '../../utils/_schema'
+import type { PromptId } from '../../../shared/prompts'
+import { prepareAiSession } from '../../utils/ai-access'
 import {
   assertAttachmentLimits,
   assertCanonicalConversationId,
@@ -13,97 +14,23 @@ import {
   processUploadedAttachments
 } from '../../utils/ai-attachments'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { activityModulesForUser, userCanAccessModule } from '../../utils/authorize-role'
+import { userCanAccessModule } from '../../utils/authorize-role'
 import { streamCopilot } from '../../utils/copilot-agent'
-import { readDatastore } from '../../utils/datastore-db'
 import { findConversationOwner } from '../../utils/handle-conversation'
 import { loadConfiguredSkill, SkillRequestError } from '../../utils/skill-config'
 import { getWorkspacesPath } from '../../utils/smolvm'
-import { resolveClientLeaseIds } from '../../utils/sql-helpers'
 import { copilotChunkToNdjson, ndjsonLine } from '../../utils/stream-to-ndjson'
-import { reserveConversation, type TimelineGrantSpec, vmOwnerKey } from '../../utils/vm-registry'
-import {
-  parseWorkflowPayload,
-  WORKFLOW_USER_PROMPT,
-  type WorkflowPayload
-} from '../../utils/workflow-payload'
+import { reserveConversation, vmOwnerKey } from '../../utils/vm-registry'
+import { parseWorkflowPayload, WORKFLOW_USER_PROMPT } from '../../utils/workflow-payload'
 
 type PostAnswerDependencies = {
   stream: typeof streamCopilot
+  prepareSession: typeof prepareAiSession
 }
 
 const defaultDependencies: PostAnswerDependencies = {
-  stream: streamCopilot
-}
-
-function resolveReclamationLeaseId(claimId: string): string | null {
-  const { db } = readDatastore()
-  const cols = new Set(
-    db
-      .query<{ name: string }, []>('PRAGMA table_info("reclamations")')
-      .all()
-      .map((row) => row.name)
-  )
-  if (!cols.has('id_reclamation') || !cols.has('id_bail')) return null
-  const row = db
-    .query<{ id_bail: string | null }, [string]>(
-      'SELECT id_bail FROM reclamations WHERE id_reclamation = ? LIMIT 1'
-    )
-    .get(claimId)
-  const leaseId = row?.id_bail?.trim()
-  return leaseId ? leaseId : null
-}
-
-function resolveLotLeaseId(unitId: string): string | null {
-  const { db } = readDatastore()
-  const cols = new Set(
-    db
-      .query<{ name: string }, []>('PRAGMA table_info("patrimoine")')
-      .all()
-      .map((row) => row.name)
-  )
-  if (!cols.has('id_lot') || !cols.has('id_bail_occupant')) return null
-  const row = db
-    .query<{ id_bail_occupant: string | null }, [string]>(
-      'SELECT id_bail_occupant FROM patrimoine WHERE id_lot = ? LIMIT 1'
-    )
-    .get(unitId)
-  const leaseId = row?.id_bail_occupant?.trim()
-  return leaseId ? leaseId : null
-}
-
-export function resolveWorkflowTimelineGrant(
-  user: User,
-  payload: WorkflowPayload
-): TimelineGrantSpec | null {
-  const allowedLeaseIds = new Set<string>()
-  const allowedReclamationIds = new Set<string>()
-  const allowedLotIds = new Set<string>()
-
-  if ('id_bail' in payload && payload.id_bail) {
-    allowedLeaseIds.add(payload.id_bail)
-  } else if ('id_client' in payload && payload.id_client) {
-    for (const id of resolveClientLeaseIds(payload.id_client)) allowedLeaseIds.add(id)
-  } else if ('id_reclamation' in payload && payload.id_reclamation) {
-    allowedReclamationIds.add(payload.id_reclamation)
-    const idBail = resolveReclamationLeaseId(payload.id_reclamation)
-    if (idBail) allowedLeaseIds.add(idBail)
-  } else if ('id_lot' in payload && payload.id_lot) {
-    allowedLotIds.add(payload.id_lot)
-    const idBail = resolveLotLeaseId(payload.id_lot)
-    if (idBail) allowedLeaseIds.add(idBail)
-  }
-
-  if (allowedLeaseIds.size === 0 && allowedReclamationIds.size === 0 && allowedLotIds.size === 0) {
-    return null
-  }
-  return {
-    ...(allowedLeaseIds.size > 0 ? { allowedLeaseIds } : {}),
-    ...(allowedReclamationIds.size > 0 ? { allowedReclamationIds } : {}),
-    ...(allowedLotIds.size > 0 ? { allowedLotIds } : {}),
-    allowLedger: userCanAccessModule(user, 'repayment'),
-    allowedContexts: new Set(activityModulesForUser(user))
-  }
+  stream: streamCopilot,
+  prepareSession: prepareAiSession
 }
 
 /**
@@ -129,7 +56,7 @@ export function createPostAnswerController(dependencies: Partial<PostAnswerDepen
         : Bun.randomUUIDv7()
       const skillPart = formData.get('skillId')
       const skillConfig = await loadConfiguredSkill(typeof skillPart === 'string' ? skillPart : '')
-      const skill = skillConfig.id
+      const skill = skillConfig.id as PromptId
       const user = c.get('user')
       if (!userCanAccessModule(user, businessModuleForSkillId(skill))) {
         return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
@@ -174,6 +101,12 @@ export function createPostAnswerController(dependencies: Partial<PostAnswerDepen
       const attachmentLifecycle = processed
       const { images, content: prompt } = attachmentLifecycle
 
+      const session = deps.prepareSession({
+        convId,
+        surface: { kind: 'workflow', skillId: skill, payload: workflowPayload },
+        caller: { kind: 'staff', user }
+      })
+
       c.header('Content-Type', 'application/x-ndjson; charset=utf-8')
 
       return stream(
@@ -201,21 +134,19 @@ export function createPostAnswerController(dependencies: Partial<PostAnswerDepen
           })
 
           try {
-            const timelineGrant = resolveWorkflowTimelineGrant(user, workflowPayload)
             for await (const chunk of deps.stream(
               convId,
               skill,
               prompt,
-              undefined,
-              ac.signal,
-              images,
-              undefined,
               {
+                session,
                 workflowPayload,
-                vmGrant: timelineGrant ? { timeline: timelineGrant } : null,
                 onVmAcquired: claimAttachments,
                 usage: { operation: 'workflow', userEmail: user.email }
-              }
+              },
+              undefined,
+              ac.signal,
+              images
             )) {
               await emitAttachmentsReady()
               for (const event of copilotChunkToNdjson(chunk, trace)) {

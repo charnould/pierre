@@ -187,7 +187,13 @@ describe('startSmolvmMachine', () => {
 
 describe('createPierreInstance', () => {
   const convId = '0198f1a0-7b6c-7000-8000-000000000099'
-  type ColdDeps = NonNullable<Parameters<typeof createPierreInstance>[2]>
+  type ColdDeps = NonNullable<Parameters<typeof createPierreInstance>[3]>
+
+  function makeProjectionFile(root: string): string {
+    const file = join(root, 'projection.sqlite')
+    writeFileSync(file, 'sqlite-dummy')
+    return file
+  }
 
   function makeDeps(overrides: Partial<ColdDeps> = {}) {
     const events: string[] = []
@@ -220,6 +226,7 @@ describe('createPierreInstance', () => {
   it('removes the created VM when start fails so a retry for the same conversation succeeds', async () => {
     const root = makeTempDir('pierre-cold-retry-')
     setDatastoreRoot(root)
+    const projFile = makeProjectionFile(root)
     let failOnce = true
     const { deps, events, existing, fakePiProcess } = makeDeps({
       start: async (name) => {
@@ -233,18 +240,20 @@ describe('createPierreInstance', () => {
 
     const logSpy = spyOn(console, 'log').mockImplementation(() => {})
     try {
-      await expect(createPierreInstance(convId, 'default', deps)).rejects.toThrow(
+      await expect(createPierreInstance(convId, 'default', projFile, deps)).rejects.toThrow(
         'krun_start_enter returned: -22'
       )
       expect(events).toEqual([`create:${convId}`, `start:${convId}`, `remove:${convId}`])
       expect(existing.size).toBe(0)
 
-      const instance = await createPierreInstance(convId, 'default', deps)
+      const instance = await createPierreInstance(convId, 'default', projFile, deps)
       expect(instance.name).toBe(convId)
       expect(instance.fromPool).toBe(false)
       expect(instance.piProcess).toBe(fakePiProcess)
       expect(instance.thinkingLevel).toBe('medium')
       expect(existsSync(instance.workspacePath)).toBe(true)
+      expect(existsSync(join(instance.knowledgePath, 'db.sqlite'))).toBe(true)
+      expect(instance.knowledgePath.startsWith(`${instance.workspacePath}/`)).toBe(false)
       expect(existing.has(convId)).toBe(true)
       expect(events.at(-1)).toBe(`spawn:${convId}`)
     } finally {
@@ -255,6 +264,7 @@ describe('createPierreInstance', () => {
   it('removes the started VM inside the same high-priority slot if spawn throws', async () => {
     const root = makeTempDir('pierre-cold-spawn-')
     setDatastoreRoot(root)
+    const projFile = makeProjectionFile(root)
     const { deps, events, existing } = makeDeps({
       spawn: () => {
         events.push('spawn:fail')
@@ -270,7 +280,9 @@ describe('createPierreInstance', () => {
       }, 'low')
     }
 
-    await expect(createPierreInstance(convId, 'default', deps)).rejects.toThrow('spawn boom')
+    await expect(createPierreInstance(convId, 'default', projFile, deps)).rejects.toThrow(
+      'spawn boom'
+    )
     await lowPromise
 
     expect(events).toEqual([
@@ -286,6 +298,7 @@ describe('createPierreInstance', () => {
   it('does not remove a VM when create fails', async () => {
     const root = makeTempDir('pierre-cold-create-fail-')
     setDatastoreRoot(root)
+    const projFile = makeProjectionFile(root)
     const { deps, events } = makeDeps({
       create: async (input) => {
         events.push(`create:${input.name}`)
@@ -293,13 +306,16 @@ describe('createPierreInstance', () => {
       }
     })
 
-    await expect(createPierreInstance(convId, 'default', deps)).rejects.toThrow('create failed')
+    await expect(createPierreInstance(convId, 'default', projFile, deps)).rejects.toThrow(
+      'create failed'
+    )
     expect(events).toEqual([`create:${convId}`])
   })
 
   it('logs cleanup failure and preserves the original error if remove throws', async () => {
     const root = makeTempDir('pierre-cold-cleanup-fail-')
     setDatastoreRoot(root)
+    const projFile = makeProjectionFile(root)
     const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
     const { deps, events } = makeDeps({
       start: async (name) => {
@@ -313,7 +329,9 @@ describe('createPierreInstance', () => {
     })
 
     try {
-      await expect(createPierreInstance(convId, 'default', deps)).rejects.toThrow('start boom')
+      await expect(createPierreInstance(convId, 'default', projFile, deps)).rejects.toThrow(
+        'start boom'
+      )
       expect(events).toEqual([`create:${convId}`, `start:${convId}`, `remove:${convId}`])
       expect(errorSpy).toHaveBeenCalledTimes(1)
     } finally {

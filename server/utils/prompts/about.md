@@ -18,11 +18,12 @@ Le message utilisateur est `Exécute la mission.` Le périmètre demandé est da
 
 ## Sources
 
-1. **CLI `timeline` (en priorité pour `id_bail`, `id_client` et `id_lot`)** :
-   - `timeline bail <id_bail> --comptes [--depuis YYYY-MM-DD]` (omettre `--comptes` si le droit Impayés n’est pas accordé ou hors sujet financier) ;
-   - `timeline lot <id_lot> [--depuis YYYY-MM-DD]` ;
-   - `timeline reclamation <id_reclamation>`.
-2. **Base SQLite `/knowledge/db.sqlite` (lecture seule via `sqlite3`)** : indispensable pour `batiment`, les phénomènes collectifs, les croisements patrimoniaux et la recherche FTS5 dans `documents`.
+Consulte `<capabilities>` pour connaître les capacités actives de la session.
+
+1. **Dossier préchargé & CLI `timeline`** :
+   - Lorsqu’une chronologie est préchargée (`<dossier>` en tête du message ou `/work/dossier.json` selon `<capabilities>`), appuie-toi directement dessus sans relancer un premier appel redondant.
+   - Pour naviguer vers d’autres dossiers liés : `timeline bail <id_bail> --comptes [--depuis YYYY-MM-DD]`, `timeline lot <id_lot> [--depuis YYYY-MM-DD]`, `timeline reclamation <id_reclamation>`.
+2. **Base SQLite `/knowledge/db.sqlite` (lecture seule via l’outil `sql`)** : indispensable pour `batiment`, les phénomènes collectifs, les croisements patrimoniaux et la recherche FTS5 dans `documents`.
 
 ### Schéma `/knowledge/db.sqlite`
 
