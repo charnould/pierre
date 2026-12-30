@@ -108,9 +108,7 @@ async function seed(
       bytes: enc(text)
     })),
     expectedCoreFilenames: new Set(Object.keys(files)),
-    manifestBytes: enc(meta),
-    validProfileIds: new Set(['default']),
-    autoBuild: false
+    manifestBytes: enc(meta)
   })
 }
 

@@ -11,18 +11,13 @@ import {
   getKnowledgeSourcePreview,
   patchKnowledgeSource,
   postKnowledgeSources,
-  putKnowledgeProfileSources,
   toKnowledgeSourceDto
 } from '../../../../../routes/knowledge/handlers'
 import type { User } from '../../../../../utils/_schema'
 import { authorizeAdministrator } from '../../../../../utils/authorize-role'
 import * as markdownFormatter from '../../../../../utils/format-markdown'
-import * as buildCoordinator from '../../../../../utils/knowledge/build-coordinator'
-import {
-  completeKnowledgeBuild,
-  createKnowledgeBuild
-} from '../../../../../utils/knowledge/knowledge-builds'
 import { getKnowledgeCatalogSnapshot } from '../../../../../utils/knowledge/knowledge-sources'
+import * as projectionModule from '../../../../../utils/knowledge/projection'
 import { datastorePaths } from '../../../../../utils/paths'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../../seed-setup'
@@ -86,7 +81,6 @@ app.post('/knowledge/sources', authorizeAdministrator, postKnowledgeSources)
 app.get('/knowledge/sources/:id/preview', authorizeAdministrator, getKnowledgeSourcePreview)
 app.patch('/knowledge/sources/:id', authorizeAdministrator, patchKnowledgeSource)
 app.delete('/knowledge/sources/:id', authorizeAdministrator, deleteKnowledgeSourceController)
-app.put('/knowledge/profiles/:profileId', authorizeAdministrator, putKnowledgeProfileSources)
 
 function request(path: string, init: RequestInit = {}, actor: 'admin' | 'user' | null = 'admin') {
   const headers = new Headers(init.headers)
@@ -119,7 +113,7 @@ describe('administrator knowledge API', () => {
       sheetName: null,
       headerRow: null,
       headerHash: null,
-      profileIds: ['default'],
+      visibility: 'internal',
       createdAt: '2026-09-10T12:00:00.000Z',
       updatedAt: '2026-09-10T12:00:00.000Z'
     })
@@ -131,145 +125,62 @@ describe('administrator knowledge API', () => {
     expect((await request('/knowledge', {}, 'user')).status).toBe(403)
   })
 
-  it('never rebuilds after UI configuration changes', async () => {
+  it('updates title and visibility via PATCH and rejects legacy profileIds', async () => {
     const initial = new FormData()
     initial.set('files[]', new File(['version 1'], 'Manuel.md'))
     const uploaded = (await (
       await request('/knowledge/sources', { method: 'POST', body: initial })
     ).json()) as {
-      data: { sources: Array<{ source: { id: string; updatedAt: string } }> }
+      data: { sources: Array<{ source: { id: string; updatedAt: string; visibility: string } }> }
     }
     const source = uploaded.data.sources[0]!.source
-    const requestBuild = spyOn(buildCoordinator, 'requestKnowledgeBuild').mockImplementation(
-      () => null as never
-    )
+    expect(source.visibility).toBe('internal')
 
-    try {
-      const patched = await request(`/knowledge/sources/${source.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          updatedAt: source.updatedAt,
-          title: 'Manuel'
-        })
+    const patched = await request(`/knowledge/sources/${source.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        updatedAt: source.updatedAt,
+        title: 'Manuel',
+        visibility: 'public'
       })
-      expect(patched.status).toBe(200)
-
-      // PATCH rejects profileIds (profile assignments live exclusively on PUT /knowledge/profiles/:id)
-      const rejectedPatch = await request(`/knowledge/sources/${source.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          updatedAt: source.updatedAt,
-          title: 'Manuel',
-          profileIds: ['default']
-        })
-      })
-      expect(rejectedPatch.status).toBe(400)
-
-      const replacement = new FormData()
-      replacement.set('files[]', new File(['version 2'], 'Manuel.md'))
-      expect(
-        (
-          await request('/knowledge/sources', {
-            method: 'POST',
-            body: replacement
-          })
-        ).status
-      ).toBe(201)
-      expect((await request(`/knowledge/sources/${source.id}`, { method: 'DELETE' })).status).toBe(
-        200
-      )
-      expect(requestBuild).not.toHaveBeenCalled()
-    } finally {
-      requestBuild.mockRestore()
+    })
+    expect(patched.status).toBe(200)
+    const patchedBody = (await patched.json()) as {
+      data: { source: { visibility: string; updatedAt: string } }
     }
+    expect(patchedBody.data.source.visibility).toBe('public')
+
+    // PATCH rejects legacy profileIds
+    const rejectedPatch = await request(`/knowledge/sources/${source.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        updatedAt: patchedBody.data.source.updatedAt,
+        title: 'Manuel',
+        profileIds: ['default']
+      })
+    })
+    expect(rejectedPatch.status).toBe(400)
+
+    // Re-upload preserves visibility
+    const replacement = new FormData()
+    replacement.set('files[]', new File(['version 2'], 'Manuel.md'))
+    const reuploadRes = await request('/knowledge/sources', {
+      method: 'POST',
+      body: replacement
+    })
+    expect(reuploadRes.status).toBe(201)
+    const reuploadBody = (await reuploadRes.json()) as {
+      data: { sources: Array<{ source: { visibility: string } }> }
+    }
+    expect(reuploadBody.data.sources[0]!.source.visibility).toBe('public')
+    expect((await request(`/knowledge/sources/${source.id}`, { method: 'DELETE' })).status).toBe(
+      200
+    )
   })
 
-  it('reports only unpublished changes that affect build inputs', async () => {
-    const form = new FormData()
-    form.set('files[]', new File(['# Guide'], 'Guide.md'))
-    const uploaded = (await (
-      await request('/knowledge/sources', { method: 'POST', body: form })
-    ).json()) as {
-      data: { sources: Array<{ source: { id: string; updatedAt: string } }> }
-    }
-    let source = uploaded.data.sources[0]!.source
-    const build = createKnowledgeBuild('manual', null)
-    completeKnowledgeBuild(build.id, {
-      catalogFingerprint: getKnowledgeCatalogSnapshot().fingerprint,
-      diagnostics: [],
-      items: [],
-      coreFingerprint: null
-    })
-
-    expect(
-      (
-        (await (await request('/knowledge')).json()) as {
-          data: { needsRebuild: boolean }
-        }
-      ).data.needsRebuild
-    ).toBe(false)
-
-    source = (
-      (await (
-        await request(`/knowledge/sources/${source.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            updatedAt: source.updatedAt,
-            title: 'Guide renommé'
-          })
-        })
-      ).json()) as { data: { source: { id: string; updatedAt: string } } }
-    ).data.source
-    expect(
-      (
-        (await (await request('/knowledge')).json()) as {
-          data: { needsRebuild: boolean }
-        }
-      ).data.needsRebuild
-    ).toBe(false)
-
-    const requestBuild = spyOn(buildCoordinator, 'requestKnowledgeBuild').mockImplementation(
-      () => null as never
-    )
-    try {
-      const assigned = await request('/knowledge/profiles/default', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sourceIds: [source.id] })
-      })
-      expect(assigned.status).toBe(200)
-      expect(await assigned.json()).toEqual({
-        data: {
-          profileId: 'default',
-          sourceIds: [source.id],
-          buildTriggered: true
-        }
-      })
-      expect(requestBuild).toHaveBeenCalledTimes(1)
-    } finally {
-      requestBuild.mockRestore()
-    }
-    expect(
-      (
-        (await (await request('/knowledge')).json()) as {
-          data: { needsRebuild: boolean }
-        }
-      ).data.needsRebuild
-    ).toBe(true)
-  })
-
-  it('marks an unassigned Core Data .zip upload as unpublished and rejects bare core.*.csv files', async () => {
-    const build = createKnowledgeBuild('manual', null)
-    completeKnowledgeBuild(build.id, {
-      catalogFingerprint: getKnowledgeCatalogSnapshot().fingerprint,
-      diagnostics: [],
-      items: [],
-      coreFingerprint: null
-    })
-
+  it('schedules post-import on Core Data .zip upload and rejects bare core.*.csv files', async () => {
     const bareForm = new FormData()
     bareForm.set(
       'files[]',
@@ -287,25 +198,23 @@ describe('administrator knowledge API', () => {
       error: { code: 'core_zip_required' }
     })
 
-    const zipForm = new FormData()
-    zipForm.set(
-      'files[]',
-      await buildCoreZip({
-        'core.prestations_travaux.csv':
-          'id_prestation,id_commande,commande_emise_le\nTRV-1-01,TRV-1,2026-11-01\n'
-      })
-    )
-    expect((await request('/knowledge/sources', { method: 'POST', body: zipForm })).status).toBe(
-      201
-    )
-
-    expect(
-      (
-        (await (await request('/knowledge')).json()) as {
-          data: { needsRebuild: boolean }
-        }
-      ).data.needsRebuild
-    ).toBe(true)
+    const postImportSpy = spyOn(projectionModule, 'scheduleCorePostImport').mockResolvedValue()
+    try {
+      const zipForm = new FormData()
+      zipForm.set(
+        'files[]',
+        await buildCoreZip({
+          'core.prestations_travaux.csv':
+            'id_prestation,id_commande,commande_emise_le\nTRV-1-01,TRV-1,2026-11-01\n'
+        })
+      )
+      expect((await request('/knowledge/sources', { method: 'POST', body: zipForm })).status).toBe(
+        201
+      )
+      expect(postImportSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      postImportSpy.mockRestore()
+    }
   })
 
   it('imports Core Data from an OTTO .zip archive and accepts ordinary CSV files separately', async () => {
@@ -509,10 +418,9 @@ describe('administrator knowledge API', () => {
         originalName: 'Guide.md',
         title: 'Guide',
         sheetName: null,
-        profileIds: []
+        visibility: 'internal'
       })
     ])
-    expect(body.data.profiles.some(({ kind }) => kind === 'skill')).toBe(true)
     expect(body.data.coreDataTables.map(({ table }) => table)).toEqual([...DATASTORE_TABLES])
   })
 
@@ -553,7 +461,7 @@ describe('administrator knowledge API', () => {
             headerRow: number | null
             contentHash: string
             headerHash: string | null
-            profileIds: string[]
+            visibility: string
             updatedAt: string
           }
         }>
@@ -578,18 +486,7 @@ describe('administrator knowledge API', () => {
       }
     })
 
-    // Cannot assign an unconfigured sheet without a valid headerRow
-    const badAssign = await request('/knowledge/profiles/default', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sourceIds: [brouillonV1.id] })
-    })
-    expect(badAssign.status).toBe(400)
-    expect(await badAssign.json()).toMatchObject({
-      error: { code: 'sheet_not_configured' }
-    })
-
-    // Configure Patrimoine title via PATCH and assign to 'default' via PUT /knowledge/profiles/default
+    // Configure Patrimoine title and visibility via PATCH
     expect(
       (
         await request(`/knowledge/sources/${patrimoineV1.id}`, {
@@ -597,27 +494,12 @@ describe('administrator knowledge API', () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             updatedAt: patrimoineV1.updatedAt,
-            title: 'Patrimoine immobilier'
+            title: 'Patrimoine immobilier',
+            visibility: 'public'
           })
         })
       ).status
     ).toBe(200)
-    const buildSpy = spyOn(buildCoordinator, 'requestKnowledgeBuild').mockImplementation(
-      () => null as never
-    )
-    try {
-      expect(
-        (
-          await request('/knowledge/profiles/default', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sourceIds: [patrimoineV1.id] })
-          })
-        ).status
-      ).toBe(200)
-    } finally {
-      buildSpy.mockRestore()
-    }
 
     // Re-upload where Patrimoine data changed (and banner changed); Contacts untouched
     const v2 = buildWorkbookBytes([
@@ -647,7 +529,7 @@ describe('administrator knowledge API', () => {
         title: 'Patrimoine immobilier',
         headerRow: 2,
         headerHash: patrimoineV1.headerHash,
-        profileIds: ['default']
+        visibility: 'public'
       }
     })
     expect(reuploadBody.data.sources.find((i) => i.source.id === contactsV1.id)).toMatchObject({
@@ -655,7 +537,7 @@ describe('administrator knowledge API', () => {
       source: { contentHash: contactsV1.contentHash }
     })
 
-    // Re-upload where Patrimoine headers shifted down -> non-blocking (201), sheet marked unconfigured while keeping assignments
+    // Re-upload where Patrimoine headers shifted down -> non-blocking (201), sheet marked unconfigured while keeping visibility
     const v3 = buildWorkbookBytes([
       [
         'Patrimoine',
@@ -681,7 +563,7 @@ describe('administrator knowledge API', () => {
     )!.source
     expect(shiftedPat.headerRow).toBeNull()
     expect(shiftedPat.headerHash).toBeNull()
-    expect(shiftedPat.profileIds).toEqual(['default'])
+    expect(shiftedPat.visibility).toBe('public')
 
     // Admin reconfigures headerRow=3 via PATCH directly from stored grid (zero re-upload)
     const recovered = await request(`/knowledge/sources/${shiftedPat.id}`, {
@@ -699,7 +581,7 @@ describe('administrator knowledge API', () => {
         source: {
           id: patrimoineV1.id,
           headerRow: 3,
-          profileIds: ['default']
+          visibility: 'public'
         }
       }
     })
@@ -765,15 +647,15 @@ describe('administrator knowledge API', () => {
     })
   })
 
-  it('keeps distinct accented and unaccented filenames separate without artificial collisions', async () => {
+  it('rejects global output name collision between accented and unaccented filenames', async () => {
     const first = new FormData()
     first.set('files[]', new File(['a'], 'Résumé.md'))
     expect((await request('/knowledge/sources', { method: 'POST', body: first })).status).toBe(201)
 
     const second = new FormData()
     second.set('files[]', new File(['b'], 'Resume.md'))
-    expect((await request('/knowledge/sources', { method: 'POST', body: second })).status).toBe(201)
-    expect(getKnowledgeCatalogSnapshot().sources).toHaveLength(2)
+    expect((await request('/knowledge/sources', { method: 'POST', body: second })).status).toBe(409)
+    expect(getKnowledgeCatalogSnapshot().sources).toHaveLength(1)
   })
 
   it('rejects a stale administrator edit', async () => {
@@ -809,42 +691,42 @@ describe('administrator knowledge API', () => {
     expect(stale.status).toBe(409)
   })
 
-  it('rejects unknown profile and forbids assigning Core Data to public chatbot default', async () => {
-    const form = new FormData()
-    form.set('files[]', await buildCoreZip({}))
-    const uploaded = await request('/knowledge/sources', {
-      method: 'POST',
-      body: form
-    })
-    expect(uploaded.status).toBe(201)
-    const uploadBody = (await uploaded.json()) as {
-      data: {
-        sources: Array<{
-          source: { id: string; title: string; profileIds: string[] }
-        }>
+  it('locks Core Data sources to internal visibility and refuses visibility changes', async () => {
+    const postImportSpy = spyOn(projectionModule, 'scheduleCorePostImport').mockResolvedValue()
+    try {
+      const form = new FormData()
+      form.set('files[]', await buildCoreZip({}))
+      const uploaded = await request('/knowledge/sources', {
+        method: 'POST',
+        body: form
+      })
+      expect(uploaded.status).toBe(201)
+      const uploadBody = (await uploaded.json()) as {
+        data: {
+          sources: Array<{
+            source: { id: string; title: string; visibility: string; updatedAt: string }
+          }>
+        }
       }
+      const baux = uploadBody.data.sources.find((s) => s.source.title === 'baux')!.source
+      expect(baux.visibility).toBe('internal')
+
+      // Changing Core Data visibility to public -> 400
+      const forbiddenPublic = await request(`/knowledge/sources/${baux.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          updatedAt: baux.updatedAt,
+          visibility: 'public'
+        })
+      })
+      expect(forbiddenPublic.status).toBe(400)
+      expect(await forbiddenPublic.json()).toMatchObject({
+        error: { code: 'core_data_visibility_locked' }
+      })
+    } finally {
+      postImportSpy.mockRestore()
     }
-    const baux = uploadBody.data.sources.find((s) => s.source.title === 'baux')!.source
-    expect(baux.profileIds).toEqual(['replies', 'repayment', 'relocation', 'about', 'report'])
-
-    // Unknown profile -> 404
-    const missingRes = await request('/knowledge/profiles/missing', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sourceIds: [baux.id] })
-    })
-    expect(missingRes.status).toBe(404)
-
-    // Core Data on public chatbot 'default' -> 400
-    const forbiddenPublic = await request('/knowledge/profiles/default', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sourceIds: [baux.id] })
-    })
-    expect(forbiddenPublic.status).toBe(400)
-    expect(await forbiddenPublic.json()).toMatchObject({
-      error: { code: 'core_data_public_forbidden' }
-    })
   })
 
   it('returns 400 on corrupt docx and 500 on markdown formatter failure', async () => {

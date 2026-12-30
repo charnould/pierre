@@ -12,13 +12,11 @@ import { otto } from '../../../../routes/otto'
 import { previewQuery } from '../../../../utils/bulk/preview'
 import { formatSessionBlock } from '../../../../utils/copilot-agent'
 import { getDatastoreTables } from '../../../../utils/datastore-tables'
-import * as buildCoordinator from '../../../../utils/knowledge/build-coordinator'
 import {
   getKnowledgeCatalogSnapshot,
-  setKnowledgeProfileSources,
   updateKnowledgeSourceMetadata
 } from '../../../../utils/knowledge/knowledge-sources'
-import { runKnowledgePipeline } from '../../../../utils/knowledge/run-pipeline'
+import * as projectionModule from '../../../../utils/knowledge/projection'
 import { listLedgerBalances, listLedgerMovements } from '../../../../utils/ledger/query'
 import { createOttoToken } from '../../../../utils/otto-tokens'
 import { datastorePaths } from '../../../../utils/paths'
@@ -147,16 +145,14 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
     expect(badAuthOtto.status).toBe(401)
   })
 
-  it('ingests annex files end-to-end via otto push with Zstd, SHA-256 dedup (204), and single auto-build for assigned sources', async () => {
+  it('ingests annex files end-to-end via otto push with Zstd, SHA-256 dedup (204), and preserves visibility on re-upload', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'pierre-otto-annex-'))
     const server = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
       fetch: (req) => app.fetch(req)
     })
-    const requestBuild = spyOn(buildCoordinator, 'requestKnowledgeBuild').mockImplementation(
-      () => ({ id: 'build-otto-1' }) as never
-    )
+    const postImportSpy = spyOn(projectionModule, 'scheduleCorePostImport').mockResolvedValue()
     try {
       const targetUrl = `http://127.0.0.1:${server.port}/otto`
       const docsDir = join(dir, 'docs')
@@ -168,7 +164,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       expect(first.unchanged).toBe(false)
       expect(first.encoding).toBe('zstd')
       expect(first.filesSent).toBe(2)
-      expect(requestBuild).not.toHaveBeenCalled()
+      expect(postImportSpy).not.toHaveBeenCalled()
 
       const second = await runOttoPush(docsDir, targetUrl, ottoToken)
       expect(second.pushed).toBe(true)
@@ -178,24 +174,27 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       const guide = getKnowledgeCatalogSnapshot().sources.find(
         (source) => source.originalName === 'Guide.md'
       )!
-      updateKnowledgeSourceMetadata(guide.id, { title: 'Guide interne' }, new Set(['default']))
-      setKnowledgeProfileSources('default', [guide.id], new Set(['default']))
+      expect(guide.visibility).toBe('internal')
+      updateKnowledgeSourceMetadata(guide.id, { title: 'Guide interne', visibility: 'public' })
       await Bun.write(join(docsDir, 'Guide.md'), '# Guide v2\n')
 
       const third = await runOttoPush(docsDir, targetUrl, ottoToken)
       expect(third.pushed).toBe(true)
       expect(third.filesSent).toBe(1)
       expect(third.filesReused).toBe(1)
-      expect(requestBuild).toHaveBeenCalledTimes(1)
-      expect(requestBuild.mock.calls[0]?.[0]).toBe('otto')
+      expect(postImportSpy).not.toHaveBeenCalled()
       expect(third.serverResponse).toMatchObject({
         mode: 'files',
         files_updated: 1,
-        files_reused: 1,
-        build_id: 'build-otto-1'
+        files_reused: 1
       })
+      const refreshedGuide = getKnowledgeCatalogSnapshot().sources.find(
+        (source) => source.id === guide.id
+      )!
+      expect(refreshedGuide.visibility).toBe('public')
+      expect(refreshedGuide.title).toBe('Guide interne')
     } finally {
-      requestBuild.mockRestore()
+      postImportSpy.mockRestore()
       await server.stop(true)
       await rm(dir, { recursive: true, force: true })
     }
@@ -251,9 +250,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
   })
 
   it('commits Core Data snapshots atomically, enforces socle & digest, handles idempotent COMMIT retries, and drops removed optional tables', async () => {
-    const requestBuild = spyOn(buildCoordinator, 'requestKnowledgeBuild').mockImplementation(
-      () => ({ id: 'build-core-1' }) as never
-    )
+    const requestBuild = spyOn(projectionModule, 'scheduleCorePostImport').mockResolvedValue()
     try {
       const headers = {
         Authorization: `Bearer ${ottoToken}`,
@@ -396,9 +393,9 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
         mode: 'core',
         files_updated: 5,
         files_reused: 0,
-        files_removed: 0,
-        build_id: 'build-core-1'
+        files_removed: 0
       })
+      expect(firstCommit).not.toHaveProperty('build_id')
       expect(requestBuild).toHaveBeenCalledTimes(1)
 
       const retryCommit = await app.request(`/otto/${plan.id}/commit`, {
@@ -521,9 +518,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       port: 0,
       fetch: (req) => app.fetch(req)
     })
-    const requestBuild = spyOn(buildCoordinator, 'requestKnowledgeBuild').mockImplementation(
-      () => ({ id: 'build-e2e' }) as never
-    )
+    const requestBuild = spyOn(projectionModule, 'scheduleCorePostImport').mockResolvedValue()
     const carlSpy = spyOn(qualifyModel, 'qualifyMissingReclamations').mockResolvedValue(0)
     const marioSpy = spyOn(qualifyModel, 'qualifyMissingPrestationsTravaux').mockResolvedValue(0)
     try {
@@ -616,11 +611,17 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       })
       expect(bulkPreview.totals.total).toBeGreaterThan(0)
 
-      // 5. Core Data tables are pre-assigned to 'about' on first import; run pipeline and verify cold DB + <session>
-      await runKnowledgePipeline(Bun.randomUUIDv7())
+      // 5. Ensure lazy internal projection builds a 0-PII SQLite DB and formats <session>
+      const proj = await projectionModule.ensureKnowledgeProjection({
+        projectionKey: 'view-otto-e2e',
+        includeRecords: true,
+        allowedActivitesModules: ['reclamations', 'impayes', 'bail'],
+        includeReference: false,
+        visibilities: ['public', 'internal'],
+        restrictedSourceIds: []
+      })
 
-      const profileDbPath = join(datastorePaths().knowledge, 'about', 'db.sqlite')
-      const profileDb = new Database(profileDbPath, { readonly: true })
+      const profileDb = new Database(proj.dbPath, { readonly: true })
       const bauxCols = profileDb
         .query<{ name: string }, []>('PRAGMA table_info("baux")')
         .all()
@@ -636,7 +637,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       profileDb.close()
 
       const sessionXml = formatSessionBlock(
-        profileDbPath,
+        proj.tableNames,
         undefined,
         new Date('2026-12-02T08:00:00Z')
       )

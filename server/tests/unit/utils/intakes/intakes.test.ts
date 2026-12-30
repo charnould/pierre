@@ -14,10 +14,6 @@ import { normalizeFrenchNationalPhone } from '../../../../utils/contacts'
 import { openDatastore } from '../../../../utils/datastore-db'
 import { IntakesError } from '../../../../utils/intakes/errors'
 import { escapeCsvCell, exportIntakeZip } from '../../../../utils/intakes/export-zip'
-import {
-  cancelPendingIntakeKnowledgeRebuild,
-  setIntakeKnowledgeDebounceForTests
-} from '../../../../utils/intakes/knowledge'
 import { runDueIntakeDigests } from '../../../../utils/intakes/notify'
 import {
   closeIntake,
@@ -38,7 +34,7 @@ import {
 } from '../../../../utils/intakes/submissions'
 import { validateIntakeSubmission } from '../../../../utils/intakes/submit'
 import { findKnowledgeSourcesByFilename } from '../../../../utils/knowledge/knowledge-sources'
-import { buildProfileDatabase } from '../../../../utils/knowledge/project-profile'
+import { buildKnowledgeDatabase } from '../../../../utils/knowledge/projection'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 import { createTestUser } from '../../../test-user'
@@ -105,8 +101,6 @@ function baseBody(overrides: Partial<CreateIntakeBody> = {}): CreateIntakeBody {
 const paths = withTestDatastore('intakes_core', {
   scope: 'each',
   afterInit: async () => {
-    cancelPendingIntakeKnowledgeRebuild()
-    setIntakeKnowledgeDebounceForTests(60_000)
     await seedInstanceSetup()
     for (const [email, isAdministrator] of [
       ['alice@example.org', false],
@@ -121,9 +115,6 @@ const paths = withTestDatastore('intakes_core', {
         profileId: null
       })
     }
-  },
-  beforeCleanup: () => {
-    cancelPendingIntakeKnowledgeRebuild()
   }
 })
 
@@ -762,7 +753,7 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
 
     // Project into an encyclopaedia profile SQLite database
     const profileDbPath = `${paths.root}/profile-test.sqlite`
-    buildProfileDatabase({
+    buildKnowledgeDatabase({
       path: profileDbPath,
       datastorePath: paths.database,
       sqlTables: [{ source: `intake_${intake.tableName}`, target: intake.tableName }],

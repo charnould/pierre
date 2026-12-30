@@ -7,7 +7,7 @@ import { basename, join } from 'node:path'
 import { HIERARCHY_CONVENTION } from '../../../../shared/hierarchy'
 import { normalizeKnowledgeName } from '../../../../shared/knowledge'
 import { importCoreDataSnapshot } from '../../../utils/knowledge/core-import'
-import { buildProfileDatabase, documentParts } from '../../../utils/knowledge/project-profile'
+import { buildKnowledgeDatabase, documentParts } from '../../../utils/knowledge/projection'
 import { importRows } from '../../../utils/knowledge/sqlite-table-import'
 import { migrateDatastore } from '../../../utils/migrations'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
@@ -79,7 +79,7 @@ async function buildProfileFromDir() {
     })
   }
   mkdirSync(SOURCE_DIR, { recursive: true })
-  buildProfileDatabase({
+  buildKnowledgeDatabase({
     path: DB_PATH,
     datastorePath: paths.database,
     sqlTables,
@@ -114,9 +114,7 @@ async function seedCoreSnapshot(extra: Record<string, string> = {}, stamp = '202
       bytes: enc(text)
     })),
     expectedCoreFilenames: new Set(Object.keys(files)),
-    manifestBytes: enc(meta),
-    validProfileIds: new Set(['default']),
-    autoBuild: false
+    manifestBytes: enc(meta)
   })
 }
 
@@ -164,7 +162,7 @@ describe('profile database projection & _readme', () => {
         'EC-1,BAIL-1,2026-11-01,loyer_principal,120.5\n'
     })
 
-    buildProfileDatabase({
+    buildKnowledgeDatabase({
       path: DB_PATH,
       datastorePath: paths.database,
       sqlTables: [

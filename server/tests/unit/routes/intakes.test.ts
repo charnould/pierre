@@ -8,10 +8,6 @@ import {
 import { createApp } from '../../../app'
 import { openDatastore } from '../../../utils/datastore-db'
 import { deleteAllUsers } from '../../../utils/handle-user'
-import {
-  cancelPendingIntakeKnowledgeRebuild,
-  setIntakeKnowledgeDebounceForTests
-} from '../../../utils/intakes/knowledge'
 import { resetIntakeRateLimits } from '../../../utils/intakes/rate-limit'
 import { createIntakeSessionCookie } from '../../../utils/intakes/session'
 import { findKnowledgeSourcesByFilename } from '../../../utils/knowledge/knowledge-sources'
@@ -75,14 +71,11 @@ let adminCookie = ''
 withTestDatastore('intake_routes', {
   afterInit: () => seedInstanceSetup(),
   beforeCleanup: async () => {
-    cancelPendingIntakeKnowledgeRebuild()
     await deleteAllUsers()
   }
 })
 
 beforeEach(async () => {
-  cancelPendingIntakeKnowledgeRebuild()
-  setIntakeKnowledgeDebounceForTests(60_000)
   resetIntakeRateLimits()
   setSpeechWorkerForTests(null)
   await deleteAllUsers()
@@ -115,7 +108,6 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
-  cancelPendingIntakeKnowledgeRebuild()
   setSpeechWorkerForTests(null)
 })
 

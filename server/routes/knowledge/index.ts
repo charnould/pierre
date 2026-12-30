@@ -6,13 +6,10 @@ import { authorizeAdministrator } from '../../utils/authorize-role'
 import {
   deleteKnowledgeSourceController,
   getKnowledge,
-  getKnowledgeBuilds,
   getKnowledgeSourcePreview,
   MAX_KNOWLEDGE_UPLOAD_BYTES,
   patchKnowledgeSource,
-  postKnowledgeBuild,
-  postKnowledgeSources,
-  putKnowledgeProfileSources
+  postKnowledgeSources
 } from './handlers'
 
 const uploadBodyLimit = bodyLimit({
@@ -37,6 +34,3 @@ knowledge.post('/sources', uploadBodyLimit, postKnowledgeSources)
 knowledge.get('/sources/:id/preview', getKnowledgeSourcePreview)
 knowledge.patch('/sources/:id', patchKnowledgeSource)
 knowledge.delete('/sources/:id', deleteKnowledgeSourceController)
-knowledge.put('/profiles/:profileId', putKnowledgeProfileSources)
-knowledge.get('/builds', getKnowledgeBuilds)
-knowledge.post('/builds', postKnowledgeBuild)

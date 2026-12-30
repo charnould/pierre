@@ -1,21 +1,13 @@
 import { coreDataContractForFilename } from '../../../shared/core-data'
 import { intakeTableNameFromOriginalName } from '../../../shared/intakes'
-import {
-  isKnowledgeSourceAssigned,
-  isKnowledgeSourceConfigured,
-  normalizeKnowledgeName
-} from '../../../shared/knowledge'
-import { version } from '../../package.json' with { type: 'json' }
+import { isKnowledgeSourceConfigured, normalizeKnowledgeName } from '../../../shared/knowledge'
 import {
   isReservedCoreDataTitle,
-  type KnowledgeCatalogSnapshot,
-  type KnowledgeProjection,
+  isReservedKnowledgeTitle,
   type KnowledgeSource
 } from './catalog-schema'
 
-const PROFILE_BUILD_EPOCH = `${version}:direct-import-6`
-
-function knowledgeOutputName(
+export function knowledgeOutputName(
   source: Pick<KnowledgeSource, 'fileType' | 'originalName' | 'title'>
 ): string {
   return source.fileType === 'intake'
@@ -23,10 +15,7 @@ function knowledgeOutputName(
     : normalizeKnowledgeName(source.title)
 }
 
-export function assertNoOutputCollisions(
-  sources: readonly KnowledgeSource[],
-  validProfileIds?: ReadonlySet<string>
-): void {
+export function assertNoOutputCollisions(sources: readonly KnowledgeSource[]): void {
   const outputs = new Map<string, string>()
   const sourceKeys = new Set<string>()
   for (const source of sources) {
@@ -45,38 +34,33 @@ export function assertNoOutputCollisions(
     }
     const key = knowledgeOutputName(source)
     if (!key) throw new Error(`Invalid knowledge title: ${source.title}`)
-    if (!coreContract && isReservedCoreDataTitle(key)) {
-      throw new Error(`Reserved Core Data title ${source.title}; upload core.${key}.csv instead`)
-    }
-    for (const profileId of source.profileIds) {
-      if (validProfileIds && !validProfileIds.has(profileId)) {
-        throw new Error(`Unknown knowledge profile: ${profileId}`)
+    if (!coreContract) {
+      if (isReservedCoreDataTitle(key)) {
+        throw new Error(`Reserved Core Data title ${source.title}; upload core.${key}.csv instead`)
       }
-      const output = `${profileId}:${key}`
-      if (outputs.has(output)) {
-        throw new Error(`Knowledge title already used for profile ${profileId}: ${source.title}`)
+      if (
+        isReservedKnowledgeTitle(key) ||
+        isReservedKnowledgeTitle(source.title.trim().toLowerCase())
+      ) {
+        throw new Error(`Reserved knowledge title: ${source.title}`)
       }
-      outputs.set(output, source.id)
     }
+    if (outputs.has(key)) {
+      throw new Error(`Knowledge title already used: ${source.title}`)
+    }
+    outputs.set(key, source.id)
   }
-}
-
-function isCoreDataSource(source: Pick<KnowledgeSource, 'originalName'>): boolean {
-  return coreDataContractForFilename(source.originalName) !== null
-}
-
-function isPublishableSource(source: KnowledgeSource): boolean {
-  return isKnowledgeSourceConfigured(source) && isKnowledgeSourceAssigned(source)
-}
-
-function isFingerprintSource(source: KnowledgeSource): boolean {
-  return isPublishableSource(source) || isCoreDataSource(source)
 }
 
 export function catalogFingerprint(sources: readonly KnowledgeSource[]): string {
   const inputs = sources
-    .filter(isFingerprintSource)
+    .filter(
+      (source) =>
+        isKnowledgeSourceConfigured(source) ||
+        coreDataContractForFilename(source.originalName) !== null
+    )
     .map((source) => ({
+      id: source.id,
       contentHash: source.contentHash,
       fileType: source.fileType,
       originalName: source.originalName,
@@ -85,7 +69,7 @@ export function catalogFingerprint(sources: readonly KnowledgeSource[]): string 
       sheetName: source.sheetName,
       headerRow: source.headerRow,
       headerHash: source.headerHash,
-      profileIds: [...source.profileIds].toSorted()
+      visibility: source.visibility
     }))
     .toSorted((left, right) => {
       const leftValue = JSON.stringify(left)
@@ -93,10 +77,6 @@ export function catalogFingerprint(sources: readonly KnowledgeSource[]): string 
       return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0
     })
   return String(Bun.hash(JSON.stringify(inputs)))
-}
-
-export function assignedKnowledgeItemKeys(snapshot: KnowledgeCatalogSnapshot): string[] {
-  return snapshot.sources.filter(isPublishableSource).map((source) => source.id)
 }
 
 export function coreDataFingerprint(sources: readonly KnowledgeSource[]): string {
@@ -114,64 +94,4 @@ export function coreDataFingerprint(sources: readonly KnowledgeSource[]): string
     })
     .toSorted((left, right) => left.table.localeCompare(right.table, 'fr'))
   return String(Bun.hash(JSON.stringify(inputs)))
-}
-
-export function knowledgeProjections(
-  snapshot: KnowledgeCatalogSnapshot,
-  knownIds: Iterable<string> = []
-): KnowledgeProjection[] {
-  const known = new Set(knownIds)
-  return snapshot.sources.flatMap((source) => {
-    if (!isKnowledgeSourceConfigured(source)) return []
-    const coreDataTable = coreDataContractForFilename(source.originalName)?.table ?? null
-    const outputName = knowledgeOutputName(source)
-    return source.profileIds
-      .filter((id) => known.has(id))
-      .toSorted()
-      .map((access) => ({
-        sourceId: source.id,
-        outputName,
-        access,
-        title: source.title,
-        description: source.description ?? null,
-        fileType: source.fileType,
-        contentHash: source.contentHash,
-        headerRow: source.headerRow,
-        headerHash: source.headerHash,
-        coreDataTable
-      }))
-  })
-}
-
-export function profileBuildFingerprint(
-  profile: { id: string; communityKnowledge: boolean },
-  projections: readonly KnowledgeProjection[],
-  qualifications: Record<string, string> = {}
-): string {
-  const sources = projections
-    .map((projection) => ({
-      sourceId: projection.sourceId,
-      contentHash: projection.contentHash,
-      fileType: projection.fileType,
-      title: projection.title,
-      description: projection.description,
-      headerRow: projection.headerRow,
-      headerHash: projection.headerHash
-    }))
-    .toSorted((left, right) => {
-      const leftValue = JSON.stringify(left)
-      const rightValue = JSON.stringify(right)
-      return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0
-    })
-  return String(
-    Bun.hash(
-      JSON.stringify({
-        epoch: PROFILE_BUILD_EPOCH,
-        profileId: profile.id,
-        communityKnowledge: profile.communityKnowledge,
-        qualifications,
-        sources
-      })
-    )
-  )
 }

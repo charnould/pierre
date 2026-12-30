@@ -76,9 +76,7 @@ async function pushSnapshot(reclamationsCsv: string, stamp = '2026-07-01T06:00:0
       'core.communes.csv',
       'core.reclamations.csv'
     ]),
-    manifestBytes: enc(meta),
-    validProfileIds: new Set(['default']),
-    autoBuild: false
+    manifestBytes: enc(meta)
   })
 }
 

@@ -3,8 +3,7 @@ import { CORE_META_FILENAME } from '../../../shared/core-data'
 import { BOOTSTRAP_ADMIN_EMAIL, bootstrapAdmin } from '../../utils/auth'
 import { openDatastore } from '../../utils/datastore-db'
 import { type CoreCsvInput, importCoreDataSnapshot } from '../../utils/knowledge/core-import'
-import { listKnowledgeProfiles } from '../../utils/knowledge/profiles'
-import { runKnowledgePipeline } from '../../utils/knowledge/run-pipeline'
+import { initKnowledgeProjections, scheduleCorePostImport } from '../../utils/knowledge/projection'
 import { datastorePaths } from '../../utils/paths'
 import { currentCivilDate } from '../../utils/relocation/change-policy'
 import { setup } from '../../utils/setup'
@@ -65,13 +64,10 @@ async function importDemoCoreData(today: string): Promise<void> {
     delivered.push({ name, bytes })
   }
 
-  const profiles = await listKnowledgeProfiles()
   await importCoreDataSnapshot({
     delivered,
     expectedCoreFilenames,
-    manifestBytes,
-    validProfileIds: new Set(profiles.map((profile) => profile.id)),
-    autoBuild: false
+    manifestBytes
   })
 }
 
@@ -91,7 +87,8 @@ export async function seedDemo(options: SeedDemoOptions = {}): Promise<SeedDemoR
   const { adminEmail, collaboratorCount } = await seedDemoScenarios(today)
 
   if (!options.skipKnowledgeBuild) {
-    await runKnowledgePipeline(Bun.randomUUIDv7())
+    await initKnowledgeProjections()
+    await scheduleCorePostImport()
   }
 
   return {

@@ -8,7 +8,6 @@ import {
   type CoreDataContract,
   coreDataContractForFilename,
   type CoreMeta,
-  type DatastoreTable,
   parseCoreMeta,
   REQUIRED_CORE_FILENAMES,
   sqlTypeForCoreColumn
@@ -32,23 +31,6 @@ import {
   writeOttoCoreMetaInDb
 } from './knowledge-sources'
 import { dropSourceTable } from './source-tables'
-
-const DEFAULT_CORE_DATA_PROFILES: Record<DatastoreTable, readonly string[]> = {
-  patrimoine: ['replies', 'repayment', 'relocation', 'about', 'report'],
-  communes: ['replies', 'repayment', 'relocation', 'about', 'report'],
-  baux: ['replies', 'repayment', 'relocation', 'about', 'report'],
-  reclamations: ['replies', 'repayment', 'relocation', 'about', 'report'],
-  prestations_travaux: ['replies', 'repayment', 'relocation', 'about', 'report'],
-  ecritures_locataires: ['repayment', 'about', 'report'],
-  candidatures: ['relocation', 'about', 'report']
-}
-
-function defaultCoreDataProfiles(
-  table: DatastoreTable,
-  validProfileIds: ReadonlySet<string>
-): string[] {
-  return DEFAULT_CORE_DATA_PROFILES[table].filter((id) => validProfileIds.has(id))
-}
 
 export type CoreCsvInput =
   | { name: string; path: string; sha256: string; bytes: number }
@@ -408,11 +390,9 @@ export async function importCoreDataSnapshot(options: {
   delivered: readonly CoreCsvInput[]
   expectedCoreFilenames: ReadonlySet<string>
   manifestBytes: Uint8Array | null
-  validProfileIds: ReadonlySet<string>
-  autoBuild: boolean
 }): Promise<{
   sources: Array<{ source: KnowledgeSource; changed: boolean }>
-  shouldBuild: boolean
+  changed: boolean
   removedCount: number
 }> {
   for (const required of REQUIRED_CORE_FILENAMES) {
@@ -539,7 +519,6 @@ export async function importCoreDataSnapshot(options: {
       db.run('BEGIN IMMEDIATE')
 
       const results: Array<{ source: KnowledgeSource; changed: boolean }> = []
-      let shouldBuild = false
       let removedCount = 0
       let ecrituresImported = false
       const hasContacts = tableExists(db, 'contacts')
@@ -553,7 +532,6 @@ export async function importCoreDataSnapshot(options: {
           db.run('DELETE FROM lease_balances')
         }
         removedCount++
-        if (options.autoBuild) shouldBuild = true
       }
 
       for (const { contract, input } of csvEntries) {
@@ -600,8 +578,7 @@ export async function importCoreDataSnapshot(options: {
           sheetName: null,
           headerRow: null,
           headerHash: null,
-          profileIds:
-            existing?.profileIds ?? defaultCoreDataProfiles(contract.table, options.validProfileIds)
+          visibility: 'internal' as const
         }
 
         const saved = existing
@@ -610,7 +587,6 @@ export async function importCoreDataSnapshot(options: {
         // Drop any legacy duplicate table from pre-v1.0 imports.
         dropSourceTable(db, saved.id)
 
-        if (options.autoBuild) shouldBuild = true
         results.push({ source: saved, changed: true })
       }
 
@@ -625,15 +601,16 @@ export async function importCoreDataSnapshot(options: {
         writeOttoCoreMetaInDb(db, options.manifestBytes)
       }
 
-      assertKnowledgeCatalogValidInDb(db, options.validProfileIds)
+      assertKnowledgeCatalogValidInDb(db)
       db.run('COMMIT')
       committed = true
 
-      if (ecrituresImported || results.some((item) => item.changed) || removedCount > 0) {
+      const changed = results.some((item) => item.changed) || removedCount > 0
+      if (ecrituresImported || changed) {
         db.run('PRAGMA optimize(0x10002)')
       }
 
-      return { sources: results, shouldBuild, removedCount }
+      return { sources: results, changed, removedCount }
     } catch (error) {
       if (!committed && db.inTransaction) {
         try {

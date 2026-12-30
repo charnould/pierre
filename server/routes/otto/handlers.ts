@@ -9,7 +9,6 @@ import {
   resemblesCoreDataFilename
 } from '../../../shared/core-data'
 import { parseJsonBody } from '../../utils/http-body'
-import { requestKnowledgeBuild } from '../../utils/knowledge/build-coordinator'
 import { CoreImportError } from '../../utils/knowledge/core-import'
 import {
   importOttoCoreFiles,
@@ -31,6 +30,7 @@ import {
   readOttoStagedFile,
   writeOttoStagedFile
 } from '../../utils/knowledge/otto-staging'
+import { scheduleCorePostImport } from '../../utils/knowledge/projection'
 import { recordTelemetry } from '../../utils/telemetry'
 
 export const MAX_OTTO_PUT_BYTES = 256 * 1024 * 1024
@@ -286,7 +286,7 @@ async function runOttoCommit(
 
   try {
     const allFilenames = Object.keys(session.files)
-    let shouldBuild = false
+    let coreChanged = false
     let removedCount = 0
 
     if (session.mode === 'core') {
@@ -339,7 +339,7 @@ async function runOttoCommit(
         manifestBytes,
         allFilenames
       })
-      shouldBuild = outcome.shouldBuild
+      coreChanged = outcome.changed
       removedCount = outcome.removedCount
     } else {
       const delivered: Array<{ name: string; bytes: Uint8Array }> = []
@@ -359,18 +359,16 @@ async function runOttoCommit(
         delivered.push({ name: filename, bytes })
       }
       const outcome = await importOttoFiles({ delivered })
-      shouldBuild = outcome.shouldBuild
       removedCount = outcome.removedCount
     }
 
-    const build = shouldBuild ? requestKnowledgeBuild('otto', 'otto') : null
+    if (coreChanged) void scheduleCorePostImport()
     const result: OttoCommitResult = {
       snapshot_id: id,
       mode: session.mode,
       files_updated: session.missing.length,
       files_reused: allFilenames.length - session.missing.length,
-      files_removed: removedCount,
-      build_id: build?.id ?? null
+      files_removed: removedCount
     }
     await markOttoSessionCommitted(id, result)
     recordTelemetry('donnees.otto_entrant')

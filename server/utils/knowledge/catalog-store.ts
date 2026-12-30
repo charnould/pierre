@@ -1,23 +1,12 @@
 import { Database } from 'bun:sqlite'
 
 import { openDatastore } from '../datastore-db'
-import {
-  type KnowledgeBuild,
-  type KnowledgeBuildDocument,
-  KnowledgeBuildDocumentSchema,
-  type KnowledgeSource,
-  type KnowledgeSourceDocument
-} from './catalog-schema'
-import {
-  parseStoredBuildDocument,
-  parseStoredSourceDocument,
-  stringifyStoredBuildDocument,
-  stringifyStoredSourceDocument
-} from './stored'
+import { type KnowledgeSource, type KnowledgeSourceDocument } from './catalog-schema'
+import { parseStoredSourceDocument, stringifyStoredSourceDocument } from './stored'
 
 export type KnowledgeRecordRow = {
   id: string
-  kind: 'source' | 'build'
+  kind: 'source'
   payload: string
   created_at: string
   updated_at: string
@@ -41,15 +30,6 @@ export function parseSourceRow(row: KnowledgeRecordRow): KnowledgeSource {
   }
 }
 
-export function parseBuildRow(row: KnowledgeRecordRow): KnowledgeBuild {
-  return {
-    id: row.id,
-    ...parseStoredBuildDocument(JSON.parse(row.payload)),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at
-  }
-}
-
 export function sourceRows(db: Database): KnowledgeRecordRow[] {
   return db
     .query<KnowledgeRecordRow, []>(
@@ -58,46 +38,14 @@ export function sourceRows(db: Database): KnowledgeRecordRow[] {
     .all()
 }
 
-export function getRecord(
-  db: Database,
-  id: string,
-  kind: 'source' | 'build'
-): KnowledgeRecordRow | null {
+export function getSourceRecord(db: Database, id: string): KnowledgeRecordRow | null {
   return (
     db
-      .query<KnowledgeRecordRow, [string, string]>(
-        'SELECT id, kind, payload, created_at, updated_at FROM knowledge_records WHERE id = ? AND kind = ?'
+      .query<KnowledgeRecordRow, [string]>(
+        "SELECT id, kind, payload, created_at, updated_at FROM knowledge_records WHERE id = ? AND kind = 'source'"
       )
-      .get(id, kind) ?? null
+      .get(id) ?? null
   )
-}
-
-function buildDocumentOf(build: KnowledgeBuild): KnowledgeBuildDocument {
-  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...document } = build
-  return document
-}
-
-export function writeBuild(
-  db: Database,
-  current: KnowledgeBuild,
-  patch: Partial<KnowledgeBuildDocument>
-): KnowledgeBuild {
-  const document = KnowledgeBuildDocumentSchema.parse({
-    ...buildDocumentOf(current),
-    ...patch
-  })
-  const now = new Date().toISOString()
-  db.run('UPDATE knowledge_records SET payload = ?, updated_at = ? WHERE id = ?', [
-    stringifyStoredBuildDocument(document),
-    now,
-    current.id
-  ])
-  return {
-    id: current.id,
-    ...document,
-    createdAt: current.createdAt,
-    updatedAt: now
-  }
 }
 
 export function writeSourceDocument(

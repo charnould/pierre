@@ -8,10 +8,6 @@ import {
 import { PNG_MAX_DIMENSION } from '../../../../../shared/png'
 import { IntakesError } from '../../../../utils/intakes/errors'
 import {
-  cancelPendingIntakeKnowledgeRebuild,
-  setIntakeKnowledgeDebounceForTests
-} from '../../../../utils/intakes/knowledge'
-import {
   createIntake,
   getActiveIntakeLogoByToken,
   getIntakeLogo,
@@ -49,8 +45,6 @@ describe('intake logos', () => {
   withTestDatastore('intakes_logo', {
     scope: 'each',
     afterInit: async () => {
-      cancelPendingIntakeKnowledgeRebuild()
-      setIntakeKnowledgeDebounceForTests(60_000)
       await seedInstanceSetup()
       for (const email of [alice.email, carol.email]) {
         await createTestUser({
@@ -60,9 +54,6 @@ describe('intake logos', () => {
           profileId: null
         })
       }
-    },
-    beforeCleanup: () => {
-      cancelPendingIntakeKnowledgeRebuild()
     }
   })
 

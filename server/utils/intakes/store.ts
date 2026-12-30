@@ -27,11 +27,7 @@ import { openDatastore } from '../datastore-db'
 import { computeNextOccurrence } from '../schedule'
 import { timezone } from '../setup-store'
 import { IntakesError } from './errors'
-import {
-  removeIntakeKnowledgeInDb,
-  syncIntakeKnowledgeRowInDb,
-  triggerIntakeKnowledgeRebuild
-} from './knowledge'
+import { removeIntakeKnowledgeInDb, syncIntakeKnowledgeRowInDb } from './knowledge'
 import {
   diffPublishedIntakeFields,
   fieldsToColumnTypes,
@@ -343,7 +339,7 @@ export function updateIntake(
 ): IntakeRecord {
   const logoChanged = patch.logo !== undefined
 
-  const { record, rebuild } = withManagedIntake(id, actor, (db, existing) => {
+  return withManagedIntake(id, actor, (db, existing) => {
     const decodedLogo = typeof patch.logo === 'string' ? decodeAndValidateLogo(patch.logo) : null
     const isPublished = existing.published_at !== null
     const prevConfig = parseStoredIntakeConfig(existing.payload)
@@ -471,14 +467,9 @@ export function updateIntake(
         id
       )!
 
-    return {
-      record: rowToRecord(db, updated),
-      rebuild: isPublished ? syncIntakeKnowledgeRowInDb(db, updated) : ('none' as const)
-    }
+    if (isPublished) syncIntakeKnowledgeRowInDb(db, updated)
+    return rowToRecord(db, updated)
   })
-
-  triggerIntakeKnowledgeRebuild(rebuild, actor.email)
-  return record
 }
 
 export function publishIntake(id: string, actor: CollaboratorActor): IntakeRecord {
@@ -570,7 +561,7 @@ export function reopenIntake(id: string, actor: CollaboratorActor): IntakeRecord
 }
 
 export function purgeIntake(id: string, actor: CollaboratorActor): IntakeRecord {
-  const { record, rebuild } = withManagedIntake(id, actor, (db, existing) => {
+  return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null) {
       throw new IntakesError('Impossible de purger une collecte en brouillon', 'conflict')
     }
@@ -580,23 +571,15 @@ export function purgeIntake(id: string, actor: CollaboratorActor): IntakeRecord 
         `UPDATE intakes SET last_notified_at = ? WHERE id = ? RETURNING ${INTAKE_META_COLUMNS}`
       )
       .get(new Date().toISOString(), id)!
-    return {
-      record: rowToRecord(db, updated),
-      rebuild:
-        updated.is_published === 1 ? syncIntakeKnowledgeRowInDb(db, updated) : ('none' as const)
-    }
+    if (updated.is_published === 1) syncIntakeKnowledgeRowInDb(db, updated)
+    return rowToRecord(db, updated)
   })
-
-  triggerIntakeKnowledgeRebuild(rebuild, actor.email)
-  return record
 }
 
 export function deleteIntake(id: string, actor: CollaboratorActor): void {
-  const rebuild = withManagedIntake(id, actor, (db, existing) => {
+  withManagedIntake(id, actor, (db, existing) => {
     db.run(`DROP TABLE IF EXISTS ${quoteSqlIdent(intakeTableName(existing.table_name))}`)
     db.run('DELETE FROM intakes WHERE id = ?', [id])
-    return removeIntakeKnowledgeInDb(db, existing.table_name)
+    removeIntakeKnowledgeInDb(db, existing.table_name)
   })
-
-  triggerIntakeKnowledgeRebuild(rebuild, actor.email)
 }

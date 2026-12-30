@@ -5,14 +5,10 @@ import {
   coreDataContractForFilename,
   resemblesCoreDataFilename
 } from '../../../shared/core-data'
-import {
-  isKnowledgeSourceAssigned,
-  isKnowledgeSourceConfigured,
-  normalizeKnowledgeName
-} from '../../../shared/knowledge'
+import { normalizeKnowledgeName } from '../../../shared/knowledge'
 import { openDatastore } from '../datastore-db'
 import {
-  isReservedCoreDataTitle,
+  isReservedKnowledgeTitle,
   type KnowledgeSource,
   type KnowledgeSourceDocumentInput
 } from './catalog-schema'
@@ -33,7 +29,7 @@ import {
   type UnmergedWorkbookSheet,
   unmergeWorkbook
 } from './parse-upload'
-import { listKnowledgeProfiles } from './profiles'
+import { scheduleCorePostImport } from './projection'
 import { dropSourceTable, sourceTableName } from './source-tables'
 import { importRows } from './sqlite-table-import'
 
@@ -128,7 +124,7 @@ async function prepareSingleAnnexUpload(
         sheetName: null,
         headerRow: null,
         headerHash: null,
-        profileIds: existing?.profileIds ?? []
+        visibility: existing?.visibility ?? 'internal'
       },
       content: parsed.kind === 'document' ? parsed.markdown : null,
       table: parsed.kind === 'table' ? parsed.table : null
@@ -143,7 +139,7 @@ async function prepareSingleAnnexUpload(
 
 function defaultSheetTitle(originalName: string, sheetName: string): string {
   const normalized = normalizeKnowledgeName(sheetName)
-  if (!normalized || isReservedCoreDataTitle(normalized)) {
+  if (!normalized || isReservedKnowledgeTitle(normalized)) {
     return `${stemWithoutExtension(originalName)} — ${sheetName}`
   }
   return sheetName
@@ -199,7 +195,7 @@ function prepareWorkbookSheetWrite(
           sheetName: sheet.name,
           headerRow: parsed.headerRow,
           headerHash: parsed.headerHash,
-          profileIds: existing.profileIds
+          visibility: existing.visibility
         },
         content: sheet.serializedGrid,
         table: { columns: parsed.columns, rows: parsed.rows }
@@ -219,7 +215,7 @@ function prepareWorkbookSheetWrite(
         sheetName: sheet.name,
         headerRow: null,
         headerHash: null,
-        profileIds: existing.profileIds
+        visibility: existing.visibility
       },
       content: sheet.serializedGrid,
       table: null,
@@ -252,7 +248,7 @@ function prepareWorkbookSheetWrite(
         sheetName: sheet.name,
         headerRow: parsed.headerRow,
         headerHash: parsed.headerHash,
-        profileIds: existing?.profileIds ?? []
+        visibility: existing?.visibility ?? 'internal'
       },
       content: sheet.serializedGrid,
       table: { columns: parsed.columns, rows: parsed.rows }
@@ -272,7 +268,7 @@ function prepareWorkbookSheetWrite(
       sheetName: sheet.name,
       headerRow: null,
       headerHash: null,
-      profileIds: existing?.profileIds ?? []
+      visibility: existing?.visibility ?? 'internal'
     },
     content: sheet.serializedGrid,
     table: null,
@@ -370,9 +366,9 @@ function conflictMessage(error: unknown): string | null {
   if (!(error instanceof Error)) return null
   if (
     error.message.includes('Reserved Core Data title') ||
+    error.message.includes('Reserved knowledge title') ||
     error.message.includes('Knowledge title already used') ||
     error.message.includes('Knowledge source already exists') ||
-    error.message.includes('Unknown knowledge profile') ||
     error.message.includes('Invalid Core Data source') ||
     error.message.includes('Invalid knowledge title')
   ) {
@@ -382,16 +378,10 @@ function conflictMessage(error: unknown): string | null {
   return null
 }
 
-function applyAnnexWrites(options: {
-  writes: PreparedSourceWrite[]
-  validProfileIds: ReadonlySet<string>
-  autoBuild: boolean
-}): {
+function applyAnnexWrites(writes: PreparedSourceWrite[]): {
   sources: ImportedKnowledgeSource[]
-  shouldBuild: boolean
   removedCount: number
 } {
-  const { writes, validProfileIds, autoBuild } = options
   const hasMetadataRefresh = writes.some((write) => !write.changed && Boolean(write.fileHashUpdate))
   if (!hasMetadataRefresh && writes.every((write) => !write.changed)) {
     return {
@@ -399,7 +389,6 @@ function applyAnnexWrites(options: {
         source: write.existing,
         changed: false
       })),
-      shouldBuild: false,
       removedCount: 0
     }
   }
@@ -409,7 +398,6 @@ function applyAnnexWrites(options: {
     return db
       .transaction(() => {
         const results: ImportedKnowledgeSource[] = []
-        let shouldBuild = false
 
         for (const write of writes) {
           if (!write.changed) {
@@ -428,9 +416,6 @@ function applyAnnexWrites(options: {
             continue
           }
           if (write.existing) {
-            const wasPublishable =
-              isKnowledgeSourceConfigured(write.existing) &&
-              isKnowledgeSourceAssigned(write.existing)
             const source = updateKnowledgeSourceFileInDb(
               db,
               write.existing.id,
@@ -440,29 +425,17 @@ function applyAnnexWrites(options: {
             if (!source) throw new Error('Knowledge source disappeared during upload')
             if (write.table) writeTable(db, source.id, write.table)
             else if (write.dropTable) dropSourceTable(db, source.id)
-            const isPublishable =
-              isKnowledgeSourceConfigured(source) && isKnowledgeSourceAssigned(source)
-            if (autoBuild && (wasPublishable || isPublishable)) {
-              shouldBuild = true
-            }
             results.push({ source, changed: true })
             continue
           }
 
           const source = insertKnowledgeSourceInDb(db, write.document, write.content)
           if (write.table) writeTable(db, source.id, write.table)
-          if (
-            autoBuild &&
-            isKnowledgeSourceConfigured(source) &&
-            isKnowledgeSourceAssigned(source)
-          ) {
-            shouldBuild = true
-          }
           results.push({ source, changed: true })
         }
 
-        assertKnowledgeCatalogValidInDb(db, validProfileIds)
-        return { sources: results, shouldBuild, removedCount: 0 }
+        assertKnowledgeCatalogValidInDb(db)
+        return { sources: results, removedCount: 0 }
       })
       .immediate()
   } catch (error) {
@@ -513,8 +486,6 @@ export async function importKnowledgeFiles(
     )
   }
 
-  const validProfileIds = new Set((await listKnowledgeProfiles()).map((profile) => profile.id))
-
   if (zipFiles.length === 1) {
     const zipFile = zipFiles[0]!
     const bytes = new Uint8Array(await zipFile.arrayBuffer())
@@ -558,13 +529,12 @@ export async function importKnowledgeFiles(
     }
 
     try {
-      const { sources } = await importCoreDataSnapshot({
+      const { sources, changed } = await importCoreDataSnapshot({
         delivered,
         expectedCoreFilenames,
-        manifestBytes,
-        validProfileIds,
-        autoBuild: false
+        manifestBytes
       })
+      if (changed) void scheduleCorePostImport()
       return { sources }
     } catch (error) {
       return wrapCoreImportError(error)
@@ -579,11 +549,7 @@ export async function importKnowledgeFiles(
     })
   }
   const writes = await prepareAnnexEntries(entries)
-  const { sources } = applyAnnexWrites({
-    writes,
-    validProfileIds,
-    autoBuild: false
-  })
+  const { sources } = applyAnnexWrites(writes)
   return { sources }
 }
 
@@ -594,10 +560,9 @@ export async function importOttoCoreFiles(options: {
   allFilenames: readonly string[]
 }): Promise<{
   sources: ImportedKnowledgeSource[]
-  shouldBuild: boolean
+  changed: boolean
   removedCount: number
 }> {
-  const validProfileIds = new Set((await listKnowledgeProfiles()).map((profile) => profile.id))
   const expectedCoreFilenames = new Set(
     options.allFilenames.filter((name) => name !== CORE_META_FILENAME)
   )
@@ -605,9 +570,7 @@ export async function importOttoCoreFiles(options: {
     return await importCoreDataSnapshot({
       delivered: options.delivered,
       expectedCoreFilenames,
-      manifestBytes: options.manifestBytes,
-      validProfileIds,
-      autoBuild: true
+      manifestBytes: options.manifestBytes
     })
   } catch (error) {
     return wrapCoreImportError(error)
@@ -617,10 +580,8 @@ export async function importOttoCoreFiles(options: {
 /** Récepteur `/otto` (`COMMIT`, mode `files`): upsert annexes. */
 export async function importOttoFiles(options: { delivered: readonly IncomingFile[] }): Promise<{
   sources: ImportedKnowledgeSource[]
-  shouldBuild: boolean
   removedCount: number
 }> {
-  const validProfileIds = new Set((await listKnowledgeProfiles()).map((profile) => profile.id))
   const writes = await prepareAnnexEntries(options.delivered)
-  return applyAnnexWrites({ writes, validProfileIds, autoBuild: true })
+  return applyAnnexWrites(writes)
 }

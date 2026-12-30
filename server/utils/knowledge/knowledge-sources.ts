@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite'
 
+import type { KnowledgeVisibility } from '../../../shared/access'
 import {
   coreDataContractForFilename,
   type CoreMeta,
@@ -13,7 +14,7 @@ import {
   KnowledgeSourceDocumentSchema
 } from './catalog-schema'
 import {
-  getRecord,
+  getSourceRecord,
   type KnowledgeRecordRow,
   parseSourceRow,
   sourceRows,
@@ -37,11 +38,8 @@ export class KnowledgeSourceError extends Error {
   }
 }
 
-export function assertKnowledgeCatalogValidInDb(
-  db: Database,
-  validProfileIds?: ReadonlySet<string>
-): void {
-  assertNoOutputCollisions(sourceRows(db).map(parseSourceRow), validProfileIds)
+export function assertKnowledgeCatalogValidInDb(db: Database): void {
+  assertNoOutputCollisions(sourceRows(db).map(parseSourceRow))
 }
 
 export function listKnowledgeSourcesInDb(db: Database): KnowledgeSource[] {
@@ -52,16 +50,16 @@ export function listKnowledgeSources(): KnowledgeSource[] {
   return withKnowledgeDb(listKnowledgeSourcesInDb)
 }
 
-export function listKnowledgeSourceContents(): Array<KnowledgeSource & { content: string | null }> {
-  return withKnowledgeDb((db) =>
-    db
-      .query<KnowledgeRecordRow & { content: string | null }, []>(
-        `SELECT id, kind, payload, content, created_at, updated_at
-         FROM knowledge_records WHERE kind = 'source' ORDER BY created_at`
-      )
-      .all()
-      .map((row) => ({ ...parseSourceRow(row), content: row.content }))
-  )
+export function listKnowledgeSourceContentsInDb(
+  db: Database
+): Array<KnowledgeSource & { content: string | null }> {
+  return db
+    .query<KnowledgeRecordRow & { content: string | null }, []>(
+      `SELECT id, kind, payload, content, created_at, updated_at
+       FROM knowledge_records WHERE kind = 'source' ORDER BY created_at`
+    )
+    .all()
+    .map((row) => ({ ...parseSourceRow(row), content: row.content }))
 }
 
 export function findKnowledgeSourceByOriginalNameInDb(
@@ -89,7 +87,7 @@ export function findKnowledgeSourcesByFilename(originalName: string): KnowledgeS
 
 export function getKnowledgeSource(id: string): KnowledgeSource | null {
   return withKnowledgeDb((db) => {
-    const row = getRecord(db, id, 'source')
+    const row = getSourceRecord(db, id)
     return row ? parseSourceRow(row) : null
   })
 }
@@ -159,14 +157,13 @@ export function insertKnowledgeSourceInDb(
 
 export function insertKnowledgeSource(
   document: KnowledgeSourceDocumentInput,
-  validProfileIds?: ReadonlySet<string>,
   content: string | null = null
 ): KnowledgeSource {
   return withKnowledgeDb((db) =>
     db
       .transaction(() => {
         const source = insertKnowledgeSourceInDb(db, document, content)
-        assertKnowledgeCatalogValidInDb(db, validProfileIds)
+        assertKnowledgeCatalogValidInDb(db)
         return source
       })
       .immediate()
@@ -179,7 +176,7 @@ export function updateKnowledgeSourceFileInDb(
   update: Partial<KnowledgeSourceDocumentInput>,
   content?: string | null
 ): KnowledgeSource | null {
-  const row = getRecord(db, id, 'source')
+  const row = getSourceRecord(db, id)
   if (!row) return null
   const current = parseSourceRow(row)
   const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...currentDoc } = current
@@ -196,7 +193,7 @@ export function updateKnowledgeSourceFileInDb(
 }
 
 export function deleteKnowledgeSourceInDb(db: Database, id: string): KnowledgeSource | null {
-  const row = getRecord(db, id, 'source')
+  const row = getSourceRecord(db, id)
   if (!row) return null
   const parsed = parseSourceRow(row)
   dropSourceTable(db, id)
@@ -219,8 +216,7 @@ export function deleteKnowledgeSourceInDb(db: Database, id: string): KnowledgeSo
 
 export function updateKnowledgeSourceMetadata(
   id: string,
-  patch: { title: string; headerRow?: number },
-  validProfileIds: ReadonlySet<string>,
+  patch: { title?: string; visibility?: KnowledgeVisibility; headerRow?: number },
   expectedUpdatedAt?: string
 ): KnowledgeSource | null {
   return withKnowledgeDb((db) =>
@@ -235,7 +231,18 @@ export function updateKnowledgeSourceMetadata(
           .get(id)
         if (!row) return null
         const current = parseSourceRow(row)
-        if (current.fileType === 'intake' && patch.title !== current.title) {
+        const nextTitle = patch.title ?? current.title
+        const nextVisibility = patch.visibility ?? current.visibility
+        const isCore = coreDataContractForFilename(current.originalName) !== null
+
+        if (isCore && patch.visibility !== undefined && patch.visibility !== current.visibility) {
+          throw new KnowledgeSourceError(
+            400,
+            'core_data_visibility_locked',
+            'La visibilité des tables Core Data HLM ne peut pas être modifiée.'
+          )
+        }
+        if (current.fileType === 'intake' && nextTitle !== current.title) {
           throw new KnowledgeSourceError(
             400,
             'invalid_source',
@@ -290,83 +297,15 @@ export function updateKnowledgeSourceMetadata(
           id,
           KnowledgeSourceDocumentSchema.parse({
             ...currentDoc,
-            title: patch.title,
+            title: nextTitle,
+            visibility: nextVisibility,
             headerRow: nextHeaderRow,
             headerHash: nextHeaderHash
           }),
           current.createdAt
         )
-        assertKnowledgeCatalogValidInDb(db, validProfileIds)
+        assertKnowledgeCatalogValidInDb(db)
         return updated
-      })
-      .immediate()
-  )
-}
-
-export function setKnowledgeProfileSources(
-  profileId: string,
-  sourceIds: readonly string[],
-  validProfileIds: ReadonlySet<string>
-): { profileId: string; sourceIds: string[]; changed: boolean } {
-  if (!validProfileIds.has(profileId)) {
-    throw new KnowledgeSourceError(404, 'profile_not_found', 'Profil introuvable.')
-  }
-  const requested = [...new Set(sourceIds)]
-  const requestedSet = new Set(requested)
-
-  return withKnowledgeDb((db) =>
-    db
-      .transaction(() => {
-        const all = listKnowledgeSourcesInDb(db)
-        const byId = new Map(all.map((source) => [source.id, source]))
-        for (const sourceId of requested) {
-          if (!byId.has(sourceId)) {
-            throw new KnowledgeSourceError(404, 'source_not_found', 'Source introuvable.')
-          }
-        }
-
-        let changed = false
-        for (const source of all) {
-          const shouldHave = requestedSet.has(source.id)
-          const has = source.profileIds.includes(profileId)
-          if (shouldHave) {
-            if (
-              profileId === 'default' &&
-              coreDataContractForFilename(source.originalName) !== null
-            ) {
-              throw new KnowledgeSourceError(
-                400,
-                'core_data_public_forbidden',
-                'Les tables Core Data HLM ne peuvent pas être affectées à l’agent public.'
-              )
-            }
-            if (source.fileType === 'xlsx' && source.headerRow === null) {
-              throw new KnowledgeSourceError(
-                400,
-                'sheet_not_configured',
-                'Choisissez la ligne d’en-tête avant d’affecter cet onglet.'
-              )
-            }
-          }
-          if (shouldHave === has) continue
-          const nextProfileIds = shouldHave
-            ? [...source.profileIds, profileId]
-            : source.profileIds.filter((id) => id !== profileId)
-          const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...currentDoc } = source
-          writeSourceDocument(
-            db,
-            source.id,
-            KnowledgeSourceDocumentSchema.parse({
-              ...currentDoc,
-              profileIds: nextProfileIds
-            }),
-            source.createdAt
-          )
-          changed = true
-        }
-
-        if (changed) assertKnowledgeCatalogValidInDb(db, validProfileIds)
-        return { profileId, sourceIds: requested, changed }
       })
       .immediate()
   )
@@ -376,7 +315,7 @@ export function deleteKnowledgeSource(id: string): KnowledgeSource | null {
   return withKnowledgeDb((db) =>
     db
       .transaction(() => {
-        const row = getRecord(db, id, 'source')
+        const row = getSourceRecord(db, id)
         if (!row) return null
         if (parseSourceRow(row).fileType === 'intake') {
           throw new KnowledgeSourceError(

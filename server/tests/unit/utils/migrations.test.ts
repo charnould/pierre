@@ -120,7 +120,6 @@ describe('datastore migrations', () => {
       'idx_conversations_updated_at',
       'idx_documents_dossier',
       'idx_documents_valides_modifie',
-      'idx_knowledge_records_active_build',
       'idx_knowledge_records_source_sheet',
       'idx_lease_balances_debt',
       'idx_llm_runs_started_at',

@@ -2,18 +2,17 @@ import { z } from 'zod'
 
 import { CORE_DATA_CONTRACT, coreDataContractForFilename } from '../../../shared/core-data'
 import {
-  isKnowledgeSourceAssigned,
-  isKnowledgeSourceConfigured,
   type KnowledgeData,
   type KnowledgeSource as KnowledgeSourceDto
 } from '../../../shared/knowledge'
 import type { AuthContext } from '../../utils/authenticate-user'
 import { parseJsonBody } from '../../utils/http-body'
-import { requestKnowledgeBuild } from '../../utils/knowledge/build-coordinator'
-import { type KnowledgeSource } from '../../utils/knowledge/catalog-schema'
+import {
+  type KnowledgeSource,
+  KnowledgeVisibilitySchema
+} from '../../utils/knowledge/catalog-schema'
 import { importKnowledgeFiles, KnowledgeImportError } from '../../utils/knowledge/import-files'
 import { KnowledgeCsvError } from '../../utils/knowledge/ingest-files'
-import { listKnowledgeBuilds } from '../../utils/knowledge/knowledge-builds'
 import {
   deleteKnowledgeSource,
   getKnowledgeCatalogSnapshot,
@@ -21,34 +20,28 @@ import {
   getKnowledgeSourceWithContent,
   KnowledgeSourceError,
   readOttoCoreMeta,
-  setKnowledgeProfileSources,
   updateKnowledgeSourceMetadata
 } from '../../utils/knowledge/knowledge-sources'
 import { previewStoredSheetGrid } from '../../utils/knowledge/parse-upload'
-import { listKnowledgeProfiles } from '../../utils/knowledge/profiles'
 
 export const MAX_KNOWLEDGE_UPLOAD_BYTES = 100 * 1024 * 1024
 
 const PatchSourceBodySchema = z
   .object({
-    title: z.string().trim().min(1),
+    title: z.string().trim().min(1).optional(),
+    visibility: KnowledgeVisibilitySchema.optional(),
     headerRow: z.number().int().positive().optional(),
     updatedAt: z.iso.datetime()
   })
   .strict()
-
-const PutProfileSourcesBodySchema = z
-  .object({
-    sourceIds: z.array(z.string().trim().min(1))
-  })
-  .strict()
+  .refine(
+    (data) =>
+      data.title !== undefined || data.visibility !== undefined || data.headerRow !== undefined,
+    { message: 'Aucune modification fournie.' }
+  )
 
 function apiError(c: AuthContext, status: 400 | 404 | 409 | 500, code: string, message: string) {
   return c.json({ error: { code, message } }, status)
-}
-
-function requester(c: AuthContext): string | null {
-  return c.get('user')?.email ?? null
 }
 
 export function toKnowledgeSourceDto(source: KnowledgeSource): KnowledgeSourceDto {
@@ -58,29 +51,16 @@ export function toKnowledgeSourceDto(source: KnowledgeSource): KnowledgeSourceDt
   }
 }
 
-export async function getKnowledge(c: AuthContext) {
-  const profiles = await listKnowledgeProfiles()
-  const builds = listKnowledgeBuilds()
+export function getKnowledge(c: AuthContext) {
   const snapshot = getKnowledgeCatalogSnapshot()
-  const lastSuccessfulBuild = builds.find(({ status }) => status === 'succeeded')
-  const hasPublishableSources = snapshot.sources.some(
-    (source) =>
-      (isKnowledgeSourceConfigured(source) && isKnowledgeSourceAssigned(source)) ||
-      coreDataContractForFilename(source.originalName) !== null
-  )
   const data = {
     sources: snapshot.sources.map(toKnowledgeSourceDto),
-    profiles,
     coreDataTables: CORE_DATA_CONTRACT.map(({ table, filename, label }) => ({
       table,
       filename,
       label
     })),
-    coreMeta: readOttoCoreMeta(),
-    lastBuild: builds[0] ?? null,
-    needsRebuild: lastSuccessfulBuild
-      ? lastSuccessfulBuild.catalogFingerprint !== snapshot.fingerprint
-      : hasPublishableSources
+    coreMeta: readOttoCoreMeta()
   } satisfies KnowledgeData
   return c.json({ data })
 }
@@ -155,64 +135,28 @@ export async function patchKnowledgeSource(c: AuthContext) {
     validationMessage: 'Configuration invalide.'
   })
   if (!parsed.ok) return parsed.response
+  const titleUnchanged = parsed.data.title === undefined || previous.title === parsed.data.title
+  const visibilityUnchanged =
+    parsed.data.visibility === undefined || previous.visibility === parsed.data.visibility
   const headerUnchanged =
     parsed.data.headerRow === undefined ||
     (parsed.data.headerRow === previous.headerRow && previous.headerHash !== null)
-  if (previous.title === parsed.data.title && headerUnchanged) {
+  if (titleUnchanged && visibilityUnchanged && headerUnchanged) {
     return c.json({ data: { source: toKnowledgeSourceDto(previous) } })
   }
 
   try {
-    const profiles = await listKnowledgeProfiles()
     const source = updateKnowledgeSourceMetadata(
       id,
       {
-        title: parsed.data.title,
+        ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+        ...(parsed.data.visibility !== undefined ? { visibility: parsed.data.visibility } : {}),
         ...(parsed.data.headerRow !== undefined ? { headerRow: parsed.data.headerRow } : {})
       },
-      new Set(profiles.map((profile) => profile.id)),
       parsed.data.updatedAt
     )
     if (!source) return apiError(c, 404, 'source_not_found', 'Source introuvable.')
     return c.json({ data: { source: toKnowledgeSourceDto(source) } })
-  } catch (error) {
-    if (error instanceof KnowledgeSourceError) {
-      return apiError(c, error.status, error.code, error.message)
-    }
-    return apiError(
-      c,
-      409,
-      'source_conflict',
-      error instanceof Error ? error.message : 'Configuration incompatible.'
-    )
-  }
-}
-
-export async function putKnowledgeProfileSources(c: AuthContext) {
-  const profileId = c.req.param('profileId')
-  if (!profileId) return apiError(c, 404, 'profile_not_found', 'Profil introuvable.')
-  const parsed = await parseJsonBody(c, PutProfileSourcesBodySchema, {
-    code: 'invalid_profile_sources',
-    invalidJsonMessage: 'Sélection invalide.',
-    validationMessage: 'Sélection invalide.'
-  })
-  if (!parsed.ok) return parsed.response
-
-  try {
-    const profiles = await listKnowledgeProfiles()
-    const result = setKnowledgeProfileSources(
-      profileId,
-      parsed.data.sourceIds,
-      new Set(profiles.map((profile) => profile.id))
-    )
-    if (result.changed) requestKnowledgeBuild('patch', requester(c))
-    return c.json({
-      data: {
-        profileId: result.profileId,
-        sourceIds: result.sourceIds,
-        buildTriggered: result.changed
-      }
-    })
   } catch (error) {
     if (error instanceof KnowledgeSourceError) {
       return apiError(c, error.status, error.code, error.message)
@@ -240,13 +184,4 @@ export function deleteKnowledgeSourceController(c: AuthContext) {
     }
     return apiError(c, 500, 'delete_failed', 'La source ne peut pas être supprimée.')
   }
-}
-
-export function getKnowledgeBuilds(c: AuthContext) {
-  return c.json({ data: { builds: listKnowledgeBuilds() } })
-}
-
-export function postKnowledgeBuild(c: AuthContext) {
-  const build = requestKnowledgeBuild('manual', requester(c))
-  return c.json({ data: { build } }, 202)
 }

@@ -101,11 +101,6 @@ CREATE UNIQUE INDEX idx_knowledge_records_source_sheet
   )
   WHERE kind = 'source';
 
-CREATE UNIQUE INDEX idx_knowledge_records_active_build
-  ON knowledge_records ((1))
-  WHERE kind = 'build'
-    AND json_extract(payload, '$.status') IN ('queued', 'running');
-
 CREATE TABLE intakes (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL,

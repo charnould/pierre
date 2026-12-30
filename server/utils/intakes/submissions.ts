@@ -13,11 +13,7 @@ import {
   manifestToSubmittedFiles,
   packIntakeFilesBlob
 } from './files'
-import {
-  type IntakeKnowledgeRebuildMode,
-  syncIntakeKnowledgeRowInDb,
-  triggerIntakeKnowledgeRebuild
-} from './knowledge'
+import { syncIntakeKnowledgeRowInDb } from './knowledge'
 import { buildSubmissionActivityValues, notifyImmediateIntakeSubmission } from './notify'
 import { parseStoredIntakeConfig } from './schemas'
 import { getIntakeRowById, INTAKE_META_COLUMNS, type IntakeDbRow } from './store'
@@ -47,7 +43,6 @@ export function recordIntakeSubmission(
   }
 
   let duplicate = false
-  let rebuild: IntakeKnowledgeRebuildMode = 'none'
 
   using db = openDatastore()
   db.transaction(() => {
@@ -105,7 +100,7 @@ export function recordIntakeSubmission(
     recordTelemetry('operation.collecte', db)
 
     if (active.is_published === 1) {
-      rebuild = syncIntakeKnowledgeRowInDb(db, active)
+      syncIntakeKnowledgeRowInDb(db, active)
     }
 
     notifyImmediateIntakeSubmission(
@@ -134,7 +129,6 @@ export function recordIntakeSubmission(
     return { id: input.submissionId, duplicate: true }
   }
 
-  triggerIntakeKnowledgeRebuild(rebuild)
   return { id: input.submissionId, duplicate: false }
 }
 

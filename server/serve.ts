@@ -9,7 +9,7 @@ import { startMailReconciliation } from './utils/channels/index'
 import { refreshStaleSmsContacts } from './utils/contacts'
 import { closeReadonlyDatastore, openDatastore } from './utils/datastore-db'
 import { runDueIntakeDigests } from './utils/intakes/notify'
-import { initializeKnowledgeBuildCoordinator } from './utils/knowledge/build-coordinator'
+import { initKnowledgeProjections, scheduleCorePostImport } from './utils/knowledge/projection'
 import { initMasterKey } from './utils/master-key'
 import { datastorePaths } from './utils/paths'
 import { loadProviders } from './utils/providers'
@@ -92,7 +92,8 @@ if (COMMAND) {
   }
   startBulkScheduler()
   startMailReconciliation()
-  await initializeKnowledgeBuildCoordinator()
+  await initKnowledgeProjections()
+  void scheduleCorePostImport()
   Bun.cron('0 4 * * *', () => {
     try {
       refreshStaleSmsContacts()

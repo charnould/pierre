@@ -26,7 +26,6 @@ export type OttoCommitResult = {
   files_updated: number
   files_reused: number
   files_removed: number
-  build_id: string | null
 }
 
 function ottoStagingRoot(): string {
