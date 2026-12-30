@@ -124,7 +124,7 @@ describe('shared/relocation — indicators, native truth table, milestones & fac
         debut_travaux_reel_le: '2026-05-25',
         fin_travaux_reelle_le: '2026-06-20',
         facturation_soldee_le: null,
-        corps_etat: ['peinture', 'platrerie']
+        metiers: ['peinture', 'platrerie']
       },
       {
         id_commande: 'BT-2',

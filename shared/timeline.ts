@@ -12,7 +12,7 @@ type AlertCode =
   | 'occupant_sans_droit_ni_titre'
   | 'assurance_expiree'
   | 'assurance_a_renouveler'
-  | 'integrite_physique_menacee'
+  | 'integrite_menacee'
   | 'jalon_depasse'
   | 'commande_en_retard'
   | 'tache_en_retard'
@@ -139,12 +139,15 @@ export type TimelineOpenClaim = {
   canal_entree?: string
   service_en_charge_hierarchie?: string
   domaine?: string
-  sous_domaine?: string
   motif?: string
-  integrite_physique?: string
-  lieu?: string
-  obligation_reglementaire?: string
+  integrite?: string
   ton?: string
+  metiers?: string[]
+  ouvrages?: string[]
+  lieux?: string[]
+  espaces?: string[]
+  imputations?: string[]
+  signaux?: string[]
   message_initial?: string
   commandes_liees?: string[]
   suivi?: {
@@ -163,12 +166,13 @@ export type TimelineOpenWorkOrder = {
   montant_facture_ht_en_euros?: number
   montant_facture_ttc_en_euros?: number
   prestations?: string[]
-  corps_etat?: string[]
-  acte?: string[]
-  lieu?: string[]
+  actes?: string[]
+  metiers?: string[]
+  ouvrages?: string[]
+  lieux?: string[]
   espaces?: string[]
+  imputations?: string[]
   signaux?: string[]
-  sous_domaines_carl?: string[]
   commande_emise_le?: string
   debut_travaux_prevu_le?: string
   debut_travaux_reel_le?: string

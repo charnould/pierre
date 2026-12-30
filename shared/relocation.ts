@@ -1,4 +1,4 @@
-import { formatMarioValue } from './mario-labels'
+import { formatCarlValue } from './carl'
 import { type ModuleActions, parseModuleActions } from './module-actions'
 import { asciiCompare } from './primitives'
 import type { TimelineDateFormat } from './timeline-date-format'
@@ -136,12 +136,13 @@ export type RelocationWorkOrder = {
   debut_travaux_reel_le: string | null
   fin_travaux_reelle_le: string | null
   facturation_soldee_le: string | null
-  corps_etat?: string[]
-  acte?: string[]
-  lieu?: string[]
+  actes?: string[]
+  metiers?: string[]
+  ouvrages?: string[]
+  lieux?: string[]
   espaces?: string[]
+  imputations?: string[]
   signaux?: string[]
-  sous_domaines_carl?: string[]
 }
 
 export type RelocationOutgoingLease = {
@@ -529,10 +530,10 @@ export function sortWorkOrders<T extends RelocationWorkOrder>(orders: readonly T
 }
 
 export function workOrderTitle(
-  t: Pick<RelocationWorkOrder, 'corps_etat' | 'nom_prestataire' | 'id_commande'>
+  t: Pick<RelocationWorkOrder, 'metiers' | 'nom_prestataire' | 'id_commande'>
 ): string {
-  const marioTrades = (t.corps_etat ?? []).map(formatMarioValue).filter(Boolean)
-  if (marioTrades.length > 0) return marioTrades.join(' · ')
+  const trades = (t.metiers ?? []).map(formatCarlValue).filter(Boolean)
+  if (trades.length > 0) return trades.join(' · ')
   return t.nom_prestataire ?? t.id_commande
 }
 

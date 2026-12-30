@@ -42,7 +42,7 @@ describe('buildSqliteReadme', () => {
         id_lot TEXT REFERENCES patrimoine(id_lot),
         prestataire TEXT,
         controle_le TEXT,
-        corps_etat TEXT,
+        metiers TEXT,
         commentaire TEXT
       );
       INSERT INTO suivi_ascenseurs VALUES
@@ -90,7 +90,7 @@ describe('buildSqliteReadme', () => {
     expect(readme).toContain('id_lot TEXT NOT NULL REFERENCES patrimoine(id_lot),')
     expect(readme).toContain("prestataire TEXT NOT NULL, -- ['Kone', 'Otis']")
     expect(readme).toContain('controle_le TEXT NOT NULL, -- 2026-01-10..2026-11-20')
-    expect(readme).toContain("corps_etat TEXT NOT NULL, -- json_array ['ascenseur', 'electricite']")
+    expect(readme).toContain("metiers TEXT NOT NULL, -- json_array ['ascenseur', 'electricite']")
     expect(readme).toContain('commentaire TEXT -- VIDE')
 
     // FTS5 documents block

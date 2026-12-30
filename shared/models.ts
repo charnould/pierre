@@ -13,17 +13,12 @@ export const MODEL_SPECS = {
   carl: {
     asset: 'model.zip',
     archive: true,
-    files: ['model.onnx', 'labels.json', 'tokenizer.json', 'tokenizer_config.json']
-  },
-  mario: {
-    asset: 'model.zip',
-    archive: true,
     files: [
       'model.onnx',
       'labels.json',
       'tokenizer.json',
       'tokenizer_config.json',
-      'taxonomy.index.json',
+      'ontology.index.json',
       'fffd_table.json'
     ]
   },
@@ -35,7 +30,7 @@ export const MODEL_SPECS = {
 } as const
 
 export type ModelName = keyof typeof MODEL_SPECS
-export const MODEL_NAMES = ['carl', 'mario', 'morse'] as const satisfies readonly ModelName[]
+export const MODEL_NAMES = ['carl', 'morse'] as const satisfies readonly ModelName[]
 
 export function isModelName(value: string): value is ModelName {
   return value in MODEL_SPECS

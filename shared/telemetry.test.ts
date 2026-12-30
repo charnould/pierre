@@ -9,7 +9,7 @@ import {
 
 describe('shared telemetry contract', () => {
   it('matches every built-in famille.brique event with TELEMETRY_EVENT_RE', () => {
-    expect(TELEMETRY_EVENTS).toHaveLength(18)
+    expect(TELEMETRY_EVENTS).toHaveLength(17)
     expect(new Set(TELEMETRY_EVENTS).size).toBe(TELEMETRY_EVENTS.length)
     for (const event of TELEMETRY_EVENTS) {
       expect(TELEMETRY_EVENT_RE.test(event), event).toBe(true)
