@@ -1,3 +1,4 @@
+import type { KnowledgeVisibility } from './access'
 import type { CoreMeta, DatastoreTable } from './core-data'
 
 export type KnowledgeSource = {
@@ -8,10 +9,11 @@ export type KnowledgeSource = {
   contentHash: string | null
   fileHash: string | null
   title: string
+  description?: string | null
   sheetName: string | null
   headerRow: number | null
   headerHash: string | null
-  profileIds: string[]
+  visibility: KnowledgeVisibility
   coreDataTable: DatastoreTable | null
   createdAt: string
   updatedAt: string
@@ -58,48 +60,14 @@ export type SpreadsheetValidationResult =
       message: string
     }
 
-type KnowledgeDiagnostic = {
-  level: 'info' | 'warning' | 'error'
-  code: string
-  message: string
-  subject: string | null
-}
-
-export type KnowledgeBuild = {
-  id: string
-  status: 'queued' | 'running' | 'succeeded' | 'failed'
-  trigger: 'startup' | 'cron' | 'otto' | 'patch' | 'delete' | 'manual' | 'chatbot' | 'intake'
-  requestedBy: string | null
-  catalogFingerprint: string | null
-  startedAt: string | null
-  finishedAt: string | null
-  coreFingerprint: string | null
-  ownerId: string
-  heartbeatAt: string
-  items: Array<{ key: string; status: 'succeeded' | 'failed' }>
-  diagnostics: KnowledgeDiagnostic[]
-  createdAt: string
-  updatedAt: string
-}
-
-export type KnowledgeProfile = {
-  id: string
-  label: string
-  kind: 'chatbot' | 'skill'
-  communityKnowledge: boolean
-}
-
 export type KnowledgeData = {
   sources: KnowledgeSource[]
-  profiles: KnowledgeProfile[]
   coreDataTables: Array<{
     table: DatastoreTable
     filename: string
     label: string
   }>
   coreMeta: CoreMeta | null
-  lastBuild: KnowledgeBuild | null
-  needsRebuild: boolean
 }
 
 type KnowledgeApiError = {
@@ -110,18 +78,7 @@ type KnowledgeApiError = {
 }
 
 export type KnowledgeResponse = { data: KnowledgeData } | KnowledgeApiError
-export type KnowledgeBuildsResponse = { data: { builds: KnowledgeBuild[] } } | KnowledgeApiError
-export type KnowledgeBuildResponse = { data: { build: KnowledgeBuild } } | KnowledgeApiError
 export type KnowledgeSourceResponse = { data: { source: KnowledgeSource } } | KnowledgeApiError
-export type KnowledgeProfileSourcesResponse =
-  | {
-      data: {
-        profileId: string
-        sourceIds: string[]
-        buildTriggered: boolean
-      }
-    }
-  | KnowledgeApiError
 export type KnowledgeUploadResponse =
   | {
       data: {
@@ -145,10 +102,6 @@ export function isKnowledgeSourceConfigured(
   source: Pick<KnowledgeSource, 'fileType' | 'headerRow'>
 ): boolean {
   return source.fileType !== 'xlsx' || source.headerRow !== null
-}
-
-export function isKnowledgeSourceAssigned(source: Pick<KnowledgeSource, 'profileIds'>): boolean {
-  return source.profileIds.length > 0
 }
 
 /**

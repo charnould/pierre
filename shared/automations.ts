@@ -1,3 +1,4 @@
+import type { Capability } from './access'
 import type { RecurrenceSchedule } from './schedule'
 
 /** Lifecycle — does the scheduler pick this row up? */
@@ -9,6 +10,7 @@ export type AutomationRunStatus = 'success' | 'error'
 type ReportAutomationConfig = {
   prompt: string
   maxReports: number
+  capabilities: Capability[]
 }
 
 export type AutomationConfig = ReportAutomationConfig
@@ -40,6 +42,7 @@ export type CreateAutomationBody = {
   schedule: RecurrenceSchedule
   prompt: string
   maxReports?: number
+  capabilities?: Capability[]
 }
 
 export type PatchAutomationBody = {
@@ -50,4 +53,5 @@ export type PatchAutomationBody = {
   schedule?: RecurrenceSchedule
   prompt?: string
   maxReports?: number
+  capabilities?: Capability[]
 }

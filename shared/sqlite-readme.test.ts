@@ -95,7 +95,36 @@ describe('buildSqliteReadme', () => {
 
     // FTS5 documents block
     expect(readme).toContain('-- documents (1 document, FTS5)')
+    expect(readme).toContain('--   - guide')
     expect(readme).toContain('CREATE VIRTUAL TABLE documents USING fts5(content, filename, url);')
+  })
+
+  it('lists document descriptions in TOC when 0 < docCount <= 50 and omits TOC when > 50', () => {
+    using db = new Database(':memory:')
+    db.run('CREATE VIRTUAL TABLE documents USING fts5(content, filename UNINDEXED, url UNINDEXED)')
+    db.run('INSERT INTO documents (content, filename, url) VALUES (?, ?, NULL)', [
+      'A',
+      'guide_loyer'
+    ])
+    db.run('INSERT INTO documents (content, filename, url) VALUES (?, ?, NULL)', ['B', 'reglement'])
+
+    const small = buildSqliteReadme(db, {
+      documentDescriptions: new Map([['guide_loyer', 'Procédure loyer']])
+    })
+    expect(small).toContain('--   - guide_loyer — Procédure loyer')
+    expect(small).toContain('--   - reglement\n')
+
+    for (let i = 0; i < 50; i++) {
+      db.run('INSERT INTO documents (content, filename, url) VALUES (?, ?, NULL)', [
+        `Doc ${i}`,
+        `doc_${String(i).padStart(2, '0')}`
+      ])
+    }
+    const large = buildSqliteReadme(db, {
+      documentDescriptions: new Map([['guide_loyer', 'Procédure loyer']])
+    })
+    expect(large).toContain('-- documents (52 documents, FTS5)')
+    expect(large).not.toContain('--   - guide_loyer')
   })
 
   it('works cleanly when no documents table exists', () => {

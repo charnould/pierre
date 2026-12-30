@@ -18,6 +18,7 @@ type TableStats = Record<string, string | number | null>
 
 export type SqliteReadmeOptions = {
   tableDescriptions?: ReadonlyMap<string, string>
+  documentDescriptions?: ReadonlyMap<string, string>
 }
 
 function quote(identifier: string): string {
@@ -284,13 +285,24 @@ export function buildSqliteReadme(db: Database, options?: SqliteReadmeOptions): 
 
   if (docCount > 0) {
     const docLabel = docCount === 1 ? '1 document' : `${docCount} documents`
-    blocks.push(
-      [
-        `-- documents (${docLabel}, FTS5) — Documents complets non découpés, tokenizer unicode61 sans diacritiques`,
-        'CREATE VIRTUAL TABLE documents USING fts5(content, filename, url);',
-        "-- Exemple : SELECT rowid, filename, url, snippet(documents, 0, '[', ']', '...', 20) FROM documents WHERE documents MATCH 'chauffage';"
-      ].join('\n')
+    const docLines = [
+      `-- documents (${docLabel}, FTS5) — Documents complets non découpés, tokenizer unicode61 sans diacritiques`
+    ]
+    if (docCount <= 50) {
+      const filenames = db
+        .query<{ filename: string }, []>('SELECT filename FROM documents ORDER BY filename')
+        .all()
+        .map((row) => row.filename)
+      for (const filename of filenames) {
+        const description = options?.documentDescriptions?.get(filename)?.trim()
+        docLines.push(`--   - ${filename}${description ? ` — ${description}` : ''}`)
+      }
+    }
+    docLines.push(
+      'CREATE VIRTUAL TABLE documents USING fts5(content, filename, url);',
+      "-- Exemple : SELECT rowid, filename, url, snippet(documents, 0, '[', ']', '...', 20) FROM documents WHERE documents MATCH 'chauffage';"
     )
+    blocks.push(docLines.join('\n'))
   }
 
   const preamble = ['-- Base SQLite en lecture seule']

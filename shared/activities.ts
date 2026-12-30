@@ -441,6 +441,8 @@ export const TechniquePayloadSchema = z
     attestation: InsuranceAttestationTechniqueSchema.optional(),
     modifie_par: z.string().optional(),
     id_conversation: nonEmptyText.optional(),
+    invoque_par: actorHandle.optional(),
+    id_automatisation: nonEmptyText.optional(),
     signalement: NoteReportSchema.optional()
   })
   .strict()

@@ -1,18 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import {
-  isKnowledgeSourceAssigned,
-  normalizeKnowledgeName,
-  validateSpreadsheetHeaders
-} from './knowledge'
-
-describe('isKnowledgeSourceAssigned', () => {
-  it('is assigned when at least one profile is selected', () => {
-    expect(isKnowledgeSourceAssigned({ profileIds: [] })).toBe(false)
-    expect(isKnowledgeSourceAssigned({ profileIds: ['default'] })).toBe(true)
-    expect(isKnowledgeSourceAssigned({ profileIds: ['repayment'] })).toBe(true)
-  })
-})
+import { normalizeKnowledgeName, validateSpreadsheetHeaders } from './knowledge'
 
 describe('validateSpreadsheetHeaders', () => {
   it('ignores completely empty columns and horizontal-merge spacer columns', () => {

@@ -6,12 +6,6 @@ export const PROMPTS = [
     autonomous: false
   },
   {
-    id: 'report',
-    label: 'Automatisations',
-    access: 'automations',
-    autonomous: true
-  },
-  {
     id: 'replies',
     label: 'Réclamations',
     access: 'tickets',
@@ -39,7 +33,7 @@ export const PROMPTS = [
 
 export type PromptId = (typeof PROMPTS)[number]['id']
 
-export function promptById(id: string) {
+function promptById(id: string) {
   return PROMPTS.find((prompt) => prompt.id === id) ?? null
 }
 

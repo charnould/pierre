@@ -5,7 +5,6 @@ export type TraceMode = (typeof TRACE_MODES)[number]
 export type ChatBoot = {
   convId: string
   configId: string
-  dataParam: string
   greetings: string[]
   disclaimer: string | null
   examples: string[]
