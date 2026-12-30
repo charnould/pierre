@@ -146,13 +146,28 @@ describe('datastore migrations', () => {
         .query<{ name: string }, []>('PRAGMA table_info(conversations)')
         .all()
         .map(({ name }) => name)
-    ).toEqual(['id', 'config_id', 'user_email', 'started_at', 'updated_at', 'messages', 'review'])
+    ).toEqual([
+      'id',
+      'config_id',
+      'user_email',
+      'owner_key',
+      'started_at',
+      'updated_at',
+      'messages',
+      'review'
+    ])
     expect(
       db
         .query<{ name: string }, []>('PRAGMA table_info(knowledge_records)')
         .all()
         .map(({ name }) => name)
     ).toEqual(['id', 'kind', 'created_at', 'updated_at', 'payload', 'content'])
+    expect(
+      db
+        .query<{ name: string }, []>('PRAGMA table_info(user_profiles)')
+        .all()
+        .map(({ name }) => name)
+    ).toEqual(['id', 'name', 'module_ids'])
     expect(
       db
         .query<{ name: string }, []>('PRAGMA table_info(users)')
@@ -164,7 +179,6 @@ describe('datastore migrations', () => {
       'password_hash',
       'role',
       'module_ids',
-      'chatbot_ids',
       'profile_id',
       'preferences',
       'avatar',
@@ -424,6 +438,15 @@ describe('datastore migrations', () => {
     const outdated = open()
     outdated.run('DROP INDEX idx_activites_ouvertes')
     outdated.close()
+
+    await expect(migrateDatastore(PATH)).rejects.toThrow(/datastore\.sqlite/)
+  })
+
+  it('fails fast on startup when legacy chatbot_ids columns exist or conversations.owner_key is missing', async () => {
+    await migrateDatastore(PATH)
+    const legacyUsers = open()
+    legacyUsers.run("ALTER TABLE users ADD COLUMN chatbot_ids TEXT NOT NULL DEFAULT '[]'")
+    legacyUsers.close()
 
     await expect(migrateDatastore(PATH)).rejects.toThrow(/datastore\.sqlite/)
   })

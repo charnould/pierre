@@ -15,6 +15,7 @@ import { Database } from 'bun:sqlite'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { automationOwnerKey, staffOwnerKey } from '../../shared/access'
 import type { ActivityModule } from '../../shared/activities'
 import {
   type AiStreamEvent,
@@ -472,6 +473,7 @@ export async function* streamCopilot(
     automationPrompt?: string
     knowledgeProfileId?: string
     moduleInstructions?: string | null
+    ownerKey?: string | null
     vmGrant?: VmGrantSpec | null
     onVmAcquired?: () => void
     usage?: {
@@ -565,11 +567,19 @@ export async function* streamCopilot(
       )
     }
     if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError')
+    const ownerKey =
+      options?.ownerKey !== undefined
+        ? options.ownerKey
+        : options?.usage?.operation === 'automation' && options.usage.automationId
+          ? automationOwnerKey(options.usage.automationId)
+          : options?.usage?.userEmail
+            ? staffOwnerKey(options.usage.userEmail)
+            : null
     const acquired = await runtimeDeps.acquireVm(
       convId,
       configId,
       undefined,
-      options?.usage?.userEmail ?? null,
+      ownerKey,
       options?.vmGrant,
       options?.knowledgeProfileId
     )

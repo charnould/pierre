@@ -34,10 +34,7 @@ export function createGetAiBootController(dependencies: Partial<BootDependencies
       const queryConfig = c.req.query('configId')
       const activeConfig = queryConfig
         ? await resolveAuthorizedChatConfig(queryConfig, user, deps.loadConfig)
-        : (user.chatbotIds
-            .filter((id) => id !== 'default')
-            .map((id) => accessible.find((config) => config.id === id))
-            .find((config) => config !== undefined) ??
+        : (accessible.find((config) => config.id !== 'default') ??
           accessible.find((config) => config.id === 'default') ??
           accessible[0]!)
 

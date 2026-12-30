@@ -70,7 +70,7 @@ describe('display_name', () => {
       email: 'alice.martin@exemple.fr',
       isAdministrator: false,
       moduleIds: [],
-      chatbotIds: ['default']
+      profileId: null
     })
 
     expect(resolveDisplayName('alice.martin@exemple.fr')).toBe('alice.martin')
@@ -91,7 +91,7 @@ describe('display_name', () => {
       email: 'pierre@exemple.fr',
       isAdministrator: false,
       moduleIds: [],
-      chatbotIds: ['default']
+      profileId: null
     })
     expect(patchMePreferences('pierre@exemple.fr', { displayName: 'PIERRE' })).toEqual({
       hasAvatar: false,

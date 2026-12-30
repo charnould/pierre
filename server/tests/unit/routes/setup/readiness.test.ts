@@ -24,7 +24,7 @@ function app() {
       email: 'admin@example.org',
       isAdministrator: true,
       moduleIds: [],
-      chatbotIds: []
+      profileId: null
     })
     await next()
   })

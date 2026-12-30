@@ -30,7 +30,7 @@ app.use('/workflows', async (c, next) => {
     moduleIds: (c.req.header('x-test-modules') ?? 'tickets,about')
       .split(',')
       .filter(Boolean) as BusinessModuleId[],
-    chatbotIds: []
+    profileId: null
   })
   return await next()
 })

@@ -1,14 +1,12 @@
 import { z } from 'zod'
 
 import { type BusinessModuleId, isBusinessModuleId } from '../../../../shared/modules'
-import { listChatbotSummaries } from '../../../utils/chatbot-config'
 
 const BusinessModuleIdSchema = z.custom<BusinessModuleId>(isBusinessModuleId)
 const PasswordSchema = z.string().min(8).max(128)
 const ACCESS_FIELDS = {
   isAdministrator: z.boolean(),
-  moduleIds: z.array(BusinessModuleIdSchema),
-  chatbotIds: z.array(z.string().trim().min(1))
+  moduleIds: z.array(BusinessModuleIdSchema)
 }
 
 const ProfileIdSchema = z.string().trim().min(1).nullable()
@@ -24,7 +22,6 @@ export const PatchUserBodySchema = z
   .object({
     isAdministrator: ACCESS_FIELDS.isAdministrator.optional(),
     moduleIds: ACCESS_FIELDS.moduleIds.optional(),
-    chatbotIds: ACCESS_FIELDS.chatbotIds.optional(),
     profileId: ProfileIdSchema.optional(),
     password: PasswordSchema.optional()
   })
@@ -39,15 +36,13 @@ export const PatchUserBodySchema = z
 
 export const ProfileBodySchema = z.object({
   name: z.string().trim().min(1).max(80),
-  moduleIds: ACCESS_FIELDS.moduleIds,
-  chatbotIds: ACCESS_FIELDS.chatbotIds
+  moduleIds: ACCESS_FIELDS.moduleIds
 })
 
 export const PatchProfileBodySchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
-    moduleIds: ACCESS_FIELDS.moduleIds.optional(),
-    chatbotIds: ACCESS_FIELDS.chatbotIds.optional()
+    moduleIds: ACCESS_FIELDS.moduleIds.optional()
   })
   .superRefine((value, context) => {
     if (Object.keys(value).length === 0) {
@@ -57,11 +52,6 @@ export const PatchProfileBodySchema = z
       })
     }
   })
-
-export async function validateChatbotIds(chatbotIds: readonly string[]): Promise<boolean> {
-  const available = new Set((await listChatbotSummaries()).map(({ id }) => id))
-  return chatbotIds.every((id) => available.has(id))
-}
 
 const profileMessages = {
   profile_not_found: 'Profil introuvable.',

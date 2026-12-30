@@ -15,7 +15,7 @@ function user(isAdministrator: boolean): User {
     email: `${isAdministrator ? 'admin' : 'user'}@example.org`,
     isAdministrator,
     moduleIds: [],
-    chatbotIds: ['default']
+    profileId: null
   }
 }
 

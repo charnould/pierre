@@ -35,14 +35,14 @@ const repUser: User = {
   email: 'alice@example.org',
   isAdministrator: false,
   moduleIds: ['tickets', 'repayment', 'automations'],
-  chatbotIds: []
+  profileId: null
 }
 
 const ticketsOnlyUser: User = {
   email: 'bob@example.org',
   isAdministrator: false,
   moduleIds: ['tickets'],
-  chatbotIds: []
+  profileId: null
 }
 
 beforeEach(async () => {
@@ -70,13 +70,13 @@ beforeEach(async () => {
     email: 'alice@example.org',
     isAdministrator: false,
     moduleIds: ['tickets', 'repayment', 'automations'],
-    chatbotIds: []
+    profileId: null
   })
   await createTestUser({
     email: 'bob@example.org',
     isAdministrator: false,
     moduleIds: ['tickets'],
-    chatbotIds: []
+    profileId: null
   })
 })
 
@@ -445,7 +445,7 @@ describe('mention runner', () => {
       email: 'alice@example.org',
       isAdministrator: false,
       moduleIds: ['relocation'],
-      chatbotIds: []
+      profileId: null
     }
     const activity = createActivity('alice@example.org', {
       module: 'relocation',

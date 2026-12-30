@@ -12,8 +12,8 @@ const ANONYMOUS_CONVERSATION_ID = '0198f1a0-7b6c-7000-8000-000000000004'
 const MISSING_CONVERSATION_ID = '0198f1a0-7b6c-7000-8000-000000000002'
 
 const owners = new Map<string, string | null>([
-  [KNOWN_CONVERSATION_ID, 'alice@example.org'],
-  [OTHER_CONVERSATION_ID, 'bob@example.org'],
+  [KNOWN_CONVERSATION_ID, 'staff:alice@example.org'],
+  [OTHER_CONVERSATION_ID, 'staff:bob@example.org'],
   [ANONYMOUS_CONVERSATION_ID, null]
 ])
 
@@ -25,7 +25,7 @@ const app = new Hono<AuthEnv>()
 app.use('*', async (c, next) => {
   const email = c.req.header('x-test-email') ?? 'alice@example.org'
   const isAdministrator = c.req.header('x-test-admin') === 'true'
-  c.set('user', { email, isAdministrator, moduleIds: [], chatbotIds: [] })
+  c.set('user', { email, isAdministrator, moduleIds: [], profileId: null })
   await next()
 })
 app.delete(

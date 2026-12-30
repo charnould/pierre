@@ -57,7 +57,7 @@ describe('intake logos', () => {
           email,
           isAdministrator: false,
           moduleIds: ['intake'],
-          chatbotIds: []
+          profileId: null
         })
       }
     },

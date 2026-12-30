@@ -31,7 +31,7 @@ function seedUser(email: string, isAdministrator = false): Promise<void> {
     email,
     isAdministrator,
     moduleIds: [],
-    chatbotIds: ['default']
+    profileId: null
   })
 }
 

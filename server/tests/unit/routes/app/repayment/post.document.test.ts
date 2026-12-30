@@ -24,7 +24,7 @@ app.use('*', async (context, next) => {
       email,
       isAdministrator: false,
       moduleIds: email === 'nope@example.org' ? [] : ['repayment'],
-      chatbotIds: []
+      profileId: null
     })
   }
   await next()

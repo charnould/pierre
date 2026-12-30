@@ -62,7 +62,7 @@ app.use('*', async (c, next) => {
       email: 'alice@example.org',
       isAdministrator: false,
       moduleIds: [],
-      chatbotIds: ['interne']
+      profileId: null
     } as never
   )
   await next()
@@ -177,7 +177,7 @@ describe('POST /chat multipart and stream boundary', () => {
           email: 'alice@example.org',
           isAdministrator: false,
           moduleIds: [],
-          chatbotIds: ['locked']
+          profileId: null
         } as never
       )
       await next()
@@ -399,7 +399,7 @@ describe('POST /chat multipart and stream boundary', () => {
           email: 'bob@example.com',
           isAdministrator: false,
           moduleIds: [],
-          chatbotIds: ['interne']
+          profileId: null
         } as never
       )
       await next()
@@ -411,7 +411,7 @@ describe('POST /chat multipart and stream boundary', () => {
           id: configName,
           attachments: true
         }),
-        findOwner: (convId) => (convId === CONV_ID ? 'alice@example.com' : undefined),
+        findOwner: (convId) => (convId === CONV_ID ? 'staff:alice@example.com' : undefined),
         streamRequest: async (c) => {
           streamed = true
           return c.json({ ok: true })

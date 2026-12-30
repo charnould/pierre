@@ -50,7 +50,7 @@ app.use('*', async (c, next) => {
     email: 'alice@example.org',
     isAdministrator: false,
     moduleIds: ['repayment'],
-    chatbotIds: []
+    profileId: null
   })
   await next()
 })
@@ -63,7 +63,7 @@ administrator.use('*', async (c, next) => {
     email: 'alice@example.org',
     isAdministrator: true,
     moduleIds: ['repayment'],
-    chatbotIds: []
+    profileId: null
   })
   await next()
 })
@@ -75,7 +75,7 @@ member.use('*', async (c, next) => {
     email: 'alice@example.org',
     isAdministrator: false,
     moduleIds: ['repayment'],
-    chatbotIds: []
+    profileId: null
   })
   await next()
 })

@@ -23,7 +23,7 @@ describe('user-avatars store', () => {
       email: 'alice.martin@exemple.fr',
       isAdministrator: false,
       moduleIds: [],
-      chatbotIds: ['default']
+      profileId: null
     })
 
     expect(userHasAvatar('alice.martin@exemple.fr')).toBe(false)

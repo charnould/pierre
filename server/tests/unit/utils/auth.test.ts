@@ -63,7 +63,7 @@ describe('native auth', () => {
         email: 'second@pierre-ia.org',
         isAdministrator: true,
         moduleIds: [],
-        chatbotIds: []
+        profileId: null
       },
       'second-admin-pass'
     )
@@ -80,7 +80,7 @@ describe('native auth', () => {
         email: 'alice@example.org',
         isAdministrator: true,
         moduleIds: [],
-        chatbotIds: []
+        profileId: null
       },
       'first-secret-pw'
     )
@@ -128,7 +128,7 @@ describe('native auth', () => {
         email: 'prod@example.org',
         isAdministrator: false,
         moduleIds: [],
-        chatbotIds: []
+        profileId: null
       },
       'prod-secret-pw'
     )
@@ -218,7 +218,7 @@ describe('native auth', () => {
         email: 'expire@example.org',
         isAdministrator: false,
         moduleIds: [],
-        chatbotIds: []
+        profileId: null
       },
       'expire-secret-pw'
     )

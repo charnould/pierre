@@ -13,7 +13,7 @@ function app(administrator: boolean) {
       email: 'alice@example.org',
       isAdministrator: administrator,
       moduleIds: ['repayment', 'relocation'],
-      chatbotIds: []
+      profileId: null
     })
     await next()
   })

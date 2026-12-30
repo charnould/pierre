@@ -8,7 +8,6 @@ import { clientAddress } from './client-address'
 import { createVersionedCache, openDatastore } from './datastore-db'
 import { createUser, deserializeUser, type UserRow } from './handle-user'
 import { createSlidingWindow } from './rate-limit'
-import { listInternalChatbots } from './setup-store'
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'admin@pierre-ia.org'
 
@@ -104,9 +103,7 @@ const SESSION_SELECT = `SELECT sessions.updated_at AS session_updated_at,
        sessions.expires_at AS session_expires_at,
        users.id, users.email, users.role, users.profile_id,
        users.module_ids AS user_module_ids,
-       users.chatbot_ids AS user_chatbot_ids,
-       user_profiles.module_ids AS profile_module_ids,
-       user_profiles.chatbot_ids AS profile_chatbot_ids
+       user_profiles.module_ids AS profile_module_ids
 FROM sessions
 JOIN users ON users.id = sessions.user_id
 LEFT JOIN user_profiles ON users.profile_id = user_profiles.id
@@ -119,7 +116,7 @@ export function resolveSessionUser(c: Context): User | null {
   const cached = sessionCache.getOrLoad(tokenHash.toHex(), (db) => {
     const row = db.query<SessionJoinRow, [Uint8Array]>(SESSION_SELECT).get(tokenHash)
     if (!row) return null
-    const { id: _id, profileId: _profileId, ...user } = deserializeUser(row)
+    const { id: _id, ...user } = deserializeUser(row)
     return {
       user,
       updatedAtMs: Date.parse(row.session_updated_at),
@@ -310,9 +307,6 @@ export async function bootstrapAdmin(explicitPassword?: string): Promise<string 
     password,
     isAdministrator: true,
     moduleIds: BUSINESS_MODULE_IDS,
-    chatbotIds: listInternalChatbots()
-      .map((chatbot) => chatbot.id)
-      .toSorted(),
     profileId: null
   })
   return created.ok ? password : null

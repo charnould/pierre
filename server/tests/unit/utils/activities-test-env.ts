@@ -33,7 +33,7 @@ export async function seedUsers(...emails: string[]): Promise<void> {
       email,
       isAdministrator: false,
       moduleIds: [],
-      chatbotIds: []
+      profileId: null
     })
   }
 }

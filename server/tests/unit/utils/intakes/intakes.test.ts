@@ -118,7 +118,7 @@ const paths = withTestDatastore('intakes_core', {
         email,
         isAdministrator,
         moduleIds: ['intake', 'automations'],
-        chatbotIds: ['default']
+        profileId: null
       })
     }
   },

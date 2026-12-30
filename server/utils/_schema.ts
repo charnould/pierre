@@ -1,15 +1,23 @@
 import { z } from 'zod'
 
+import type { ChatbotAccess } from '../../shared/access'
 import { TRACE_MODES } from '../../shared/chat'
 import { type BusinessModuleId, isBusinessModuleId } from '../../shared/modules'
 
 const BusinessModuleIdSchema = z.custom<BusinessModuleId>(isBusinessModuleId)
 
+export const ChatbotAccessSchema: z.ZodType<ChatbotAccess> = z.union([
+  z.literal('all'),
+  z.literal('admin'),
+  z.object({ modules: z.array(BusinessModuleIdSchema).min(1) }).strict(),
+  z.object({ profiles: z.array(z.string().trim().min(1)).min(1) }).strict()
+])
+
 export const UserSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
   isAdministrator: z.boolean(),
   moduleIds: z.array(BusinessModuleIdSchema),
-  chatbotIds: z.array(z.string().trim().min(1))
+  profileId: z.string().trim().min(1).nullable()
 })
 
 const AGENT_FIELDS = {
@@ -24,13 +32,25 @@ const chromeDisclaimer = z.string().nullish()
 
 const SHARED_CHATBOT_FIELDS = {
   ...AGENT_FIELDS,
+  access: ChatbotAccessSchema.optional(),
   attachments: z.boolean(),
   greetings: chromeLines,
   examples: chromeLines,
   disclaimer: chromeDisclaimer
 }
 
-export const ChatbotConfigSchema = z.object(SHARED_CHATBOT_FIELDS).strict()
+export const ChatbotConfigSchema = z
+  .object(SHARED_CHATBOT_FIELDS)
+  .strict()
+  .superRefine((config, ctx) => {
+    if (config.id === 'default' && config.access !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['access'],
+        message: 'access is forbidden on default chatbot'
+      })
+    }
+  })
 
 export function isDefaultChatbotConfig(config: ChatbotConfig): boolean {
   return config.id === 'default'

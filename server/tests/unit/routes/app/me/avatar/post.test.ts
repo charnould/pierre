@@ -23,7 +23,7 @@ app.post(
       email: 'alice.martin@exemple.fr',
       isAdministrator: false,
       moduleIds: [],
-      chatbotIds: ['default']
+      profileId: null
     })
     await next()
   },
@@ -36,7 +36,7 @@ app.get(
       email: 'alice.martin@exemple.fr',
       isAdministrator: false,
       moduleIds: [],
-      chatbotIds: ['default']
+      profileId: null
     })
     await next()
   },
@@ -50,7 +50,7 @@ beforeEach(async () => {
     email: 'alice.martin@exemple.fr',
     isAdministrator: false,
     moduleIds: [],
-    chatbotIds: ['default']
+    profileId: null
   })
 })
 

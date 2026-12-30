@@ -329,13 +329,13 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
       email: 'rep@example.org',
       isAdministrator: false,
       moduleIds: ['repayment'],
-      chatbotIds: []
+      profileId: null
     })
     await createTestUser({
       email: 'tic@example.org',
       isAdministrator: false,
       moduleIds: ['tickets'],
-      chatbotIds: []
+      profileId: null
     })
     const repCookie = await signInCookie(app, 'rep@example.org')
     const ticCookie = await signInCookie(app, 'tic@example.org')
@@ -363,7 +363,7 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
       email: 'alice@example.org',
       isAdministrator: false,
       moduleIds: ['tickets'],
-      chatbotIds: []
+      profileId: null
     })
     const cookie = await signInCookie(app, 'alice@example.org')
     const key = Bun.randomUUIDv7()

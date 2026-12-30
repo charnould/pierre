@@ -1,3 +1,4 @@
+import type { ChatbotAccess } from '../../shared/access'
 import type { ActivityModule } from '../../shared/activities'
 import { TRACE_MODES } from '../../shared/chat'
 import { validateExternalApplication } from '../../shared/external-application'
@@ -19,6 +20,7 @@ import {
 } from '../../shared/relocation'
 import { MAX_SCHEDULE_MONTHS } from '../../shared/repayment-case-file'
 import { RECLASSIFY_PHASE, resolveRepaymentPhase } from '../../shared/repayment-phases'
+import { ChatbotAccessSchema } from './_schema'
 import reportPrompt from './automations/report-prompt.md' with { type: 'text' }
 import { openDatastore, readDatastore } from './datastore-db'
 import { formatMarkdown } from './format-markdown'
@@ -463,17 +465,27 @@ function agentsText(id: string): string | null {
   return text ? text : null
 }
 
+function normalizeChatbotAccess(raw: unknown): ChatbotAccess {
+  if (raw === undefined) return 'all'
+  const parsed = ChatbotAccessSchema.safeParse(raw)
+  if (!parsed.success) throw new SetupError('access invalide.')
+  if (typeof parsed.data === 'string') return parsed.data
+  if ('modules' in parsed.data) return { modules: [...new Set(parsed.data.modules)] }
+  return { profiles: [...new Set(parsed.data.profiles)] }
+}
+
 function parseDefaultChatbot(root: Record<string, unknown>): ChatbotSetup {
   const { enabled: _, ...rest } = root
   const clean = chatbotFields(rest, 'default')
   if ('custom_data' in clean) throw new SetupError('custom_data retiré.')
+  if ('access' in clean) throw new SetupError('access interdit sur l’agent public.')
   return clean
 }
 
 function parseInternalChatbot(root: Record<string, unknown>, id: string): ChatbotSetup {
   const clean = chatbotFields(root, id)
   if ('enabled' in clean || 'custom_data' in clean) throw new SetupError('champ public interdit.')
-  return clean
+  return { ...clean, access: normalizeChatbotAccess(clean['access']) }
 }
 
 function jsonText(id: string): Record<string, unknown> | null {

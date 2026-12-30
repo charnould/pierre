@@ -60,7 +60,7 @@ describe('P0 security and data integrity regressions', () => {
       email: 'viewer@example.org',
       isAdministrator: false,
       moduleIds: ['tickets'],
-      chatbotIds: []
+      profileId: null
     })
     const cookie = await signIn('viewer@example.org')
     await writeSetup(
@@ -82,13 +82,13 @@ describe('P0 security and data integrity regressions', () => {
       email: 'writer@example.org',
       isAdministrator: false,
       moduleIds: ['tickets'],
-      chatbotIds: []
+      profileId: null
     })
     await createTestUser({
       email: 'nomod@example.org',
       isAdministrator: false,
       moduleIds: [],
-      chatbotIds: []
+      profileId: null
     })
     const nomodCookie = await signIn('nomod@example.org')
 
@@ -126,13 +126,13 @@ describe('P0 security and data integrity regressions', () => {
       email: 'admin@example.org',
       isAdministrator: true,
       moduleIds: ['tickets'],
-      chatbotIds: []
+      profileId: null
     })
     await createTestUser({
       email: 'alice@domain-a.org',
       isAdministrator: false,
       moduleIds: [],
-      chatbotIds: []
+      profileId: null
     })
     const adminCookie = await signIn('admin@example.org')
 
@@ -158,7 +158,7 @@ describe('P0 security and data integrity regressions', () => {
       email: 'admin@example.org',
       isAdministrator: true,
       moduleIds: ['tickets'],
-      chatbotIds: []
+      profileId: null
     })
     const adminCookie = await signIn('admin@example.org')
 
@@ -238,13 +238,13 @@ describe('P0 security and data integrity regressions', () => {
       email: 'owner@example.org',
       isAdministrator: false,
       moduleIds: ['intake', 'automations'],
-      chatbotIds: []
+      profileId: null
     })
     await createTestUser({
       email: 'other@example.org',
       isAdministrator: false,
       moduleIds: ['intake', 'automations'],
-      chatbotIds: []
+      profileId: null
     })
     using db = openDatastore()
     db.run(

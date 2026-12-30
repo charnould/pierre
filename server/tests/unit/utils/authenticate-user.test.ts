@@ -72,7 +72,7 @@ describe('authenticate', () => {
         email: 'session-test@example.org',
         isAdministrator: false,
         moduleIds: [],
-        chatbotIds: []
+        profileId: null
       },
       'session-password'
     )

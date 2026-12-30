@@ -20,7 +20,7 @@ const ADMIN: User = {
   email: 'admin@example.org',
   isAdministrator: true,
   moduleIds: [],
-  chatbotIds: []
+  profileId: null
 }
 
 const app = new Hono<{ Variables: { user: User } }>()

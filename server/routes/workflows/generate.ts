@@ -1,5 +1,6 @@
 import { stream } from 'hono/streaming'
 
+import { staffOwnerKey } from '../../../shared/access'
 import { businessModuleForSkillId } from '../../../shared/modules'
 import type { User } from '../../utils/_schema'
 import {
@@ -20,7 +21,7 @@ import { loadConfiguredSkill, SkillRequestError } from '../../utils/skill-config
 import { getWorkspacesPath } from '../../utils/smolvm'
 import { resolveClientLeaseIds } from '../../utils/sql-helpers'
 import { copilotChunkToNdjson, ndjsonLine } from '../../utils/stream-to-ndjson'
-import { reserveConversation, type TimelineGrantSpec, vmOwnerEmail } from '../../utils/vm-registry'
+import { reserveConversation, type TimelineGrantSpec, vmOwnerKey } from '../../utils/vm-registry'
 import {
   parseWorkflowPayload,
   WORKFLOW_USER_PROMPT,
@@ -134,9 +135,10 @@ export function createPostAnswerController(dependencies: Partial<PostAnswerDepen
         return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
       }
       if (requestedConvId) {
-        const liveOwner = vmOwnerEmail(convId)
+        const callerOwner = staffOwnerKey(user.email)
+        const liveOwner = vmOwnerKey(convId)
         const existingOwner = liveOwner !== undefined ? liveOwner : findConversationOwner(convId)
-        if (existingOwner !== undefined && existingOwner !== user.email) {
+        if (existingOwner !== undefined && existingOwner !== callerOwner) {
           return c.json({ error: { code: 'forbidden', message: 'Forbidden conversation' } }, 403)
         }
       }

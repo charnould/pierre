@@ -106,7 +106,7 @@ beforeEach(async () => {
       email,
       isAdministrator,
       moduleIds: ['intake'],
-      chatbotIds: ['default']
+      profileId: null
     })
   }
   aliceCookie = await signInCookie('alice@example.org')

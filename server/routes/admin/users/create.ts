@@ -1,7 +1,7 @@
 import type { AuthContext } from '../../../utils/authenticate-user'
 import { createUser as createUserRecord } from '../../../utils/handle-user'
 import { readJsonBody } from '../../../utils/http-body'
-import { CreateUserBodySchema, invalidBody, profileError, validateChatbotIds } from './shared'
+import { CreateUserBodySchema, invalidBody, profileError } from './shared'
 
 export async function createUser(c: AuthContext) {
   const raw = await readJsonBody(c)
@@ -10,20 +10,11 @@ export async function createUser(c: AuthContext) {
 
   const input = parsed.data
   const profileId = input.profileId ?? null
-  if (!profileId && !(await validateChatbotIds(input.chatbotIds))) {
-    return c.json(
-      {
-        error: { code: 'invalid_chatbot', message: 'Un chatbot est inconnu.' }
-      },
-      400
-    )
-  }
 
   const created = await createUserRecord({
     email: input.email,
     isAdministrator: input.isAdministrator,
     moduleIds: input.moduleIds,
-    chatbotIds: input.chatbotIds,
     profileId,
     password: input.password
   })

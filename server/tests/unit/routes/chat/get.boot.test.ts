@@ -20,6 +20,16 @@ const publicOn: ChatbotConfig = {
 const interne: ChatbotConfig = {
   id: 'interne',
   display: 'Interne',
+  access: 'all',
+  community_knowledge: false,
+  trace: 'none',
+  attachments: false
+}
+
+const restricted: ChatbotConfig = {
+  id: 'direction',
+  display: 'Direction',
+  access: 'admin',
   community_knowledge: false,
   trace: 'none',
   attachments: false
@@ -28,6 +38,7 @@ const interne: ChatbotConfig = {
 async function load(id: string): Promise<ChatbotConfig> {
   if (id === 'default') return publicOn
   if (id === 'interne') return interne
+  if (id === 'direction') return restricted
   throw new Error('missing')
 }
 
@@ -42,14 +53,14 @@ describe('GET /chat/config', () => {
     })
   })
 
-  it('lists the public agent plus assigned chatbots', async () => {
+  it('lists the public agent plus accessible internal chatbots and selects first internal by default', async () => {
     const app = new Hono<{ Variables: { user: User } }>()
     app.use('*', async (c, next) => {
       c.set('user', {
         email: 'boot-test@pierre-ia.org',
         isAdministrator: false,
         moduleIds: [],
-        chatbotIds: ['interne']
+        profileId: null
       })
       await next()
     })
@@ -57,7 +68,8 @@ describe('GET /chat/config', () => {
       '/chat/config',
       createGetAiBootController({
         loadConfig: load,
-        listAccessible: listAccessibleChatbots
+        listAccessible: (user, loadConfig) =>
+          listAccessibleChatbots(user, loadConfig, () => ['interne', 'direction'])
       })
     )
 
@@ -75,14 +87,46 @@ describe('GET /chat/config', () => {
     expect(boot.displayableConfigs.map(({ id }) => id).toSorted()).toEqual(['default', 'interne'])
   })
 
-  it('rejects authenticated users with no public chatbot and no assigned profile', async () => {
+  it('falls back to default when no internal chatbot is accessible', async () => {
+    const app = new Hono<{ Variables: { user: User } }>()
+    app.use('*', async (c, next) => {
+      c.set('user', {
+        email: 'boot-test@pierre-ia.org',
+        isAdministrator: false,
+        moduleIds: [],
+        profileId: null
+      })
+      await next()
+    })
+    app.get(
+      '/chat/config',
+      createGetAiBootController({
+        loadConfig: load,
+        listAccessible: (user, loadConfig) =>
+          listAccessibleChatbots(user, loadConfig, () => ['direction'])
+      })
+    )
+
+    const response = await app.request('/chat/config')
+    expect(response.status).toBe(200)
+    const { data: boot } = (await response.json()) as {
+      data: {
+        configId: string
+        displayableConfigs: { id: string }[]
+      }
+    }
+    expect(boot.configId).toBe('default')
+    expect(boot.displayableConfigs.map(({ id }) => id)).toEqual(['default'])
+  })
+
+  it('rejects authenticated users when no public or internal chatbot is accessible', async () => {
     const app = new Hono<{ Variables: { user: User } }>()
     app.use('*', async (c, next) => {
       c.set('user', {
         email: 'without-chatbot@pierre-ia.org',
         isAdministrator: false,
         moduleIds: [],
-        chatbotIds: []
+        profileId: null
       })
       await next()
     })
@@ -91,7 +135,8 @@ describe('GET /chat/config', () => {
       createGetAiBootController({
         loadConfig: async () => {
           throw new Error('missing')
-        }
+        },
+        listAccessible: (user, loadConfig) => listAccessibleChatbots(user, loadConfig, () => [])
       })
     )
 

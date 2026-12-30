@@ -1,5 +1,8 @@
+import { staffOwnerKey } from '../../../../shared/access'
 import type { AuthContext } from '../../../utils/authenticate-user'
+import { abortAutomationRun } from '../../../utils/automations/run'
 import { deleteUserAsAdministrator } from '../../../utils/handle-user'
+import { destroyVmsForOwner } from '../../../utils/vm-registry'
 
 export async function deleteUser(c: AuthContext) {
   const email = (c.req.param('email') ?? '').trim().toLowerCase()
@@ -17,5 +20,9 @@ export async function deleteUser(c: AuthContext) {
       deleted.code === 'user_not_found' ? 404 : 409
     )
   }
+  for (const id of deleted.runningAutomationIds) {
+    abortAutomationRun(id)
+  }
+  await destroyVmsForOwner(staffOwnerKey(email))
   return c.json({ data: { email } })
 }

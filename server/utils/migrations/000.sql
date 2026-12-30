@@ -3,8 +3,7 @@
 CREATE TABLE user_profiles (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL UNIQUE,
-  module_ids TEXT NOT NULL DEFAULT '[]',
-  chatbot_ids TEXT NOT NULL DEFAULT '[]'
+  module_ids TEXT NOT NULL DEFAULT '[]'
 ) STRICT;
 
 CREATE TABLE users (
@@ -13,7 +12,6 @@ CREATE TABLE users (
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
   module_ids TEXT NOT NULL DEFAULT '[]',
-  chatbot_ids TEXT NOT NULL DEFAULT '[]',
   profile_id TEXT REFERENCES user_profiles(id),
   preferences TEXT NOT NULL DEFAULT '{}',
   avatar BLOB,
@@ -54,6 +52,7 @@ CREATE TABLE conversations (
   id TEXT PRIMARY KEY NOT NULL,
   config_id TEXT NOT NULL,
   user_email TEXT,
+  owner_key TEXT,
   started_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   messages TEXT NOT NULL CHECK (json_valid(messages) AND json_type(messages) = 'array'),

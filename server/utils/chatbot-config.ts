@@ -1,3 +1,4 @@
+import { canUserAccessChatbot } from '../../shared/access'
 import {
   type ChatbotConfig,
   ChatbotConfigSchema,
@@ -48,17 +49,11 @@ export function loadChatbotConfig(requestedId: string): Promise<ChatbotConfig> {
     if (!parsed.success || parsed.data.id !== id) {
       throw new ChatbotConfigError('invalid_config', 'Invalid chatbot configuration', 400)
     }
+    if (id !== 'default') {
+      return { ...parsed.data, access: parsed.data.access ?? 'all' }
+    }
     return parsed.data
   })
-}
-
-export function listChatbotSummaries(): Promise<Array<{ id: string; label: string }>> {
-  return Promise.resolve(
-    listInternalChatbots().map((config) => ({
-      id: config.id,
-      label: config.display
-    }))
-  )
 }
 
 export function chatbotInstructions(id: string): string {
@@ -67,23 +62,27 @@ export function chatbotInstructions(id: string): string {
 
 export async function listAccessibleChatbots(
   user: User,
-  loadConfig: (id: string) => Promise<ChatbotConfig> = loadChatbotConfig
+  loadConfig: (id: string) => Promise<ChatbotConfig> = loadChatbotConfig,
+  listInternalIds: () => readonly string[] = () => listInternalChatbots().map((c) => c.id)
 ): Promise<ChatbotConfig[]> {
-  const assigned = [...new Set(user.chatbotIds.filter((id) => id !== 'default'))]
   const configs: ChatbotConfig[] = []
 
   try {
     const publicConfig = await loadConfig('default')
     if (isDefaultChatbotConfig(publicConfig)) configs.push(publicConfig)
   } catch {
-    // Public chatbot is absent until its three pieces are ready.
+    // Public chatbot is absent until its pieces are ready.
   }
 
-  for (const id of assigned) {
+  for (const id of listInternalIds()) {
+    if (id === 'default') continue
     try {
-      configs.push(await loadConfig(id))
+      const config = await loadConfig(id)
+      if (canUserAccessChatbot(config.access, user)) {
+        configs.push(config)
+      }
     } catch {
-      // Assigned chatbot may have been removed.
+      // Chatbot may have been removed or have an invalid configuration.
     }
   }
 

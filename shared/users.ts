@@ -13,7 +13,7 @@ export type UserPrincipal = {
   email: string
   isAdministrator: boolean
   moduleIds: BusinessModuleId[]
-  chatbotIds: string[]
+  profileId: string | null
   preferredName: string | null
 }
 
@@ -21,18 +21,14 @@ export type AdminUserProfile = {
   id: string
   name: string
   moduleIds: BusinessModuleId[]
-  chatbotIds: string[]
 }
 
-export type AdminUser = Omit<UserPrincipal, 'preferredName'> & {
-  profileId: string | null
-}
+export type AdminUser = Omit<UserPrincipal, 'preferredName'>
 
 export type AdminUsersData = {
   users: AdminUser[]
   profiles: AdminUserProfile[]
   modules: Array<{ id: BusinessModuleId; label: string }>
-  chatbots: Array<{ id: string; label: string }>
 }
 
 export type AdminApiError = {

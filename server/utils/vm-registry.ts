@@ -81,7 +81,7 @@ export type ActiveVmGrant = {
 type VmEntry = {
   instance: PierreInstance
   configId: string
-  ownerEmail: string | null
+  ownerKey: string | null
   piClient: PiRpcClient
   thinkingLevel: string
   recyclePoolVm: typeof recyclePoolVm
@@ -227,10 +227,10 @@ export function hasVm(convId: string): boolean {
   return registry.has(convId)
 }
 
-/** Returns the owner email of a running conversation VM (`null` for anonymous, `undefined` when absent). */
-export function vmOwnerEmail(convId: string): string | null | undefined {
+/** Returns the owner key of a running conversation VM (`null` for anonymous, `undefined` when absent). */
+export function vmOwnerKey(convId: string): string | null | undefined {
   const entry = registry.get(convId)
-  return entry ? entry.ownerEmail : undefined
+  return entry ? entry.ownerKey : undefined
 }
 
 function hashVmToken(token: string): string {
@@ -400,20 +400,20 @@ export async function acquireVm(
   convId: string,
   configId: string,
   dependencies: AcquireVmDependencies = defaultAcquireVmDependencies,
-  ownerEmail: string | null = null,
+  ownerKey: string | null = null,
   vmGrant?: VmGrantSpec | null,
   knowledgeProfileId?: string
 ): Promise<VmEntry> {
   const inflight = pendingAcquisitions.get(convId)
   if (inflight) {
     await inflight.catch(() => {})
-    return acquireVm(convId, configId, dependencies, ownerEmail, vmGrant, knowledgeProfileId)
+    return acquireVm(convId, configId, dependencies, ownerKey, vmGrant, knowledgeProfileId)
   }
   const acquisition = acquireVmInternal(
     convId,
     configId,
     dependencies,
-    ownerEmail,
+    ownerKey,
     vmGrant,
     knowledgeProfileId
   )
@@ -431,7 +431,7 @@ async function acquireVmInternal(
   convId: string,
   configId: string,
   dependencies: AcquireVmDependencies = defaultAcquireVmDependencies,
-  ownerEmail: string | null = null,
+  ownerKey: string | null = null,
   vmGrant?: VmGrantSpec | null,
   knowledgeProfileId?: string
 ): Promise<VmEntry> {
@@ -542,7 +542,7 @@ async function acquireVmInternal(
   entry = {
     instance,
     configId,
-    ownerEmail,
+    ownerKey,
     piClient: readyClient,
     thinkingLevel: instance.thinkingLevel,
     recyclePoolVm: dependencies.recyclePoolVm,
@@ -802,6 +802,30 @@ export async function destroyVm(convId: string): Promise<void> {
   if (!entry) return
 
   await teardownVmEntry(convId, entry, { preserveUploads: false })
+}
+
+/**
+ * Immediately revokes Bearer grants and pending UI waits for every VM owned by `ownerKey`,
+ * destroys idle VMs synchronously, and aborts + defers teardown for active VMs.
+ */
+export async function destroyVmsForOwner(ownerKey: string): Promise<void> {
+  const idle: Array<Promise<void>> = []
+  for (const [convId, entry] of registry) {
+    if (entry.ownerKey !== ownerKey) continue
+    setEntryVmGrant(entry, null)
+    cancelPendingUiRequestForEntry(entry)
+    if (entry.activeRequests === 0 && !isConversationReserved(convId)) {
+      idle.push(teardownVmEntry(convId, entry, { preserveUploads: false }))
+    } else {
+      deferredDestructions.add(convId)
+      try {
+        entry.piClient.sendRaw({ type: 'abort' })
+      } catch {
+        // Process may already have exited.
+      }
+    }
+  }
+  await Promise.allSettled(idle)
 }
 
 /** Applies new provider/model credentials to subsequent turns without interrupting active work. */

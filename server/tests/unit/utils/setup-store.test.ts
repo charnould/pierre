@@ -9,6 +9,7 @@ import {
   deleteInternalChatbot,
   insuranceConfig,
   insuranceMessages,
+  internalChatbot,
   moduleActions,
   moduleInstructions,
   readSetupBytes,
@@ -298,6 +299,48 @@ describe('setup store', () => {
     await writeSetup('chatbots/cadre-astreinte/AGENTS.md', new TextEncoder().encode('réfléchis'))
     expect(defaultChatbotReady()).toBeNull()
     expect(anyChatbotReady()).toBe(true)
+    expect(internalChatbot('cadre-astreinte')?.['access']).toBe('all')
+
+    // Valid access modes are accepted and deduplicated
+    await writeSetup(
+      'chatbots/cadre-astreinte',
+      new TextEncoder().encode(
+        JSON.stringify({
+          id: 'cadre-astreinte',
+          display: "Cadre d'astreinte",
+          access: { modules: ['tickets', 'tickets', 'repayment'] },
+          community_knowledge: true,
+          trace: 'collapsed',
+          attachments: true,
+          greetings: ["Que s'est-il passé ?"],
+          examples: ['Question ?'],
+          disclaimer: 'Vérifiez.'
+        })
+      )
+    )
+    expect(internalChatbot('cadre-astreinte')?.['access']).toEqual({
+      modules: ['tickets', 'repayment']
+    })
+
+    // access is forbidden on default public chatbot
+    await expect(
+      writeSetup(
+        'chatbots/default',
+        new TextEncoder().encode(
+          JSON.stringify({
+            id: 'default',
+            display: 'Public',
+            access: 'all',
+            community_knowledge: true,
+            trace: 'collapsed',
+            attachments: false,
+            greetings: ['Bonjour'],
+            examples: ['Question ?'],
+            disclaimer: 'Vérifiez.'
+          })
+        )
+      )
+    ).rejects.toThrow(/access/)
 
     deleteInternalChatbot('cadre-astreinte')
     expect(anyChatbotReady()).toBe(false)

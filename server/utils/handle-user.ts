@@ -3,6 +3,8 @@ import { Database } from 'bun:sqlite'
 import { isValidUserLogin, loginFromEmail } from '../../shared/activities'
 import type { AdminUser, AdminUserProfile } from '../../shared/users'
 import { type User, UserSchema } from './_schema'
+import { createVersionedCache, openDatastore } from './datastore-db'
+
 const PASSWORD_HASH = {
   algorithm: 'argon2id',
   memoryCost: 65536,
@@ -12,7 +14,6 @@ const PASSWORD_HASH = {
 function hashPassword(password: string): Promise<string> {
   return Bun.password.hash(password, PASSWORD_HASH)
 }
-import { createVersionedCache, openDatastore } from './datastore-db'
 
 export type UserRow = {
   id: string
@@ -20,43 +21,33 @@ export type UserRow = {
   role: string
   profile_id: string | null
   user_module_ids: string
-  user_chatbot_ids: string
   profile_module_ids: string | null
-  profile_chatbot_ids: string | null
 }
 
 type ProfileRow = {
   id: string
   name: string
   module_ids: string
-  chatbot_ids: string
 }
 
 export type UserProfile = AdminUserProfile
 
 export type StoredUser = AdminUser & { id: string }
 
-export type UserWrite = User & { password: string; profileId: string | null }
+export type UserWrite = User & { password: string }
 
-type UserAccess =
-  { profileId: string } | { profileId: null; moduleIds: User['moduleIds']; chatbotIds: string[] }
+type UserAccess = { profileId: string } | { profileId: null; moduleIds: User['moduleIds'] }
 
 const USER_SELECT = `SELECT users.id, users.email, users.role, users.profile_id,
        users.module_ids AS user_module_ids,
-       users.chatbot_ids AS user_chatbot_ids,
-       user_profiles.module_ids AS profile_module_ids,
-       user_profiles.chatbot_ids AS profile_chatbot_ids
+       user_profiles.module_ids AS profile_module_ids
 FROM users
 LEFT JOIN user_profiles ON users.profile_id = user_profiles.id`
 
-function normalizeAccess(access: Pick<User, 'moduleIds' | 'chatbotIds'>) {
-  const parsed = {
-    moduleIds: UserSchema.shape.moduleIds.parse(access.moduleIds),
-    chatbotIds: UserSchema.shape.chatbotIds.parse(access.chatbotIds)
-  }
+function normalizeAccess(access: Pick<User, 'moduleIds'>) {
+  const moduleIds = UserSchema.shape.moduleIds.parse(access.moduleIds)
   return {
-    moduleIds: [...new Set(parsed.moduleIds)],
-    chatbotIds: [...new Set(parsed.chatbotIds)].filter((id) => id !== 'default')
+    moduleIds: [...new Set(moduleIds)]
   }
 }
 
@@ -75,19 +66,18 @@ function normalizeProfile(profile: UserProfile): UserProfile {
 
 function accessColumns(access: UserAccess) {
   if (access.profileId !== null) {
-    return { profileId: access.profileId, moduleIds: '[]', chatbotIds: '[]' }
+    return { profileId: access.profileId, moduleIds: '[]' }
   }
   const normalized = normalizeAccess(access)
   return {
     profileId: null,
-    moduleIds: JSON.stringify(normalized.moduleIds),
-    chatbotIds: JSON.stringify(normalized.chatbotIds)
+    moduleIds: JSON.stringify(normalized.moduleIds)
   }
 }
 
 function accessFromPatch(
   existing: AdminUser,
-  patch: Partial<Pick<User, 'moduleIds' | 'chatbotIds'>> & {
+  patch: Partial<Pick<User, 'moduleIds'>> & {
     profileId?: string | null
   }
 ): UserAccess {
@@ -95,8 +85,7 @@ function accessFromPatch(
   if (patch.profileId === null || !existing.profileId) {
     return {
       profileId: null,
-      moduleIds: patch.moduleIds ?? existing.moduleIds,
-      chatbotIds: patch.chatbotIds ?? existing.chatbotIds
+      moduleIds: patch.moduleIds ?? existing.moduleIds
     }
   }
   return { profileId: existing.profileId }
@@ -106,35 +95,31 @@ function deserializeProfile(row: ProfileRow): UserProfile {
   return normalizeProfile({
     id: row.id,
     name: row.name,
-    moduleIds: UserSchema.shape.moduleIds.parse(JSON.parse(row.module_ids) as unknown),
-    chatbotIds: UserSchema.shape.chatbotIds.parse(JSON.parse(row.chatbot_ids) as unknown)
+    moduleIds: UserSchema.shape.moduleIds.parse(JSON.parse(row.module_ids) as unknown)
   })
 }
 
 export function deserializeUser(row: UserRow): StoredUser {
   const profileId = row.profile_id
   let moduleIdsJson = row.user_module_ids
-  let chatbotIdsJson = row.user_chatbot_ids
   if (profileId) {
-    if (row.profile_module_ids === null || row.profile_chatbot_ids === null) {
+    if (row.profile_module_ids === null) {
       throw new Error(`User ${row.email} references missing profile ${profileId}`)
     }
     moduleIdsJson = row.profile_module_ids
-    chatbotIdsJson = row.profile_chatbot_ids
   }
   return {
     id: row.id,
-    profileId,
     ...normalizeUser({
       email: row.email,
       isAdministrator: row.role === 'admin',
-      moduleIds: UserSchema.shape.moduleIds.parse(JSON.parse(moduleIdsJson) as unknown),
-      chatbotIds: UserSchema.shape.chatbotIds.parse(JSON.parse(chatbotIdsJson) as unknown)
+      profileId,
+      moduleIds: UserSchema.shape.moduleIds.parse(JSON.parse(moduleIdsJson) as unknown)
     })
   }
 }
 
-function toUser({ id: _id, profileId: _profileId, ...user }: StoredUser): User {
+function toUser({ id: _id, ...user }: StoredUser): User {
   return user
 }
 
@@ -151,9 +136,7 @@ function getStoredUserFromDatabase(db: Database, email: string): StoredUser | un
 
 function getProfileFromDatabase(db: Database, id: string): UserProfile | undefined {
   const row = db
-    .query<ProfileRow, [string]>(
-      `SELECT id, name, module_ids, chatbot_ids FROM user_profiles WHERE id = ?`
-    )
+    .query<ProfileRow, [string]>(`SELECT id, name, module_ids FROM user_profiles WHERE id = ?`)
     .get(id)
   return row ? deserializeProfile(row) : undefined
 }
@@ -177,7 +160,7 @@ function loginTaken(db: Database, email: string): boolean {
   )
 }
 
-function insertUser(db: Database, user: User & { profileId: string | null }, passwordHash: string) {
+function insertUser(db: Database, user: User, passwordHash: string) {
   const login = loginFromEmail(user.email)
   if (!isValidUserLogin(login)) {
     throw new Error(`Invalid login derived from email: ${user.email}`)
@@ -189,21 +172,19 @@ function insertUser(db: Database, user: User & { profileId: string | null }, pas
       ? { profileId: user.profileId }
       : {
           profileId: null,
-          moduleIds: user.moduleIds,
-          chatbotIds: user.chatbotIds
+          moduleIds: user.moduleIds
         }
   )
   db.run(
     `INSERT INTO users
-       (id, email, password_hash, role, module_ids, chatbot_ids, profile_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, email, password_hash, role, module_ids, profile_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       user.email,
       passwordHash,
       user.isAdministrator ? 'admin' : 'user',
       columns.moduleIds,
-      columns.chatbotIds,
       columns.profileId,
       now,
       now
@@ -259,9 +240,7 @@ export function getUserProfiles(): Promise<UserProfile[]> {
   return Promise.try(() => {
     using db = openDatastore()
     return db
-      .query<ProfileRow, []>(
-        `SELECT id, name, module_ids, chatbot_ids FROM user_profiles ORDER BY name`
-      )
+      .query<ProfileRow, []>(`SELECT id, name, module_ids FROM user_profiles ORDER BY name`)
       .all()
       .map(deserializeProfile)
   })
@@ -284,17 +263,16 @@ export async function createUser(input: UserWrite): Promise<CreateUserResult> {
   const create = db.transaction((): CreateUserResult => {
     if (getStoredUserFromDatabase(db, user.email)) return { ok: false, code: 'user_exists' }
     if (loginTaken(db, user.email)) return { ok: false, code: 'login_taken' }
-    if (input.profileId) {
-      const profile = getProfileFromDatabase(db, input.profileId)
+    if (user.profileId) {
+      const profile = getProfileFromDatabase(db, user.profileId)
       if (!profile) return { ok: false, code: 'profile_not_found' }
-      insertUser(db, { ...user, profileId: input.profileId }, passwordHash)
+      insertUser(db, user, passwordHash)
       return {
         ok: true,
         user: {
           ...user,
-          profileId: input.profileId,
-          moduleIds: profile.moduleIds,
-          chatbotIds: profile.chatbotIds
+          profileId: user.profileId,
+          moduleIds: profile.moduleIds
         }
       }
     }
@@ -310,7 +288,8 @@ type UserGuardCode =
 type SaveUserResult =
   { ok: true; user: AdminUser } | { ok: false; code: UserGuardCode | 'profile_not_found' }
 
-type DeleteUserResult = { ok: true; user: AdminUser } | { ok: false; code: UserGuardCode }
+type DeleteUserResult =
+  { ok: true; user: AdminUser; runningAutomationIds: string[] } | { ok: false; code: UserGuardCode }
 
 type ProfileMutationResult =
   | { ok: true; profile: UserProfile }
@@ -328,7 +307,7 @@ function countAdministrators(db: Database): number {
 export async function saveUserAsAdministrator(
   actorEmail: string,
   email: string,
-  patch: Partial<Pick<User, 'isAdministrator' | 'moduleIds' | 'chatbotIds'>> & {
+  patch: Partial<Pick<User, 'isAdministrator' | 'moduleIds'>> & {
     password?: string
     profileId?: string | null
   }
@@ -366,21 +345,19 @@ export async function saveUserAsAdministrator(
         email: normalizedEmail,
         isAdministrator,
         profileId: profile.id,
-        moduleIds: profile.moduleIds,
-        chatbotIds: profile.chatbotIds
+        moduleIds: profile.moduleIds
       }
     }
 
     const columns = accessColumns(access)
     db.run(
       `UPDATE users
-       SET role = ?, profile_id = ?, module_ids = ?, chatbot_ids = ?, updated_at = ?
+       SET role = ?, profile_id = ?, module_ids = ?, updated_at = ?
        WHERE id = ?`,
       [
         user.isAdministrator ? 'admin' : 'user',
         columns.profileId,
         columns.moduleIds,
-        columns.chatbotIds,
         new Date().toISOString(),
         existing.id
       ]
@@ -407,8 +384,20 @@ export function deleteUserAsAdministrator(
       if (existing.isAdministrator && countAdministrators(db) <= 1) {
         return { ok: false, code: 'last_administrator' }
       }
+      const runningAutomationIds = db
+        .query<{ id: string }, [string]>(
+          `SELECT id FROM automations WHERE lower(created_by) = ? AND status = 'running'`
+        )
+        .all(normalizedEmail)
+        .map((row) => row.id)
+      db.run(
+        `UPDATE automations
+         SET status = 'paused', next_run_at = NULL, run_token = NULL, lease_expires_at = NULL
+         WHERE lower(created_by) = ?`,
+        [normalizedEmail]
+      )
       db.run('DELETE FROM users WHERE id = ?', [existing.id])
-      return { ok: true, user: toAdminUser(existing) }
+      return { ok: true, user: toAdminUser(existing), runningAutomationIds }
     })
     return remove.immediate()
   })
@@ -423,14 +412,12 @@ export function createUserProfile(input: Omit<UserProfile, 'id'>): Promise<Profi
       const profile = normalizeProfile({
         id: Bun.randomUUIDv7(),
         name,
-        moduleIds: input.moduleIds,
-        chatbotIds: input.chatbotIds
+        moduleIds: input.moduleIds
       })
-      db.run(`INSERT INTO user_profiles (id, name, module_ids, chatbot_ids) VALUES (?, ?, ?, ?)`, [
+      db.run(`INSERT INTO user_profiles (id, name, module_ids) VALUES (?, ?, ?)`, [
         profile.id,
         profile.name,
-        JSON.stringify(profile.moduleIds),
-        JSON.stringify(profile.chatbotIds)
+        JSON.stringify(profile.moduleIds)
       ])
       return { ok: true, profile }
     })
@@ -453,13 +440,11 @@ export function saveUserProfile(
       const profile = normalizeProfile({
         id,
         name,
-        moduleIds: patch.moduleIds ?? existing.moduleIds,
-        chatbotIds: patch.chatbotIds ?? existing.chatbotIds
+        moduleIds: patch.moduleIds ?? existing.moduleIds
       })
-      db.run(`UPDATE user_profiles SET name = ?, module_ids = ?, chatbot_ids = ? WHERE id = ?`, [
+      db.run(`UPDATE user_profiles SET name = ?, module_ids = ? WHERE id = ?`, [
         profile.name,
         JSON.stringify(profile.moduleIds),
-        JSON.stringify(profile.chatbotIds),
         id
       ])
       return { ok: true, profile }
@@ -488,23 +473,34 @@ export function deleteUserProfile(id: string): Promise<ProfileMutationResult> {
 }
 
 export async function importUserPasswords(
-  users: ReadonlyArray<{ email: string; password: string }>
+  users: ReadonlyArray<{ email: string; password: string; profileId?: string }>
 ): Promise<{ created: number; updated: number }> {
-  const prepared: Array<{ email: string; passwordHash: string }> = []
+  const prepared: Array<{ email: string; passwordHash: string; profileId?: string }> = []
   for (const user of users) {
     prepared.push({
       email: UserSchema.shape.email.parse(user.email),
-      passwordHash: await hashPassword(user.password)
+      passwordHash: await hashPassword(user.password),
+      ...(user.profileId !== undefined ? { profileId: user.profileId } : {})
     })
   }
   using db = openDatastore()
   const importUsers = db.transaction(() => {
     let created = 0
     let updated = 0
+    const now = new Date().toISOString()
     for (const user of prepared) {
+      if (user.profileId !== undefined && !getProfileFromDatabase(db, user.profileId)) {
+        throw new Error(`Unknown profile ${user.profileId}`)
+      }
       const existing = getStoredUserFromDatabase(db, user.email)
       if (existing) {
         setPassword(db, existing.id, user.passwordHash)
+        if (user.profileId !== undefined) {
+          db.run(
+            `UPDATE users SET profile_id = ?, module_ids = '[]', updated_at = ? WHERE id = ?`,
+            [user.profileId, now, existing.id]
+          )
+        }
         updated += 1
       } else {
         insertUser(
@@ -513,8 +509,7 @@ export async function importUserPasswords(
             email: user.email,
             isAdministrator: false,
             moduleIds: [],
-            chatbotIds: [],
-            profileId: null
+            profileId: user.profileId ?? null
           },
           user.passwordHash
         )

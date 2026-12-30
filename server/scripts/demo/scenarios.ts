@@ -48,33 +48,28 @@ type ProfileSpec = {
   key: 'recouvrement' | 'relocation' | 'relation_client' | 'direction'
   name: string
   moduleIds: BusinessModuleId[]
-  chatbotIds: string[]
 }
 
 const DEMO_PROFILES: readonly ProfileSpec[] = [
   {
     key: 'recouvrement',
     name: 'Recouvrement & ESF',
-    moduleIds: ['repayment', 'about', 'bulk', 'tickets'],
-    chatbotIds: ['cadre-astreinte']
+    moduleIds: ['repayment', 'about', 'bulk', 'tickets']
   },
   {
     key: 'relocation',
     name: 'Relocation & Patrimoine',
-    moduleIds: ['relocation', 'tickets', 'attributions', 'about'],
-    chatbotIds: ['cadre-astreinte']
+    moduleIds: ['relocation', 'tickets', 'attributions', 'about']
   },
   {
     key: 'relation_client',
     name: 'Relation client & Assurances',
-    moduleIds: ['tickets', 'insurance', 'intake', 'about', 'bulk'],
-    chatbotIds: ['cadre-astreinte']
+    moduleIds: ['tickets', 'insurance', 'intake', 'about', 'bulk']
   },
   {
     key: 'direction',
     name: 'Direction d’agence',
-    moduleIds: [...BUSINESS_MODULE_IDS],
-    chatbotIds: ['cadre-astreinte']
+    moduleIds: [...BUSINESS_MODULE_IDS]
   }
 ]
 
@@ -196,16 +191,14 @@ async function seedTeam(): Promise<{
   }
 
   await saveUserAsAdministrator(adminEmail, adminEmail, {
-    moduleIds: [...BUSINESS_MODULE_IDS],
-    chatbotIds: ['cadre-astreinte']
+    moduleIds: [...BUSINESS_MODULE_IDS]
   })
 
   const profileIdByKey = new Map<ProfileSpec['key'], string>()
   for (const spec of DEMO_PROFILES) {
     const res = await createUserProfile({
       name: spec.name,
-      moduleIds: spec.moduleIds,
-      chatbotIds: spec.chatbotIds
+      moduleIds: spec.moduleIds
     })
     if (!res.ok) throw new Error(`Échec création profil ${spec.name} : ${res.code}`)
     profileIdByKey.set(spec.key, res.profile.id)
@@ -217,7 +210,6 @@ async function seedTeam(): Promise<{
       password: DEMO_PASSWORD,
       isAdministrator: false,
       moduleIds: [],
-      chatbotIds: [],
       profileId: profileIdByKey.get(member.profile)!
     })
     if (!created.ok)

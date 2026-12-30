@@ -24,9 +24,7 @@ import { setupIdentityTestEnv } from './identity-test-env'
 function storedAccessColumns(email: string) {
   using db = new Database(datastorePaths().database)
   return db
-    .query<{ module_ids: string; chatbot_ids: string }, [string]>(
-      `SELECT module_ids, chatbot_ids FROM users WHERE email = ?`
-    )
+    .query<{ module_ids: string }, [string]>(`SELECT module_ids FROM users WHERE email = ?`)
     .get(email.trim().toLowerCase())
 }
 
@@ -55,13 +53,13 @@ it('stores normalized users without exposing internal auth storage fields', asyn
     email: ' Test1@Pierre-IA.org ',
     isAdministrator: true,
     moduleIds: ['tickets', 'automations', 'tickets'],
-    chatbotIds: ['default', 'ops', 'default']
+    profileId: null
   })
   await createTestUser({
     email: 'test2@pierre-ia.org',
     isAdministrator: false,
     moduleIds: ['about'],
-    chatbotIds: ['ops', 'default']
+    profileId: null
   })
 
   expect(await getUsers()).toStrictEqual([
@@ -69,13 +67,13 @@ it('stores normalized users without exposing internal auth storage fields', asyn
       email: 'test1@pierre-ia.org',
       isAdministrator: true,
       moduleIds: ['tickets', 'automations'],
-      chatbotIds: ['ops']
+      profileId: null
     },
     {
       email: 'test2@pierre-ia.org',
       isAdministrator: false,
       moduleIds: ['about'],
-      chatbotIds: ['ops']
+      profileId: null
     }
   ])
 })
@@ -85,14 +83,14 @@ it('retrieves users by normalized email and deletes all identity records', async
     email: 'test1@pierre-ia.org',
     isAdministrator: false,
     moduleIds: [],
-    chatbotIds: ['default']
+    profileId: null
   })
 
   expect(await getUser(' TEST1@PIERRE-IA.ORG ')).toStrictEqual({
     email: 'test1@pierre-ia.org',
     isAdministrator: false,
     moduleIds: [],
-    chatbotIds: []
+    profileId: null
   })
 
   await deleteAllUsers()
@@ -103,14 +101,14 @@ it('creates users without overwriting duplicates', async () => {
   const user = {
     email: 'unique@pierre-ia.org',
     isAdministrator: false,
-    moduleIds: [],
-    chatbotIds: []
+    moduleIds: [] as [],
+    profileId: null
   }
-  expect(await createUser({ ...user, password: 'first-password', profileId: null })).toMatchObject({
+  expect(await createUser({ ...user, password: 'first-password' })).toMatchObject({
     ok: true,
     user: { email: user.email, profileId: null }
   })
-  expect(await createUser({ ...user, password: 'second-password', profileId: null })).toEqual({
+  expect(await createUser({ ...user, password: 'second-password' })).toEqual({
     ok: false,
     code: 'user_exists'
   })
@@ -124,7 +122,7 @@ it('updates access and passwords in one write', async () => {
       email: 'admin@pierre-ia.org',
       isAdministrator: true,
       moduleIds: [],
-      chatbotIds: ['default']
+      profileId: null
     },
     'admin-password'
   )
@@ -133,7 +131,7 @@ it('updates access and passwords in one write', async () => {
       email: 'member@pierre-ia.org',
       isAdministrator: false,
       moduleIds: ['tickets'],
-      chatbotIds: ['default']
+      profileId: null
     },
     'old-password'
   )
@@ -142,7 +140,6 @@ it('updates access and passwords in one write', async () => {
     await saveUserAsAdministrator('admin@pierre-ia.org', 'member@pierre-ia.org', {
       isAdministrator: true,
       moduleIds: ['automations'],
-      chatbotIds: ['ops'],
       password: 'new-password'
     })
   ).toMatchObject({
@@ -151,20 +148,35 @@ it('updates access and passwords in one write', async () => {
       email: 'member@pierre-ia.org',
       isAdministrator: true,
       moduleIds: ['automations'],
-      chatbotIds: ['ops']
+      profileId: null
     }
   })
   expect(await canSignIn('member@pierre-ia.org', 'old-password')).toBe(false)
   expect(await canSignIn('member@pierre-ia.org', 'new-password')).toBe(true)
 })
 
-it('imports passwords while preserving existing business access', async () => {
+it('imports passwords while preserving existing business access and assigning optional profileId', async () => {
+  const profile = await createUserProfile({
+    name: 'Gestionnaire',
+    moduleIds: ['repayment', 'about']
+  })
+  if (!profile.ok) throw new Error('profile')
+
   await createTestUser(
     {
       email: 'existing@pierre-ia.org',
       isAdministrator: false,
       moduleIds: ['tickets'],
-      chatbotIds: ['default']
+      profileId: null
+    },
+    'old-password'
+  )
+  await createTestUser(
+    {
+      email: 'reassigned@pierre-ia.org',
+      isAdministrator: false,
+      moduleIds: ['tickets'],
+      profileId: null
     },
     'old-password'
   )
@@ -172,18 +184,41 @@ it('imports passwords while preserving existing business access', async () => {
   expect(
     await importUserPasswords([
       { email: 'existing@pierre-ia.org', password: 'new-password' },
-      { email: 'created@pierre-ia.org', password: 'created-password' }
+      {
+        email: 'reassigned@pierre-ia.org',
+        password: 'new-password',
+        profileId: profile.profile.id
+      },
+      { email: 'created@pierre-ia.org', password: 'created-password' },
+      {
+        email: 'created-with-profile@pierre-ia.org',
+        password: 'created-password',
+        profileId: profile.profile.id
+      }
     ])
-  ).toEqual({ created: 1, updated: 1 })
+  ).toEqual({ created: 2, updated: 2 })
+
   expect(await getUser('existing@pierre-ia.org')).toMatchObject({
     moduleIds: ['tickets'],
-    chatbotIds: []
+    profileId: null
   })
   expect(await canSignIn('existing@pierre-ia.org', 'new-password')).toBe(true)
+
+  expect(await getUser('reassigned@pierre-ia.org')).toMatchObject({
+    moduleIds: ['repayment', 'about'],
+    profileId: profile.profile.id
+  })
+  expect(storedAccessColumns('reassigned@pierre-ia.org')).toEqual({ module_ids: '[]' })
+
   expect(await getUser('created@pierre-ia.org')).toMatchObject({
     isAdministrator: false,
     moduleIds: [],
-    chatbotIds: []
+    profileId: null
+  })
+  expect(await getUser('created-with-profile@pierre-ia.org')).toMatchObject({
+    isAdministrator: false,
+    moduleIds: ['repayment', 'about'],
+    profileId: profile.profile.id
   })
 })
 
@@ -202,13 +237,13 @@ it('prevents deleting the last administrator and deletes another user', async ()
     email: 'admin@pierre-ia.org',
     isAdministrator: true,
     moduleIds: [],
-    chatbotIds: []
+    profileId: null
   })
   await createTestUser({
     email: 'member@pierre-ia.org',
     isAdministrator: false,
     moduleIds: [],
-    chatbotIds: []
+    profileId: null
   })
 
   expect(
@@ -216,64 +251,57 @@ it('prevents deleting the last administrator and deletes another user', async ()
   ).toEqual({ ok: false, code: 'last_administrator' })
   expect(
     await deleteUserAsAdministrator('admin@pierre-ia.org', 'member@pierre-ia.org')
-  ).toMatchObject({ ok: true })
+  ).toMatchObject({ ok: true, runningAutomationIds: [] })
   expect(await getUser('member@pierre-ia.org')).toBeUndefined()
 })
 
 it('resolves access from the attached profile and clears stored user columns', async () => {
   const created = await createUserProfile({
     name: 'Gestionnaire locatif',
-    moduleIds: ['tickets', 'repayment'],
-    chatbotIds: ['default']
+    moduleIds: ['tickets', 'repayment']
   })
   if (!created.ok) throw new Error('profile')
-  expect(created.profile.chatbotIds).toEqual([])
   await createTestUser({
     email: 'linked@pierre-ia.org',
     isAdministrator: false,
     moduleIds: ['about'],
-    chatbotIds: ['ops']
+    profileId: null
   })
   expect(
     await saveUserAsAdministrator('admin@pierre-ia.org', 'linked@pierre-ia.org', {
       profileId: created.profile.id,
-      moduleIds: ['ventes'],
-      chatbotIds: ['ops']
+      moduleIds: ['ventes']
     })
   ).toMatchObject({
     ok: true,
     user: {
       profileId: created.profile.id,
       moduleIds: ['tickets', 'repayment'],
-      chatbotIds: [],
       isAdministrator: false
     }
   })
   expect(await getUser('linked@pierre-ia.org')).toMatchObject({
-    moduleIds: ['tickets', 'repayment'],
-    chatbotIds: []
+    profileId: created.profile.id,
+    moduleIds: ['tickets', 'repayment']
   })
   expect(storedAccessColumns('linked@pierre-ia.org')).toEqual({
-    module_ids: '[]',
-    chatbot_ids: '[]'
+    module_ids: '[]'
   })
 
   const saved = await saveUserProfile(created.profile.id, {
-    moduleIds: ['bulk'],
-    chatbotIds: ['ops']
+    moduleIds: ['bulk']
   })
   if (!saved.ok) throw new Error('profile')
   expect(await getUser('linked@pierre-ia.org')).toMatchObject({
-    moduleIds: ['bulk'],
-    chatbotIds: ['ops']
+    profileId: created.profile.id,
+    moduleIds: ['bulk']
   })
 })
 
 it('detaches a profile by writing the effective access as custom columns', async () => {
   const created = await createUserProfile({
     name: 'Comptable',
-    moduleIds: ['tickets', 'repayment'],
-    chatbotIds: ['default']
+    moduleIds: ['tickets', 'repayment']
   })
   if (!created.ok) throw new Error('profile')
   expect(
@@ -282,7 +310,6 @@ it('detaches a profile by writing the effective access as custom columns', async
       password: 'test-password-123',
       isAdministrator: false,
       moduleIds: ['about'],
-      chatbotIds: ['ops'],
       profileId: created.profile.id
     })
   ).toMatchObject({
@@ -290,13 +317,11 @@ it('detaches a profile by writing the effective access as custom columns', async
     user: {
       email: 'detached@pierre-ia.org',
       profileId: created.profile.id,
-      moduleIds: ['tickets', 'repayment'],
-      chatbotIds: []
+      moduleIds: ['tickets', 'repayment']
     }
   })
   expect(storedAccessColumns('detached@pierre-ia.org')).toEqual({
-    module_ids: '[]',
-    chatbot_ids: '[]'
+    module_ids: '[]'
   })
 
   expect(
@@ -307,26 +332,22 @@ it('detaches a profile by writing the effective access as custom columns', async
     ok: true,
     user: {
       profileId: null,
-      moduleIds: ['tickets', 'repayment'],
-      chatbotIds: []
+      moduleIds: ['tickets', 'repayment']
     }
   })
   expect(storedAccessColumns('detached@pierre-ia.org')).toEqual({
-    module_ids: JSON.stringify(['tickets', 'repayment']),
-    chatbot_ids: JSON.stringify([])
+    module_ids: JSON.stringify(['tickets', 'repayment'])
   })
   expect(await getStoredUser('detached@pierre-ia.org')).toMatchObject({
     profileId: null,
-    moduleIds: ['tickets', 'repayment'],
-    chatbotIds: []
+    moduleIds: ['tickets', 'repayment']
   })
 })
 
 it('detaches a profile to empty custom columns and returns normalized access', async () => {
   const created = await createUserProfile({
     name: 'Vide',
-    moduleIds: ['tickets'],
-    chatbotIds: ['default']
+    moduleIds: ['tickets']
   })
   if (!created.ok) throw new Error('profile')
   await createUser({
@@ -334,15 +355,13 @@ it('detaches a profile to empty custom columns and returns normalized access', a
     password: 'test-password-123',
     isAdministrator: false,
     moduleIds: [],
-    chatbotIds: [],
     profileId: created.profile.id
   })
 
   expect(
     await saveUserAsAdministrator('admin@pierre-ia.org', 'empty@pierre-ia.org', {
       profileId: null,
-      moduleIds: [],
-      chatbotIds: []
+      moduleIds: []
     })
   ).toEqual({
     ok: true,
@@ -350,26 +369,22 @@ it('detaches a profile to empty custom columns and returns normalized access', a
       email: 'empty@pierre-ia.org',
       isAdministrator: false,
       profileId: null,
-      moduleIds: [],
-      chatbotIds: []
+      moduleIds: []
     }
   })
   expect(storedAccessColumns('empty@pierre-ia.org')).toEqual({
-    module_ids: '[]',
-    chatbot_ids: '[]'
+    module_ids: '[]'
   })
 
   expect(
     await saveUserAsAdministrator('admin@pierre-ia.org', 'empty@pierre-ia.org', {
-      moduleIds: ['tickets', 'tickets', 'about'],
-      chatbotIds: ['default', 'ops', 'default']
+      moduleIds: ['tickets', 'tickets', 'about']
     })
   ).toMatchObject({
     ok: true,
     user: {
       profileId: null,
-      moduleIds: ['tickets', 'about'],
-      chatbotIds: ['ops']
+      moduleIds: ['tickets', 'about']
     }
   })
 })
@@ -377,8 +392,7 @@ it('detaches a profile to empty custom columns and returns normalized access', a
 it('refuses to delete a profile still attached to a user', async () => {
   const created = await createUserProfile({
     name: 'Technicien',
-    moduleIds: ['tickets'],
-    chatbotIds: ['default']
+    moduleIds: ['tickets']
   })
   if (!created.ok) throw new Error('profile')
   await createUser({
@@ -386,7 +400,6 @@ it('refuses to delete a profile still attached to a user', async () => {
     password: 'test-password-123',
     isAdministrator: false,
     moduleIds: [],
-    chatbotIds: [],
     profileId: created.profile.id
   })
   expect(await deleteUserProfile(created.profile.id)).toEqual({
@@ -395,6 +408,6 @@ it('refuses to delete a profile still attached to a user', async () => {
   })
   expect(await getUser('tech@pierre-ia.org')).toMatchObject({
     moduleIds: ['tickets'],
-    chatbotIds: []
+    profileId: created.profile.id
   })
 })

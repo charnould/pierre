@@ -20,6 +20,47 @@ test('chatbot schema accepts valid configs and rejects unknown fields', () => {
   )
 })
 
+test('chatbot schema validates access on internal chatbots and forbids it on default', () => {
+  expect(ChatbotConfigSchema.safeParse({ id: 'interne', ...shared, access: 'all' }).success).toBe(
+    true
+  )
+  expect(ChatbotConfigSchema.safeParse({ id: 'interne', ...shared, access: 'admin' }).success).toBe(
+    true
+  )
+  expect(
+    ChatbotConfigSchema.safeParse({
+      id: 'interne',
+      ...shared,
+      access: { modules: ['tickets', 'repayment'] }
+    }).success
+  ).toBe(true)
+  expect(
+    ChatbotConfigSchema.safeParse({
+      id: 'interne',
+      ...shared,
+      access: { profiles: ['prof-1'] }
+    }).success
+  ).toBe(true)
+
+  expect(ChatbotConfigSchema.safeParse({ id: 'default', ...shared, access: 'all' }).success).toBe(
+    false
+  )
+  expect(
+    ChatbotConfigSchema.safeParse({ id: 'interne', ...shared, access: { modules: [] } }).success
+  ).toBe(false)
+  expect(
+    ChatbotConfigSchema.safeParse({ id: 'interne', ...shared, access: { modules: ['unknown'] } })
+      .success
+  ).toBe(false)
+  expect(
+    ChatbotConfigSchema.safeParse({ id: 'interne', ...shared, access: { profiles: [] } }).success
+  ).toBe(false)
+  expect(
+    ChatbotConfigSchema.safeParse({ id: 'interne', ...shared, access: { profiles: ['  '] } })
+      .success
+  ).toBe(false)
+})
+
 test('chatbotSiteFields hides blank chrome', () => {
   expect(
     chatbotSiteFields({

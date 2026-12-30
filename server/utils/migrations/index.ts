@@ -239,6 +239,9 @@ function assertCurrentSchemaBaseline(db: Database): void {
     missingTables.length > 0 ||
     missingIndexes.length > 0 ||
     !hasColumn(db, 'users', 'password_hash') ||
+    hasColumn(db, 'users', 'chatbot_ids') ||
+    hasColumn(db, 'user_profiles', 'chatbot_ids') ||
+    !hasColumn(db, 'conversations', 'owner_key') ||
     !hasColumn(db, 'activites', 'id_activite') ||
     !hasColumn(db, 'activites', 'module') ||
     !hasColumn(db, 'activites', 'modifie_le') ||

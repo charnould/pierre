@@ -27,7 +27,7 @@ const user: User = {
   email: 'ada@example.org',
   isAdministrator: false,
   moduleIds: ['tickets'],
-  chatbotIds: []
+  profileId: null
 }
 const app = new Hono<{ Variables: { user: User } }>()
 app.use('*', async (c, next) => {

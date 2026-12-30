@@ -1,10 +1,11 @@
+import { staffOwnerKey } from '../../../shared/access'
 import { assertCanonicalConversationId, AttachmentRequestError } from '../../utils/ai-attachments'
 import type { AuthContext } from '../../utils/authenticate-user'
-import { destroyVm, vmOwnerEmail } from '../../utils/vm-registry'
+import { destroyVm, vmOwnerKey } from '../../utils/vm-registry'
 
 export function createReleaseChatSession(
   destroy: typeof destroyVm = destroyVm,
-  ownerOf: typeof vmOwnerEmail = vmOwnerEmail
+  ownerOf: typeof vmOwnerKey = vmOwnerKey
 ) {
   return async (c: AuthContext) => {
     const conversationId = c.req.param('conversationId')?.trim() ?? ''
@@ -24,7 +25,7 @@ export function createReleaseChatSession(
 
     const user = c.get('user')
     const owner = ownerOf(canonicalConversationId)
-    if (owner !== undefined && !user.isAdministrator && owner !== user.email) {
+    if (owner !== undefined && !user.isAdministrator && owner !== staffOwnerKey(user.email)) {
       return c.json({ error: { code: 'forbidden', message: 'Forbidden conversation' } }, 403)
     }
 

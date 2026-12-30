@@ -30,13 +30,13 @@ describe('GET /users', () => {
       email: 'Alice.Martin@exemple.fr',
       isAdministrator: false,
       moduleIds: [],
-      chatbotIds: ['default', 'agent']
+      profileId: null
     })
     await createTestUser({
       email: 'bob.leroy@exemple.fr',
       isAdministrator: true,
       moduleIds: [],
-      chatbotIds: ['default']
+      profileId: null
     })
     setUserPreferences('bob.leroy@exemple.fr', {
       pinnedAutomationIds: [],

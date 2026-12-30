@@ -1,3 +1,4 @@
+import { staffOwnerKey } from '../../../shared/access'
 import { type AiContext, AiContextSchema } from '../../utils/_schema'
 import {
   assertAttachmentLimits,
@@ -16,7 +17,7 @@ import { findConversationOwner } from '../../utils/handle-conversation'
 import { beginPublicChat } from '../../utils/public-chat-limit'
 import { getWorkspacesPath } from '../../utils/smolvm'
 import { streamChatRequest, streamChatRequestError } from '../../utils/stream-chat-request'
-import { tryReserveConversation, vmOwnerEmail } from '../../utils/vm-registry'
+import { tryReserveConversation, vmOwnerKey } from '../../utils/vm-registry'
 
 type PostAiDependencies = {
   processAttachments: typeof processUploadedAttachments
@@ -71,10 +72,10 @@ export function createPostAiController(dependencies: Partial<PostAiDependencies>
         ? assertCanonicalConversationId(requestedConvId)
         : Bun.randomUUIDv7()
       if (requestedConvId) {
-        const callerEmail = user?.email ?? null
-        const liveOwner = vmOwnerEmail(convId)
+        const callerOwner = user ? staffOwnerKey(user.email) : null
+        const liveOwner = vmOwnerKey(convId)
         const existingOwner = liveOwner !== undefined ? liveOwner : deps.findOwner(convId)
-        if (existingOwner !== undefined && existingOwner !== callerEmail) {
+        if (existingOwner !== undefined && existingOwner !== callerOwner) {
           releasePublicChat?.()
           return c.json({ error: { code: 'forbidden', message: 'Forbidden conversation' } }, 403)
         }

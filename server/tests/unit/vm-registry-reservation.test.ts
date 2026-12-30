@@ -16,10 +16,16 @@ import {
   type AcquireVmDependencies,
   conversationReservationCount,
   destroyVm,
+  destroyVmsForOwner,
+  hasVm,
   invalidateAllVms,
+  registerPendingUiRequest,
   releaseVm,
   reserveConversation,
-  tryReserveConversation
+  resolveVmBearerGrant,
+  tryReserveConversation,
+  VM_TOKEN_FILENAME,
+  vmOwnerKey
 } from '../../utils/vm-registry'
 
 const CONV_ID = '0198f1a0-7b6c-7000-8000-000000000001'
@@ -350,6 +356,120 @@ describe('VM registry conversation reservations', () => {
     } finally {
       await destroyVm(reportConv)
       await destroyVm(chatConv)
+      await Bun.spawn(['rm', '-rf', root]).exited
+      setDatastoreRoot(null)
+    }
+  })
+
+  test('destroyVmsForOwner immediately revokes Bearer grants, cancels UI requests, destroys idle VMs, and aborts active VMs', async () => {
+    const root = testDatastoreRoot(`vm-owner-revoke-${Bun.randomUUIDv7()}`)
+    setDatastoreRoot(root)
+    const destroyed: string[] = []
+    const rawSent: Array<{ convId: string; payload: Record<string, unknown> }> = []
+    let uiSettled = 0
+
+    const dependencies: AcquireVmDependencies = {
+      takePoolVm: () => undefined,
+      createInstance: async (convId, configId) => ({
+        name: convId,
+        knowledgePath: getKnowledgePath(configId),
+        workspacePath: getConversationWorkspacePath(configId, convId),
+        fromPool: false,
+        piProcess: fakeProcess(),
+        thinkingLevel: 'medium'
+      }),
+      activateHotPoolVm: async () => {
+        throw new Error('pool should not be used')
+      },
+      recyclePoolVm: async () => {},
+      destroyColdMachine: async (name) => {
+        destroyed.push(name)
+      },
+      createClient: (instance) =>
+        fakeClient({
+          sendRaw: (payload: Record<string, unknown>) => {
+            rawSent.push({ convId: instance.name, payload })
+          }
+        })
+    }
+
+    const aliceIdle = '0198f1a0-7b6c-7000-8000-000000000031'
+    const aliceActive = '0198f1a0-7b6c-7000-8000-000000000032'
+    const bobIdle = '0198f1a0-7b6c-7000-8000-000000000033'
+    const grant = {
+      timeline: {
+        allowedLeaseIds: new Set(['B-1']),
+        allowLedger: false,
+        allowedContexts: new Set(['reclamations' as const])
+      }
+    }
+
+    function fakeContext(token: string) {
+      return {
+        req: {
+          header: (name: string) => (name === 'authorization' ? `Bearer ${token}` : undefined)
+        }
+      } as never
+    }
+
+    try {
+      await acquireVm(aliceIdle, 'default', dependencies, 'staff:alice@example.org', grant)
+      releaseVm(aliceIdle)
+      await acquireVm(aliceActive, 'default', dependencies, 'staff:alice@example.org', grant)
+      await acquireVm(bobIdle, 'default', dependencies, 'staff:bob@example.org', grant)
+      releaseVm(bobIdle)
+
+      expect(vmOwnerKey(aliceIdle)).toBe('staff:alice@example.org')
+      expect(vmOwnerKey(bobIdle)).toBe('staff:bob@example.org')
+
+      const activeTokenPath = join(
+        getConversationWorkspacePath('default', aliceActive),
+        VM_TOKEN_FILENAME
+      )
+      const bobTokenPath = join(getConversationWorkspacePath('default', bobIdle), VM_TOKEN_FILENAME)
+      const activeToken = (await Bun.file(activeTokenPath).text()).trim()
+      const bobToken = (await Bun.file(bobTokenPath).text()).trim()
+      expect(resolveVmBearerGrant(fakeContext(activeToken)).ok).toBe(true)
+      expect(resolveVmBearerGrant(fakeContext(bobToken)).ok).toBe(true)
+
+      expect(
+        registerPendingUiRequest(
+          aliceActive,
+          { requestId: 'req-1', toolCallId: 'tc-1', responseSecret: 'sec-1' },
+          () => {
+            uiSettled += 1
+          }
+        )
+      ).toBe(true)
+
+      await destroyVmsForOwner('staff:alice@example.org')
+
+      // Idle VM destroyed immediately, active VM aborted & Bearer revoked immediately, Bob untouched
+      expect(destroyed).toEqual([aliceIdle])
+      expect(hasVm(aliceIdle)).toBe(false)
+      expect(hasVm(aliceActive)).toBe(true)
+      expect(hasVm(bobIdle)).toBe(true)
+      expect(resolveVmBearerGrant(fakeContext(activeToken)).ok).toBe(false)
+      expect(resolveVmBearerGrant(fakeContext(bobToken)).ok).toBe(true)
+      expect(uiSettled).toBe(1)
+      expect(rawSent).toContainEqual({
+        convId: aliceActive,
+        payload: { type: 'extension_ui_response', id: 'req-1', cancelled: true }
+      })
+      expect(rawSent).toContainEqual({
+        convId: aliceActive,
+        payload: { type: 'abort' }
+      })
+
+      // Once active request finishes, deferred destruction tears down aliceActive
+      releaseVm(aliceActive)
+      await Bun.sleep(0)
+      expect(destroyed).toEqual([aliceIdle, aliceActive])
+      expect(hasVm(aliceActive)).toBe(false)
+    } finally {
+      await destroyVm(aliceIdle)
+      await destroyVm(aliceActive)
+      await destroyVm(bobIdle)
       await Bun.spawn(['rm', '-rf', root]).exited
       setDatastoreRoot(null)
     }

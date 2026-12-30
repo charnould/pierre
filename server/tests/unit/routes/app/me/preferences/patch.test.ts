@@ -18,7 +18,7 @@ app.patch(
       email: 'alice.martin@exemple.fr',
       isAdministrator: false,
       moduleIds: [],
-      chatbotIds: ['default']
+      profileId: null
     })
     await next()
   },
@@ -36,7 +36,7 @@ beforeEach(async () => {
     email: 'alice.martin@exemple.fr',
     isAdministrator: false,
     moduleIds: [],
-    chatbotIds: ['default']
+    profileId: null
   })
   setUserPreferences('alice.martin@exemple.fr', {
     pinnedAutomationIds: ['auto-1'],

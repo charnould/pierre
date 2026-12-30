@@ -12,7 +12,7 @@ const user: User = {
   email: 'alice.martin@exemple.fr',
   isAdministrator: false,
   moduleIds: [],
-  chatbotIds: ['default']
+  profileId: null
 }
 
 const app = new Hono<{ Variables: { user: User } }>()

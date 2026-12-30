@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { existsSync } from 'node:fs'
 
+import { staffOwnerKey } from '../../shared/access'
 import {
   CONVERSATION_PAGE_SIZE,
   type ConversationDetail,
@@ -88,17 +89,23 @@ export function findConversationOwner(convId: string): string | null | undefined
   if (!existsSync(datastorePaths().database)) return undefined
   const { db } = readDatastore()
   const row = db
-    .query<{ user_email: string | null }, [string]>(
-      'SELECT user_email FROM conversations WHERE id = ?'
+    .query<{ owner_key: string | null }, [string]>(
+      'SELECT owner_key FROM conversations WHERE id = ?'
     )
     .get(convId)
-  return row ? row.user_email : undefined
+  return row ? row.owner_key : undefined
 }
 
-export function saveReply(context: AiContext): Promise<void> {
+export function saveReply(context: AiContext, ownerKey?: string | null): Promise<void> {
   return Promise.try(() => {
     if (typeof context.config === 'string') return
     const now = new Date().toISOString()
+    const resolvedOwnerKey =
+      ownerKey !== undefined
+        ? ownerKey
+        : context.user_email
+          ? staffOwnerKey(context.user_email)
+          : null
     const message = JSON.stringify({
       id: Bun.randomUUIDv7(),
       role: context.role,
@@ -108,22 +115,21 @@ export function saveReply(context: AiContext): Promise<void> {
     using db = openDatastore()
     db.run(
       `INSERT INTO conversations (
-       id, config_id, user_email, started_at, updated_at, messages, review
-     ) VALUES (?, ?, ?, ?, ?, json_array(json(?)), NULL)
+       id, config_id, user_email, owner_key, started_at, updated_at, messages, review
+     ) VALUES (?, ?, ?, ?, ?, ?, json_array(json(?)), NULL)
      ON CONFLICT(id) DO UPDATE SET
        messages = json_insert(conversations.messages, '$[#]', json(?)),
-       updated_at = ?,
-       user_email = COALESCE(conversations.user_email, ?)`,
+       updated_at = ?`,
       [
         context.conv_id,
         context.config.id,
         context.user_email ?? null,
+        resolvedOwnerKey,
         now,
         now,
         message,
         message,
-        now,
-        context.user_email ?? null
+        now
       ]
     )
   })
@@ -144,10 +150,10 @@ export function initMentionConversation(input: {
   using db = openDatastore()
   db.run(
     `INSERT INTO conversations (
-       id, config_id, user_email, started_at, updated_at, messages, review
-     ) VALUES (?, 'mention', ?, ?, ?, json_array(json(?)), NULL)
+       id, config_id, user_email, owner_key, started_at, updated_at, messages, review
+     ) VALUES (?, 'mention', ?, ?, ?, ?, json_array(json(?)), NULL)
      ON CONFLICT(id) DO NOTHING`,
-    [input.convId, input.userEmail, now, now, message]
+    [input.convId, input.userEmail, staffOwnerKey(input.userEmail), now, now, message]
   )
 }
 
@@ -220,8 +226,8 @@ function filters(query: ConversationListQuery) {
     where.push(`json_extract(review, '$.status') = ?`)
     values.push(query.reviewStatus)
   }
-  if (query.audience === 'public') where.push('user_email IS NULL')
-  if (query.audience === 'collaborator') where.push('user_email IS NOT NULL')
+  if (query.audience === 'public') where.push('owner_key IS NULL')
+  if (query.audience === 'collaborator') where.push("owner_key LIKE 'staff:%'")
   if (query.chatbot) {
     where.push('config_id = ?')
     values.push(query.chatbot)

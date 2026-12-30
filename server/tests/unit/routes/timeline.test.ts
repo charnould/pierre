@@ -133,13 +133,13 @@ beforeEach(async () => {
     email: 'rep@example.org',
     isAdministrator: false,
     moduleIds: ['repayment', 'tickets'],
-    chatbotIds: ['default']
+    profileId: null
   })
   await createTestUser({
     email: 'tic@example.org',
     isAdministrator: false,
     moduleIds: ['tickets'],
-    chatbotIds: ['default']
+    profileId: null
   })
   repaymentCookie = await signInCookie('rep@example.org')
   ticketsOnlyCookie = await signInCookie('tic@example.org')
@@ -518,13 +518,13 @@ describe('GET /timeline VM Bearer capability', () => {
       email: 'rep@example.com',
       isAdministrator: false,
       moduleIds: ['about', 'repayment', 'tickets'] as const,
-      chatbotIds: [] as const
+      profileId: null
     }
     const ticketsUser = {
       email: 'tic@example.com',
       isAdministrator: false,
       moduleIds: ['about', 'tickets'] as const,
-      chatbotIds: [] as const
+      profileId: null
     }
 
     const leaseGrant = resolveWorkflowTimelineGrant(repUser as never, {

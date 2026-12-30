@@ -279,7 +279,7 @@ describe('repayment case file activity lifecycle', () => {
         email: ALICE,
         isAdministrator: false,
         moduleIds: ['repayment'],
-        chatbotIds: []
+        profileId: null
       })
       await next()
     })

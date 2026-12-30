@@ -100,19 +100,19 @@ beforeEach(async () => {
     email: 'alice@example.org',
     isAdministrator: false,
     moduleIds: ['tickets', 'repayment'],
-    chatbotIds: []
+    profileId: null
   })
   await createTestUser({
     email: 'bob@example.org',
     isAdministrator: false,
     moduleIds: ['tickets'],
-    chatbotIds: []
+    profileId: null
   })
   await createTestUser({
     email: 'admin@example.org',
     isAdministrator: true,
     moduleIds: ['tickets', 'repayment'],
-    chatbotIds: []
+    profileId: null
   })
   aliceCookie = await signInCookie('alice@example.org')
   adminCookie = await signInCookie('admin@example.org')

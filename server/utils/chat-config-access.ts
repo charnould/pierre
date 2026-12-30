@@ -1,3 +1,4 @@
+import { canUserAccessChatbot } from '../../shared/access'
 import { type ChatbotConfig, isDefaultChatbotConfig, type User } from './_schema'
 import { loadChatbotConfig } from './chatbot-config'
 
@@ -38,7 +39,7 @@ export async function resolveAuthorizedChatConfig(
   const isAllowed =
     requestedId === 'default'
       ? isDefaultChatbotConfig(config)
-      : Boolean(user?.chatbotIds.includes(requestedId))
+      : user != null && canUserAccessChatbot(config.access, user)
 
   if (!isAllowed) {
     throw new ChatConfigAccessError('forbidden', 'Chatbot configuration access denied', 403)

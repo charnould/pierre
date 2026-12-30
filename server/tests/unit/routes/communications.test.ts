@@ -438,7 +438,7 @@ describe('POST /communications/external et action', () => {
       email: 'alice@example.org',
       isAdministrator: false,
       moduleIds: ['tickets', 'automations'],
-      chatbotIds: []
+      profileId: null
     })
     await next()
   })
