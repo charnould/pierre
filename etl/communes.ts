@@ -3,8 +3,15 @@
 // démarrage quasi instantané (< 0,1 ms) et mémoire O(communes consultées).
 
 import { type Row } from '../shared/csv'
-import communesCsv from './communes.csv' with { type: 'text' }
-import formerCogCsv from './former-cog.csv' with { type: 'text' }
+import communesCsvRaw from './communes.csv' with { type: 'text' }
+import formerCogCsvRaw from './former-cog.csv' with { type: 'text' }
+
+function unixCsv(csv: string): string {
+  return csv.includes('\r') ? csv.replaceAll('\r\n', '\n').replaceAll('\r', '\n') : csv
+}
+
+const COMMUNES_CSV = unixCsv(communesCsvRaw)
+const FORMER_COG_CSV = unixCsv(formerCogCsvRaw)
 
 export type CommuneRecord = {
   code_commune_insee: string
@@ -27,8 +34,8 @@ function dataBoundsOf(csv: string): [start: number, end: number] {
   return [start, end]
 }
 
-const [COMMUNES_START, COMMUNES_END] = dataBoundsOf(communesCsv)
-const [FORMER_START, FORMER_END] = dataBoundsOf(formerCogCsv)
+const [COMMUNES_START, COMMUNES_END] = dataBoundsOf(COMMUNES_CSV)
+const [FORMER_START, FORMER_END] = dataBoundsOf(FORMER_COG_CSV)
 
 /** Recherche dichotomique directe sur un CSV trié ascendant par sa 1re colonne (séparateur `,`, LF). */
 function binarySearchCsvLine(
@@ -98,7 +105,7 @@ export function lookupCommune(codeInsee: string): CommuneRecord | undefined {
   const cached = communeCache.get(codeInsee)
   if (cached !== undefined) return cached ?? undefined
 
-  const line = binarySearchCsvLine(communesCsv, COMMUNES_START, COMMUNES_END, codeInsee)
+  const line = binarySearchCsvLine(COMMUNES_CSV, COMMUNES_START, COMMUNES_END, codeInsee)
   if (line === null) {
     communeCache.set(codeInsee, null)
     return undefined
@@ -125,7 +132,7 @@ export function resolveFormerCog(codeInsee: string): string | undefined {
   const cached = formerCogCache.get(codeInsee)
   if (cached !== undefined) return cached ?? undefined
 
-  const line = binarySearchCsvLine(formerCogCsv, FORMER_START, FORMER_END, codeInsee)
+  const line = binarySearchCsvLine(FORMER_COG_CSV, FORMER_START, FORMER_END, codeInsee)
   if (line === null) {
     formerCogCache.set(codeInsee, null)
     return undefined
