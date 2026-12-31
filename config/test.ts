@@ -103,7 +103,7 @@ async function runOneSuite(
   const child = Bun.spawn({
     cmd,
     cwd: suite.cwd,
-    env: { ...Bun.env, TZ: 'Europe/Paris' },
+    env: { ...Bun.env },
     stdout: inheritOutput ? 'inherit' : 'pipe',
     stderr: inheritOutput && !recordSummary ? 'inherit' : 'pipe'
   })
