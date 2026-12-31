@@ -140,6 +140,7 @@ export function updateDocumentWithDb(
   idDocument: string,
   patch: {
     statut?: DocumentStatus
+    id_activite?: number | null
     metadonnees?: Record<string, unknown>
     contenu?: Uint8Array
     modifie_le?: string
@@ -156,6 +157,7 @@ export function updateDocumentWithDb(
   if (!isDocumentStatus(nextStatut)) {
     throw new Error(`Statut de document invalide : ${String(nextStatut)}`)
   }
+  const nextActivityId = patch.id_activite !== undefined ? patch.id_activite : current.id_activite
   const nextMeta = patch.metadonnees ? JSON.stringify(patch.metadonnees) : current.metadonnees
   const nextMod = patch.modifie_le ?? activityTimestamp()
 
@@ -166,15 +168,16 @@ export function updateDocumentWithDb(
     const sha256 = sha256Hex(patch.contenu)
     return (
       db
-        .query<DocumentMetadata, Array<string | number | Uint8Array>>(
+        .query<DocumentMetadata, Array<string | number | Uint8Array | null>>(
           `UPDATE documents
-           SET statut = ?, metadonnees = ?, modifie_le = ?,
+           SET statut = ?, id_activite = ?, metadonnees = ?, modifie_le = ?,
                taille_octets = ?, sha256 = ?, contenu = ?
            WHERE id_document = ?
            RETURNING ${METADATA_SELECT}`
         )
         .get(
           nextStatut,
+          nextActivityId,
           nextMeta,
           nextMod,
           patch.contenu.byteLength,
@@ -187,13 +190,13 @@ export function updateDocumentWithDb(
 
   return (
     db
-      .query<DocumentMetadata, [string, string, string, string]>(
+      .query<DocumentMetadata, Array<string | number | null>>(
         `UPDATE documents
-         SET statut = ?, metadonnees = ?, modifie_le = ?
+         SET statut = ?, id_activite = ?, metadonnees = ?, modifie_le = ?
          WHERE id_document = ?
          RETURNING ${METADATA_SELECT}`
       )
-      .get(nextStatut, nextMeta, nextMod, idDocument) ?? null
+      .get(nextStatut, nextActivityId, nextMeta, nextMod, idDocument) ?? null
   )
 }
 

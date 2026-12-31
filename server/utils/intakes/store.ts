@@ -566,6 +566,7 @@ export function purgeIntake(id: string, actor: CollaboratorActor): IntakeRecord 
       throw new IntakesError('Impossible de purger une collecte en brouillon', 'conflict')
     }
     db.run(`DELETE FROM ${quoteSqlIdent(intakeTableName(existing.table_name))}`)
+    db.run("DELETE FROM documents WHERE module = 'collectes' AND id_dossier = ?", [id])
     const updated = db
       .query<IntakeDbRow, [string, string]>(
         `UPDATE intakes SET last_notified_at = ? WHERE id = ? RETURNING ${INTAKE_META_COLUMNS}`
@@ -579,6 +580,7 @@ export function purgeIntake(id: string, actor: CollaboratorActor): IntakeRecord 
 export function deleteIntake(id: string, actor: CollaboratorActor): void {
   withManagedIntake(id, actor, (db, existing) => {
     db.run(`DROP TABLE IF EXISTS ${quoteSqlIdent(intakeTableName(existing.table_name))}`)
+    db.run("DELETE FROM documents WHERE module = 'collectes' AND id_dossier = ?", [id])
     db.run('DELETE FROM intakes WHERE id = ?', [id])
     removeIntakeKnowledgeInDb(db, existing.table_name)
   })

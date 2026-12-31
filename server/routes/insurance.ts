@@ -10,9 +10,8 @@ import { serverBaseUrl } from '../utils/auth'
 import { authenticate, type AuthEnv } from '../utils/authenticate-user'
 import { authorizeModule } from '../utils/authorize-role'
 import { openDatastore } from '../utils/datastore-db'
-import { storeDocumentWithDb } from '../utils/documents'
+import { updateDocumentWithDb } from '../utils/documents'
 import { parseJsonBody } from '../utils/http-body'
-import { readInsuranceDocument } from '../utils/insurance/documents'
 import { getInsuranceCaseDetail, listInsuranceCases } from '../utils/insurance/query'
 import { currentCivilDate } from '../utils/relocation/change-policy'
 import { insuranceConfig, insuranceMessages, name, timezone } from '../utils/setup-store'
@@ -153,21 +152,6 @@ insurance.get('/', authenticate, authorizeModule('insurance'), (c) => {
   }
 })
 
-insurance.get('/documents/:id', authenticate, authorizeModule('insurance'), (c) => {
-  const id = c.req.param('id') ?? ''
-  const file = readInsuranceDocument(id)
-  if (!file) {
-    return c.json({ error: { code: 'not_found', message: 'Document introuvable.' } }, 404)
-  }
-  return new Response(file, {
-    headers: {
-      'content-type': 'application/pdf',
-      'content-disposition': 'inline',
-      'x-content-type-options': 'nosniff'
-    }
-  })
-})
-
 insurance.get('/:id_bail', authenticate, authorizeModule('insurance'), (c) => {
   const idBail = c.req.param('id_bail') ?? ''
   const detail = getInsuranceCaseDetail(idBail)
@@ -218,13 +202,6 @@ insurance.post('/:id_bail/decision', authenticate, authorizeModule('insurance'),
       : (prevDetails?.couverture_fin_le ?? null)
   const motif = body.motif !== undefined ? body.motif : (prevTechnique?.motif ?? null)
 
-  const validatedPdfBytes =
-    body.decision === 'valide' && prevDetails?.piece_id
-      ? await readInsuranceDocument(prevDetails.piece_id)
-          ?.bytes()
-          .catch(() => null)
-      : null
-
   const db = openDatastore()
   try {
     db.transaction(() => {
@@ -247,7 +224,7 @@ insurance.post('/:id_bail/decision', authenticate, authorizeModule('insurance'),
         objet: label,
         contenu: motif ?? null,
         details: {
-          ...(prevDetails?.piece_id ? { piece_id: prevDetails.piece_id } : {}),
+          ...(prevDetails?.id_document ? { id_document: prevDetails.id_document } : {}),
           source: 'humain',
           assureur,
           couverture_debut_le: couvertureDebut,
@@ -266,28 +243,15 @@ insurance.post('/:id_bail/decision', authenticate, authorizeModule('insurance'),
             : undefined
       })
 
-      if (validatedPdfBytes && validatedPdfBytes.byteLength > 0 && prevDetails?.piece_id) {
-        storeDocumentWithDb(db, {
-          module: 'assurances',
-          type: 'attestation_assurance',
-          id_dossier: idBail,
-          id_bail: facets.id_bail,
-          id_lot: facets.id_lot,
-          id_reclamation: facets.id_reclamation,
-          id_client: facets.id_client,
+      if (prevDetails?.id_document) {
+        updateDocumentWithDb(db, prevDetails.id_document, {
+          statut: body.decision === 'rouvert' ? 'a_verifier' : body.decision,
           id_activite: decisionActivity.id_activite,
-          statut: 'valide',
-          auteur: actor,
-          nom_fichier: `${prevDetails.piece_id}.pdf`,
-          type_mime: 'application/pdf',
           metadonnees: {
             assureur,
             couverture_debut_le: couvertureDebut,
-            couverture_fin_le: couvertureFin,
-            piece_id: prevDetails.piece_id
-          },
-          contenu: validatedPdfBytes,
-          date_heure: now
+            couverture_fin_le: couvertureFin
+          }
         })
       }
 

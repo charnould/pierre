@@ -81,9 +81,9 @@ function seedBaseTables(db: Database) {
   )
 
   db.run(
-    `INSERT INTO model_qualifications (table_name, item_id, model_version, output, date_heure) VALUES
-       ('reclamations', 'REC-1', 'carl-2.0.0', ?, '2026-06-10T09:00:00Z'),
-       ('prestations_travaux', 'BT-1-01', 'carl-2.0.0', ?, '2026-06-02T09:00:00Z')`,
+    `INSERT INTO model_qualifications (table_name, item_id, model_version, output) VALUES
+       ('reclamations', 'REC-1', 'carl-2.0.0', ?),
+       ('prestations_travaux', 'BT-1-01', 'carl-2.0.0', ?)`,
     [
       JSON.stringify({
         domaine: 'technique',
@@ -279,13 +279,6 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     })
     expect(((await patRes.json()) as { data: unknown[] }).data).toEqual([])
 
-    // Reclamations: only REC-1 was qualified on 2026-06-10 (with timezone +02:00)
-    const recRes = await app.request('/otto/reclamations?since=2026-06-10T10:30:00%2B02:00', {
-      headers: bearer(token)
-    })
-    const recs = ((await recRes.json()) as { data: Array<Record<string, unknown>> }).data
-    expect(recs.map((r) => r['id_reclamation'])).toEqual(['REC-1'])
-
     // Baux: only BAIL-1 had Relocation change (06-08) & hard_bounce contact (06-10)
     const bauxRes = await app.request('/otto/baux?since=2026-06-05T00:00:00Z', {
       headers: bearer(token)
@@ -384,6 +377,40 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
         })
       ).status
     ).toBe(200)
+
+    // Transverse 'bail' module is readable by LEASE_WRITER_MODULES (e.g. tickets) and denied to intake-only
+    const bailDoc = storeDocument({
+      module: 'bail',
+      type: 'courrier_bail',
+      id_dossier: 'BAIL-1',
+      id_bail: 'BAIL-1',
+      statut: 'valide',
+      auteur: '@alice',
+      nom_fichier: 'bail.pdf',
+      type_mime: 'application/pdf',
+      contenu: pdfBytes
+    })
+    await createTestUser({
+      email: 'int@example.org',
+      isAdministrator: false,
+      moduleIds: ['intake'],
+      profileId: null
+    })
+    const intCookie = await signInCookie(app, 'int@example.org')
+    expect(
+      (
+        await app.request(`/documents/${bailDoc.id_document}/content`, {
+          headers: { Cookie: ticCookie }
+        })
+      ).status
+    ).toBe(200)
+    expect(
+      (
+        await app.request(`/documents/${bailDoc.id_document}/content`, {
+          headers: { Cookie: intCookie }
+        })
+      ).status
+    ).toBe(403)
   })
 
   it('creates ERP outbound messages via POST /communications/erp and acknowledges them idempotently via PATCH /otto/activites', async () => {

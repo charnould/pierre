@@ -1,5 +1,9 @@
 import { randomToken, sha512 } from '../../shared/crypto'
-import type { CreateOttoTokenResponse, OttoTokenSummary } from '../../shared/otto-tokens'
+import type {
+  CreateOttoTokenResponse,
+  OttoTokenAccess,
+  OttoTokenSummary
+} from '../../shared/otto-tokens'
 import { createVersionedCache, openDatastore, readDatastore } from './datastore-db'
 import { onDatastoreRootChange } from './paths'
 
@@ -7,15 +11,22 @@ const TOKEN_PREFIX = 'otto_'
 const DISPLAY_PREFIX_LENGTH = 12
 const LAST_USED_THROTTLE_MS = 60 * 60 * 1000
 
+export type VerifiedOttoToken = {
+  id: string
+  access: OttoTokenAccess
+}
+
 type OttoTokenRow = {
   id: string
   name: string
   prefix: string
+  access: OttoTokenAccess
   created_at: string
   last_used_at: string | null
 }
 
-const tokenCache = createVersionedCache<string, string | null>()
+const tokenCache = createVersionedCache<string, VerifiedOttoToken | null>()
+const pullTokenCache = createVersionedCache<string, boolean>()
 const lastUsedTouchById = new Map<string, number>()
 
 onDatastoreRootChange(() => {
@@ -27,12 +38,16 @@ function toSummary(row: OttoTokenRow): OttoTokenSummary {
     id: row.id,
     name: row.name,
     prefix: row.prefix,
+    access: row.access,
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at
   }
 }
 
-export function createOttoToken(rawName: string): CreateOttoTokenResponse {
+export function createOttoToken(
+  rawName: string,
+  access: OttoTokenAccess = 'all'
+): CreateOttoTokenResponse {
   const name = rawName.trim()
   if (!name || name.length > 100) {
     throw new Error('Le nom du jeton OTTO doit contenir entre 1 et 100 caractères.')
@@ -45,14 +60,14 @@ export function createOttoToken(rawName: string): CreateOttoTokenResponse {
 
   using db = openDatastore()
   db.run(
-    `INSERT INTO otto_tokens (id, name, prefix, token_hash, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
-    [id, name, prefix, tokenHash, createdAt]
+    `INSERT INTO otto_tokens (id, name, prefix, token_hash, access, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [id, name, prefix, tokenHash, access, createdAt]
   )
 
   return {
     token,
-    summary: { id, name, prefix, createdAt, lastUsedAt: null }
+    summary: { id, name, prefix, access, createdAt, lastUsedAt: null }
   }
 }
 
@@ -60,7 +75,7 @@ export function listOttoTokens(): OttoTokenSummary[] {
   const { db } = readDatastore()
   return db
     .query<OttoTokenRow, []>(
-      `SELECT id, name, prefix, created_at, last_used_at
+      `SELECT id, name, prefix, access, created_at, last_used_at
        FROM otto_tokens
        ORDER BY created_at DESC`
     )
@@ -75,29 +90,43 @@ export function revokeOttoToken(id: string): boolean {
   return changes > 0
 }
 
-export function verifyOttoToken(bearer: string, now = Date.now()): boolean {
-  if (!bearer || !bearer.startsWith(TOKEN_PREFIX)) return false
-  const tokenHash = sha512(bearer)
-  const id = tokenCache.getOrLoad(tokenHash.toHex(), (db) => {
-    const row = db
-      .query<{ id: string }, [Uint8Array]>('SELECT id FROM otto_tokens WHERE token_hash = ?')
-      .get(tokenHash)
-    return row?.id ?? null
-  })
-  if (!id) return false
+export function hasOttoPullToken(): boolean {
+  return pullTokenCache.getOrLoad(
+    'pull',
+    (db) =>
+      db
+        .query<{ ok: number }, []>(
+          "SELECT 1 AS ok FROM otto_tokens WHERE access IN ('pull', 'all') LIMIT 1"
+        )
+        .get() !== null
+  )
+}
 
-  const lastTouched = lastUsedTouchById.get(id) ?? 0
+export function verifyOttoToken(bearer: string, now = Date.now()): VerifiedOttoToken | null {
+  if (!bearer || !bearer.startsWith(TOKEN_PREFIX)) return null
+  const tokenHash = sha512(bearer)
+  const verified = tokenCache.getOrLoad(tokenHash.toHex(), (db) => {
+    const row = db
+      .query<VerifiedOttoToken, [Uint8Array]>(
+        'SELECT id, access FROM otto_tokens WHERE token_hash = ?'
+      )
+      .get(tokenHash)
+    return row ? { id: row.id, access: row.access } : null
+  })
+  if (!verified) return null
+
+  const lastTouched = lastUsedTouchById.get(verified.id) ?? 0
   if (now - lastTouched >= LAST_USED_THROTTLE_MS) {
-    lastUsedTouchById.set(id, now)
+    lastUsedTouchById.set(verified.id, now)
     try {
       using db = openDatastore()
       db.run('UPDATE otto_tokens SET last_used_at = ? WHERE id = ?', [
         new Date(now).toISOString(),
-        id
+        verified.id
       ])
     } catch {
-      // Best-effort usage telemetry; never fail an authenticated OTTO push.
+      // Best-effort usage telemetry; never fail an authenticated OTTO request.
     }
   }
-  return true
+  return verified
 }

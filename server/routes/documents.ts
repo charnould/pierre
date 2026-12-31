@@ -1,9 +1,10 @@
 import { Hono } from 'hono'
 
 import { isActivityModule } from '../../shared/activities'
-import { businessModuleForActivityModule } from '../../shared/modules'
 import { authenticate, type AuthEnv } from '../utils/authenticate-user'
-import { userCanAccessModule } from '../utils/authorize-role'
+import { activityModulesForUser } from '../utils/authorize-role'
+import { canAccessCollaboratorActivityTarget } from '../utils/collaborator-access'
+import { readDatastore } from '../utils/datastore-db'
 import { getDocumentBytes, streamDocumentResponse } from '../utils/documents'
 
 export const documents = new Hono<AuthEnv>()
@@ -30,7 +31,13 @@ documents.get('/:id/content', authenticate, (c) => {
   const user = c.get('user')
   if (
     !isActivityModule(doc.meta.module) ||
-    !userCanAccessModule(user, businessModuleForActivityModule(doc.meta.module))
+    !activityModulesForUser(user).includes(doc.meta.module) ||
+    !canAccessCollaboratorActivityTarget(
+      readDatastore().db,
+      doc.meta.module,
+      doc.meta.id_dossier,
+      user
+    )
   ) {
     return c.json({ error: { code: 'forbidden', message: 'Insufficient permissions' } }, 403)
   }

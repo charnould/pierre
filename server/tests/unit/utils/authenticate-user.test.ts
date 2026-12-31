@@ -5,7 +5,12 @@ import { Hono } from 'hono'
 
 import type { User } from '../../../utils/_schema'
 import { postSignInEmail, postSignOut } from '../../../utils/auth'
-import { authenticate, authenticateOtto } from '../../../utils/authenticate-user'
+import {
+  authenticate,
+  authenticateOtto,
+  type OttoEnv,
+  requireOttoAccess
+} from '../../../utils/authenticate-user'
 import { createOttoToken, revokeOttoToken } from '../../../utils/otto-tokens'
 import { datastorePaths } from '../../../utils/paths'
 import { createTestUser } from '../../test-user'
@@ -14,11 +19,18 @@ import { setupIdentityTestEnv } from './identity-test-env'
 setupIdentityTestEnv('_test_authenticate_user')
 
 describe('authenticate', () => {
-  test('accepts SQLite revocable Bearer OTTO tokens exclusively on /otto', async () => {
-    const { token, summary } = createOttoToken('Test OTTO')
-    const app = new Hono()
+  test('accepts SQLite revocable Bearer OTTO tokens and enforces push/pull/all scopes on /otto', async () => {
+    const allToken = createOttoToken('Test OTTO all', 'all')
+    const pushToken = createOttoToken('Test OTTO push', 'push')
+    const pullToken = createOttoToken('Test OTTO pull', 'pull')
+    const app = new Hono<OttoEnv>()
     app.use('*', authenticateOtto)
-    app.post('/otto', (c) => c.json({ ok: true }))
+    app.post('/otto', requireOttoAccess('push'), (c) =>
+      c.json({ ok: true, access: c.get('ottoToken').access })
+    )
+    app.get('/otto', requireOttoAccess('pull'), (c) =>
+      c.json({ ok: true, access: c.get('ottoToken').access })
+    )
 
     const unauthorized = await app.request('/otto', { method: 'POST' })
     expect(unauthorized.status).toBe(401)
@@ -32,17 +44,54 @@ describe('authenticate', () => {
     })
     expect(wrong.status).toBe(401)
 
+    // push-only allowed on push, forbidden on pull
+    expect(
+      (
+        await app.request('/otto', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${pushToken.token}` }
+        })
+      ).status
+    ).toBe(200)
+    expect(
+      (
+        await app.request('/otto', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${pushToken.token}` }
+        })
+      ).status
+    ).toBe(403)
+
+    // pull-only allowed on pull, forbidden on push
+    expect(
+      (
+        await app.request('/otto', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${pullToken.token}` }
+        })
+      ).status
+    ).toBe(200)
+    expect(
+      (
+        await app.request('/otto', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${pullToken.token}` }
+        })
+      ).status
+    ).toBe(403)
+
+    // all allowed on both
     const authorized = await app.request('/otto', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` }
+      headers: { Authorization: `Bearer ${allToken.token}` }
     })
     expect(authorized.status).toBe(200)
-    expect(await authorized.json()).toEqual({ ok: true })
+    expect(await authorized.json()).toEqual({ ok: true, access: 'all' })
 
-    expect(revokeOttoToken(summary.id)).toBe(true)
+    expect(revokeOttoToken(allToken.summary.id)).toBe(true)
     const revoked = await app.request('/otto', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` }
+      headers: { Authorization: `Bearer ${allToken.token}` }
     })
     expect(revoked.status).toBe(401)
   })

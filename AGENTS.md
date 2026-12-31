@@ -97,7 +97,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - **Zéro cycle d’imports runtime** dans le code de production (vérifié nativement par `import/no-cycle` dans `bunfig.toml`).
 - **Zéro legacy / zéro compatibilité morte** : tout renommage interne est atomique — aucun ancien chemin, réexport pass-through, alias, fallback ou table SQLite obsolète ne subsiste.
 - **Une seule source de vérité** : frontière PII dans `shared/pii.ts`, schéma SQLite dans `server/utils/migrations/000.sql`, règles visuelles dans `desktop/DESIGN.md`, config stock dans `bunfig.toml`, `tsconfig.json` et `knip.jsonc`.
-- **SQLite** : tables `STRICT` en anglais `snake_case` (hors `activites` et tables Core Data HLM en français `snake_case`), lecture pure via `readDatastore()`, écritures via `openDatastore()` toujours fermées dans `try / finally` ou `using`, et `BEGIN IMMEDIATE` toujours à l’intérieur du `try / finally`.
+- **SQLite** : tables `STRICT` en anglais `snake_case` (hors `activites`, `documents` et tables Core Data HLM en français `snake_case`), lecture pure via `readDatastore()`, écritures via `openDatastore()` toujours fermées dans `try / finally` ou `using`, et `BEGIN IMMEDIATE` toujours à l’intérieur du `try / finally`.
 
 ---
 
@@ -136,7 +136,7 @@ Tests ciblés par workspace : `bun test --cwd server <chemin-relatif>`, `TZ=Euro
 
 ## Nommage et données métier
 
-La table `activites` (colonnes, `module`, `type`, `statut`, `canal`, clés `details`, `*_le` / `date_heure`, jetons d’identité sans préfixe), la sortie `GET /timeline`, **toutes les lignes métier des endpoints de Board (`GET /ledger`, `GET /tickets`, `GET /relocation` et futurs modules — colonnes Core Data HLM natives, colonnes métier dérivées et clés de facettes comprises)** et tout contenu métier humain suivent la grammaire Core Data HLM v1.0 en **français `snake_case` sans accent** : chaque clé JSON de ligne est directement le `columnId` du Board (zéro table de mapping).
+Les tables `activites` (colonnes, `module`, `type`, `statut`, `canal`, clés `details`, `*_le` / `date_heure`, jetons d’identité sans préfixe) et `documents` (métadonnées, `statut`, `metadonnees`), la sortie `GET /timeline`, **toutes les lignes métier des endpoints de Board (`GET /ledger`, `GET /tickets`, `GET /relocation` et futurs modules — colonnes Core Data HLM natives, colonnes métier dérivées et clés de facettes comprises)** et tout contenu métier humain suivent la grammaire Core Data HLM v1.0 en **français `snake_case` sans accent** : chaque clé JSON de ligne est directement le `columnId` du Board (zéro table de mapping).
 
 La frontière PII/interne est centralisée dans `shared/pii.ts` (`CORE_PII_COLUMNS` et `ACTIVITES_INTERNAL_COLUMNS`).
 

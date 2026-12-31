@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 
 import { Hono } from 'hono'
 import * as XLSX from 'xlsx'
@@ -94,10 +94,17 @@ withTestDatastore('admin_knowledge', {
   }
 })
 
+let postImportSpy: ReturnType<typeof spyOn>
+
 beforeEach(() => {
+  postImportSpy = spyOn(projectionModule, 'scheduleCorePostImport').mockResolvedValue()
   const db = new Database(datastorePaths().database)
   db.run('DELETE FROM knowledge_records')
   db.close()
+})
+
+afterEach(() => {
+  postImportSpy.mockRestore()
 })
 
 describe('administrator knowledge API', () => {
@@ -198,23 +205,18 @@ describe('administrator knowledge API', () => {
       error: { code: 'core_zip_required' }
     })
 
-    const postImportSpy = spyOn(projectionModule, 'scheduleCorePostImport').mockResolvedValue()
-    try {
-      const zipForm = new FormData()
-      zipForm.set(
-        'files[]',
-        await buildCoreZip({
-          'core.prestations_travaux.csv':
-            'id_prestation,id_commande,commande_emise_le\nTRV-1-01,TRV-1,2026-11-01\n'
-        })
-      )
-      expect((await request('/knowledge/sources', { method: 'POST', body: zipForm })).status).toBe(
-        201
-      )
-      expect(postImportSpy).toHaveBeenCalledTimes(1)
-    } finally {
-      postImportSpy.mockRestore()
-    }
+    const zipForm = new FormData()
+    zipForm.set(
+      'files[]',
+      await buildCoreZip({
+        'core.prestations_travaux.csv':
+          'id_prestation,id_commande,commande_emise_le\nTRV-1-01,TRV-1,2026-11-01\n'
+      })
+    )
+    expect((await request('/knowledge/sources', { method: 'POST', body: zipForm })).status).toBe(
+      201
+    )
+    expect(postImportSpy).toHaveBeenCalledTimes(1)
   })
 
   it('imports Core Data from an OTTO .zip archive and accepts ordinary CSV files separately', async () => {
@@ -692,41 +694,36 @@ describe('administrator knowledge API', () => {
   })
 
   it('locks Core Data sources to internal visibility and refuses visibility changes', async () => {
-    const postImportSpy = spyOn(projectionModule, 'scheduleCorePostImport').mockResolvedValue()
-    try {
-      const form = new FormData()
-      form.set('files[]', await buildCoreZip({}))
-      const uploaded = await request('/knowledge/sources', {
-        method: 'POST',
-        body: form
-      })
-      expect(uploaded.status).toBe(201)
-      const uploadBody = (await uploaded.json()) as {
-        data: {
-          sources: Array<{
-            source: { id: string; title: string; visibility: string; updatedAt: string }
-          }>
-        }
+    const form = new FormData()
+    form.set('files[]', await buildCoreZip({}))
+    const uploaded = await request('/knowledge/sources', {
+      method: 'POST',
+      body: form
+    })
+    expect(uploaded.status).toBe(201)
+    const uploadBody = (await uploaded.json()) as {
+      data: {
+        sources: Array<{
+          source: { id: string; title: string; visibility: string; updatedAt: string }
+        }>
       }
-      const baux = uploadBody.data.sources.find((s) => s.source.title === 'baux')!.source
-      expect(baux.visibility).toBe('internal')
-
-      // Changing Core Data visibility to public -> 400
-      const forbiddenPublic = await request(`/knowledge/sources/${baux.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          updatedAt: baux.updatedAt,
-          visibility: 'public'
-        })
-      })
-      expect(forbiddenPublic.status).toBe(400)
-      expect(await forbiddenPublic.json()).toMatchObject({
-        error: { code: 'core_data_visibility_locked' }
-      })
-    } finally {
-      postImportSpy.mockRestore()
     }
+    const baux = uploadBody.data.sources.find((s) => s.source.title === 'baux')!.source
+    expect(baux.visibility).toBe('internal')
+
+    // Changing Core Data visibility to public -> 400
+    const forbiddenPublic = await request(`/knowledge/sources/${baux.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        updatedAt: baux.updatedAt,
+        visibility: 'public'
+      })
+    })
+    expect(forbiddenPublic.status).toBe(400)
+    expect(await forbiddenPublic.json()).toMatchObject({
+      error: { code: 'core_data_visibility_locked' }
+    })
   })
 
   it('returns 400 on corrupt docx and 500 on markdown formatter failure', async () => {

@@ -286,6 +286,7 @@ const AutomationDetailsSchema = z.null()
 
 const IntakeFileSchema = z
   .object({
+    id_document: nonEmptyText,
     champ: nonEmptyText,
     nom_fichier: nonEmptyText,
     type_mime: nonEmptyText,
@@ -335,7 +336,7 @@ const InsuranceCheckSchema = z
 
 const InsuranceAttestationDetailsSchema = z
   .object({
-    piece_id: nonEmptyText.optional(),
+    id_document: nonEmptyText.optional(),
     source: z.enum(['pepin', 'humain']),
     assureur: z.string().nullable().optional(),
     couverture_debut_le: z.string().nullable().optional(),
@@ -840,6 +841,13 @@ export type SendCommunicationPayload = SendCommunicationBase &
         document: MailDocument
         consent?: ConsentProof
         content: MailContent
+      }
+    | {
+        channel: 'erp'
+        content: MailContent & {
+          origine?: 'ia_validee' | 'ia_modifiee' | 'humain'
+          id_document?: string
+        }
       }
   )
 

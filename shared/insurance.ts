@@ -270,7 +270,7 @@ type InsuranceCheck = {
 export type InsuranceAttestationStatus = 'a_valider' | 'valide' | 'rejete' | 'rouvert'
 
 export type InsuranceAttestationDetails = {
-  piece_id?: string
+  id_document?: string
   source: 'pepin' | 'humain'
   assureur?: string | null
   couverture_debut_le?: string | null
@@ -343,7 +343,7 @@ export type InsuranceCaseDetail = InsuranceCaseRow & {
   en_pause: boolean
   emails_titulaires: string | null
   telephones_titulaires: string | null
-  piece_id: string | null
+  id_document: string | null
   attestation: InsuranceAttestationSnapshot | null
 }
 

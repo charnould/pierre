@@ -1,4 +1,5 @@
 import type { AuthContext } from '../../utils/authenticate-user'
+import { hasOttoPullToken } from '../../utils/otto-tokens'
 import { repaymentDocumentTags } from '../../utils/repayment-documents'
 import {
   aboutReady,
@@ -59,7 +60,8 @@ export function getSetup(c: AuthContext) {
       },
       docxSkillIds: tickets ? ['replies'] : [],
       about: aboutReady(),
-      chatbot: anyChatbotReady()
+      chatbot: anyChatbotReady(),
+      erpOutboundReady: hasOttoPullToken()
     }
   })
 }

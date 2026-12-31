@@ -13,11 +13,7 @@ import { notificationRecipients, parseMentionsJson } from '../collaborator-acces
 import { openDatastore } from '../datastore-db'
 import { computeNextOccurrence, nextMinuteBoundary } from '../schedule'
 import { timezone } from '../setup-store'
-import {
-  type IntakeSubmittedFile,
-  manifestToSubmittedFiles,
-  parseIntakeFilesEnvelope
-} from './files'
+import { type IntakeSubmittedFile, parseIntakeFileColumn } from './files'
 import { parseStoredIntakeConfig } from './schemas'
 import { intakeBusinessColumns, parseIntakeJsonArray, quoteSqlIdent } from './table'
 
@@ -39,7 +35,11 @@ function scalarText(raw: unknown): string {
 function formatFieldActivityValue(field: IntakeField, raw: unknown): IntakeActivityValue {
   if (raw === null || raw === undefined || raw === '') return null
   if (field.type === 'checkbox') return Number(raw) === 1 ? 'Oui' : 'Non'
-  if (field.type === 'multiple_choice' || field.type === 'file') {
+  if (field.type === 'file') {
+    const refs = parseIntakeFileColumn(raw)
+    return refs.length > 0 ? refs.map((ref) => ref.nom_fichier) : null
+  }
+  if (field.type === 'multiple_choice') {
     return parseIntakeJsonArray(raw) ?? scalarText(raw)
   }
   if (field.type === 'number') {
@@ -135,7 +135,7 @@ function readSingleSubmissionFromDb(
   rowId: string
 ): SubmittedRowSummary | null {
   const physical = quoteSqlIdent(intakeTableName(tableName))
-  const selectCols = ['id', 'date_creation', ...intakeBusinessColumns(fields), '_files']
+  const selectCols = ['id', 'date_creation', ...intakeBusinessColumns(fields)]
     .map(quoteSqlIdent)
     .join(', ')
   const row = db
@@ -145,10 +145,43 @@ function readSingleSubmissionFromDb(
     .get(rowId)
   if (!row) return null
 
-  const filesBlob = row['_files'] as Uint8Array | null | undefined
-  const files = filesBlob
-    ? manifestToSubmittedFiles(parseIntakeFilesEnvelope(filesBlob).manifest)
-    : []
+  const orderedRefs: Array<{ champ: string; id_document: string; nom_fichier: string }> = []
+  for (const field of fields) {
+    if (field.type !== 'file') continue
+    const col = intakeFieldColumnName(field.label)
+    for (const ref of parseIntakeFileColumn(row[col])) {
+      orderedRefs.push({ champ: col, id_document: ref.id_document, nom_fichier: ref.nom_fichier })
+    }
+  }
+
+  let files: IntakeSubmittedFile[] = []
+  if (orderedRefs.length > 0) {
+    const placeholders = orderedRefs.map(() => '?').join(', ')
+    const docs = db
+      .query<
+        { id_document: string; nom_fichier: string; type_mime: string; taille_octets: number },
+        string[]
+      >(
+        `SELECT id_document, nom_fichier, type_mime, taille_octets
+         FROM documents
+         WHERE id_document IN (${placeholders})`
+      )
+      .all(...orderedRefs.map((ref) => ref.id_document))
+    const byId = new Map(docs.map((doc) => [doc.id_document, doc]))
+    files = orderedRefs.flatMap((ref) => {
+      const doc = byId.get(ref.id_document)
+      if (!doc) return []
+      return [
+        {
+          id_document: doc.id_document,
+          champ: ref.champ,
+          nom_fichier: doc.nom_fichier,
+          type_mime: doc.type_mime,
+          taille_octets: doc.taille_octets
+        }
+      ]
+    })
+  }
 
   return {
     id: String(row['id']),

@@ -2,12 +2,9 @@ import { describe, expect, it } from 'bun:test'
 
 import {
   deduplicateFilename,
-  extractIntakeFile,
-  packIntakeFilesBlob,
-  parseIntakeFilesEnvelope,
+  parseIntakeFileColumn,
   sanitizeIntakeFilename,
-  sniffAllowedMime,
-  unpackAllIntakeFiles
+  sniffAllowedMime
 } from '../../../../utils/intakes/files'
 
 const PDF_BYTES = new TextEncoder().encode('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n')
@@ -43,73 +40,23 @@ describe('intake files helpers', () => {
     expect(deduplicateFilename('photo.jpg', used)).toBe('photo-3.jpg')
   })
 
-  it('packs, parses, extracts and unpacks multiple files in one BLOB', () => {
-    const empty = packIntakeFilesBlob([])
-    expect(empty.blob).toBeNull()
-    expect(empty.manifest).toEqual([])
-
-    const packed = packIntakeFilesBlob([
-      {
-        field: 'piece_identite',
-        filename: 'carte.pdf',
-        mimeType: 'application/pdf',
-        bytes: PDF_BYTES
-      },
-      {
-        field: 'justificatif',
-        filename: 'photo.png',
-        mimeType: 'image/png',
-        bytes: PNG_BYTES
-      }
+  it('parses JSON file columns storing { id_document, nom_fichier } refs and ignores malformed entries', () => {
+    const serialized = JSON.stringify([
+      { id_document: 'doc-1', nom_fichier: 'carte.pdf' },
+      { id_document: 'doc-2', nom_fichier: 'photo.png' },
+      { id_document: '', nom_fichier: 'bad.pdf' },
+      'legacy-bare-name.pdf',
+      null
     ])
-
-    expect(packed.blob).not.toBeNull()
-    expect(packed.manifest).toEqual([
-      {
-        field: 'piece_identite',
-        filename: 'carte.pdf',
-        mimeType: 'application/pdf',
-        offset: 0,
-        sizeBytes: PDF_BYTES.byteLength
-      },
-      {
-        field: 'justificatif',
-        filename: 'photo.png',
-        mimeType: 'image/png',
-        offset: PDF_BYTES.byteLength,
-        sizeBytes: PNG_BYTES.byteLength
-      }
+    expect(parseIntakeFileColumn(serialized)).toEqual([
+      { id_document: 'doc-1', nom_fichier: 'carte.pdf' },
+      { id_document: 'doc-2', nom_fichier: 'photo.png' }
     ])
-
-    const envelope = parseIntakeFilesEnvelope(packed.blob!)
-    expect(envelope.manifest).toHaveLength(2)
-
-    const extracted = extractIntakeFile(packed.blob!, 'photo.png')
-    expect(extracted?.entry.mimeType).toBe('image/png')
-    expect(Array.from(extracted?.bytes ?? [])).toEqual(Array.from(PNG_BYTES))
-    expect(extractIntakeFile(packed.blob!, 'missing.pdf')).toBeNull()
-
-    const unpacked = unpackAllIntakeFiles(packed.blob!)
-    expect(unpacked.map((item) => item.entry.filename)).toEqual(['carte.pdf', 'photo.png'])
-    expect(Array.from(unpacked[0]!.bytes)).toEqual(Array.from(PDF_BYTES))
-    expect(Array.from(unpacked[1]!.bytes)).toEqual(Array.from(PNG_BYTES))
-  })
-
-  it('rejects malformed manifest entries in _files blobs', () => {
-    const manifest = new TextEncoder().encode(
-      JSON.stringify([
-        {
-          field: 'doc',
-          filename: 'x.exe',
-          mimeType: 'application/x-msdownload',
-          sizeBytes: 1,
-          offset: 0
-        }
-      ])
-    )
-    const blob = new Uint8Array(4 + manifest.byteLength + 1)
-    new DataView(blob.buffer).setUint32(0, manifest.byteLength, false)
-    blob.set(manifest, 4)
-    expect(() => parseIntakeFilesEnvelope(blob)).toThrow('malformed manifest entry')
+    expect(parseIntakeFileColumn([{ id_document: 'doc-3', nom_fichier: 'a.pdf' }])).toEqual([
+      { id_document: 'doc-3', nom_fichier: 'a.pdf' }
+    ])
+    expect(parseIntakeFileColumn(null)).toEqual([])
+    expect(parseIntakeFileColumn('')).toEqual([])
+    expect(parseIntakeFileColumn('{not-json')).toEqual([])
   })
 })

@@ -1,22 +1,14 @@
-import { type IntakeRecord, intakeTableName } from '../../../shared/intakes'
-import {
-  canSeeCollaboratorResource,
-  type CollaboratorActor,
-  parseMentionsJson
-} from '../collaborator-access'
+import { intakeFieldColumnName, type IntakeRecord, intakeTableName } from '../../../shared/intakes'
+import { parseMentionsJson } from '../collaborator-access'
 import { openDatastore } from '../datastore-db'
+import { storeDocumentWithDb } from '../documents'
 import { recordTelemetry } from '../telemetry'
 import { IntakesError } from './errors'
-import {
-  extractIntakeFile,
-  type IntakeUploadFile,
-  manifestToSubmittedFiles,
-  packIntakeFilesBlob
-} from './files'
+import type { IntakeFileRef, IntakeSubmittedFile, IntakeUploadFile } from './files'
 import { syncIntakeKnowledgeRowInDb } from './knowledge'
 import { buildSubmissionActivityValues, notifyImmediateIntakeSubmission } from './notify'
 import { parseStoredIntakeConfig } from './schemas'
-import { getIntakeRowById, INTAKE_META_COLUMNS, type IntakeDbRow } from './store'
+import { INTAKE_META_COLUMNS, type IntakeDbRow } from './store'
 import { intakeBusinessColumns, quoteSqlIdent } from './table'
 
 export type RecordSubmissionResult = {
@@ -25,7 +17,7 @@ export type RecordSubmissionResult = {
 }
 
 /**
- * Atomically records a validated submission (data + `_files BLOB`), syncs the knowledge source
+ * Atomically records a validated submission (data + `documents` rows), syncs the knowledge source
  * revision, and emits any immediate notification inside one SQLite write transaction.
  * Re-reads the active intake row inside the transaction (matching its token) so concurrent
  * edits, revocations or closures are honored, and handles idempotency on `submissionId`.
@@ -66,9 +58,46 @@ export function recordIntakeSubmission(
       return
     }
 
-    const { blob, manifest } = packIntakeFilesBlob(input.files)
-    const fileSummaries = manifestToSubmittedFiles(manifest)
+    const refsByField = new Map<string, IntakeFileRef[]>()
+    const fileSummaries: IntakeSubmittedFile[] = []
+    for (const file of input.files) {
+      const stored = storeDocumentWithDb(db, {
+        module: 'collectes',
+        type: file.field,
+        id_dossier: active.id,
+        statut: 'valide',
+        auteur: 'systeme',
+        nom_fichier: file.filename,
+        type_mime: file.mimeType,
+        metadonnees: { id_soumission: input.submissionId, champ: file.field },
+        contenu: file.bytes
+      })
+      const list = refsByField.get(file.field) ?? []
+      list.push({ id_document: stored.id_document, nom_fichier: stored.nom_fichier })
+      refsByField.set(file.field, list)
+      fileSummaries.push({
+        id_document: stored.id_document,
+        champ: file.field,
+        nom_fichier: stored.nom_fichier,
+        type_mime: stored.type_mime,
+        taille_octets: stored.taille_octets
+      })
+    }
+
     const activeConfig = parseStoredIntakeConfig(active.payload)
+    const resolvedColumnValues: Record<string, string | number | null> = {
+      ...input.columnValues
+    }
+    for (const field of activeConfig.form.fields) {
+      if (field.type !== 'file') continue
+      const col = intakeFieldColumnName(field.label)
+      const refs = refsByField.get(col) ?? []
+      resolvedColumnValues[col] = refs.length > 0 ? JSON.stringify(refs) : null
+    }
+    for (const [col, refs] of refsByField) {
+      resolvedColumnValues[col] = JSON.stringify(refs)
+    }
+
     const dateCreation = new Date().toISOString()
     const businessCols = intakeBusinessColumns(activeConfig.form.fields)
     const cols = [
@@ -78,19 +107,17 @@ export function recordIntakeSubmission(
       'id_client',
       'id_bail',
       'id_lot',
-      ...businessCols,
-      '_files'
+      ...businessCols
     ]
     const placeholders = cols.map(() => '?').join(', ')
-    const params: Array<string | number | Uint8Array | null> = [
+    const params: Array<string | number | null> = [
       input.submissionId,
       dateCreation,
       null,
       null,
       null,
       null,
-      ...businessCols.map((col) => input.columnValues[col] ?? null),
-      blob
+      ...businessCols.map((col) => resolvedColumnValues[col] ?? null)
     ]
 
     db.run(
@@ -117,7 +144,7 @@ export function recordIntakeSubmission(
         values: buildSubmissionActivityValues(
           input.submissionId,
           activeConfig.form.fields,
-          input.columnValues
+          resolvedColumnValues
         ),
         files: fileSummaries
       },
@@ -130,31 +157,4 @@ export function recordIntakeSubmission(
   }
 
   return { id: input.submissionId, duplicate: false }
-}
-
-export function getIntakeSubmissionFile(
-  intakeId: string,
-  submissionId: string,
-  filename: string,
-  actor: CollaboratorActor
-): { filename: string; mimeType: string; bytes: Uint8Array } | null {
-  using db = openDatastore({ readonly: true })
-  const row = getIntakeRowById(db, intakeId)
-  if (!row || row.published_at === null) return null
-  if (!canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)) {
-    return null
-  }
-  const sub = db
-    .query<{ _files: Uint8Array | null }, [string]>(
-      `SELECT _files FROM ${quoteSqlIdent(intakeTableName(row.table_name))} WHERE id = ? LIMIT 1`
-    )
-    .get(submissionId)
-  if (!sub?._files) return null
-  const extracted = extractIntakeFile(sub._files, filename)
-  if (!extracted) return null
-  return {
-    filename: extracted.entry.filename,
-    mimeType: extracted.entry.mimeType,
-    bytes: extracted.bytes
-  }
 }

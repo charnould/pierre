@@ -88,6 +88,7 @@ beforeEach(async () => {
   for (const row of intakeTables) {
     db.run(`DROP TABLE IF EXISTS "${row.name.replaceAll('"', '""')}"`)
   }
+  db.run('DELETE FROM documents')
   db.run('DELETE FROM intakes')
   db.run("DELETE FROM knowledge_records WHERE kind = 'source'")
   for (const [email, isAdministrator] of [
@@ -600,15 +601,39 @@ describe('intakes authenticated and public routes', () => {
     })
     expect(submitRes.status).toBe(201)
 
-    const downloadRes = await app.request(
-      `/intakes/${published.id}/submissions/${submissionId}/files/${encodeURIComponent(filename)}`,
-      { headers: { Cookie: bobCookie } }
-    )
+    let docId: string
+    {
+      using db = openDatastore({ readonly: true })
+      const doc = db
+        .query<{ id_document: string }, [string]>(
+          "SELECT id_document FROM documents WHERE module = 'collectes' AND id_dossier = ? LIMIT 1"
+        )
+        .get(published.id)
+      expect(doc?.id_document).toBeTruthy()
+      docId = doc!.id_document
+    }
+
+    const downloadRes = await app.request(`/documents/${encodeURIComponent(docId)}/content`, {
+      headers: { Cookie: bobCookie }
+    })
     expect(downloadRes.status).toBe(200)
     const disposition = downloadRes.headers.get('content-disposition') ?? ''
     expect(disposition).toContain(`filename*=UTF-8''${encodeURIComponent(filename)}`)
     expect(Array.from(new Uint8Array(await downloadRes.arrayBuffer()))).toEqual(
       Array.from(pdfBytes)
     )
+
+    // Collaborator isolation on /documents/:id/content: unrelated intake user gets 403
+    await createTestUser({
+      email: 'charlie@example.org',
+      isAdministrator: false,
+      moduleIds: ['intake'],
+      profileId: null
+    })
+    const charlieCookie = await signInCookie('charlie@example.org')
+    const deniedRes = await app.request(`/documents/${encodeURIComponent(docId)}/content`, {
+      headers: { Cookie: charlieCookie }
+    })
+    expect(deniedRes.status).toBe(403)
   })
 })

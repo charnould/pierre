@@ -28,10 +28,7 @@ import {
   revokeIntake,
   updateIntake
 } from '../../../../utils/intakes/store'
-import {
-  getIntakeSubmissionFile,
-  recordIntakeSubmission
-} from '../../../../utils/intakes/submissions'
+import { recordIntakeSubmission } from '../../../../utils/intakes/submissions'
 import { validateIntakeSubmission } from '../../../../utils/intakes/submit'
 import { findKnowledgeSourcesByFilename } from '../../../../utils/knowledge/knowledge-sources'
 import { buildKnowledgeDatabase } from '../../../../utils/knowledge/projection'
@@ -316,11 +313,23 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(Object.keys(interactions).toSorted()).toEqual(['@alice', '@bob'])
     const parsed = JSON.parse(activities[0]!.details!) as {
       id_soumission?: string
-      fichiers?: unknown[]
+      valeurs?: Record<string, unknown>
+      fichiers?: Array<{
+        id_document: string
+        champ: string
+        nom_fichier: string
+        type_mime: string
+        taille_octets: number
+      }>
     }
     expect(parsed.id_soumission).toBe(subId)
+    expect(parsed.valeurs?.['Pièces jointes']).toEqual(['devis.pdf'])
+    expect(parsed.fichiers).toHaveLength(1)
+    const docId = parsed.fichiers![0]!.id_document
+    expect(docId).toBeTruthy()
     expect(parsed.fichiers).toEqual([
       {
+        id_document: docId,
         champ: 'pieces_jointes',
         nom_fichier: 'devis.pdf',
         type_mime: 'application/pdf',
@@ -328,11 +337,40 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
       }
     ])
 
-    // Single file extraction works for collaborator too
-    const file = getIntakeSubmissionFile(intake.id, subId, 'devis.pdf', bob)
-    expect(file).not.toBeNull()
-    expect(file!.mimeType).toBe('application/pdf')
-    expect(Array.from(file!.bytes)).toEqual(Array.from(PDF_BYTES))
+    // Stored in unified documents table (zero _files BLOB) and referenced in intake_* JSON column
+    const storedDoc = db
+      .query<
+        {
+          id_document: string
+          module: string
+          id_dossier: string
+          statut: string
+          contenu: Uint8Array
+        },
+        [string]
+      >(
+        'SELECT id_document, module, id_dossier, statut, contenu FROM documents WHERE id_document = ?'
+      )
+      .get(docId)
+    expect(storedDoc).not.toBeNull()
+    expect(storedDoc?.module).toBe('collectes')
+    expect(storedDoc?.id_dossier).toBe(intake.id)
+    expect(storedDoc?.statut).toBe('valide')
+    expect(Array.from(storedDoc!.contenu)).toEqual(Array.from(PDF_BYTES))
+
+    const intakeTableCols = db
+      .query<{ name: string }, []>(`PRAGMA table_info("intake_${intake.tableName}")`)
+      .all()
+      .map((col) => col.name)
+    expect(intakeTableCols).not.toContain('_files')
+    const rawFileCol = db
+      .query<{ pieces_jointes: string | null }, [string]>(
+        `SELECT pieces_jointes FROM "intake_${intake.tableName}" WHERE id = ?`
+      )
+      .get(subId)
+    expect(JSON.parse(rawFileCol?.pieces_jointes ?? '[]')).toEqual([
+      { id_document: docId, nom_fichier: 'devis.pdf' }
+    ])
 
     // ZIP export has UTF-8 BOM, formula-neutralized CSV, no _files column, and extracted binary
     expect(escapeCsvCell('=1+1')).toBe("'=1+1")
@@ -357,9 +395,45 @@ describe('intakes core lifecycle, permissions, validation, export, digests and k
     expect(extractedZipFile).toBeTruthy()
     expect(Array.from(await extractedZipFile!.bytes())).toEqual(Array.from(PDF_BYTES))
 
-    // Purge empties table
+    // Purge empties table and deletes collectes documents
     const purged = purgeIntake(intake.id, alice)
     expect(purged.submissionCount).toBe(0)
+    const remainingDocs = db
+      .query<{ n: number }, [string]>(
+        "SELECT COUNT(*) AS n FROM documents WHERE module = 'collectes' AND id_dossier = ?"
+      )
+      .get(intake.id)
+    expect(remainingDocs?.n).toBe(0)
+
+    // Delete intake also cleans up collectes documents
+    const subId2 = '0198f1a0-7b6c-7000-8000-000000000002'
+    recordIntakeSubmission(intake, {
+      submissionId: subId2,
+      columnValues: { nom: 'Dupont', pieces_jointes: null },
+      files: [
+        {
+          field: 'pieces_jointes',
+          filename: 'second.pdf',
+          mimeType: 'application/pdf',
+          bytes: PDF_BYTES
+        }
+      ]
+    })
+    expect(
+      db
+        .query<{ n: number }, [string]>(
+          "SELECT COUNT(*) AS n FROM documents WHERE module = 'collectes' AND id_dossier = ?"
+        )
+        .get(intake.id)?.n
+    ).toBe(1)
+    deleteIntake(intake.id, alice)
+    expect(
+      db
+        .query<{ n: number }, [string]>(
+          "SELECT COUNT(*) AS n FROM documents WHERE module = 'collectes' AND id_dossier = ?"
+        )
+        .get(intake.id)?.n
+    ).toBe(0)
   })
 
   it('sends scheduled digests (hourly, daily, weekly, months), handles mode switches, close/reopen and DST', () => {

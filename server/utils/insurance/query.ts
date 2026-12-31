@@ -229,7 +229,7 @@ function assembleCaseDetail(
     en_pause: isPaused,
     emails_titulaires: emails,
     telephones_titulaires: phones,
-    piece_id: latestAttestation?.details.piece_id ?? null,
+    id_document: latestAttestation?.details.id_document ?? null,
     attestation: latestAttestation
   }
 }
@@ -239,7 +239,7 @@ function stripDetailFields(detail: InsuranceCaseDetail): InsuranceCaseRow {
     en_pause: _enPause,
     emails_titulaires: _emails,
     telephones_titulaires: _phones,
-    piece_id: _pieceId,
+    id_document: _idDocument,
     attestation: _attestation,
     ...row
   } = detail

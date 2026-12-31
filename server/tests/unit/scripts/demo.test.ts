@@ -120,9 +120,18 @@ describe('bun run demo (isolated seeder)', () => {
     const insBody = ((await insRes.json()) as { data: InsuranceResponse }).data
     expect(insBody.cases.filter((c) => c.statut === 'a_valider').length).toBe(20)
 
-    const pdfRes = await app.request('/insurance/documents/attestation-macif-mrh-falsifiee', {
+    const pendingBail = insBody.cases.find((c) => c.statut === 'a_valider')!.id_bail
+    const detailRes = await app.request(`/insurance/${encodeURIComponent(pendingBail)}`, {
       headers: { Cookie: cookie }
     })
+    expect(detailRes.status).toBe(200)
+    const detailBody = (await detailRes.json()) as { data: { id_document: string | null } }
+    expect(detailBody.data.id_document).toBeTruthy()
+
+    const pdfRes = await app.request(
+      `/documents/${encodeURIComponent(detailBody.data.id_document!)}/content`,
+      { headers: { Cookie: cookie } }
+    )
     expect(pdfRes.status).toBe(200)
     expect(pdfRes.headers.get('content-type')).toBe('application/pdf')
 

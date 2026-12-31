@@ -24,8 +24,8 @@ import { createAutomation } from '../../utils/automations/store'
 import { patchMePreferences } from '../../utils/avatar-preferences'
 import { createBulkOperation } from '../../utils/bulk/store'
 import { openDatastore } from '../../utils/datastore-db'
+import { storeDocumentWithDb } from '../../utils/documents'
 import { createUser, createUserProfile, saveUserAsAdministrator } from '../../utils/handle-user'
-import { writeInsuranceDocument } from '../../utils/insurance/documents'
 import { createIntake, publishIntake } from '../../utils/intakes/store'
 import { listRelocationRotations } from '../../utils/relocation/query'
 import { setUserAvatar } from '../../utils/user-avatars'
@@ -261,6 +261,7 @@ function buildPendingInsuranceScenario(
   index: number,
   today: string
 ): {
+  pdfKey: (typeof INSURANCE_PDF_IDS)[number]
   details: InsuranceAttestationDetails
   technique: InsuranceAttestationTechnique
   inboundSubject: string
@@ -275,10 +276,10 @@ function buildPendingInsuranceScenario(
 
   if (variant === 0) {
     return {
+      pdfKey: 'attestation-macif-mrh-falsifiee',
       inboundSubject: 'Attestation MACIF 2027',
       inboundBody: 'Ci-joint mon attestation MACIF renouvelée.',
       details: {
-        piece_id: 'attestation-macif-mrh-falsifiee',
         source: 'pepin',
         assureur: 'MACIF',
         couverture_debut_le: nextYearStart,
@@ -328,10 +329,10 @@ function buildPendingInsuranceScenario(
 
   if (variant === 1) {
     return {
+      pdfKey: 'attestation-axa-decennale-pro',
       inboundSubject: 'Attestation assurance',
       inboundBody: 'Bonjour, veuillez trouver ci-joint mon attestation d’assurance.',
       details: {
-        piece_id: 'attestation-axa-decennale-pro',
         source: 'pepin',
         assureur: 'AXA France IARD',
         couverture_debut_le: '2024-01-11',
@@ -387,10 +388,10 @@ function buildPendingInsuranceScenario(
   if (variant === 2) {
     const shortName = titulaire.split(' ')[0] ? `${titulaire.split(' ')[0]} C.` : titulaire
     return {
+      pdfKey: 'attestation-maif-mrh-ecart-nom',
       inboundSubject: 'Re: Renouvellement attestation MRH',
       inboundBody: 'Bonjour, voici ma nouvelle attestation MAIF pour l’année à venir.',
       details: {
-        piece_id: 'attestation-maif-mrh-ecart-nom',
         source: 'pepin',
         assureur: 'MAIF',
         couverture_debut_le: nextYearStart,
@@ -440,10 +441,10 @@ function buildPendingInsuranceScenario(
   }
 
   return {
+    pdfKey: 'avis-echeance-matmut-mrh',
     inboundSubject: 'Assurance habitation Matmut',
     inboundBody: 'Bonjour, je vous transmets le courrier reçu de la Matmut.',
     details: {
-      piece_id: 'avis-echeance-matmut-mrh',
       source: 'pepin',
       assureur: 'Matmut',
       couverture_debut_le: nextYearStart,
@@ -486,9 +487,9 @@ async function seedInsurance(
   adminHandle: string,
   starBailId: string | null
 ): Promise<string[]> {
-  for (const pieceId of INSURANCE_PDF_IDS) {
-    const bytes = await Bun.file(join(INSURANCE_PDFS_DIR, `${pieceId}.pdf`)).bytes()
-    await writeInsuranceDocument(pieceId, bytes)
+  const pdfBytesByKey = new Map<string, Uint8Array>()
+  for (const pdfKey of INSURANCE_PDF_IDS) {
+    pdfBytesByKey.set(pdfKey, await Bun.file(join(INSURANCE_PDFS_DIR, `${pdfKey}.pdf`)).bytes())
   }
 
   const leases = db
@@ -628,18 +629,41 @@ async function seedInsurance(
       details: null,
       technique: email ? { coordonnee_expediteur: email } : undefined
     })
-    insertActiviteRow(db, {
+    const attestationDate = isoAt(addCivilDays(today, -1 - (index % 2)), 14, 12 + (index % 30))
+    const documentId = Bun.randomUUIDv7()
+    const attestationActivity = insertActiviteRow(db, {
       module: 'assurances',
       type: 'attestation_assurance',
       id_dossier: lease.id_bail,
       facets,
-      date_heure: isoAt(addCivilDays(today, -1 - (index % 2)), 14, 12 + (index % 30)),
+      date_heure: attestationDate,
       auteur: DESKTOP_AGENT_ACTOR,
       statut: 'a_valider',
       objet: `Analyse PÉPIN — ${scenario.details.assureur ?? 'Attestation'}`,
       contenu: scenario.technique.motif ?? 'Arbitrage gestionnaire demandé par PÉPIN.',
-      details: scenario.details,
+      details: { ...scenario.details, id_document: documentId },
       technique: { attestation: scenario.technique }
+    })
+    storeDocumentWithDb(db, {
+      id_document: documentId,
+      module: 'assurances',
+      type: 'attestation_assurance',
+      id_dossier: lease.id_bail,
+      id_bail: lease.id_bail,
+      id_lot: lease.id_lot_principal,
+      id_client: lease.id_client,
+      id_activite: attestationActivity.id_activite,
+      statut: 'a_verifier',
+      auteur: DESKTOP_AGENT_ACTOR,
+      nom_fichier: `${scenario.pdfKey}.pdf`,
+      type_mime: 'application/pdf',
+      metadonnees: {
+        assureur: scenario.details.assureur ?? null,
+        couverture_debut_le: scenario.details.couverture_debut_le ?? null,
+        couverture_fin_le: scenario.details.couverture_fin_le ?? null
+      },
+      date_heure: attestationDate,
+      contenu: pdfBytesByKey.get(scenario.pdfKey)!
     })
     if (index < 6) {
       insertActiviteRow(db, {
@@ -849,7 +873,10 @@ async function seedInsurance(
       date: isoAt(addCivilDays(today, -(daysAgo + 8)), 9, 0),
       recipient: email
     })
-    insertActiviteRow(db, {
+    const validatedDateIso = isoAt(validatedDate, 15, 20)
+    const validatedAuthor = isAuto ? DESKTOP_AGENT_ACTOR : index % 2 === 0 ? JULIEN : SOPHIE
+    const documentId = Bun.randomUUIDv7()
+    const validatedActivity = insertActiviteRow(db, {
       module: 'assurances',
       type: 'attestation_assurance',
       id_dossier: lease.id_bail,
@@ -859,15 +886,15 @@ async function seedInsurance(
         id_reclamation: null,
         id_client: lease.id_client
       },
-      date_heure: isoAt(validatedDate, 15, 20),
-      auteur: isAuto ? DESKTOP_AGENT_ACTOR : index % 2 === 0 ? JULIEN : SOPHIE,
+      date_heure: validatedDateIso,
+      auteur: validatedAuthor,
       statut: 'valide',
       objet: 'Attestation MRH Allianz validée',
       contenu: isAuto
         ? 'Attestation conforme validée automatiquement par PÉPIN.'
         : 'Attestation vérifiée et validée par le gestionnaire.',
       details: {
-        piece_id: 'attestation-allianz-mrh-valide',
+        id_document: documentId,
         source: isAuto ? 'pepin' : 'humain',
         assureur: 'Allianz IARD',
         couverture_debut_le: coverStart,
@@ -910,6 +937,27 @@ async function seedInsurance(
           motif: null
         }
       }
+    })
+    storeDocumentWithDb(db, {
+      id_document: documentId,
+      module: 'assurances',
+      type: 'attestation_assurance',
+      id_dossier: lease.id_bail,
+      id_bail: lease.id_bail,
+      id_lot: lease.id_lot_principal,
+      id_client: lease.id_client,
+      id_activite: validatedActivity.id_activite,
+      statut: 'valide',
+      auteur: validatedAuthor,
+      nom_fichier: 'attestation-allianz-mrh-valide.pdf',
+      type_mime: 'application/pdf',
+      metadonnees: {
+        assureur: 'Allianz IARD',
+        couverture_debut_le: coverStart,
+        couverture_fin_le: coverEnd
+      },
+      date_heure: validatedDateIso,
+      contenu: pdfBytesByKey.get('attestation-allianz-mrh-valide')!
     })
   })
 

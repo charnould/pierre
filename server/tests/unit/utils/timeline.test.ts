@@ -417,10 +417,10 @@ describe('getTimeline — 3-layer envelope, anchors, alerts, finances, threads &
          VALUES ('REC-42', 'BAIL-412', 'LOT-412', '2026-05-12T08:40:00Z', 'telephone', 'agence_nord', 'Fuite sous évier')`
       )
       db.run(
-        `INSERT INTO model_qualifications (table_name, item_id, model_version, output, date_heure)
-         VALUES ('reclamations', 'REC-42', 'carl-2.0.0', ?, '2026-05-12T09:00:00Z'),
-                ('prestations_travaux', 'BT-210-01', 'carl-2.0.0', ?, '2026-05-14T09:00:00Z'),
-                ('prestations_travaux', 'BT-210-02', 'carl-2.0.0', ?, '2026-05-14T09:00:00Z')`,
+        `INSERT INTO model_qualifications (table_name, item_id, model_version, output)
+         VALUES ('reclamations', 'REC-42', 'carl-2.0.0', ?),
+                ('prestations_travaux', 'BT-210-01', 'carl-2.0.0', ?),
+                ('prestations_travaux', 'BT-210-02', 'carl-2.0.0', ?)`,
         [
           JSON.stringify({
             domaine: 'technique',

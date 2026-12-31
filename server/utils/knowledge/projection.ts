@@ -925,7 +925,7 @@ export async function initKnowledgeProjections(): Promise<void> {
   evictOverflowLru()
 }
 
-async function prewarmActiveInternalProjections(): Promise<void> {
+async function prewarmActiveInternalProjections(root: string): Promise<void> {
   const specs: Array<Omit<KnowledgeProjectionSpec, 'projectionKey'>> = [
     {
       includeRecords: false,
@@ -951,6 +951,7 @@ async function prewarmActiveInternalProjections(): Promise<void> {
   ]
 
   for (const base of specs) {
+    if (datastorePaths().root !== root) return
     const spec: KnowledgeProjectionSpec = {
       projectionKey: computeProjectionKey(base),
       ...base
@@ -971,14 +972,17 @@ let postImportRun: Promise<void> | null = null
 let postImportPending = false
 
 async function executeCorePostImport(): Promise<void> {
+  const root = datastorePaths().root
   for (const table of QUALIFIED_TABLE_NAMES) {
+    if (datastorePaths().root !== root) return
     try {
       await qualifyMissing(table)
     } catch (error) {
       console.error(`[knowledge.postImport.carl:${table}]`, error)
     }
   }
-  await prewarmActiveInternalProjections()
+  if (datastorePaths().root !== root) return
+  await prewarmActiveInternalProjections(root)
 }
 
 /**

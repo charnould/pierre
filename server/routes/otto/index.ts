@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
-import { authenticateOtto } from '../../utils/authenticate-user'
+import { authenticateOtto, type OttoEnv, requireOttoAccess } from '../../utils/authenticate-user'
 import { MAX_OTTO_PUT_BYTES, postOttoCommit, postOttoPlan, putOttoFile } from './handlers'
 import {
   getOttoDocumentContentHandler,
@@ -39,14 +39,14 @@ const putBodyLimit = bodyLimit({
     )
 })
 
-export const otto = new Hono()
+export const otto = new Hono<OttoEnv>()
 
 otto.use('*', authenticateOtto)
-otto.get('/', getOttoManifestHandler)
-otto.get('/documents/:id/content', getOttoDocumentContentHandler)
-otto.get('/:table/:id', getOttoRowHandler)
-otto.get('/:table', getOttoTableHandler)
-otto.patch('/activites', planBodyLimit, patchOttoActivitiesHandler)
-otto.post('/', planBodyLimit, postOttoPlan)
-otto.post('/:id/commit', postOttoCommit)
-otto.put('/:id/:filename', putBodyLimit, putOttoFile)
+otto.get('/', requireOttoAccess('pull'), getOttoManifestHandler)
+otto.get('/documents/:id/content', requireOttoAccess('pull'), getOttoDocumentContentHandler)
+otto.get('/:table/:id', requireOttoAccess('pull'), getOttoRowHandler)
+otto.get('/:table', requireOttoAccess('pull'), getOttoTableHandler)
+otto.patch('/activites', requireOttoAccess('pull'), planBodyLimit, patchOttoActivitiesHandler)
+otto.post('/', requireOttoAccess('push'), planBodyLimit, postOttoPlan)
+otto.post('/:id/commit', requireOttoAccess('push'), postOttoCommit)
+otto.put('/:id/:filename', requireOttoAccess('push'), putBodyLimit, putOttoFile)

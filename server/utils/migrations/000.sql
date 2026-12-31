@@ -42,6 +42,7 @@ CREATE TABLE otto_tokens (
   name TEXT NOT NULL,
   prefix TEXT NOT NULL,
   token_hash BLOB NOT NULL UNIQUE,
+  access TEXT NOT NULL DEFAULT 'all' CHECK (access IN ('push', 'pull', 'all')),
   created_at TEXT NOT NULL,
   last_used_at TEXT
 ) STRICT;
@@ -328,12 +329,5 @@ CREATE TABLE model_qualifications (
   item_id TEXT NOT NULL,
   model_version TEXT NOT NULL,
   output TEXT NOT NULL CHECK (json_valid(output) AND json_type(output) = 'object'),
-  date_heure TEXT NOT NULL CHECK (
-    length(date_heure) = 20
-    AND date_heure GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]Z'
-  ),
   PRIMARY KEY (table_name, item_id)
 ) STRICT, WITHOUT ROWID;
-
-CREATE INDEX idx_model_qualifications_date
-  ON model_qualifications (table_name, date_heure, item_id);

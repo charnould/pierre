@@ -196,7 +196,6 @@ const REQUIRED_INDEXES = [
   'idx_activites_modifie_le',
   'idx_documents_dossier',
   'idx_documents_valides_modifie',
-  'idx_model_qualifications_date',
   'idx_telemetry_created_at'
 ] as const
 
@@ -248,8 +247,9 @@ function assertCurrentSchemaBaseline(db: Database): void {
     !hasColumn(db, 'activites', 'details') ||
     !hasColumn(db, 'activites', 'technique') ||
     hasColumn(db, 'activites', 'rattachement') ||
+    !hasColumn(db, 'otto_tokens', 'access') ||
     !hasColumn(db, 'model_qualifications', 'table_name') ||
-    !hasColumn(db, 'model_qualifications', 'date_heure') ||
+    hasColumn(db, 'model_qualifications', 'date_heure') ||
     !hasColumn(db, 'lease_balances', 'id_bail')
   ) {
     throw new Error('Datastore schema is outdated. Delete datastore.sqlite and restart.')

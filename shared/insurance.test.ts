@@ -283,7 +283,7 @@ describe('insurance config & contracts', () => {
   test('validates attestation_assurance details (0 PII) and technique payload strictly', () => {
     expect(
       ACTIVITY_DETAILS_SCHEMAS.attestation_assurance.safeParse({
-        piece_id: 'attestation-maif-mrh-ecart-nom',
+        id_document: 'attestation-maif-mrh-ecart-nom',
         source: 'pepin',
         assureur: 'MAIF',
         couverture_debut_le: '2026-12-01',

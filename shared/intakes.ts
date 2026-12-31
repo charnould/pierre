@@ -41,8 +41,7 @@ const INTAKE_RESERVED_COLUMNS = [
   'rattachement',
   'id_client',
   'id_bail',
-  'id_lot',
-  '_files'
+  'id_lot'
 ] as const
 
 export const INTAKE_FIELD_TYPES = [

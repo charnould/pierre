@@ -6,7 +6,7 @@ import {
 } from '../collaborator-access'
 import { openDatastore } from '../datastore-db'
 import { IntakesError } from './errors'
-import { unpackAllIntakeFiles } from './files'
+import { parseIntakeFileColumn } from './files'
 import { parseColumnTypesJson } from './schemas'
 import { getIntakeRowById } from './store'
 import { parseIntakeJsonArray, quoteSqlIdent } from './table'
@@ -45,10 +45,10 @@ function formatCellForCsv(
   if (value === null || value === undefined) return ''
   if (fieldType === 'checkbox') return Number(value) === 1 ? 'oui' : 'non'
   if (fieldType === 'file') {
-    const items = parseIntakeJsonArray(value)
-    return items
-      ? items.map((name) => `fichiers/${submissionId}/${name}`).join('|')
-      : scalarText(value)
+    const refs = parseIntakeFileColumn(value)
+    return refs.length > 0
+      ? refs.map((ref) => `fichiers/${submissionId}/${ref.nom_fichier}`).join('|')
+      : ''
   }
   if (fieldType === 'multiple_choice') {
     const items = parseIntakeJsonArray(value)
@@ -59,8 +59,8 @@ function formatCellForCsv(
 
 /**
  * Generates `{table_name}.zip` for an authorized actor in a single read connection:
- * - `{table_name}.csv` (UTF-8 BOM, `;`, CRLF, anti-injection `'`, no `_files`)
- * - `fichiers/{id}/{filename}` for every attachment in `_files BLOB`
+ * - `{table_name}.csv` (UTF-8 BOM, `;`, CRLF, anti-injection `'`)
+ * - `fichiers/{id}/{filename}` for every attachment stored in `documents`
  */
 export async function exportIntakeZip(
   id: string,
@@ -85,7 +85,18 @@ export async function exportIntakeZip(
     tableName = row.table_name
     const columnTypes = parseColumnTypesJson(row.column_types)
     const orderedCols = [...SYSTEM_EXPORT_COLUMNS, ...Object.keys(columnTypes)]
-    const selectCols = [...orderedCols, '_files'].map(quoteSqlIdent).join(', ')
+    const fileCols = orderedCols.filter((col) => columnTypes[col] === 'file')
+    const selectCols = orderedCols.map(quoteSqlIdent).join(', ')
+
+    const docsById = new Map(
+      db
+        .query<{ id_document: string; nom_fichier: string; contenu: Uint8Array }, [string]>(
+          "SELECT id_document, nom_fichier, contenu FROM documents WHERE module = 'collectes' AND id_dossier = ?"
+        )
+        .all(id)
+        .map((doc) => [doc.id_document, doc])
+    )
+
     const query = db.query<Record<string, unknown>, []>(
       `SELECT ${selectCols} FROM ${quoteSqlIdent(intakeTableName(tableName))} ORDER BY date_creation DESC`
     )
@@ -93,10 +104,12 @@ export async function exportIntakeZip(
     const lines: string[] = [orderedCols.map(escapeCsvCell).join(';')]
     for (const submission of query.iterate()) {
       const submissionId = scalarText(submission['id'])
-      const filesBlob = submission['_files'] as Uint8Array | null | undefined
-      if (filesBlob && filesBlob.byteLength > 0) {
-        for (const { entry, bytes } of unpackAllIntakeFiles(filesBlob)) {
-          entries[`fichiers/${submissionId}/${entry.filename}`] = bytes
+      for (const col of fileCols) {
+        for (const ref of parseIntakeFileColumn(submission[col])) {
+          const doc = docsById.get(ref.id_document)
+          if (doc) {
+            entries[`fichiers/${submissionId}/${ref.nom_fichier}`] = new Uint8Array(doc.contenu)
+          }
         }
       }
 

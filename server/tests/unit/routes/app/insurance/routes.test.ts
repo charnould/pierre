@@ -11,8 +11,8 @@ import { createApp } from '../../../../../app'
 import { insertActiviteRow, resolveActivityFacets } from '../../../../../utils/activities/rows'
 import { closeReadonlyDatastore, openDatastore } from '../../../../../utils/datastore-db'
 import { ensureDatastoreIndexes } from '../../../../../utils/datastore-indexes'
+import { storeDocumentWithDb } from '../../../../../utils/documents'
 import { deleteAllUsers } from '../../../../../utils/handle-user'
-import { writeInsuranceDocument } from '../../../../../utils/insurance/documents'
 import { currentCivilDate } from '../../../../../utils/relocation/change-policy'
 import { timezone, writeSetup } from '../../../../../utils/setup-store'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
@@ -48,6 +48,7 @@ beforeEach(async () => {
   for (const table of ['patrimoine', 'communes', 'baux']) {
     db.run(`DROP TABLE IF EXISTS "${table}"`)
   }
+  db.run('DELETE FROM documents')
   db.run('DELETE FROM activites')
   db.run(
     "DELETE FROM settings WHERE key IN ('insurance', 'insurance/messages', 'insurance/AGENTS.md')"
@@ -129,6 +130,7 @@ beforeEach(async () => {
 
 function seedInsuranceTestCases(today: string): {
   pendingId: string
+  pendingDocId: string
   inProgressId: string
 } {
   using db = openDatastore()
@@ -165,19 +167,21 @@ function seedInsuranceTestCases(today: string): {
   )!
 
   const seededAt = new Date(Date.now() - 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z')
+  const pendingDocId = Bun.randomUUIDv7()
   db.transaction(() => {
-    insertActiviteRow(db, {
+    const facets = resolveActivityFacets(db, 'assurances', pending.id_bail)
+    const pendingAct = insertActiviteRow(db, {
       module: 'assurances',
       type: 'attestation_assurance',
       id_dossier: pending.id_bail,
-      facets: resolveActivityFacets(db, 'assurances', pending.id_bail),
+      facets,
       date_heure: seededAt,
       auteur: DESKTOP_AGENT_ACTOR,
       statut: 'a_valider',
       objet: 'Analyse PÉPIN — MAIF',
       contenu: 'Arbitrage gestionnaire demandé.',
       details: {
-        piece_id: 'attestation-test',
+        id_document: pendingDocId,
         source: 'pepin',
         assureur: 'MAIF',
         couverture_debut_le: today,
@@ -196,6 +200,22 @@ function seedInsuranceTestCases(today: string): {
           motif: null
         }
       }
+    })
+    storeDocumentWithDb(db, {
+      id_document: pendingDocId,
+      module: 'assurances',
+      type: 'attestation_assurance',
+      id_dossier: pending.id_bail,
+      id_bail: facets.id_bail,
+      id_lot: facets.id_lot,
+      id_client: facets.id_client,
+      id_activite: pendingAct.id_activite,
+      statut: 'a_verifier',
+      auteur: DESKTOP_AGENT_ACTOR,
+      nom_fichier: 'attestation-test.pdf',
+      type_mime: 'application/pdf',
+      date_heure: seededAt,
+      contenu: new TextEncoder().encode('%PDF-1.4\n%test\n')
     })
 
     insertActiviteRow(db, {
@@ -237,7 +257,7 @@ function seedInsuranceTestCases(today: string): {
     }
   })()
 
-  return { pendingId: pending.id_bail, inProgressId: inProgress.id_bail }
+  return { pendingId: pending.id_bail, pendingDocId, inProgressId: inProgress.id_bail }
 }
 
 describe('insurance routes, PDF streaming & timeline projection', () => {
@@ -285,32 +305,34 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
     expect(body.data.cases[body.data.cases.length - 1]?.statut).toBe('renouvele_auto')
   })
 
-  it('streams stored PDFs inline from datastore root and rejects unknown or traversal ids', async () => {
-    await writeInsuranceDocument('attestation-test', new TextEncoder().encode('%PDF-1.4\n%test\n'))
+  it('streams stored PDFs inline from unified documents store with RBAC and rejects unknown ids', async () => {
+    const { pendingDocId } = seedInsuranceTestCases(currentCivilDate(timezone()))
 
-    const res = await app.request('/insurance/documents/attestation-test', {
+    const res = await app.request(`/documents/${pendingDocId}/content`, {
       headers: { Cookie: insuranceCookie }
     })
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('application/pdf')
-    expect(res.headers.get('content-disposition')).toBe('inline')
+    expect(res.headers.get('content-disposition')).toContain('inline;')
     expect(res.headers.get('x-content-type-options')).toBe('nosniff')
     const bytes = new Uint8Array(await res.arrayBuffer())
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-')
 
-    const missing = await app.request('/insurance/documents/unknown-file', {
+    const forbidden = await app.request(`/documents/${pendingDocId}/content`, {
+      headers: { Cookie: noAccessCookie }
+    })
+    expect(forbidden.status).toBe(403)
+
+    const missing = await app.request('/documents/unknown-file/content', {
       headers: { Cookie: insuranceCookie }
     })
     expect(missing.status).toBe(404)
-
-    const traversal = await app.request('/insurance/documents/..%2F..%2Fpackage.json', {
-      headers: { Cookie: insuranceCookie }
-    })
-    expect(traversal.status).toBe(404)
   })
 
-  it('runs configured decisions (on_validate / on_reject: notify, resume_workflow, create_task), projects attestation on /activities and 0-PII on /timeline', async () => {
-    const { pendingId, inProgressId } = seedInsuranceTestCases(currentCivilDate(timezone()))
+  it('runs configured decisions (on_validate / on_reject: notify, resume_workflow, create_task), updates documents in place, projects attestation on /activities and 0-PII on /timeline', async () => {
+    const { pendingId, pendingDocId, inProgressId } = seedInsuranceTestCases(
+      currentCivilDate(timezone())
+    )
     await writeSetup(
       'insurance',
       new TextEncoder().encode(
@@ -371,8 +393,23 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
     const validated = ((await validateRes.json()) as { data: InsuranceCaseDetail }).data
     expect(validated.statut).toBe('renouvele_humain')
     expect(validated.assureur).toBe('MAIF')
+    expect(validated.id_document).toBe(pendingDocId)
 
-    // Reopen -> a_valider, pause it, then reject -> resumes workflow + creates reject task
+    // Document row updated in place (zero byte copy, statut promoted to valide)
+    {
+      using db = openDatastore({ readonly: true })
+      const docs = db
+        .query<{ id_document: string; statut: string; id_activite: number | null }, [string]>(
+          "SELECT id_document, statut, id_activite FROM documents WHERE module = 'assurances' AND id_dossier = ?"
+        )
+        .all(pending.id_bail)
+      expect(docs).toHaveLength(1)
+      expect(docs[0]?.id_document).toBe(pendingDocId)
+      expect(docs[0]?.statut).toBe('valide')
+      expect(docs[0]?.id_activite).toBe(validated.attestation?.id_activite ?? null)
+    }
+
+    // Reopen -> a_valider (document back to a_verifier), pause it, then reject -> resumes workflow + creates reject task
     await app.request(`/insurance/${pending.id_bail}/decision`, {
       method: 'POST',
       headers: { Cookie: insuranceCookie, 'Content-Type': 'application/json' },
@@ -381,6 +418,13 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
         motif: 'Vérification complémentaire'
       })
     })
+    {
+      using db = openDatastore({ readonly: true })
+      const reopenedDoc = db
+        .query<{ statut: string }, [string]>('SELECT statut FROM documents WHERE id_document = ?')
+        .get(pendingDocId)
+      expect(reopenedDoc?.statut).toBe('a_verifier')
+    }
     await app.request('/activities', {
       method: 'POST',
       headers: { Cookie: insuranceCookie, 'Content-Type': 'application/json' },
@@ -407,6 +451,13 @@ describe('insurance routes, PDF streaming & timeline projection', () => {
     const rejected = ((await rejectRes.json()) as { data: InsuranceCaseDetail }).data
     expect(rejected.statut).toBe('en_cours')
     expect(rejected.en_pause).toBe(false)
+    {
+      using db = openDatastore({ readonly: true })
+      const rejectedDoc = db
+        .query<{ statut: string }, [string]>('SELECT statut FROM documents WHERE id_document = ?')
+        .get(pendingDocId)
+      expect(rejectedDoc?.statut).toBe('rejete')
+    }
 
     // Verify configured tasks & simulated notifications were recorded in activites
     const postActs = (

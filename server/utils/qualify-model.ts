@@ -2,7 +2,6 @@ import { Database } from 'bun:sqlite'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { activityTimestamp } from '../../shared/activities'
 import {
   CARL_RECLAMATION_FIELDS,
   CARL_TRAVAUX_FIELDS,
@@ -241,13 +240,12 @@ export async function qualifyMissing(
     console.info(`${spec.label} : ${total} au total, ${missing.length} à qualifier (${version})`)
     const classifyBatch = classifyText ? null : (await import('./carl-session')).classifyBatch
     const insert = db.prepare(
-      `INSERT OR REPLACE INTO model_qualifications (table_name, item_id, model_version, output, date_heure)
-       VALUES (?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO model_qualifications (table_name, item_id, model_version, output)
+       VALUES (?, ?, ?, ?)`
     )
     const commit = db.transaction((batch: readonly FreshRow[]) => {
-      const now = activityTimestamp()
       for (const item of batch) {
-        insert.run(spec.table, item.id, version, item.output, now)
+        insert.run(spec.table, item.id, version, item.output)
       }
       recordTelemetry('modele.carl', db, batch.length)
     })

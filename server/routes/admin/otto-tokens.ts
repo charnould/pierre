@@ -15,7 +15,7 @@ ottoTokens.post('/', async (c) => {
     invalidJsonMessage: 'Nom de jeton invalide.'
   })
   if (!parsed.ok) return parsed.response
-  return c.json({ data: createOttoToken(parsed.data.name) }, 201)
+  return c.json({ data: createOttoToken(parsed.data.name, parsed.data.access) }, 201)
 })
 
 ottoTokens.delete('/:id', (c) => {

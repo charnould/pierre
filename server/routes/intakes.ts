@@ -19,7 +19,6 @@ import {
   revokeIntake,
   updateIntake
 } from '../utils/intakes/store'
-import { getIntakeSubmissionFile } from '../utils/intakes/submissions'
 
 async function runIntake(
   c: Context<AuthEnv>,
@@ -142,26 +141,6 @@ intakes.get('/:id/export.zip', (c) =>
       'content-type': 'application/zip',
       'content-disposition': contentDispositionFilename(exported.filename),
       'cache-control': 'no-store'
-    })
-  })
-)
-
-intakes.get('/:id/submissions/:submissionId/files/:filename', (c) =>
-  runIntake(c, 'file', () => {
-    const file = getIntakeSubmissionFile(
-      c.req.param('id'),
-      c.req.param('submissionId'),
-      c.req.param('filename'),
-      c.get('user')
-    )
-    if (!file) {
-      return c.json({ error: { code: 'not_found', message: 'Pièce jointe introuvable' } }, 404)
-    }
-    return sendBinary(c, file.bytes, {
-      'content-type': file.mimeType,
-      'content-disposition': contentDispositionFilename(file.filename),
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff'
     })
   })
 )

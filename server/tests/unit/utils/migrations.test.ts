@@ -123,7 +123,6 @@ describe('datastore migrations', () => {
       'idx_knowledge_records_source_sheet',
       'idx_lease_balances_debt',
       'idx_llm_runs_started_at',
-      'idx_model_qualifications_date',
       'idx_sessions_expires',
       'idx_sessions_user',
       'idx_telemetry_created_at',
@@ -450,22 +449,36 @@ describe('datastore migrations', () => {
     await expect(migrateDatastore(PATH)).rejects.toThrow(/datastore\.sqlite/)
   })
 
-  it('fails fast on startup when model_qualifications lacks table_name', async () => {
+  it('fails fast on startup when model_qualifications lacks table_name or keeps legacy date_heure', async () => {
     await migrateDatastore(PATH)
     const legacyQual = open()
     legacyQual.run('DROP TABLE model_qualifications')
     legacyQual.run(`CREATE TABLE model_qualifications (
-      model TEXT NOT NULL,
+      table_name TEXT NOT NULL,
       item_id TEXT NOT NULL,
       model_version TEXT NOT NULL,
       output TEXT NOT NULL,
       date_heure TEXT NOT NULL,
-      PRIMARY KEY (model, item_id)
+      PRIMARY KEY (table_name, item_id)
     ) STRICT, WITHOUT ROWID`)
-    legacyQual.run(
-      'CREATE INDEX idx_model_qualifications_date ON model_qualifications (model, date_heure, item_id)'
-    )
     legacyQual.close()
+
+    await expect(migrateDatastore(PATH)).rejects.toThrow(/datastore\.sqlite/)
+  })
+
+  it('fails fast on startup when otto_tokens lacks access column', async () => {
+    await migrateDatastore(PATH)
+    const legacyTokens = open()
+    legacyTokens.run('DROP TABLE otto_tokens')
+    legacyTokens.run(`CREATE TABLE otto_tokens (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      prefix TEXT NOT NULL,
+      token_hash BLOB NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT
+    ) STRICT`)
+    legacyTokens.close()
 
     await expect(migrateDatastore(PATH)).rejects.toThrow(/datastore\.sqlite/)
   })

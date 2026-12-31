@@ -222,16 +222,6 @@ export function getOttoManifest(): OttoManifest {
       db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM ${quote(contract.table)}`).get()?.n ??
       0
     let updatedAt: string | null = sourceUpdatedAt.get(contract.filename.toLowerCase()) ?? null
-    const qualSpec = isQualifiedTable(contract.table) ? QUALIFIED_TABLES[contract.table] : undefined
-    if (qualSpec && tableExists(db, 'model_qualifications')) {
-      const qualMax =
-        db
-          .query<{ m: string | null }, [string]>(
-            'SELECT MAX(date_heure) AS m FROM model_qualifications WHERE table_name = ?'
-          )
-          .get(qualSpec.table)?.m ?? null
-      updatedAt = latestTimestamp(updatedAt, qualMax)
-    }
     if (contract.table === 'baux') {
       const contactsMax = tableExists(db, 'contacts')
         ? (db.query<{ m: string | null }, []>('SELECT MAX(checked_at) AS m FROM contacts').get()
@@ -687,8 +677,7 @@ export function queryOttoTable(input: QueryOttoTableInput): OttoTablePage {
     const params: Array<string | number> = [qualSpec.table]
 
     if (since && !fileChangedSince) {
-      where.push('q."date_heure" >= ?')
-      params.push(since)
+      where.push('1 = 0')
     }
     if (input.after !== undefined) {
       where.push(`t.${quote(pk)} > ?`)

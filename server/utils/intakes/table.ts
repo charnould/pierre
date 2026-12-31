@@ -67,8 +67,7 @@ export function createIntakeTable(
     'id_client TEXT',
     'id_bail TEXT',
     'id_lot TEXT',
-    ...userColumns,
-    '_files BLOB'
+    ...userColumns
   ]
 
   db.run(`CREATE TABLE ${quotedTable} (\n  ${columns.join(',\n  ')}\n) STRICT`)
@@ -104,7 +103,7 @@ export function intakeTableExists(db: Database, tableName: string): boolean {
   return (row?.n ?? 0) === 1
 }
 
-/** Never touches `_files BLOB`. Caller guarantees the published intake table exists. */
+/** Caller guarantees the published intake table exists. */
 export function intakeTableStats(
   db: Database,
   tableName: string

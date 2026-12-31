@@ -430,9 +430,9 @@ describe('list_tickets', () => {
     await seedTickets()
     const db = new Database(DATASTORE_SQLITE)
     db.run(
-      `INSERT INTO model_qualifications (table_name, item_id, model_version, output, date_heure) VALUES
-        ('reclamations', 'REQ-1', 'carl-2.0.0', ?, '2026-06-01T10:00:00Z'),
-        ('reclamations', 'REQ-2', 'carl-2.0.0', ?, '2026-06-01T10:00:00Z')`,
+      `INSERT INTO model_qualifications (table_name, item_id, model_version, output) VALUES
+        ('reclamations', 'REQ-1', 'carl-2.0.0', ?),
+        ('reclamations', 'REQ-2', 'carl-2.0.0', ?)`,
       [
         JSON.stringify({
           domaine: 'technique',

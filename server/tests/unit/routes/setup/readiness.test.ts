@@ -5,6 +5,7 @@ import { Hono } from 'hono'
 import { getAdminSetup } from '../../../../routes/setup/admin'
 import { getSetup } from '../../../../routes/setup/get'
 import type { User } from '../../../../utils/_schema'
+import { createOttoToken, revokeOttoToken } from '../../../../utils/otto-tokens'
 import {
   defaultChatbotReady,
   deleteInternalChatbot,
@@ -85,8 +86,29 @@ describe('setup chatbot readiness routes', () => {
     deleteInternalChatbot('cadre-astreinte')
 
     const afterDelete = (await (await routed.request('/setup')).json()) as {
-      data: { chatbot: boolean }
+      data: { chatbot: boolean; erpOutboundReady: boolean }
     }
     expect(afterDelete.data.chatbot).toBe(false)
+    expect(afterDelete.data.erpOutboundReady).toBe(false)
+
+    // erpOutboundReady reflects pull or all OTTO tokens only
+    const pushOnly = createOttoToken('push-only', 'push')
+    const afterPush = (await (await routed.request('/setup')).json()) as {
+      data: { erpOutboundReady: boolean }
+    }
+    expect(afterPush.data.erpOutboundReady).toBe(false)
+
+    const pullToken = createOttoToken('pull-erp', 'pull')
+    const afterPull = (await (await routed.request('/setup')).json()) as {
+      data: { erpOutboundReady: boolean }
+    }
+    expect(afterPull.data.erpOutboundReady).toBe(true)
+
+    revokeOttoToken(pullToken.summary.id)
+    revokeOttoToken(pushOnly.summary.id)
+    const afterRevoke = (await (await routed.request('/setup')).json()) as {
+      data: { erpOutboundReady: boolean }
+    }
+    expect(afterRevoke.data.erpOutboundReady).toBe(false)
   })
 })

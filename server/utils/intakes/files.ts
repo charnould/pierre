@@ -1,20 +1,18 @@
 import { basename } from 'node:path'
 
-import { INTAKE_ALLOWED_MIMES, type IntakeAllowedMime } from '../../../shared/intakes'
+import type { IntakeAllowedMime } from '../../../shared/intakes'
 
 export type IntakeSubmittedFile = {
+  id_document: string
   champ: string
   nom_fichier: string
   type_mime: string
   taille_octets: number
 }
 
-export type IntakeFileManifestEntry = {
-  field: string
-  filename: string
-  mimeType: IntakeAllowedMime
-  sizeBytes: number
-  offset: number
+export type IntakeFileRef = {
+  id_document: string
+  nom_fichier: string
 }
 
 export type IntakeUploadFile = {
@@ -23,9 +21,6 @@ export type IntakeUploadFile = {
   mimeType: IntakeAllowedMime
   bytes: Uint8Array
 }
-
-const decoder = new TextDecoder()
-const encoder = new TextEncoder()
 
 /** Sniffs real MIME type from binary magic bytes — never trusts extension or Content-Type. */
 export function sniffAllowedMime(bytes: Uint8Array): IntakeAllowedMime | null {
@@ -120,140 +115,33 @@ export function deduplicateFilename(filename: string, usedLower: Set<string>): s
   }
 }
 
-/**
- * Encodes submission files into the deterministic `_files BLOB` binary envelope:
- * [4 bytes uint32 big-endian: manifest byte length N]
- * [N bytes: UTF-8 JSON manifest]
- * [raw bytes of each file concatenated in manifest order]
- */
-export function packIntakeFilesBlob(files: readonly IntakeUploadFile[]): {
-  blob: Uint8Array | null
-  manifest: IntakeFileManifestEntry[]
-} {
-  if (files.length === 0) return { blob: null, manifest: [] }
-
-  const manifest: IntakeFileManifestEntry[] = []
-  let offset = 0
-  for (const file of files) {
-    manifest.push({
-      field: file.field,
-      filename: file.filename,
-      mimeType: file.mimeType,
-      sizeBytes: file.bytes.byteLength,
-      offset
-    })
-    offset += file.bytes.byteLength
+/** Parses an `intake_*` JSON file column (`[{"id_document","nom_fichier"}]`). */
+export function parseIntakeFileColumn(raw: unknown): IntakeFileRef[] {
+  let parsed: unknown = raw
+  if (typeof raw === 'string') {
+    if (!raw.trim()) return []
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return []
+    }
   }
-
-  const manifestBytes = encoder.encode(JSON.stringify(manifest))
-  const totalLength = 4 + manifestBytes.byteLength + offset
-  const blob = new Uint8Array(totalLength)
-  const view = new DataView(blob.buffer, blob.byteOffset, blob.byteLength)
-  view.setUint32(0, manifestBytes.byteLength, false)
-  blob.set(manifestBytes, 4)
-
-  let cursor = 4 + manifestBytes.byteLength
-  for (const file of files) {
-    blob.set(file.bytes, cursor)
-    cursor += file.bytes.byteLength
+  if (!Array.isArray(parsed)) return []
+  const refs: IntakeFileRef[] = []
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const record = item as Record<string, unknown>
+    if (
+      typeof record['id_document'] === 'string' &&
+      record['id_document'].trim().length > 0 &&
+      typeof record['nom_fichier'] === 'string' &&
+      record['nom_fichier'].trim().length > 0
+    ) {
+      refs.push({
+        id_document: record['id_document'],
+        nom_fichier: record['nom_fichier']
+      })
+    }
   }
-
-  return { blob, manifest }
-}
-
-const ALLOWED_MIME_SET = new Set<string>(INTAKE_ALLOWED_MIMES)
-
-function parseManifestEntry(raw: unknown): IntakeFileManifestEntry {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error('Invalid _files blob: manifest entry must be an object')
-  }
-  const entry = raw as Record<string, unknown>
-  if (
-    typeof entry['field'] !== 'string' ||
-    typeof entry['filename'] !== 'string' ||
-    typeof entry['mimeType'] !== 'string' ||
-    !ALLOWED_MIME_SET.has(entry['mimeType']) ||
-    typeof entry['sizeBytes'] !== 'number' ||
-    !Number.isInteger(entry['sizeBytes']) ||
-    typeof entry['offset'] !== 'number' ||
-    !Number.isInteger(entry['offset'])
-  ) {
-    throw new Error('Invalid _files blob: malformed manifest entry')
-  }
-  return {
-    field: entry['field'],
-    filename: entry['filename'],
-    mimeType: entry['mimeType'] as IntakeAllowedMime,
-    sizeBytes: entry['sizeBytes'],
-    offset: entry['offset']
-  }
-}
-
-/** Reads only the manifest + payload start offset without copying file bytes. */
-export function parseIntakeFilesEnvelope(blob: Uint8Array): {
-  manifest: IntakeFileManifestEntry[]
-  dataStart: number
-} {
-  if (blob.byteLength < 4) {
-    throw new Error('Invalid _files blob: truncated header')
-  }
-  const view = new DataView(blob.buffer, blob.byteOffset, blob.byteLength)
-  const manifestLength = view.getUint32(0, false)
-  const dataStart = 4 + manifestLength
-  if (dataStart > blob.byteLength) {
-    throw new Error('Invalid _files blob: manifest exceeds blob length')
-  }
-  const manifestRaw = decoder.decode(blob.subarray(4, dataStart))
-  const parsed: unknown = JSON.parse(manifestRaw)
-  if (!Array.isArray(parsed)) {
-    throw new Error('Invalid _files blob: manifest must be an array')
-  }
-  return {
-    manifest: parsed.map(parseManifestEntry),
-    dataStart
-  }
-}
-
-function sliceIntakeFile(
-  blob: Uint8Array,
-  dataStart: number,
-  entry: IntakeFileManifestEntry
-): { entry: IntakeFileManifestEntry; bytes: Uint8Array } {
-  const start = dataStart + entry.offset
-  const end = start + entry.sizeBytes
-  if (entry.offset < 0 || entry.sizeBytes < 0 || end > blob.byteLength) {
-    throw new Error(`Invalid _files blob: file slice out of bounds for ${entry.filename}`)
-  }
-  return { entry, bytes: blob.subarray(start, end) }
-}
-
-/** Extracts a single file slice directly via `subarray` without decoding other files. */
-export function extractIntakeFile(
-  blob: Uint8Array,
-  filename: string
-): { entry: IntakeFileManifestEntry; bytes: Uint8Array } | null {
-  const { manifest, dataStart } = parseIntakeFilesEnvelope(blob)
-  const entry = manifest.find((item) => item.filename === filename)
-  if (!entry) return null
-  return sliceIntakeFile(blob, dataStart, entry)
-}
-
-/** Extracts all files in manifest order as zero-copy subarrays. */
-export function unpackAllIntakeFiles(
-  blob: Uint8Array
-): Array<{ entry: IntakeFileManifestEntry; bytes: Uint8Array }> {
-  const { manifest, dataStart } = parseIntakeFilesEnvelope(blob)
-  return manifest.map((entry) => sliceIntakeFile(blob, dataStart, entry))
-}
-
-/** Projects binary manifest entries into the public activity file metadata contract. */
-export function manifestToSubmittedFiles(
-  manifest: readonly IntakeFileManifestEntry[]
-): IntakeSubmittedFile[] {
-  return manifest.map(({ field, filename, mimeType, sizeBytes }) => ({
-    champ: field,
-    nom_fichier: filename,
-    type_mime: mimeType,
-    taille_octets: sizeBytes
-  }))
+  return refs
 }
