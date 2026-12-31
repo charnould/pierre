@@ -429,7 +429,7 @@ Si votre avis d'impôt est commun avec votre conjoint, et que vous êtes sépar�
 
 Vous devez indiquer l'année 2 ans avant la date de votre demande ou de son renouvellement (N-2).
 
-Par exemple : vous faites une demande de logement ou un renouvellement le 1er septembre 2023. Vous indiquez le montant de votre avis d'impôt reçu en 2022.
+Par exemple : vous faites une demande de logement ou un renouvellement en 2027. Vous indiquez l'année 2025 et le montant qui figure sur votre avis d'impôt reçu en 2026.
 
 ##### Revenus du demandeur et de son conjoint (case E2)
 
@@ -443,7 +443,7 @@ C'est le montant indiqué sur son avis d'imposition sur les revenus perçus l'an
 
 Vous devez indiquer l'année 1 an avant la date de votre demande ou de son renouvellement (N-1).
 
-Par exemple : vous faites une demande de logement ou un renouvellement le 1er septembre 2023. Vous indiquez le montant de votre dernier avis d'imposition reçu en 2022.
+Par exemple : vous faites une demande de logement ou un renouvellement en 2027. Vous indiquez l'année 2026 et le montant qui figure sur votre avis d'impôt reçu en 2027, si vous l'avez déjà reçu.
 
 ##### Revenus du demandeur et de son conjoint (case E5)
 

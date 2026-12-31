@@ -54,18 +54,13 @@ Un locataire doit absolument prendre contact avec son assurance et effectuer une
 
 Le locataire doit prévenir son assureur dans les 5 jours ouvrés suivant le sinistre. Un expert envoyé par la compagnie d'assurances viendra évaluer les dommages dont il pourra prendre en charge les frais à la place du locataire et selon les garanties prévues dans le contrat d'assurance.
 
-### La convention Cidre pour l’assurance contre les dégâts des eaux : qu’est-ce que c’est ?
+### La convention IRSI pour les dégâts des eaux : qu’est-ce que c’est ?
 
-La convention Cidre est la convention d’indemnisation directe et de renonciation à recours en dégâts des eaux. Elle résulte d’un accord passé entre plusieurs sociétés d’assurance.
+La convention IRSI (convention d’indemnisation et de recours des sinistres immeubles) est un accord entre sociétés d’assurance. Elle remplace la convention Cidre pour les sinistres survenus depuis le 1er juin 2018.
 
-Elle permet aux locataires victimes d’un dégât des eaux d’obtenir une indemnisation plus rapide en évitant les délais liés :
+Elle concerne les dégâts des eaux et les incendies dans un immeuble, lorsque les dommages ne dépassent pas 5 000 euros HT par local sinistré. Un seul assureur, dit « assureur gestionnaire », suit alors le dossier du local sinistré, ce qui simplifie les démarches :
 
-- aux expertises contradictoires ;
-- aux recours en responsabilité contre la société d’assurance de la personne responsable du sinistre.
+- jusqu’à 1 600 euros HT de dommages, il indemnise en principe sans se retourner contre l’assureur du responsable ;
+- entre 1 600 et 5 000 euros HT, il fait réaliser une expertise pour le compte de tous les assureurs, et un recours entre assureurs est possible.
 
-Elle peut être mise en œuvre :
-
-- en cas de dommages matériels, si le montant du sinistre, estimé par un expert, est inférieur à 1600 euros HT ;
-- en cas de dommages immatériels, si le montant du sinistre, estimé par un expert, est inférieur à 800 euros HT.
-
-La convention Cidre ne s’applique pas quand il s’agit de dégâts des eaux répétitifs.
+Cette convention organise les relations entre assureurs. Le locataire doit toujours déclarer le sinistre à son propre assureur.

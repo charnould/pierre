@@ -649,7 +649,7 @@ Et les propriétaires ayant proposé à la location des locaux impropres à l'ha
 
 La Gul sera gérée par une agence d’État de dimension limitée (20 à 40 personnes) et qui s’appuiera sur un réseau d’opérateurs agréés selon un cahier des charges précis.
 
-Ces prestataires sont de natures diverses : gestionnaires de biens, professionnels du monde de l’assurance, huissiers de justice, associations agréées, etc. Ils permettront un maillage fin du territoire et une relation de proximité avec bailleurs et locataires. Ils seront chargés de :
+Ces prestataires sont de natures diverses : gestionnaires de biens, professionnels du monde de l’assurance, commissaires de justice (anciennement huissiers de justice), associations agréées, etc. Ils permettront un maillage fin du territoire et une relation de proximité avec bailleurs et locataires. Ils seront chargés de :
 
 - vérifier le respect des conditions exigées pour bénéficier de la Gul ;
 - traiter les déclarations d’impayés présentées par les bailleurs ;
@@ -750,7 +750,7 @@ Avant, la règle était que les occupants sans droit ni titre étaient expulsés
 
 #### Améliorer la prévention des expulsions
 
-Depuis la création des chartes de prévention en 1998 jusqu’à la création obligatoire des commissions de coordination des actions de prévention des expulsions locatives (Ccapex) par la loi de 2009, l’enjeu principal a été la coordination des multiples acteurs intervenant dans la prévention des expulsions locatives : État, conseils généraux, collectivités locales, organismes payeurs des aides au logement, mais aussi bailleurs publics et privés, juges d'instance, huissiers de justice, Banque de France, Action logement, associations.
+Depuis la création des chartes de prévention en 1998 jusqu’à la création obligatoire des commissions de coordination des actions de prévention des expulsions locatives (Ccapex) par la loi de 2009, l’enjeu principal a été la coordination des multiples acteurs intervenant dans la prévention des expulsions locatives : État, conseils généraux, collectivités locales, organismes payeurs des aides au logement, mais aussi bailleurs publics et privés, juges d'instance, commissaires de justice (anciennement huissiers de justice), Banque de France, Action logement, associations.
 
 Certains ménages peuvent être pris en charge parallèlement par plusieurs acteurs, alors que d'autres échappent à toute prévention. De même, les interventions sociales sont très concentrées sur les ménages qui se trouvent en fin de procédure (demande de concours de la force publique par exemple), alors que la prévention est d’autant plus efficace qu’elle intervient en amont de la procédure d’expulsion.
 

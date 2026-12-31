@@ -77,12 +77,12 @@ Votre futur logement fait partie d’une copropriété ? Le bailleur est dans l�
 
 ### Préavis
 
-- À tout moment, les locataires peuvent donner congé avec un délai de préavis d’un mois par lettre recommandée, acte d’huissier ou remise en main propre,
+- À tout moment, les locataires peuvent donner congé avec un délai de préavis d’un mois par lettre recommandée, acte de commissaire de justice ou remise en main propre,
 - Les propriétaires, en revanche, ne peuvent mettre fin au contrat de location avant la date définie dans le bail.
 
 ### Les clauses interdites au bail mobilité
 
-- À tout moment, les locataires peuvent donner congé avec un délai de préavis d’un mois par lettre recommandée, acte d’huissier ou remise en main propre,
+- À tout moment, les locataires peuvent donner congé avec un délai de préavis d’un mois par lettre recommandée, acte de commissaire de justice ou remise en main propre,
 - Les propriétaires, en revanche, ne peuvent mettre fin au contrat de location avant la date définie dans le bail.
 
 ## Qui paye la taxe d'habitation dans le cadre d'un bail mobilité ?
@@ -147,7 +147,7 @@ La demande de prise en charge des dégradations locatives doit être faite sur v
 
 ### Dans quel délai dois-je déclarer les dégradations locatives ?
 
-En cas d’état des lieux de sortie contradictoire ou fait par huissier mentionnant des dégradations du logement imputable au locataire, le bailleur s’engage à déclarer dans un délai de 30 jours sa demande de prise en charge de dégradations locatives à Visale. La sortie des lieux du locataire peut être caractérisée par la remise des clés au bailleur ou au mandataire, par l’état des lieux de sortie ou la reprise par huissier.
+En cas d’état des lieux de sortie contradictoire ou fait par commissaire de justice mentionnant des dégradations du logement imputable au locataire, le bailleur s’engage à déclarer dans un délai de 30 jours sa demande de prise en charge de dégradations locatives à Visale. La sortie des lieux du locataire peut être caractérisée par la remise des clés au bailleur ou au mandataire, par l’état des lieux de sortie ou la reprise par commissaire de justice.
 
 ### Quelles sont les dégradations locatives couvertes ?
 

@@ -91,16 +91,17 @@ Les projets finançables par le prêt travaux amélioration de la performance é
 - Les travaux d'installation d'équipements de production d'eau chaude sanitaire utilisant une source d'énergie renouvelable ;
 - Les travaux d'isolation des planchers bas.
 
-## Les autres primes, aides et prêts pour la rénovation énergétique en 2023 :
+## Les autres primes, aides et prêts pour la rénovation énergétique
 
-- MaPrimeRénov Sérénité : une prime proposée par France Rénov' et adressée à tous les propriétaires, afin de faciliter la rénovation énergétique des habitations. Elle remplace un ancien dispositif de l’Agence national de l’habitat ANAH qui était destiné à l’origine à donner un coup de pouce aux ménages aux ressources les plus modestes.
-- Éco-prêt à taux zéro : un prêt qui permet le financement des travaux de rénovation énergétique de l’habitat avec une entreprise labélisée Reconnu Garant de l’Environnement (RGE). L’Eco-PTZ est cumulable avec les primes des Certificats d’Economie d’Energie (CEE).
-- Chèque énergie : une prime exceptionnelle de 100 euros accordée par l’État suite à la hausse exceptionnelle des prix de l'énergie.
-  La baisse de la TVA : afin d’encourager les travaux de rénovation énergétique des logements anciens, l’État accorde aux ménages un taux de réduit de 5,5% sur la TVA en fonction des travaux engagés.
+- MaPrimeRénov’ pour une rénovation d’ampleur : une aide de l’Agence nationale de l’habitat (Anah), ouverte aux propriétaires occupants et bailleurs. Le logement doit être une résidence principale construite depuis au moins 15 ans et classée E, F ou G. Les travaux doivent faire gagner au moins deux classes énergétiques. Un rendez-vous avec un conseiller France Rénov’ et le recours à Mon Accompagnateur Rénov’ sont obligatoires. Les conditions changent régulièrement : vérifiez-les sur https://france-renov.gouv.fr avant de signer un devis.
+- MaPrimeRénov’ par geste : une aide de l’Anah pour certains travaux, sous conditions de ressources.
+- Éco-prêt à taux zéro (éco-PTZ) : un prêt sans intérêt et sans condition de ressources, jusqu’à 50 000 euros selon les travaux. Il concerne les résidences principales construites depuis plus de deux ans. Les travaux doivent être réalisés par une entreprise Reconnue Garante de l’Environnement (RGE). Il est cumulable avec MaPrimeRénov’ et les primes des Certificats d’Économies d’Énergie (CEE).
+- Chèque énergie : une aide annuelle de l’État, sous conditions de ressources, pour payer les factures d’énergie du logement. Il est envoyé automatiquement aux ménages identifiés ; les autres ménages éligibles peuvent en faire la demande sur https://chequeenergie.gouv.fr.
+- TVA à taux réduit : un taux de 5,5 % s’applique, en France métropolitaine, à certains travaux de rénovation énergétique dans les logements achevés depuis plus de deux ans. Depuis le 1er mars 2025, la fourniture et l’installation d’une chaudière à énergie fossile (gaz, fioul) sont au taux normal de 20 %.
 
 ## Dispositif Denormandie : Une réduction d'impôts pour les bailleurs
 
-Vous souhaitez rénover un logement dans une ville moyenne ? Le dispositif Denormandie permet aux futurs propriétaires bailleurs de bénéficier d’une réduction d’impôt pour les investissements réalisés entre le 1er janvier 2019 et jusqu’au 31 décembre 2022.
+Vous souhaitez rénover un logement dans une ville moyenne ? Le dispositif Denormandie permet aux futurs propriétaires bailleurs de bénéficier d’une réduction d’impôt pour les investissements réalisés entre le 1er janvier 2019 et jusqu’au 31 décembre 2027.
 
 ### Comment bénéficier de la défiscalisation ?
 

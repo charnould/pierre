@@ -16,7 +16,9 @@ Vous pouvez vous appuyer sur :
 
 Le problème persiste ? Vous pouvez alors :
 
+- le signaler à votre gardien ou à votre bailleur, en précisant les faits, les dates et les heures ;
 - envoyer à votre voisin ou voisine une lettre recommandée avec accusé réception ; puis réunir des preuves (témoignages, pétitions, constats…) en vue d’un éventuel recours contentieux ;
+- faire appel à un conciliateur de justice : cette démarche est gratuite. Une tentative de règlement amiable (conciliation, médiation ou procédure participative) est en principe obligatoire avant de saisir le tribunal pour un trouble anormal du voisinage ;
 - puis déposer plainte auprès de la police ou de la gendarmerie ;
 - et en dernier recours, saisir un tribunal pour obtenir réparation du préjudice subi.
 

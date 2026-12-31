@@ -8,7 +8,7 @@ Pour les autres aides (par exemple aides financières en cas de difficulté pass
 
 Il existe différentes aides permettant de financer gratuitement le dépôt de garantie qui vous est demandé à l'entrée dans le logement, telles que l'avance LOCA-PASS® ou le Fonds de soutien au logement (FSL).
 
-Ces aides ne sont pas gérées par CDC Habitat. Pour les obtenir, vous devez répondre à certains critères d'âge, de situation professionnelle, de revenus, etc.
+Ces aides ne sont pas gérées par votre bailleur. Pour les obtenir, vous devez répondre à certains critères d'âge, de situation professionnelle, de revenus, etc.
 
 - Pour l'avance LOCA-PASS®, faites une demande directement sur le site du gestionnaire Action Logement.
 - Pour le FSL, adressez-vous à votre caisse d'allocations familiales (CAF) ou auprès du service social de votre département.
@@ -23,7 +23,7 @@ Certains bailleurs disposent d'une conseillère sociale avec laquelle vous pouve
 
 Dès que votre dossier de demande d'aide au logement (APL/AL) auprès de la caisse d'allocations familiales (CAF) est complet, le premier versement intervient au cours du mois suivant votre emménagement. Les aides ne couvrent donc pas le paiement du premier mois de loyer qui vous est demandé lors de la signature du bail.
 
-Les APL/AL sont versées directement à CDC Habitat et déduites de votre quittance de loyer.
+Les APL/AL sont versées directement à votre bailleur et déduites de votre quittance de loyer.
 
 Attention, déposez rapidement votre demande, car les aides sont rétroactives à partir de la date de dépôt de votre dossier.
 
@@ -33,7 +33,7 @@ Si vous êtes bénéficiaire des aides au logement, le premier versement des aid
 
 # Ai-je droit aux aides au logement (APL, ALS ou ALF) ?
 
-Les logements proposés à la location par CDC Habitat ouvrent droit aux aides au logement de type APL (aide personnalisée au logement), ALS (allocation de logement sociale) ou ALF (allocation de logement familiale). Ces aides sont versées aux personnes locataires ou colocataires de leur résidence principale, sous réserve que leurs revenus ne dépassent pas certains plafonds. Pour savoir si vous pouvez bénéficier d'une aide au logement, faites une simulation sur le site de la CAF.
+Les logements proposés à la location par votre bailleur ouvrent droit aux aides au logement de type APL (aide personnalisée au logement), ALS (allocation de logement sociale) ou ALF (allocation de logement familiale). Ces aides sont versées aux personnes locataires ou colocataires de leur résidence principale, sous réserve que leurs revenus ne dépassent pas certains plafonds. Pour savoir si vous pouvez bénéficier d'une aide au logement, faites une simulation sur le site de la CAF.
 
 # Baisse des APL : quel impact pour les locataires ?
 
@@ -42,11 +42,11 @@ Depuis le 1er janvier 2021, le mode de calcul des aides au logement évolue. Tou
 
 # Après paiement de mon loyer et de mes charges, que reste-t-il à ma charge ?
 
-Après paiement de votre loyer et de vos charges auprès de CDC Habitat, il reste à votre charge les dépenses liées à l'électricité, à vos éventuels équipements (abonnement Internet, téléphone, etc.) et au chauffage si celui-ci est individuel. Vous devez également vous acquitter de la taxe annuelle d'habitation si vous y êtes soumis(e). En outre, vous avez l'obligation d'assurer votre logement.
+Après paiement de votre loyer et de vos charges auprès de votre bailleur, il reste à votre charge les dépenses liées à l'électricité, à vos éventuels équipements (abonnement Internet, téléphone, etc.) et au chauffage si celui-ci est individuel. En outre, vous avez l'obligation d'assurer votre logement.
 
 # Que comprennent mon loyer et mes charges ?
 
-Votre loyer correspond à un prix au mètre carré de surface utile de votre logement. Il est déterminé par CDC Habitat dans le strict respect des règles légales.
+Votre loyer correspond à un prix au mètre carré de surface utile de votre logement. Il est déterminé par votre bailleur dans le strict respect des règles légales.
 
 Les charges locatives correspondent aux dépenses d'entretien courant de la résidence (ordures ménagères, nettoyage, ascenseur, etc.) et, le cas échéant, aux contrats d'entretien des équipements de votre logement (robinetterie, chaudière, chauffage, etc.).
 

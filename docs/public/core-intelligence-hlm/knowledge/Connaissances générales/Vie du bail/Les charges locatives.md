@@ -35,15 +35,15 @@ LOCATAIRE :
 
 - Ascenseur et monte-charge : électricité, exploitation (nettoyage, examen, …), petites réparations
 - Eau froide, eau chaude et chauffage collectif des locaux privatifs et des parties communes
-- Installations ou réparations majeures touchant l’eau ou le chauffage
 - Entretien des parties communes intérieures au bâtiment ou à l’ensemble des bâtiments d’habitation (entretien annuel du jardin et espaces verts)
 - Hygiène (ordures, fosses d’aisance, vitres…)
-- Impôts : taxe d’habitation et taxe ou redevance d’enlèvement des ordures ménagères, taxe de balayage, redevance d’assainissement
+- Impôts : taxe ou redevance d’enlèvement des ordures ménagères, taxe de balayage, redevance d’assainissement
 
 PROPRIETAIRE :
 
 - Ascenseur et monte-charge : réparations importantes, mise aux normes, amélioration
 - Installations individuelles (chauffage, eau chaude, eau dans les parties privatives)
+- Installations ou réparations majeures touchant l’eau ou le chauffage
 - Grosses réparations dans les parties communes (ravalement, peinture…)
 - Pour les parties extérieures : travaux de réfection des massifs, d’entretien des pelouses, d’élagage
 - Impôts : taxe foncière
