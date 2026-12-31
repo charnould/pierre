@@ -4,7 +4,6 @@ import * as XLSX from 'xlsx'
 
 import {
   detectHeaderRowFromGrid,
-  extractZipEntries,
   parseKnowledgeUpload,
   parseStoredSheetGrid,
   previewStoredSheetGrid,
@@ -169,18 +168,6 @@ describe('parseKnowledgeUpload', () => {
     expect(() => unmergeWorkbook(workbook([['Vide', [[]]]]))).toThrow(
       expect.objectContaining({ code: 'empty_workbook' })
     )
-  })
-
-  it('extracts a single-wrapper ZIP while ignoring __MACOSX entries', async () => {
-    const zipBytes = await new Bun.Archive(
-      {
-        'export-2026/core.patrimoine.csv': 'id_lot\nL1\n',
-        '__MACOSX/export-2026/._core.patrimoine.csv': 'junk'
-      },
-      { format: 'zip' }
-    ).bytes()
-    const entries = await extractZipEntries(zipBytes, 'export.zip')
-    expect(entries.map((entry) => entry.name)).toEqual(['core.patrimoine.csv'])
   })
 
   it('rejects a corrupt docx file with invalid_file', async () => {

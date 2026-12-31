@@ -1,10 +1,6 @@
 import { Database } from 'bun:sqlite'
 
-import {
-  CORE_META_FILENAME,
-  coreDataContractForFilename,
-  resemblesCoreDataFilename
-} from '../../../shared/core-data'
+import { resemblesCoreDataFilename } from '../../../shared/core-data'
 import { normalizeKnowledgeName } from '../../../shared/knowledge'
 import { openDatastore } from '../datastore-db'
 import {
@@ -12,7 +8,7 @@ import {
   type KnowledgeSource,
   type KnowledgeSourceDocumentInput
 } from './catalog-schema'
-import { type CoreCsvInput, CoreImportError, importCoreDataSnapshot } from './core-import'
+import { CoreImportError, importCoreDataSqlite } from './core-import'
 import { type ParsedTable } from './ingest-files'
 import {
   assertKnowledgeCatalogValidInDb,
@@ -22,14 +18,12 @@ import {
 } from './knowledge-sources'
 import {
   detectHeaderRowFromGrid,
-  extractZipEntries,
   KnowledgeUploadError,
   parseKnowledgeUpload,
   parseStoredSheetGrid,
   type UnmergedWorkbookSheet,
   unmergeWorkbook
 } from './parse-upload'
-import { scheduleCorePostImport } from './projection'
 import { dropSourceTable, sourceTableName } from './source-tables'
 import { importRows } from './sqlite-table-import'
 
@@ -77,6 +71,10 @@ export function inferKnowledgeFileType(name: string): FileType | null {
     return 'xlsx'
   }
   return null
+}
+
+function isSqliteFilename(name: string): boolean {
+  return name.toLowerCase().endsWith('.sqlite')
 }
 
 function isZipFilename(name: string): boolean {
@@ -309,7 +307,7 @@ function prepareWorkbookUpload(
   }
 }
 
-async function prepareAnnexEntries(
+export async function prepareAnnexEntries(
   entries: readonly IncomingFile[]
 ): Promise<PreparedSourceWrite[]> {
   const writes: PreparedSourceWrite[] = []
@@ -317,11 +315,11 @@ async function prepareAnnexEntries(
 
   for (const entry of entries) {
     const originalName = entry.name.normalize('NFC')
-    if (resemblesCoreDataFilename(originalName)) {
+    if (resemblesCoreDataFilename(originalName) || isZipFilename(originalName)) {
       throw new KnowledgeImportError(
         400,
-        'core_zip_required',
-        'Déposez une archive .zip produite par otto (otto build ou otto demo) pour importer Core Data HLM.'
+        'core_sqlite_required',
+        'Déposez une base .sqlite produite par otto (otto build ou otto demo) pour importer Core Data HLM.'
       )
     }
 
@@ -378,7 +376,7 @@ function conflictMessage(error: unknown): string | null {
   return null
 }
 
-function applyAnnexWrites(writes: PreparedSourceWrite[]): {
+export function applyAnnexWrites(writes: PreparedSourceWrite[]): {
   sources: ImportedKnowledgeSource[]
   removedCount: number
 } {
@@ -467,7 +465,7 @@ function wrapCoreImportError(error: unknown): never {
   throw error
 }
 
-/** UI Admin upload (`POST /knowledge/sources`): annexes directes ou archive `.zip` Core Data OTTO. */
+/** UI Admin upload (`POST /knowledge/sources`): annexes directes ou base `.sqlite` Core Data OTTO. */
 export async function importKnowledgeFiles(
   files: File[]
 ): Promise<{ sources: ImportedKnowledgeSource[] }> {
@@ -475,66 +473,21 @@ export async function importKnowledgeFiles(
     throw new KnowledgeImportError(400, 'missing_file', 'Aucun fichier fourni.')
   }
 
-  const zipFiles = files.filter((file) => isZipFilename(file.name))
-  const regularFiles = files.filter((file) => !isZipFilename(file.name))
+  const sqliteFiles = files.filter((file) => isSqliteFilename(file.name))
+  const regularFiles = files.filter((file) => !isSqliteFilename(file.name))
 
-  if (zipFiles.length > 0 && (zipFiles.length > 1 || regularFiles.length > 0)) {
+  if (sqliteFiles.length > 0 && (sqliteFiles.length > 1 || regularFiles.length > 0)) {
     throw new KnowledgeImportError(
       400,
-      'invalid_zip_batch',
-      'Déposez une archive Core Data .zip seule, sans la mélanger à d’autres fichiers.'
+      'invalid_sqlite_batch',
+      'Déposez une base Core Data .sqlite seule, sans la mélanger à d’autres fichiers.'
     )
   }
 
-  if (zipFiles.length === 1) {
-    const zipFile = zipFiles[0]!
-    const bytes = new Uint8Array(await zipFile.arrayBuffer())
-    let entries: IncomingFile[]
+  if (sqliteFiles.length === 1) {
+    const bytes = new Uint8Array(await sqliteFiles[0]!.arrayBuffer())
     try {
-      entries = await extractZipEntries(bytes, zipFile.name.normalize('NFC'))
-    } catch (error) {
-      if (error instanceof KnowledgeUploadError) {
-        throw new KnowledgeImportError(400, error.code, error.message)
-      }
-      throw error
-    }
-
-    let manifestBytes: Uint8Array | null = null
-    const expectedCoreFilenames = new Set<string>()
-    const delivered: CoreCsvInput[] = []
-    for (const entry of entries) {
-      const name = entry.name.normalize('NFC')
-      if (name === CORE_META_FILENAME) {
-        manifestBytes = entry.bytes
-        continue
-      }
-      const contract = coreDataContractForFilename(name)
-      if (!contract) {
-        throw new KnowledgeImportError(
-          400,
-          'invalid_core_filename',
-          `Fichier Core Data non reconnu : ${name}`
-        )
-      }
-      expectedCoreFilenames.add(contract.filename)
-      delivered.push({ name: contract.filename, bytes: entry.bytes })
-    }
-
-    if (manifestBytes === null) {
-      throw new KnowledgeImportError(
-        400,
-        'missing_core_manifest',
-        'L’archive Core Data HLM doit inclure core.meta.json (généré par otto build ou otto demo).'
-      )
-    }
-
-    try {
-      const { sources, changed } = await importCoreDataSnapshot({
-        delivered,
-        expectedCoreFilenames,
-        manifestBytes
-      })
-      if (changed) void scheduleCorePostImport()
+      const { sources } = await importCoreDataSqlite({ bytes })
       return { sources }
     } catch (error) {
       return wrapCoreImportError(error)
@@ -551,37 +504,4 @@ export async function importKnowledgeFiles(
   const writes = await prepareAnnexEntries(entries)
   const { sources } = applyAnnexWrites(writes)
   return { sources }
-}
-
-/** Récepteur `/otto` (`COMMIT`, mode `core`): streaming direct sur disque, zéro copie double. */
-export async function importOttoCoreFiles(options: {
-  delivered: readonly CoreCsvInput[]
-  manifestBytes: Uint8Array | null
-  allFilenames: readonly string[]
-}): Promise<{
-  sources: ImportedKnowledgeSource[]
-  changed: boolean
-  removedCount: number
-}> {
-  const expectedCoreFilenames = new Set(
-    options.allFilenames.filter((name) => name !== CORE_META_FILENAME)
-  )
-  try {
-    return await importCoreDataSnapshot({
-      delivered: options.delivered,
-      expectedCoreFilenames,
-      manifestBytes: options.manifestBytes
-    })
-  } catch (error) {
-    return wrapCoreImportError(error)
-  }
-}
-
-/** Récepteur `/otto` (`COMMIT`, mode `files`): upsert annexes. */
-export async function importOttoFiles(options: { delivered: readonly IncomingFile[] }): Promise<{
-  sources: ImportedKnowledgeSource[]
-  removedCount: number
-}> {
-  const writes = await prepareAnnexEntries(options.delivered)
-  return applyAnnexWrites(writes)
 }

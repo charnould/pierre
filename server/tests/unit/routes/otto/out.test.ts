@@ -1,14 +1,19 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, it } from 'bun:test'
+import { statSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { ackActivities } from '../../../../../etl/ack'
 import { pullBundle } from '../../../../../etl/pull'
 import { createApp } from '../../../../app'
 import { insertActiviteRow } from '../../../../utils/activities/rows'
 import { storeDocument, updateDocumentWithDb } from '../../../../utils/documents'
+import { createIntake, publishIntake } from '../../../../utils/intakes/store'
+import { recordIntakeSubmission } from '../../../../utils/intakes/submissions'
 import { createOttoToken } from '../../../../utils/otto-tokens'
+import { ottoSqlitePath } from '../../../../utils/otto/snapshot'
 import { datastorePaths } from '../../../../utils/paths'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { createTestUser } from '../../../test-user'
@@ -30,7 +35,8 @@ async function signInCookie(app: ReturnType<typeof createApp>, email: string): P
 function seedBaseTables(db: Database) {
   db.run(`CREATE TABLE patrimoine (
     id_lot TEXT PRIMARY KEY NOT NULL,
-    adresse_voie TEXT
+    adresse_voie TEXT,
+    surface_en_m2 REAL
   ) STRICT`)
   db.run(`CREATE TABLE baux (
     id_bail TEXT PRIMARY KEY NOT NULL,
@@ -44,6 +50,7 @@ function seedBaseTables(db: Database) {
   db.run(`CREATE TABLE reclamations (
     id_reclamation TEXT PRIMARY KEY NOT NULL,
     id_bail TEXT,
+    date_heure_cloture TEXT,
     message_initial TEXT
   ) STRICT`)
   db.run(`CREATE TABLE prestations_travaux (
@@ -54,7 +61,7 @@ function seedBaseTables(db: Database) {
   ) STRICT`)
 
   db.run(
-    `INSERT INTO patrimoine (id_lot, adresse_voie) VALUES ('LOT-1', '10 rue A'), ('LOT-2', '20 rue B')`
+    `INSERT INTO patrimoine (id_lot, adresse_voie, surface_en_m2) VALUES ('LOT-1', '10 rue A', 45.5), ('LOT-2', '20 rue B', 72)`
   )
   db.run(
     `INSERT INTO baux (id_bail, id_lot_principal, id_client, debut_bail_le, etat_des_lieux_sortie_prevu_le, emails_titulaires, telephones_titulaires)
@@ -63,8 +70,8 @@ function seedBaseTables(db: Database) {
        ('BAIL-2', 'LOT-2', 'CLI-2', '2024-01-01', NULL, 'ok@example.fr', '+33699887766')`
   )
   db.run(
-    `INSERT INTO reclamations (id_reclamation, id_bail, message_initial)
-     VALUES ('REC-1', 'BAIL-1', 'Fuite eau'), ('REC-2', 'BAIL-2', 'Chauffage')`
+    `INSERT INTO reclamations (id_reclamation, id_bail, date_heure_cloture, message_initial)
+     VALUES ('REC-1', 'BAIL-1', NULL, 'Fuite eau'), ('REC-2', 'BAIL-2', '2026-06-02T12:00:00', 'Chauffage')`
   )
   db.run(
     `INSERT INTO prestations_travaux (id_prestation, id_commande, id_bail, libelle_prestation)
@@ -109,7 +116,6 @@ function seedBaseTables(db: Database) {
     ]
   )
 
-  // Configure Relocation date source owned by PIERRE
   db.run(`INSERT OR REPLACE INTO settings (key, value) VALUES ('relocation', ?)`, [
     new TextEncoder().encode(
       JSON.stringify({
@@ -117,20 +123,6 @@ function seedBaseTables(db: Database) {
       })
     )
   ])
-
-  // Record source import timestamps at 2026-06-01 so delta since 2026-06-05 only surfaces PIERRE changes
-  for (const name of [
-    'core.patrimoine.csv',
-    'core.baux.csv',
-    'core.reclamations.csv',
-    'core.prestations_travaux.csv'
-  ]) {
-    db.run(
-      `INSERT INTO knowledge_records (id, kind, created_at, updated_at, payload, content)
-       VALUES (?, 'source', '2026-06-01T06:00:00.000Z', '2026-06-01T06:00:00.000Z', ?, NULL)`,
-      [Bun.randomUUIDv7(), JSON.stringify({ original_name: name })]
-    )
-  }
 
   insertActiviteRow(db, {
     module: 'relocation',
@@ -147,52 +139,119 @@ function seedBaseTables(db: Database) {
     objet: 'etat_des_lieux_sortie_prevu_le',
     details: { avant: '2026-01-01', apres: '2026-06-25' }
   })
+
+  // Draft AI activity must never leak onto /otto or otto.sqlite
+  insertActiviteRow(db, {
+    module: 'reclamations',
+    type: 'brouillon_ia',
+    id_dossier: 'REC-1',
+    facets: {
+      id_bail: 'BAIL-1',
+      id_lot: 'LOT-1',
+      id_reclamation: 'REC-1',
+      id_client: 'CLI-1'
+    },
+    date_heure: '2026-06-09T10:00:00Z',
+    auteur: 'systeme',
+    contenu: 'Brouillon secret',
+    details: { competence: 'replies', mission: 'reponse' }
+  })
 }
 
-describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp', () => {
+describe('API ouverte Core Data HLM (/otto), snapshot otto.sqlite & /documents', () => {
   withTestDatastore('otto_out', { scope: 'each' })
 
-  it('enforces Bearer auth, rejects internal tables, and returns manifest with discovered tables', async () => {
+  it('enforces Bearer auth, scopes (push-only rejected 403), hides internal tables & brouillon_ia, and discovers published intakes', async () => {
     const app = createApp()
-    const { token } = createOttoToken('sync-ci')
+    const { token } = createOttoToken('sync-ci', 'pull')
+    const { token: pushOnly } = createOttoToken('push-only', 'push')
     using db = new Database(datastorePaths().database)
     seedBaseTables(db)
 
+    await createTestUser({
+      email: 'admin@example.org',
+      isAdministrator: true,
+      moduleIds: ['intake'],
+      profileId: null
+    })
+    const intake = createIntake('admin@example.org', {
+      name: 'Affaires',
+      description: 'Collecte affaires',
+      tableName: 'affaires',
+      publishToKnowledge: false,
+      mentions: [],
+      config: {
+        form: {
+          title: 'Affaires',
+          fields: [{ type: 'short_text', label: 'Objet', required: true }]
+        },
+        access: { passwords: [] },
+        notifications: { frequency: 'none' }
+      }
+    })
+    const published = publishIntake(intake.id, {
+      email: 'admin@example.org',
+      isAdministrator: true
+    })
+    recordIntakeSubmission(published, {
+      submissionId: Bun.randomUUIDv7(),
+      columnValues: { objet: 'Dossier A' },
+      files: []
+    })
+
     expect((await app.request('/otto')).status).toBe(401)
+    expect((await app.request('/otto', { headers: bearer(pushOnly) })).status).toBe(403)
+    expect((await app.request('/otto/db', { headers: bearer(pushOnly) })).status).toBe(403)
     expect((await app.request('/otto/users', { headers: bearer(token) })).status).toBe(404)
     expect((await app.request('/otto/otto_tokens', { headers: bearer(token) })).status).toBe(404)
     expect((await app.request('/otto/settings', { headers: bearer(token) })).status).toBe(404)
+
+    // CSV suffix is no longer exposed
+    expect((await app.request('/otto/activites.csv', { headers: bearer(token) })).status).toBe(404)
 
     const res = await app.request('/otto', { headers: bearer(token) })
     expect(res.status).toBe(200)
     const body = (await res.json()) as {
       data: {
-        syncedAt: string
+        etag: string
+        erpDateRef: string | null
         tables: Array<{ name: string; primaryKey: string; rows: number }>
       }
     }
-    const names = body.data.tables.map((t) => t.name)
-    expect(names).toEqual([
+    expect(body.data.etag).toMatch(/^[a-f0-9]{32}$/u)
+    expect(body.data.tables.map((t) => t.name)).toEqual([
       'patrimoine',
       'baux',
       'reclamations',
       'prestations_travaux',
       'activites',
-      'documents'
+      'documents',
+      'intake_affaires'
     ])
-    expect(body.data.tables.find((t) => t.name === 'baux')?.rows).toBe(2)
+    // brouillon_ia is excluded from manifest count and query
+    expect(body.data.tables.find((t) => t.name === 'activites')?.rows).toBe(1)
+    expect(body.data.tables.find((t) => t.name === 'intake_affaires')?.rows).toBe(1)
+
+    const acts = (await (
+      await app.request('/otto/activites', { headers: bearer(token) })
+    ).json()) as { data: Array<Record<string, unknown>> }
+    expect(acts.data.every((r) => r['type'] !== 'brouillon_ia')).toBe(true)
+
+    const intakeRows = (await (
+      await app.request('/otto/intake_affaires?objet=Dossier+A', { headers: bearer(token) })
+    ).json()) as { data: Array<Record<string, unknown>> }
+    expect(intakeRows.data).toHaveLength(1)
+    expect(intakeRows.data[0]!['objet']).toBe('Dossier A')
   })
 
-  it('serves enriched baux (Relocation PIERRE + contacts), qualified reclamations/prestations_travaux, pagination, single-row, and pure RFC 4180 CSV', async () => {
+  it('serves enriched baux/CARL from otto.sqlite with zero rebuild on live writes and supports generic <col>[.<op>]=<val> filters', async () => {
     const app = createApp()
-    const { token } = createOttoToken('bi')
+    const { token } = createOttoToken('bi', 'pull')
     using db = new Database(datastorePaths().database)
     seedBaseTables(db)
 
     // baux enriched + keyset pagination
-    const page1Res = await app.request('/otto/baux?limit=1', {
-      headers: bearer(token)
-    })
+    const page1Res = await app.request('/otto/baux?limit=1', { headers: bearer(token) })
     expect(page1Res.status).toBe(200)
     const page1 = (await page1Res.json()) as {
       data: Array<Record<string, unknown>>
@@ -200,96 +259,111 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     }
     expect(page1.data).toHaveLength(1)
     expect(page1.meta.nextAfter).toBe('BAIL-1')
-    const b1 = page1.data[0]!
-    expect(b1['etat_des_lieux_sortie_prevu_le']).toBe('2026-06-25')
-    expect(b1['emails_hard_bounce']).toBe('bounce@example.fr')
-    expect(b1['emails_soft_bounce']).toBe('soft@example.fr')
-    expect(b1['emails_invalides']).toBeNull()
-    expect(b1['telephones_rcs']).toBe('+33612345678')
-    expect(b1['telephones_non_mobiles']).toBe('+33142685300')
+    expect(page1.data[0]).toMatchObject({
+      etat_des_lieux_sortie_prevu_le: '2026-06-25',
+      emails_hard_bounce: 'bounce@example.fr',
+      emails_soft_bounce: 'soft@example.fr',
+      emails_invalides: null,
+      telephones_rcs: '+33612345678',
+      telephones_non_mobiles: '+33142685300'
+    })
+
+    // Record otto.sqlite inode; adding a live activity must NOT rebuild otto.sqlite on Core reads
+    const inodeBefore = statSync(ottoSqlitePath()).ino
+    insertActiviteRow(db, {
+      module: 'reclamations',
+      type: 'note',
+      id_dossier: 'REC-1',
+      facets: { id_bail: 'BAIL-1', id_lot: 'LOT-1', id_reclamation: 'REC-1', id_client: 'CLI-1' },
+      date_heure: '2026-06-15T10:00:00Z',
+      auteur: '@bob',
+      contenu: 'Note en journée'
+    })
 
     const page2Res = await app.request('/otto/baux?limit=1&after=BAIL-1', {
       headers: bearer(token)
     })
+    expect(page2Res.status).toBe(200)
+    expect(statSync(ottoSqlitePath()).ino).toBe(inodeBefore)
     const page2 = (await page2Res.json()) as {
       data: Array<Record<string, unknown>>
       meta: { nextAfter: string | null }
     }
-    expect(page2.data).toHaveLength(1)
     expect(page2.data[0]!['id_bail']).toBe('BAIL-2')
     expect(page2.data[0]!['telephones_sms']).toBe('+33699887766')
     expect(page2.meta.nextAfter).toBeNull()
 
     // Single-row lookup on qualified reclamation
-    const recRes = await app.request('/otto/reclamations/REC-1', {
-      headers: bearer(token)
-    })
+    const recRes = await app.request('/otto/reclamations/REC-1', { headers: bearer(token) })
     expect(recRes.status).toBe(200)
     const rec = ((await recRes.json()) as { data: Record<string, unknown> }).data
     expect(rec['domaine']).toBe('technique')
     expect(rec['model_version']).toBe('carl-2.0.0')
 
-    // Array filter via json_each on qualified reclamations & prestations_travaux
-    const filteredRecs = (await (
-      await app.request('/otto/reclamations?metiers=plomberie', { headers: bearer(token) })
+    // Filters: .is=null, .is=not_null, numeric .gte/.lt, CARL array eq, invalid numeric -> 400, CARL array .gt -> 400
+    const openRecs = (await (
+      await app.request('/otto/reclamations?date_heure_cloture.is=null&metiers=plomberie', {
+        headers: bearer(token)
+      })
     ).json()) as { data: Array<Record<string, unknown>> }
-    expect(filteredRecs.data.map((row) => row['id_reclamation'])).toEqual(['REC-1'])
+    expect(openRecs.data.map((r) => r['id_reclamation'])).toEqual(['REC-1'])
 
-    const filteredTravaux = (await (
-      await app.request('/otto/prestations_travaux?actes=remplacement', { headers: bearer(token) })
+    const closedRecs = (await (
+      await app.request('/otto/reclamations?date_heure_cloture.is=not_null', {
+        headers: bearer(token)
+      })
     ).json()) as { data: Array<Record<string, unknown>> }
-    expect(filteredTravaux.data.map((row) => row['id_prestation'])).toEqual(['BT-1-01'])
+    expect(closedRecs.data.map((r) => r['id_reclamation'])).toEqual(['REC-2'])
 
-    // CSV RFC 4180 without spreadsheet formula corruption on @alice or +33...
-    const csvRes = await app.request('/otto/activites.csv', {
-      headers: bearer(token)
-    })
-    expect(csvRes.status).toBe(200)
-    expect(csvRes.headers.get('content-type')).toContain('text/csv')
-    const csvText = await csvRes.text()
-    expect(csvText).toContain(',@alice,')
-    expect(csvText).not.toContain("'@alice")
+    const bigLots = (await (
+      await app.request('/otto/patrimoine?surface_en_m2.gte=50', { headers: bearer(token) })
+    ).json()) as { data: Array<Record<string, unknown>> }
+    expect(bigLots.data.map((r) => r['id_lot'])).toEqual(['LOT-2'])
 
-    const bauxCsvRes = await app.request('/otto/baux', {
-      headers: { ...bearer(token), Accept: 'text/csv' }
-    })
-    expect(bauxCsvRes.status).toBe(200)
-    const bauxCsv = await bauxCsvRes.text()
-    expect(bauxCsv).toContain('+33612345678')
-    expect(bauxCsv).not.toContain("'+33612345678")
+    expect(
+      (await app.request('/otto/patrimoine?surface_en_m2.gte=abc', { headers: bearer(token) }))
+        .status
+    ).toBe(400)
+    expect(
+      (await app.request('/otto/reclamations?metiers.gt=a', { headers: bearer(token) })).status
+    ).toBe(400)
+    expect(
+      (await app.request('/otto/activites?since=2026-06-01', { headers: bearer(token) })).status
+    ).toBe(400)
   })
 
-  it('handles ?since= deltas without triggers across Core Data, CARL, baux, activites, and rejects invalid since', async () => {
+  it('serves GET /otto/db with ETag/304 and Accept-Encoding: zstd, and excludes brouillon_ia & unvalidated documents', async () => {
     const app = createApp()
-    const { token } = createOttoToken('delta')
+    const { token } = createOttoToken('db-sync', 'pull')
     using db = new Database(datastorePaths().database)
     seedBaseTables(db)
 
-    expect(
-      (
-        await app.request('/otto/activites?since=not-a-date', {
-          headers: bearer(token)
-        })
-      ).status
-    ).toBe(400)
-
-    // Pure Core Data table unchanged since 2026-06-05 -> []
-    const patRes = await app.request('/otto/patrimoine?since=2026-06-05', {
-      headers: bearer(token)
+    const res1 = await app.request('/otto/db', {
+      headers: { ...bearer(token), 'Accept-Encoding': 'zstd' }
     })
-    expect(((await patRes.json()) as { data: unknown[] }).data).toEqual([])
+    expect(res1.status).toBe(200)
+    expect(res1.headers.get('content-encoding')).toBe('zstd')
+    expect(res1.headers.get('vary')).toBe('Accept-Encoding')
+    const etag = res1.headers.get('etag')
+    expect(etag).toMatch(/^"[a-f0-9]{32}"$/u)
 
-    // Baux: only BAIL-1 had Relocation change (06-08) & hard_bounce contact (06-10)
-    const bauxRes = await app.request('/otto/baux?since=2026-06-05T00:00:00Z', {
-      headers: bearer(token)
+    // 304 on matching If-None-Match
+    const res304 = await app.request('/otto/db', {
+      headers: { ...bearer(token), 'If-None-Match': etag! }
     })
-    const baux = ((await bauxRes.json()) as { data: Array<Record<string, unknown>> }).data
-    expect(baux.map((b) => b['id_bail'])).toEqual(['BAIL-1'])
+    expect(res304.status).toBe(304)
+
+    // Raw uncompressed SQLite when Accept-Encoding omits zstd
+    const resRaw = await app.request('/otto/db', { headers: bearer(token) })
+    expect(resRaw.status).toBe(200)
+    expect(resRaw.headers.get('content-encoding')).toBeNull()
+    const rawBytes = new Uint8Array(await resRaw.arrayBuffer())
+    expect(new TextDecoder().decode(rawBytes.subarray(0, 15))).toBe('SQLite format 3')
   })
 
   it('exposes only validated documents on /otto with ETag 304 and enforces RBAC on Desktop /documents/:id/content', async () => {
     const app = createApp()
-    const { token } = createOttoToken('ged')
+    const { token } = createOttoToken('ged', 'pull')
     const pdfBytes = new TextEncoder().encode('%PDF-1.4 test content')
 
     const pending = storeDocument({
@@ -305,7 +379,6 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
       contenu: pdfBytes
     })
 
-    // Not visible on /otto while en_attente
     const listBefore = (await (
       await app.request('/otto/documents', { headers: bearer(token) })
     ).json()) as { data: unknown[] }
@@ -318,7 +391,6 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
       ).status
     ).toBe(404)
 
-    // Final signature promotes to valide and bumps modifie_le
     using db = new Database(datastorePaths().database)
     updateDocumentWithDb(db, pending.id_document, {
       statut: 'valide',
@@ -326,7 +398,7 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     })
 
     const listAfter = (await (
-      await app.request('/otto/documents?since=2026-06-10T00:00:00Z', {
+      await app.request('/otto/documents?modifie_le.gte=2026-06-10T00:00:00Z', {
         headers: bearer(token)
       })
     ).json()) as { data: Array<Record<string, unknown>> }
@@ -342,12 +414,14 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     expect(etag).toBe(`"${pending.sha256}"`)
     expect(new Uint8Array(await contentRes.arrayBuffer())).toEqual(pdfBytes)
 
-    const notModified = await app.request(`/otto/documents/${pending.id_document}/content`, {
-      headers: { ...bearer(token), 'If-None-Match': etag! }
-    })
-    expect(notModified.status).toBe(304)
+    expect(
+      (
+        await app.request(`/otto/documents/${pending.id_document}/content`, {
+          headers: { ...bearer(token), 'If-None-Match': etag! }
+        })
+      ).status
+    ).toBe(304)
 
-    // Desktop /documents/:id/content RBAC
     await createTestUser({
       email: 'rep@example.org',
       isAdministrator: false,
@@ -378,7 +452,6 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
       ).status
     ).toBe(200)
 
-    // Transverse 'bail' module is readable by LEASE_WRITER_MODULES (e.g. tickets) and denied to intake-only
     const bailDoc = storeDocument({
       module: 'bail',
       type: 'courrier_bail',
@@ -413,9 +486,9 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
     ).toBe(403)
   })
 
-  it('creates ERP outbound messages via POST /communications/erp and acknowledges them idempotently via PATCH /otto/activites', async () => {
+  it('acknowledges ERP outbound messages (envoye and echoue with motif_echec) and rejects reason when status=envoye', async () => {
     const app = createApp()
-    const { token } = createOttoToken('aravis')
+    const { token } = createOttoToken('aravis', 'pull')
     await createTestUser({
       email: 'alice@example.org',
       isAdministrator: false,
@@ -423,69 +496,79 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
       profileId: null
     })
     const cookie = await signInCookie(app, 'alice@example.org')
-    const key = Bun.randomUUIDv7()
 
-    const createRes = await app.request('/communications/erp', {
-      method: 'POST',
-      headers: {
-        Cookie: cookie,
-        'Content-Type': 'application/json',
-        'Idempotency-Key': key
-      },
-      body: JSON.stringify({
-        module: 'reclamations',
-        targetRef: 'REC-1',
-        content: {
-          subject: 'Réponse locataire',
-          body: 'Le plombier passe jeudi matin.',
-          origine: 'ia_validee'
-        }
+    async function postErp(targetRef: string, bodyText: string) {
+      const res = await app.request('/communications/erp', {
+        method: 'POST',
+        headers: {
+          Cookie: cookie,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': Bun.randomUUIDv7()
+        },
+        body: JSON.stringify({
+          module: 'reclamations',
+          targetRef,
+          content: { body: bodyText, origine: 'ia_validee' }
+        })
       })
-    })
-    expect(createRes.status).toBe(201)
-    const created = (
-      (await createRes.json()) as {
-        data: { id: number; status: string; channel: string }
-      }
-    ).data
-    expect(created.channel).toBe('erp')
-    expect(created.status).toBe('a_envoyer')
+      expect(res.status).toBe(201)
+      return ((await res.json()) as { data: { id: number; status: string; channel: string } }).data
+    }
 
-    // Filtered query on /otto/activites
-    const pendingRes = await app.request('/otto/activites?canal=erp&statut=a_envoyer', {
-      headers: bearer(token)
-    })
-    const pending = ((await pendingRes.json()) as { data: Array<Record<string, unknown>> }).data
-    expect(pending).toHaveLength(1)
-    expect(pending[0]!['id_activite']).toBe(created.id)
+    const okMsg = await postErp('REC-1', 'Le plombier passe jeudi.')
+    const failMsg = await postErp('REC-2', 'Réponse rejetée.')
+    expect(okMsg.channel).toBe('erp')
+    expect(okMsg.status).toBe('a_envoyer')
 
-    // Acknowledge via PATCH /otto/activites
-    const ackRes = await app.request('/otto/activites', {
+    // Reject reason when status !== 'echoue'
+    const badAck = await app.request('/otto/activites', {
       method: 'PATCH',
       headers: { ...bearer(token), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sentActivityIds: [created.id] })
+      body: JSON.stringify({ ids: [okMsg.id], status: 'envoye', reason: 'Interdit' })
     })
-    expect(ackRes.status).toBe(200)
-    expect(((await ackRes.json()) as { data: { updated: number } }).data.updated).toBe(1)
+    expect(badAck.status).toBe(400)
 
-    // Idempotent replay -> updated: 0
-    const ackReplay = await app.request('/otto/activites', {
+    // Ack success (default status = 'envoye') + idempotent replay
+    const ack1 = await app.request('/otto/activites', {
       method: 'PATCH',
       headers: { ...bearer(token), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sentActivityIds: [created.id] })
+      body: JSON.stringify({ ids: [okMsg.id] })
     })
-    expect(((await ackReplay.json()) as { data: { updated: number } }).data.updated).toBe(0)
+    expect(ack1.status).toBe(200)
+    expect(((await ack1.json()) as { data: { updated: number } }).data.updated).toBe(1)
 
-    const rowRes = await app.request(`/otto/activites/${created.id}`, {
-      headers: bearer(token)
+    const replay = await app.request('/otto/activites', {
+      method: 'PATCH',
+      headers: { ...bearer(token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: [okMsg.id] })
     })
-    const row = ((await rowRes.json()) as { data: Record<string, unknown> }).data
-    expect(row['statut']).toBe('envoye')
+    expect(((await replay.json()) as { data: { updated: number } }).data.updated).toBe(0)
+
+    // Ack failure with reason via `ackActivities` client helper
+    async function appFetch(input: string, init?: RequestInit) {
+      const url = new URL(input)
+      return app.request(`${url.pathname}${url.search}`, init)
+    }
+    const failAck = await ackActivities('https://pierre.local/otto', [failMsg.id], {
+      status: 'echoue',
+      reason: 'Réclamation clôturée dans Aravis',
+      env: { OTTO_TOKEN: token },
+      deps: { fetch: appFetch, sleep: async () => {} }
+    })
+    expect(failAck.updated).toBe(1)
+
+    const rowFail = (await (
+      await app.request(`/otto/activites/${failMsg.id}`, { headers: bearer(token) })
+    ).json()) as { data: { statut: string; details: string } }
+    expect(rowFail.data.statut).toBe('echoue')
+    expect(JSON.parse(rowFail.data.details)).toMatchObject({
+      motif_echec: 'Réclamation clôturée dans Aravis'
+    })
   })
 
-  it('syncs end-to-end via otto pull (.sqlite auto-incremental mirror and CSV + documents directory) against the live Hono /otto API', async () => {
+  it('syncs end-to-end via otto pull (GET /otto/db Zstd + ETag 304 + <base>.documents/ + orphan prune)', async () => {
     const app = createApp()
-    const { token } = createOttoToken('e2e-pull')
+    const { token } = createOttoToken('e2e-pull', 'pull')
     using db = new Database(datastorePaths().database)
     seedBaseTables(db)
 
@@ -514,18 +597,20 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
         env: { OTTO_TOKEN: token },
         deps: { fetch: appFetch, sleep: async () => {} }
       })
-      expect(pull1.format).toBe('sqlite')
-      expect(pull1.tables.find((t) => t.name === 'baux')?.rows).toBe(2)
+      expect(pull1.unchanged).toBe(false)
+      expect(pull1.documentsDownloaded).toBe(1)
+      expect(pull1.documentsDir).toBe(join(tmp, 'mirror.documents'))
+      expect(
+        new Uint8Array(
+          await Bun.file(
+            join(tmp, 'mirror.documents', `${doc.id_document}_relance.pdf`)
+          ).arrayBuffer()
+        )
+      ).toEqual(pdfBytes)
 
       using mirror = new Database(sqliteOut, { readonly: true })
       const bail1 = mirror
-        .query<
-          {
-            etat_des_lieux_sortie_prevu_le: string
-            emails_hard_bounce: string
-          },
-          []
-        >(
+        .query<{ etat_des_lieux_sortie_prevu_le: string; emails_hard_bounce: string }, []>(
           "SELECT etat_des_lieux_sortie_prevu_le, emails_hard_bounce FROM baux WHERE id_bail = 'BAIL-1'"
         )
         .get()
@@ -533,19 +618,19 @@ describe('API ouverte Core Data HLM (/otto) & /documents & /communications/erp',
         etat_des_lieux_sortie_prevu_le: '2026-06-25',
         emails_hard_bounce: 'bounce@example.fr'
       })
+      const drafts = mirror
+        .query<{ n: number }, []>("SELECT COUNT(*) AS n FROM activites WHERE type = 'brouillon_ia'")
+        .get()
+      expect(drafts?.n).toBe(0)
 
-      const dirOut = join(tmp, 'export')
-      const pull2 = await pullBundle('https://pierre.local/otto', dirOut, {
-        tables: ['activites', 'documents'],
+      // Second pull -> 304 Not Modified, 0 download, 1 reused
+      const pull2 = await pullBundle('https://pierre.local/otto', sqliteOut, {
         env: { OTTO_TOKEN: token },
         deps: { fetch: appFetch, sleep: async () => {} }
       })
-      expect(pull2.documentsDownloaded).toBe(1)
-      expect(
-        new Uint8Array(
-          await Bun.file(join(dirOut, 'documents', `${doc.id_document}_relance.pdf`)).arrayBuffer()
-        )
-      ).toEqual(pdfBytes)
+      expect(pull2.unchanged).toBe(true)
+      expect(pull2.documentsDownloaded).toBe(0)
+      expect(pull2.documentsReused).toBe(1)
     } finally {
       await rm(tmp, { recursive: true, force: true })
     }

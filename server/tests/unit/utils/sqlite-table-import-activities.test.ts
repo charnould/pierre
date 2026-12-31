@@ -1,8 +1,9 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
 
-import { importCoreDataSnapshot } from '../../../utils/knowledge/core-import'
+import { importCoreDataSqlite } from '../../../utils/knowledge/core-import'
 import { datastorePaths } from '../../../utils/paths'
+import { BASE_CORE_CSVS, buildCoreSqliteBytes } from '../../helpers/core-sqlite'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 withTestDatastore('core_import_reclamation_activities', { scope: 'each' })
@@ -20,10 +21,6 @@ type Activity = {
   details: string | null
 }
 
-function enc(text: string) {
-  return new TextEncoder().encode(text)
-}
-
 function readActivities() {
   const db = new Database(datastorePaths().database, { readonly: true })
   try {
@@ -38,46 +35,11 @@ function readActivities() {
 }
 
 async function pushSnapshot(reclamationsCsv: string, stamp = '2026-07-01T06:00:00') {
-  const meta = JSON.stringify({
-    version_standard: '1.0',
-    fuseau_horaire_iana: 'Europe/Paris',
-    extractions: {
-      'core.patrimoine.csv': stamp,
-      'core.baux.csv': stamp,
-      'core.communes.csv': stamp,
-      'core.reclamations.csv': stamp
-    }
-  })
-  await importCoreDataSnapshot({
-    delivered: [
-      {
-        name: 'core.patrimoine.csv',
-        bytes: enc(
-          'id_lot,statut_patrimonial,nature_du_lot,code_commune_insee\nLOT-1,en_exploitation,logement,21231\n'
-        )
-      },
-      {
-        name: 'core.baux.csv',
-        bytes: enc(
-          'id_bail,id_client,id_lot_principal,type_titulaire,debut_bail_le\nBAIL-1,CLI-1,LOT-1,personne_physique,2020-01-01\n'
-        )
-      },
-      {
-        name: 'core.communes.csv',
-        bytes: enc(
-          'code_commune_insee,nom_commune,code_departement,nom_departement,nom_region\n21231,Dijon,21,Côte-d’Or,Bourgogne-Franche-Comté\n'
-        )
-      },
-      { name: 'core.reclamations.csv', bytes: enc(reclamationsCsv) }
-    ],
-    expectedCoreFilenames: new Set([
-      'core.patrimoine.csv',
-      'core.baux.csv',
-      'core.communes.csv',
-      'core.reclamations.csv'
-    ]),
-    manifestBytes: enc(meta)
-  })
+  const bytes = buildCoreSqliteBytes(
+    { ...BASE_CORE_CSVS, 'core.reclamations.csv': reclamationsCsv },
+    { stamp }
+  )
+  await importCoreDataSqlite({ bytes, schedulePostImport: false })
 }
 
 describe('reclamations streaming SQL diff activity history', () => {

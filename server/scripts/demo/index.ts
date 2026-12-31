@@ -1,8 +1,10 @@
-import { generateCoreData, serializeCoreData } from '../../../etl/demo'
-import { CORE_META_FILENAME } from '../../../shared/core-data'
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { generateCoreData, writeCoreData } from '../../../etl/demo'
 import { BOOTSTRAP_ADMIN_EMAIL, bootstrapAdmin } from '../../utils/auth'
 import { openDatastore } from '../../utils/datastore-db'
-import { type CoreCsvInput, importCoreDataSnapshot } from '../../utils/knowledge/core-import'
+import { importCoreDataSqlite } from '../../utils/knowledge/core-import'
 import { initKnowledgeProjections, scheduleCorePostImport } from '../../utils/knowledge/projection'
 import { datastorePaths } from '../../utils/paths'
 import { currentCivilDate } from '../../utils/relocation/change-policy'
@@ -48,27 +50,13 @@ function assertFreshDemoDatabase(): void {
 }
 
 async function importDemoCoreData(today: string): Promise<void> {
-  const serialized = serializeCoreData(generateCoreData(today))
-  const encoder = new TextEncoder()
-  let manifestBytes: Uint8Array | null = null
-  const delivered: CoreCsvInput[] = []
-  const expectedCoreFilenames = new Set<string>()
-
-  for (const [name, content] of serialized) {
-    const bytes = encoder.encode(content)
-    if (name === CORE_META_FILENAME) {
-      manifestBytes = bytes
-      continue
-    }
-    expectedCoreFilenames.add(name)
-    delivered.push({ name, bytes })
+  const tmpSqlitePath = join(datastorePaths().root, `.demo-core-${Bun.randomUUIDv7()}.sqlite`)
+  try {
+    await writeCoreData(tmpSqlitePath, generateCoreData(today))
+    await importCoreDataSqlite({ path: tmpSqlitePath, schedulePostImport: false })
+  } finally {
+    rmSync(tmpSqlitePath, { force: true })
   }
-
-  await importCoreDataSnapshot({
-    delivered,
-    expectedCoreFilenames,
-    manifestBytes
-  })
 }
 
 export async function seedDemo(options: SeedDemoOptions = {}): Promise<SeedDemoResult> {

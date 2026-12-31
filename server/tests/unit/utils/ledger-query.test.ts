@@ -5,17 +5,14 @@ import { toCsv } from '../../../../shared/csv'
 import { emptyRepaymentCaseFile } from '../../../../shared/repayment-case-file'
 import { insertActiviteRow } from '../../../utils/activities/rows'
 import { createActivity, createTrustedActivity } from '../../../utils/activities/write'
-import { importCoreDataSnapshot } from '../../../utils/knowledge/core-import'
+import { importCoreDataSqlite } from '../../../utils/knowledge/core-import'
 import { listLedgerBalances, listLedgerMovements } from '../../../utils/ledger/query'
 import { LedgerPaginationQuerySchema, LedgerQueryError } from '../../../utils/ledger/schema'
 import { datastorePaths } from '../../../utils/paths'
+import { buildCoreSqliteBytes } from '../../helpers/core-sqlite'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 withTestDatastore('ledger_query', { scope: 'each' })
-
-function enc(text: string) {
-  return new TextEncoder().encode(text)
-}
 
 function toStringRows(rows: Record<string, unknown>[], columns: string[]) {
   return rows.map((row) =>
@@ -96,19 +93,10 @@ async function seed(
       'code_commune_insee,nom_commune,code_departement,nom_departement,nom_region\n21231,Dijon,21,Côte-d’Or,Bourgogne-Franche-Comté\n',
     'core.ecritures_locataires.csv': toCsv(ecritCols, toStringRows(normMovements, ecritCols))
   }
-  const meta = JSON.stringify({
-    version_standard: '1.0',
-    fuseau_horaire_iana: 'Europe/Paris',
-    extractions: Object.fromEntries(Object.keys(files).map((name) => [name, `${dateRef}T06:00:00`]))
-  })
 
-  await importCoreDataSnapshot({
-    delivered: Object.entries(files).map(([name, text]) => ({
-      name,
-      bytes: enc(text)
-    })),
-    expectedCoreFilenames: new Set(Object.keys(files)),
-    manifestBytes: enc(meta)
+  await importCoreDataSqlite({
+    bytes: buildCoreSqliteBytes(files, { stamp: `${dateRef}T06:00:00` }),
+    schedulePostImport: false
   })
 }
 

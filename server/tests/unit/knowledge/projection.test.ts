@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { createActivity, createTrustedActivity } from '../../../utils/activities/write'
 import { openDatastore } from '../../../utils/datastore-db'
 import { createIntake, publishIntake } from '../../../utils/intakes/store'
-import { importCoreDataSnapshot } from '../../../utils/knowledge/core-import'
+import { importCoreDataSqlite } from '../../../utils/knowledge/core-import'
 import {
   findKnowledgeSourcesByFilename,
   insertKnowledgeSource
@@ -23,6 +23,7 @@ import {
   resetProjectionCacheForTests
 } from '../../../utils/knowledge/projection'
 import { mountProjectionDb } from '../../../utils/smolvm'
+import { buildCoreSqliteBytes } from '../../helpers/core-sqlite'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
 import { createTestUser } from '../../test-user'
@@ -41,10 +42,6 @@ const paths = withTestDatastore('knowledge_projection', {
   }
 })
 
-function enc(text: string): Uint8Array {
-  return new TextEncoder().encode(text)
-}
-
 async function seedCoreData(): Promise<void> {
   const files: Record<string, string> = {
     'core.patrimoine.csv':
@@ -58,15 +55,9 @@ async function seedCoreData(): Promise<void> {
     'core.reclamations.csv':
       'id_reclamation,id_bail,id_lot,date_heure_creation,message_initial\nREC-1,BAIL-1,LOT-1,2026-01-10T09:00:00,Fuite chauffage\n'
   }
-  const meta = JSON.stringify({
-    version_standard: '1.0',
-    fuseau_horaire_iana: 'Europe/Paris',
-    extractions: Object.fromEntries(Object.keys(files).map((name) => [name, '2026-12-02T06:00:00']))
-  })
-  await importCoreDataSnapshot({
-    delivered: Object.entries(files).map(([name, text]) => ({ name, bytes: enc(text) })),
-    expectedCoreFilenames: new Set(Object.keys(files)),
-    manifestBytes: enc(meta)
+  await importCoreDataSqlite({
+    bytes: buildCoreSqliteBytes(files, { stamp: '2026-12-02T06:00:00' }),
+    schedulePostImport: false
   })
 }
 
@@ -85,21 +76,25 @@ function makeSpec(
 }
 
 describe('lazy knowledge projections', () => {
-  it('cleans legacy profile directories and orphan .tmp files on initKnowledgeProjections', async () => {
+  it('cleans legacy profile directories, deprecated .otto staging, and orphan .tmp files on initKnowledgeProjections while preserving otto/', async () => {
     const legacyDir = join(paths.knowledge, 'default')
-    const ottoDir = join(paths.knowledge, '.otto')
+    const deprecatedStagingDir = join(paths.knowledge, '.otto')
+    const ottoDir = join(paths.knowledge, 'otto')
     const projDir = join(paths.knowledge, 'projections')
     mkdirSync(legacyDir, { recursive: true })
+    mkdirSync(deprecatedStagingDir, { recursive: true })
     mkdirSync(ottoDir, { recursive: true })
     mkdirSync(projDir, { recursive: true })
     writeFileSync(join(legacyDir, 'db.sqlite'), 'old')
-    writeFileSync(join(ottoDir, 'keep.json'), '{}')
+    writeFileSync(join(deprecatedStagingDir, 'stale.json'), '{}')
+    writeFileSync(join(ottoDir, 'otto.sqlite'), 'keep')
     writeFileSync(join(projDir, 'public.tmp-orphan.sqlite'), 'partial')
 
     await initKnowledgeProjections()
 
     expect(existsSync(legacyDir)).toBe(false)
-    expect(existsSync(join(ottoDir, 'keep.json'))).toBe(true)
+    expect(existsSync(deprecatedStagingDir)).toBe(false)
+    expect(existsSync(join(ottoDir, 'otto.sqlite'))).toBe(true)
     expect(existsSync(join(projDir, 'public.tmp-orphan.sqlite'))).toBe(false)
   })
 

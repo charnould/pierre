@@ -23,6 +23,7 @@ import { datastorePaths } from '../../../../utils/paths'
 import * as qualifyModel from '../../../../utils/qualify-model'
 import { listTickets, TicketsPaginationQuerySchema } from '../../../../utils/tickets-query'
 import { getTimeline } from '../../../../utils/timeline'
+import { BASE_CORE_CSVS, buildCoreSqliteBytes } from '../../../helpers/core-sqlite'
 import { withTestDatastore } from '../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../seed-setup'
 
@@ -68,7 +69,12 @@ async function runOttoPush(
   return JSON.parse(await runOtto(['push', sourcePath, targetUrl, '--json'], token)) as OttoPushJson
 }
 
+function sha256(bytes: Uint8Array): string {
+  return new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+}
+
 let ottoToken = ''
+let pullOnlyToken = ''
 
 function buildWorkbookBytes(sheets: Array<[string, unknown[][]]>) {
   const book = XLSX.utils.book_new()
@@ -85,7 +91,8 @@ app.route('/knowledge', knowledge)
 withTestDatastore('otto_receiver', {
   afterInit: async () => {
     await seedInstanceSetup()
-    ottoToken = createOttoToken('Test receiver').token
+    ottoToken = createOttoToken('Test receiver', 'all').token
+    pullOnlyToken = createOttoToken('Pull only', 'pull').token
   }
 })
 
@@ -94,7 +101,7 @@ beforeEach(() => {
   db.run('DELETE FROM knowledge_records')
   db.run('DELETE FROM lease_balances')
   db.run('DELETE FROM contacts')
-  db.run("DELETE FROM settings WHERE key = 'otto/core_meta'")
+  db.run("DELETE FROM settings WHERE key IN ('otto/core_meta', 'otto/core_sha256')")
   for (const table of [
     'patrimoine',
     'baux',
@@ -116,8 +123,8 @@ beforeEach(() => {
   db.close()
 })
 
-describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
-  it('rejects Bearer OTTO_TOKEN on /knowledge/sources and enforces it on /otto', async () => {
+describe('/otto inbound (HEAD/PUT /core & GET/PUT /files)', () => {
+  it('enforces Bearer OTTO_TOKEN and push scope on inbound routes', async () => {
     const form = new FormData()
     form.set('files[]', new File(['# Note'], 'Note.md'))
     const knowRes = await app.request('/knowledge/sources', {
@@ -127,25 +134,34 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
     })
     expect(knowRes.status).toBe(401)
 
-    const noAuthOtto = await app.request('/otto', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ files: {} })
-    })
-    expect(noAuthOtto.status).toBe(401)
-
-    const badAuthOtto = await app.request('/otto', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer wrong',
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ files: {} })
-    })
-    expect(badAuthOtto.status).toBe(401)
+    expect((await app.request('/otto/core', { method: 'HEAD' })).status).toBe(401)
+    expect(
+      (
+        await app.request('/otto/core', {
+          method: 'HEAD',
+          headers: { Authorization: 'Bearer wrong' }
+        })
+      ).status
+    ).toBe(401)
+    expect(
+      (
+        await app.request('/otto/core', {
+          method: 'HEAD',
+          headers: { Authorization: `Bearer ${pullOnlyToken}` }
+        })
+      ).status
+    ).toBe(403)
+    expect(
+      (
+        await app.request('/otto/files', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${pullOnlyToken}` }
+        })
+      ).status
+    ).toBe(403)
   })
 
-  it('ingests annex files end-to-end via otto push with Zstd, SHA-256 dedup (204), and preserves visibility on re-upload', async () => {
+  it('ingests annex files via otto push (GET /files -> PUT /files/:name Zstd), deduplicates via SHA-256, and preserves visibility', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'pierre-otto-annex-'))
     const server = Bun.serve({
       hostname: '127.0.0.1',
@@ -170,6 +186,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       expect(second.pushed).toBe(true)
       expect(second.unchanged).toBe(true)
       expect(second.filesSent).toBe(0)
+      expect(second.filesReused).toBe(2)
 
       const guide = getKnowledgeCatalogSnapshot().sources.find(
         (source) => source.originalName === 'Guide.md'
@@ -183,11 +200,6 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
       expect(third.filesSent).toBe(1)
       expect(third.filesReused).toBe(1)
       expect(postImportSpy).not.toHaveBeenCalled()
-      expect(third.serverResponse).toMatchObject({
-        mode: 'files',
-        files_updated: 1,
-        files_reused: 1
-      })
       const refreshedGuide = getKnowledgeCatalogSnapshot().sources.find(
         (source) => source.id === guide.id
       )!
@@ -249,258 +261,136 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
     }
   })
 
-  it('commits Core Data snapshots atomically, enforces socle & digest, handles idempotent COMMIT retries, and drops removed optional tables', async () => {
+  it('handles HEAD/PUT /otto/core atomically, rejects bad digests, views/triggers, and oversized Zstd FCS before decompression', async () => {
     const requestBuild = spyOn(projectionModule, 'scheduleCorePostImport').mockResolvedValue()
     try {
-      const headers = {
-        Authorization: `Bearer ${ottoToken}`,
-        'Content-Type': 'application/json'
-      }
-      function enc(text: string) {
-        return new TextEncoder().encode(text)
-      }
-      function sha(b: Uint8Array) {
-        return new Bun.CryptoHasher('sha256').update(b).digest('hex')
-      }
+      const auth = { Authorization: `Bearer ${ottoToken}` }
 
-      const patBytes = enc(
-        'id_lot,statut_patrimonial,nature_du_lot,code_commune_insee\nLOT-1,en_exploitation,logement,21231\n'
-      )
-      const bauxBytes = enc(
-        'id_bail,id_client,id_lot_principal,type_titulaire,debut_bail_le\nBAIL-1,CLI-1,LOT-1,personne_physique,2020-01-01\n'
-      )
-      const comBytes = enc(
-        'code_commune_insee,nom_commune,code_departement,nom_departement,nom_region\n21231,Dijon,21,Côte-d’Or,Bourgogne-Franche-Comté\n'
-      )
-      const travBytes = enc(
-        'id_prestation,id_commande,commande_emise_le\nTRV-1-01,TRV-1,2026-11-01\n'
-      )
-      const meta1Bytes = enc(
-        JSON.stringify({
-          version_standard: '1.0',
-          fuseau_horaire_iana: 'Europe/Paris',
-          extractions: {
-            'core.patrimoine.csv': '2026-12-02T06:00:00',
-            'core.baux.csv': '2026-12-02T06:00:00',
-            'core.communes.csv': '2026-12-02T06:00:00',
-            'core.prestations_travaux.csv': '2026-12-02T06:00:00'
-          }
-        })
-      )
+      // No Core Data yet -> HEAD 404
+      expect((await app.request('/otto/core', { method: 'HEAD', headers: auth })).status).toBe(404)
 
-      // Incomplete socle rejected with 400
-      const missingSocle = await app.request('/otto', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          spec_version: '1.0',
-          files: {
-            'core.meta.json': {
-              sha256: sha(meta1Bytes),
-              bytes: meta1Bytes.byteLength
-            },
-            'core.patrimoine.csv': {
-              sha256: sha(patBytes),
-              bytes: patBytes.byteLength
-            }
-          }
-        })
-      })
-      expect(missingSocle.status).toBe(400)
-
-      const planRes = await app.request('/otto', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          spec_version: '1.0',
-          files: {
-            'core.meta.json': {
-              sha256: sha(meta1Bytes),
-              bytes: meta1Bytes.byteLength
-            },
-            'core.patrimoine.csv': {
-              sha256: sha(patBytes),
-              bytes: patBytes.byteLength
-            },
-            'core.baux.csv': {
-              sha256: sha(bauxBytes),
-              bytes: bauxBytes.byteLength
-            },
-            'core.communes.csv': {
-              sha256: sha(comBytes),
-              bytes: comBytes.byteLength
-            },
-            'core.prestations_travaux.csv': {
-              sha256: sha(travBytes),
-              bytes: travBytes.byteLength
-            }
-          }
-        })
-      })
-      expect(planRes.status).toBe(201)
-      const plan = (await planRes.json()) as {
-        id: string
-        missing: string[]
-        encoding: string
-      }
-      expect(plan.encoding).toBe('zstd')
-      expect(plan.missing).toHaveLength(5)
-
-      // Bad SHA-256 rejected with 400
-      const badPut = await app.request(`/otto/${plan.id}/core.patrimoine.csv`, {
+      // Crafted Zstd frame declaring Frame_Content_Size = 600 MiB (> 512 MiB) -> 413 before allocation
+      const hugeFcsFrame = new Uint8Array(9)
+      hugeFcsFrame.set([0x28, 0xb5, 0x2f, 0xfd, 0xa0], 0) // magic + FHD: fcsFlag=2 (4B), singleSegment=1
+      new DataView(hugeFcsFrame.buffer).setUint32(5, 600 * 1024 * 1024, true)
+      const bombRes = await app.request('/otto/core', {
         method: 'PUT',
         headers: {
-          Authorization: `Bearer ${ottoToken}`,
+          ...auth,
+          'Content-Encoding': 'zstd',
+          'X-Content-SHA256': 'a'.repeat(64)
+        },
+        body: hugeFcsFrame
+      })
+      expect(bombRes.status).toBe(413)
+
+      // Reject Zstd frame without Frame_Content_Size (fcsFlag=0, singleSegment=0)
+      const noFcsFrame = new Uint8Array([0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x00, 0x01])
+      const noFcsRes = await app.request('/otto/core', {
+        method: 'PUT',
+        headers: {
+          ...auth,
+          'Content-Encoding': 'zstd',
+          'X-Content-SHA256': 'a'.repeat(64)
+        },
+        body: noFcsFrame
+      })
+      expect(noFcsRes.status).toBe(400)
+
+      // Reject unsupported encoding (gzip)
+      const gzipRes = await app.request('/otto/core', {
+        method: 'PUT',
+        headers: {
+          ...auth,
+          'Content-Encoding': 'gzip',
+          'X-Content-SHA256': 'a'.repeat(64)
+        },
+        body: new Uint8Array([1, 2, 3])
+      })
+      expect(gzipRes.status).toBe(400)
+
+      // Reject SQLite containing a VIEW or TRIGGER
+      const withView = buildCoreSqliteBytes(BASE_CORE_CSVS, {
+        extraSql: ['CREATE VIEW evil_view AS SELECT * FROM baux']
+      })
+      const viewRes = await app.request('/otto/core', {
+        method: 'PUT',
+        headers: {
+          ...auth,
+          'X-Content-SHA256': sha256(withView)
+        },
+        body: new Uint8Array(withView)
+      })
+      expect(viewRes.status).toBe(400)
+
+      // Valid snapshot with prestations_travaux
+      const snap1 = buildCoreSqliteBytes({
+        ...BASE_CORE_CSVS,
+        'core.prestations_travaux.csv':
+          'id_prestation,id_commande,commande_emise_le\nTRV-1-01,TRV-1,2026-11-01\n'
+      })
+      const sha1 = sha256(snap1)
+
+      // Bad SHA-256 -> 400
+      const badSha = await app.request('/otto/core', {
+        method: 'PUT',
+        headers: {
+          ...auth,
           'Content-Encoding': 'zstd',
           'X-Content-SHA256': '0'.repeat(64)
         },
-        body: new Uint8Array(Bun.zstdCompressSync(patBytes))
+        body: new Uint8Array(Bun.zstdCompressSync(snap1))
       })
-      expect(badPut.status).toBe(400)
+      expect(badSha.status).toBe(400)
 
-      // PUT all 5 files (mix Zstd + uncompressed identity to verify both paths)
-      for (const [name, raw, useIdentity] of [
-        ['core.meta.json', meta1Bytes, true],
-        ['core.patrimoine.csv', patBytes, false],
-        ['core.baux.csv', bauxBytes, false],
-        ['core.communes.csv', comBytes, false],
-        ['core.prestations_travaux.csv', travBytes, false]
-      ] as const) {
-        const putRes = await app.request(`/otto/${plan.id}/${encodeURIComponent(name)}`, {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${ottoToken}`,
-            ...(useIdentity ? {} : { 'Content-Encoding': 'zstd' }),
-            'X-Content-SHA256': sha(raw)
-          },
-          body: useIdentity ? raw : new Uint8Array(Bun.zstdCompressSync(raw))
-        })
-        expect(putRes.status).toBe(204)
-      }
-
-      // COMMIT + idempotent retry
-      const commitRes = await app.request(`/otto/${plan.id}/commit`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${ottoToken}`,
-          'Idempotency-Key': plan.id
-        }
-      })
-      expect(commitRes.status).toBe(200)
-      const firstCommit = await commitRes.json()
-      expect(firstCommit).toMatchObject({
-        snapshot_id: plan.id,
-        mode: 'core',
-        files_updated: 5,
-        files_reused: 0,
-        files_removed: 0
-      })
-      expect(firstCommit).not.toHaveProperty('build_id')
-      expect(requestBuild).toHaveBeenCalledTimes(1)
-
-      const retryCommit = await app.request(`/otto/${plan.id}/commit`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${ottoToken}`,
-          'Idempotency-Key': plan.id
-        }
-      })
-      expect(retryCommit.status).toBe(200)
-      expect(await retryCommit.json()).toEqual(firstCommit)
-      expect(requestBuild).toHaveBeenCalledTimes(1)
-
-      // Identical snapshot -> 204
-      const unchangedPlan = await app.request('/otto', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          spec_version: '1.0',
-          files: {
-            'core.meta.json': {
-              sha256: sha(meta1Bytes),
-              bytes: meta1Bytes.byteLength
-            },
-            'core.patrimoine.csv': {
-              sha256: sha(patBytes),
-              bytes: patBytes.byteLength
-            },
-            'core.baux.csv': {
-              sha256: sha(bauxBytes),
-              bytes: bauxBytes.byteLength
-            },
-            'core.communes.csv': {
-              sha256: sha(comBytes),
-              bytes: comBytes.byteLength
-            },
-            'core.prestations_travaux.csv': {
-              sha256: sha(travBytes),
-              bytes: travBytes.byteLength
-            }
-          }
-        })
-      })
-      expect(unchangedPlan.status).toBe(204)
-
-      // Next snapshot without core.prestations_travaux.csv -> drops prestations_travaux atomically
-      const meta2Bytes = enc(
-        JSON.stringify({
-          version_standard: '1.0',
-          fuseau_horaire_iana: 'Europe/Paris',
-          extractions: {
-            'core.patrimoine.csv': '2026-12-02T06:00:00',
-            'core.baux.csv': '2026-12-02T06:00:00',
-            'core.communes.csv': '2026-12-02T06:00:00'
-          }
-        })
-      )
-      const nextPlanRes = await app.request('/otto', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          spec_version: '1.0',
-          files: {
-            'core.meta.json': {
-              sha256: sha(meta2Bytes),
-              bytes: meta2Bytes.byteLength
-            },
-            'core.patrimoine.csv': {
-              sha256: sha(patBytes),
-              bytes: patBytes.byteLength
-            },
-            'core.baux.csv': {
-              sha256: sha(bauxBytes),
-              bytes: bauxBytes.byteLength
-            },
-            'core.communes.csv': {
-              sha256: sha(comBytes),
-              bytes: comBytes.byteLength
-            }
-          }
-        })
-      })
-      expect(nextPlanRes.status).toBe(201)
-      const nextPlan = (await nextPlanRes.json()) as {
-        id: string
-        missing: string[]
-      }
-      expect(nextPlan.missing).toEqual(['core.meta.json'])
-      await app.request(`/otto/${nextPlan.id}/core.meta.json`, {
+      // Good PUT (zstd) -> 200
+      const put1 = await app.request('/otto/core', {
         method: 'PUT',
         headers: {
-          Authorization: `Bearer ${ottoToken}`,
-          'X-Content-SHA256': sha(meta2Bytes)
+          ...auth,
+          'Content-Encoding': 'zstd',
+          'X-Content-SHA256': sha1
         },
-        body: meta2Bytes
+        body: new Uint8Array(Bun.zstdCompressSync(snap1))
       })
-      const nextCommit = await app.request(`/otto/${nextPlan.id}/commit`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${ottoToken}`,
-          'Idempotency-Key': nextPlan.id
+      expect(put1.status).toBe(200)
+      expect(await put1.json()).toEqual({
+        data: {
+          tables: ['patrimoine', 'baux', 'communes', 'prestations_travaux'],
+          changed: true
         }
       })
-      expect(nextCommit.status).toBe(200)
-      expect(await nextCommit.json()).toMatchObject({ files_removed: 1 })
+      expect(requestBuild).toHaveBeenCalledTimes(1)
+
+      // HEAD /otto/core returns ETag matching sha1
+      const head1 = await app.request('/otto/core', { method: 'HEAD', headers: auth })
+      expect(head1.status).toBe(200)
+      expect(head1.headers.get('etag')).toBe(`"${sha1}"`)
+
+      // Re-PUT identical bytes -> 204 (no rebuild)
+      const putDup = await app.request('/otto/core', {
+        method: 'PUT',
+        headers: {
+          ...auth,
+          'X-Content-SHA256': sha1
+        },
+        body: new Uint8Array(snap1)
+      })
+      expect(putDup.status).toBe(204)
+      expect(requestBuild).toHaveBeenCalledTimes(1)
+
+      // Next snapshot without prestations_travaux -> drops table atomically
+      const snap2 = buildCoreSqliteBytes(BASE_CORE_CSVS)
+      const put2 = await app.request('/otto/core', {
+        method: 'PUT',
+        headers: {
+          ...auth,
+          'Content-Encoding': 'zstd',
+          'X-Content-SHA256': sha256(snap2)
+        },
+        body: new Uint8Array(Bun.zstdCompressSync(snap2))
+      })
+      expect(put2.status).toBe(200)
       expect(
         getKnowledgeCatalogSnapshot()
           .sources.map((s) => s.originalName)
@@ -511,7 +401,7 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
     }
   })
 
-  it('runs full E2E otto demo -> otto build -> otto push -> /otto -> pipeline -> ledger/tickets/timeline/bulk/profile/<session>', async () => {
+  it('runs full E2E otto demo -> otto build (.sqlite) -> otto push -> /otto/core -> ledger/tickets/timeline/bulk/projection', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'pierre-otto-e2e-'))
     const server = Bun.serve({
       hostname: '127.0.0.1',
@@ -523,21 +413,21 @@ describe('/otto receiver (PLAN -> PUT Zstd -> COMMIT)', () => {
     try {
       const targetUrl = `http://127.0.0.1:${server.port}/otto`
       const demoDir = join(dir, 'demo')
-      const builtZip = join(dir, 'built.zip')
+      const builtSqlite = join(dir, 'built.sqlite')
 
-      // 1. Real `otto demo` + `otto build` + `otto push`
+      // 1. Real `otto demo` + `otto build` (.sqlite) + `otto push`
       await runOtto(['demo', demoDir, '--date', '2026-12-02'])
-      await runOtto(['build', demoDir, builtZip, '--date', '2026-12-02T06:00:00'])
+      await runOtto(['build', demoDir, builtSqlite, '--date', '2026-12-02T06:00:00'])
 
-      const first = await runOttoPush(builtZip, targetUrl, ottoToken)
+      const first = await runOttoPush(builtSqlite, targetUrl, ottoToken)
       expect(first.pushed).toBe(true)
       expect(first.unchanged).toBe(false)
       expect(first.mode).toBe('core')
       expect(first.encoding).toBe('zstd')
-      expect(first.filesSent).toBe(8)
+      expect(first.filesSent).toBe(1)
 
-      // 2. Second identical push -> 204 INCHANGÉ (0 bytes sent)
-      const second = await runOttoPush(builtZip, targetUrl, ottoToken)
+      // 2. Second identical push -> HEAD ETag hit (0 bytes sent)
+      const second = await runOttoPush(builtSqlite, targetUrl, ottoToken)
       expect(second.pushed).toBe(true)
       expect(second.unchanged).toBe(true)
       expect(second.filesSent).toBe(0)

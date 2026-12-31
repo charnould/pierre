@@ -1,50 +1,75 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 
-import { type Row, toCsv } from '../../../shared/csv'
 import { getDocumentBytes, streamDocumentResponse } from '../../utils/documents'
 import { parseJsonBody } from '../../utils/http-body'
 import {
   ackOttoActivities,
   getOttoManifest,
   getOttoRowById,
-  isOttoPublicTable,
   OTTO_DEFAULT_PAGE_LIMIT,
   OTTO_MAX_PAGE_LIMIT,
   OttoQueryError,
   queryOttoTable
 } from '../../utils/otto/query'
+import { ensureOttoDb } from '../../utils/otto/snapshot'
 import { recordTelemetry } from '../../utils/telemetry'
 
 const AckBodySchema = z
   .object({
-    sentActivityIds: z.array(z.number().int().positive()).min(1).max(5000)
+    ids: z.array(z.number().int().positive()).min(1).max(5000),
+    status: z.enum(['envoye', 'echoue']).default('envoye'),
+    reason: z.string().trim().min(1).max(500).optional()
   })
   .strict()
+  .superRefine((data, ctx) => {
+    if (data.reason !== undefined && data.status !== 'echoue') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['reason'],
+        message: 'Le motif reason n’est accepté qu’avec status = "echoue".'
+      })
+    }
+  })
 
-const RESERVED_QUERY_KEYS = new Set(['since', 'after', 'limit'])
-
-function toCsvCell(value: unknown): string {
-  if (value === null || value === undefined) return ''
-  if (typeof value === 'string') return value
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  return JSON.stringify(value)
-}
-
-function wantsCsv(c: Context, rawTableParam: string): { tableName: string; asCsv: boolean } {
-  if (rawTableParam.endsWith('.csv')) {
-    return { tableName: rawTableParam.slice(0, -4), asCsv: true }
-  }
-  const accept = (c.req.header('accept') ?? '').toLowerCase()
-  const asCsv = accept.includes('text/csv') && !accept.includes('application/json')
-  return { tableName: rawTableParam, asCsv }
-}
+const RESERVED_QUERY_KEYS = new Set(['after', 'limit'])
 
 function handleOttoQueryError(c: Context, error: unknown): Response {
   if (error instanceof OttoQueryError) {
+    c.header('Cache-Control', 'private, no-store')
     return c.json({ error: { code: error.code, message: error.message } }, error.status)
   }
   throw error
+}
+
+export async function getOttoDbHandler(c: Context) {
+  const result = ensureOttoDb(c.req.header('if-none-match'))
+  const etagHeader = `"${result.etag}"`
+  if (result.notModified) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        'Cache-Control': 'private, no-store',
+        ETag: etagHeader,
+        Vary: 'Accept-Encoding'
+      }
+    })
+  }
+
+  const raw = await Bun.file(result.path).bytes()
+  const acceptEncoding = (c.req.header('accept-encoding') ?? '').toLowerCase()
+  const useZstd = acceptEncoding.includes('zstd')
+  const payload = useZstd ? new Uint8Array(Bun.zstdCompressSync(raw)) : raw
+
+  recordTelemetry('donnees.otto_sortant')
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/vnd.sqlite3',
+    'Cache-Control': 'private, no-store',
+    ETag: etagHeader,
+    Vary: 'Accept-Encoding'
+  }
+  if (useZstd) headers['Content-Encoding'] = 'zstd'
+  return new Response(payload, { status: 200, headers })
 }
 
 export function getOttoManifestHandler(c: Context) {
@@ -54,31 +79,21 @@ export function getOttoManifestHandler(c: Context) {
 }
 
 export function getOttoTableHandler(c: Context) {
-  const rawTable = c.req.param('table')?.trim() ?? ''
-  const { tableName, asCsv } = wantsCsv(c, rawTable)
-  if (!isOttoPublicTable(tableName)) {
-    return c.json(
-      {
-        error: {
-          code: 'table_not_found',
-          message: `Table inconnue : ${tableName}`
-        }
-      },
-      404
-    )
+  const tableName = c.req.param('table')?.trim() ?? ''
+  if (!tableName) {
+    c.header('Cache-Control', 'private, no-store')
+    return c.json({ error: { code: 'table_not_found', message: 'Nom de table requis.' } }, 404)
   }
 
   const searchParams = new URL(c.req.url).searchParams
-  const since = searchParams.get('since') ?? undefined
   const after = searchParams.get('after') ?? undefined
   const rawLimit = searchParams.get('limit')
 
-  let limit: number | null
-  if (rawLimit === null || rawLimit === '') {
-    limit = asCsv ? null : OTTO_DEFAULT_PAGE_LIMIT
-  } else {
+  let limit = OTTO_DEFAULT_PAGE_LIMIT
+  if (rawLimit !== null && rawLimit !== '') {
     const parsed = Number(rawLimit)
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > OTTO_MAX_PAGE_LIMIT) {
+      c.header('Cache-Control', 'private, no-store')
       return c.json(
         {
           error: {
@@ -92,41 +107,15 @@ export function getOttoTableHandler(c: Context) {
     limit = parsed
   }
 
-  const filters: Record<string, string> = {}
+  const filters: Array<[string, string]> = []
   for (const [key, value] of searchParams.entries()) {
     if (RESERVED_QUERY_KEYS.has(key)) continue
-    filters[key] = value
+    filters.push([key, value])
   }
 
   try {
-    const page = queryOttoTable({
-      table: tableName,
-      since,
-      after,
-      limit,
-      filters
-    })
+    const page = queryOttoTable({ table: tableName, after, limit, filters })
     recordTelemetry('donnees.otto_sortant')
-
-    if (asCsv) {
-      const csvRows: Row[] = page.rows.map((row) => {
-        const out: Row = {}
-        for (const col of page.columns) {
-          out[col] = toCsvCell(row[col])
-        }
-        return out
-      })
-      const csv = toCsv(page.columns, csvRows)
-      const headers: Record<string, string> = {
-        'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `inline; filename="${tableName}.csv"`,
-        'Cache-Control': 'private, no-store',
-        'X-Otto-Synced-At': page.syncedAt
-      }
-      if (page.nextAfter !== null) headers['X-Otto-Next-After'] = page.nextAfter
-      return new Response(csv, { status: 200, headers })
-    }
-
     c.header('Cache-Control', 'private, no-store')
     return c.json({
       data: page.rows,
@@ -134,7 +123,6 @@ export function getOttoTableHandler(c: Context) {
         table: page.table,
         primaryKey: page.primaryKey,
         columns: page.columns,
-        syncedAt: page.syncedAt,
         nextAfter: page.nextAfter
       }
     })
@@ -146,23 +134,14 @@ export function getOttoTableHandler(c: Context) {
 export function getOttoRowHandler(c: Context) {
   const tableName = c.req.param('table')?.trim() ?? ''
   const id = c.req.param('id')?.trim() ?? ''
-  if (!isOttoPublicTable(tableName)) {
-    return c.json(
-      {
-        error: {
-          code: 'table_not_found',
-          message: `Table inconnue : ${tableName}`
-        }
-      },
-      404
-    )
-  }
   if (!id) {
+    c.header('Cache-Control', 'private, no-store')
     return c.json({ error: { code: 'invalid_id', message: 'Identifiant requis.' } }, 400)
   }
   try {
     const row = getOttoRowById(tableName, id)
     if (!row) {
+      c.header('Cache-Control', 'private, no-store')
       return c.json(
         {
           error: {
@@ -184,6 +163,7 @@ export function getOttoRowHandler(c: Context) {
 export function getOttoDocumentContentHandler(c: Context) {
   const id = c.req.param('id')?.trim() ?? ''
   if (!id) {
+    c.header('Cache-Control', 'private, no-store')
     return c.json(
       {
         error: {
@@ -196,6 +176,7 @@ export function getOttoDocumentContentHandler(c: Context) {
   }
   const doc = getDocumentBytes(id, { onlyValid: true })
   if (!doc) {
+    c.header('Cache-Control', 'private, no-store')
     return c.json({ error: { code: 'not_found', message: 'Document validé introuvable.' } }, 404)
   }
   recordTelemetry('donnees.otto_sortant')
@@ -203,8 +184,9 @@ export function getOttoDocumentContentHandler(c: Context) {
 }
 
 export async function patchOttoActivitiesHandler(c: Context) {
+  c.header('Cache-Control', 'private, no-store')
   const parsed = await parseJsonBody(c, AckBodySchema)
   if (!parsed.ok) return parsed.response
-  const updated = ackOttoActivities(parsed.data.sentActivityIds)
+  const updated = ackOttoActivities(parsed.data)
   return c.json({ data: { updated } })
 }

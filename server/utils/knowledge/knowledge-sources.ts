@@ -108,19 +108,13 @@ export function getKnowledgeSourceWithContent(
 }
 
 const OTTO_CORE_META_KEY = 'otto/core_meta'
+const OTTO_CORE_SHA256_KEY = 'otto/core_sha256'
 
 export function readOttoCoreMetaBytesInDb(db: Database): Uint8Array | null {
   const row = db
     .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
     .get(OTTO_CORE_META_KEY)
   return row ? new Uint8Array(row.value) : null
-}
-
-export function readOttoCoreMetaHash(): string | null {
-  return withKnowledgeDb((db) => {
-    const bytes = readOttoCoreMetaBytesInDb(db)
-    return bytes ? new Bun.CryptoHasher('sha256').update(bytes).digest('hex') : null
-  })
 }
 
 export function readOttoCoreMeta(): CoreMeta | null {
@@ -137,6 +131,27 @@ export function writeOttoCoreMetaInDb(db: Database, bytes: Uint8Array): void {
     `INSERT INTO settings (key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     [OTTO_CORE_META_KEY, bytes]
+  )
+}
+
+export function readOttoCoreSha256InDb(db: Database): string | null {
+  const row = db
+    .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
+    .get(OTTO_CORE_SHA256_KEY)
+  if (!row) return null
+  const text = new TextDecoder().decode(row.value).trim()
+  return text || null
+}
+
+export function readOttoCoreSha256(): string | null {
+  return withKnowledgeDb(readOttoCoreSha256InDb)
+}
+
+export function writeOttoCoreSha256InDb(db: Database, sha256: string): void {
+  db.run(
+    `INSERT INTO settings (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    [OTTO_CORE_SHA256_KEY, new TextEncoder().encode(sha256)]
   )
 }
 

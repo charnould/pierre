@@ -1,40 +1,49 @@
 import { Database } from 'bun:sqlite'
-import { rmSync } from 'node:fs'
+import { chmodSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { activityTimestamp } from '../../../shared/activities'
 import {
-  CORE_META_FILENAME,
+  CORE_DATA_CONTRACT,
   type CoreDataContract,
   coreDataContractForFilename,
+  coreDataContractForTable,
   type CoreMeta,
+  type DatastoreTable,
+  EXTRA_COLUMN_RE,
   parseCoreMeta,
-  REQUIRED_CORE_FILENAMES,
   sqlTypeForCoreColumn
 } from '../../../shared/core-data'
-import { CsvSyntaxError, parseCsvStream } from '../../../shared/csv'
 import { insertActiviteRow } from '../activities/rows'
 import { insertCoreContacts } from '../contacts'
-import { openDatastore, readDatastore } from '../datastore-db'
+import { openDatastore } from '../datastore-db'
 import { ensureDatastoreIndexes } from '../datastore-indexes'
 import { datastorePaths } from '../paths'
 import type { KnowledgeSource } from './catalog-schema'
-import { KnowledgeCsvError } from './ingest-files'
 import {
   assertKnowledgeCatalogValidInDb,
   deleteKnowledgeSourceInDb,
   findKnowledgeSourceByOriginalNameInDb,
   insertKnowledgeSourceInDb,
   listKnowledgeSourcesInDb,
-  readOttoCoreMetaBytesInDb,
+  readOttoCoreSha256InDb,
   updateKnowledgeSourceFileInDb,
-  writeOttoCoreMetaInDb
+  writeOttoCoreMetaInDb,
+  writeOttoCoreSha256InDb
 } from './knowledge-sources'
+import { scheduleCorePostImport } from './projection'
 import { dropSourceTable } from './source-tables'
 
-export type CoreCsvInput =
-  | { name: string; path: string; sha256: string; bytes: number }
-  | { name: string; bytes: Uint8Array; sha256?: string }
+export type CoreSqliteInput =
+  | { path: string; sha256?: string; sizeBytes?: number; schedulePostImport?: boolean }
+  | { bytes: Uint8Array; sha256?: string; schedulePostImport?: boolean }
+
+export type CoreSqliteImportResult = {
+  sources: Array<{ source: KnowledgeSource; changed: boolean }>
+  tables: DatastoreTable[]
+  changed: boolean
+  removedCount: number
+}
 
 export class CoreImportError extends Error {
   readonly status: 400 | 409
@@ -48,15 +57,26 @@ export class CoreImportError extends Error {
   }
 }
 
-const KIND_TEXT = 0
-const KIND_NUM = 1
-const KIND_BOOL = 2
-
-const EXTRA_COLUMN_RE = /^extra_[a-z][a-z0-9_]*$/u
 const HISTORIZED_RECLAMATION_FIELDS = [
   'service_en_charge_hierarchie',
   'date_heure_cloture'
 ] as const
+
+const VIRTUAL_TABLE_RE = /^\s*CREATE\s+VIRTUAL\s+TABLE\b/iu
+const CORE_ORDER = new Map<DatastoreTable, number>(
+  CORE_DATA_CONTRACT.map((contract, index) => [contract.table, index])
+)
+
+let coreImportQueue: Promise<unknown> = Promise.resolve()
+
+function serializeCoreImport<T>(task: () => Promise<T>): Promise<T> {
+  const run = coreImportQueue.then(task, task)
+  coreImportQueue = run.then(
+    () => undefined,
+    () => undefined
+  )
+  return run
+}
 
 function quote(identifier: string): string {
   return `"${identifier.replaceAll('"', '""')}"`
@@ -222,310 +242,313 @@ function rebuildLeaseBalances(db: Database, dateRef: string | null): void {
   else db.run(sql)
 }
 
-/**
- * Streams a single canonical Core Data HLM CSV directly into a staging SQLite table
- * with O(1) RAM (reusing one tuple array per table, zero DataRow objects).
- */
-type StagedCoreCsv = {
-  contract: CoreDataContract
-  sha256: string
-  sizeBytes: number
-  stagingTable: string
-  colDefsSql: string
-  columns: Set<string>
-  emails: Set<string>
-  phones: Set<string>
-}
-
-async function stageCoreCsvToDb(
-  stageDb: Database,
-  contract: CoreDataContract,
-  source: AsyncIterable<Uint8Array> | Uint8Array
-): Promise<{
-  stagingTable: string
-  colDefsSql: string
-  columns: Set<string>
-  emails: Set<string>
-  phones: Set<string>
-}> {
-  const staging = `${contract.table}__import_${Bun.randomUUIDv7().replaceAll('-', '')}`
-  const quotedStaging = quote(staging)
-  const emails = new Set<string>()
-  const phones = new Set<string>()
-
-  let columns: string[] | null = null
-  let colDefsSql = ''
-  let colCount = 0
-  let colKinds = new Uint8Array(0)
-  let values: Array<string | number | null> = []
-  let insertStmt: ReturnType<Database['prepare']> | null = null
-  function finalizeInsert() {
-    insertStmt?.finalize()
-  }
-  let emailIdx = -1
-  let phoneIdx = -1
-
-  try {
-    await parseCsvStream(source, (record) => {
-      if (columns === null) {
-        if (record.blank) return
-        const header = record.fields.map((field) => field.trim())
-        if (header.length === 0 || header.some((col) => !col)) {
-          throw new KnowledgeCsvError('invalid_csv_header', 'Chaque colonne doit avoir un nom.')
-        }
-        if (new Set(header).size !== header.length) {
-          throw new KnowledgeCsvError(
-            'duplicate_csv_header',
-            'Les noms de colonnes doivent être uniques.'
-          )
-        }
-        for (const col of header) {
-          if (!contract.columnByName.has(col) && !EXTRA_COLUMN_RE.test(col)) {
-            throw new KnowledgeCsvError(
-              'invalid_csv_header',
-              `Colonne non reconnue dans ${contract.filename} : ${col}.`
-            )
-          }
-        }
-        if (!header.includes(contract.primaryKey)) {
-          throw new KnowledgeCsvError(
-            'invalid_csv_header',
-            `Clé primaire ${contract.primaryKey} absente de ${contract.filename}.`
-          )
-        }
-
-        columns = header
-        colCount = header.length
-        colKinds = new Uint8Array(colCount)
-        values = Array.from({ length: colCount }, (): string | number | null => null)
-
-        const colDefs = header.map((col, idx) => {
-          const def = contract.columnByName.get(col)
-          if (def?.type === 'INTEGER' || def?.type === 'REAL') colKinds[idx] = KIND_NUM
-          else if (def?.type === 'BOOL') colKinds[idx] = KIND_BOOL
-          else colKinds[idx] = KIND_TEXT
-          const sqlType = sqlTypeForCoreColumn(def)
-          const pk = col === contract.primaryKey ? ' PRIMARY KEY NOT NULL' : ''
-          return `${quote(col)} ${sqlType}${pk}`
-        })
-        colDefsSql = colDefs.join(', ')
-
-        if (contract.table === 'baux') {
-          emailIdx = header.indexOf('emails_titulaires')
-          phoneIdx = header.indexOf('telephones_titulaires')
-        } else if (contract.table === 'candidatures') {
-          emailIdx = header.indexOf('emails_candidats')
-          phoneIdx = header.indexOf('telephones_candidats')
-        }
-
-        stageDb.run(`CREATE TABLE ${quotedStaging} (${colDefsSql})`)
-        insertStmt = stageDb.prepare(
-          `INSERT INTO ${quotedStaging} (${header.map(quote).join(', ')}) VALUES (${header.map(() => '?').join(', ')})`
-        )
-        return
-      }
-
-      if (record.blank) return
-      const fields = record.fields
-      for (let c = 0; c < colCount; c++) {
-        const raw = fields[c] ?? ''
-        if (raw === '') {
-          values[c] = null
-          continue
-        }
-        const kind = colKinds[c]
-        if (kind === KIND_NUM) {
-          const n = Number(raw)
-          values[c] = Number.isFinite(n) ? (n === 0 ? 0 : n) : raw
-        } else if (kind === KIND_BOOL) {
-          values[c] = raw === 'true' || raw === '1' ? 1 : 0
-        } else {
-          values[c] = raw
-        }
-      }
-      insertStmt!.run(...values)
-
-      if (emailIdx >= 0) {
-        const rawEmail = fields[emailIdx] ?? ''
-        if (rawEmail) collectListLines(rawEmail, emails)
-      }
-      if (phoneIdx >= 0) {
-        const rawPhone = fields[phoneIdx] ?? ''
-        if (rawPhone) collectListLines(rawPhone, phones)
-      }
-    })
-  } catch (error) {
-    if (error instanceof CsvSyntaxError) {
-      throw new KnowledgeCsvError('invalid_csv', `${contract.filename} : ${error.message}`)
-    }
-    throw error
-  } finally {
-    finalizeInsert()
-  }
-
-  if (columns === null) {
-    throw new KnowledgeCsvError('missing_csv_header', `${contract.filename} est vide.`)
-  }
-
-  return {
-    stagingTable: staging,
-    colDefsSql,
-    columns: new Set(columns),
-    emails,
-    phones
-  }
-}
-
 function ecrituresDateRef(meta: CoreMeta | null): string | null {
   const stamp = meta?.extractions['core.ecritures_locataires.csv']
   return stamp ? stamp.slice(0, 10) : null
 }
 
-/**
- * Unified atomic Core Data HLM v1.0 importer shared by `/otto` (`mode: 'core'`)
- * and Admin UI `.zip` uploads (`POST /knowledge/sources`).
- * Stores each Core Data table ONCE in `datastore.sqlite` (zero `knowledge_source_*` copy).
- */
-export async function importCoreDataSnapshot(options: {
-  delivered: readonly CoreCsvInput[]
-  expectedCoreFilenames: ReadonlySet<string>
-  manifestBytes: Uint8Array | null
-}): Promise<{
-  sources: Array<{ source: KnowledgeSource; changed: boolean }>
-  changed: boolean
-  removedCount: number
-}> {
-  for (const required of REQUIRED_CORE_FILENAMES) {
-    if (!options.expectedCoreFilenames.has(required)) {
-      throw new CoreImportError(
-        400,
-        'missing_core_table',
-        `Table socle Core Data HLM manquante : ${required}.`
-      )
-    }
-  }
-  for (const filename of options.expectedCoreFilenames) {
-    if (!coreDataContractForFilename(filename)) {
-      throw new CoreImportError(
-        400,
-        'invalid_core_filename',
-        `Fichier Core Data non reconnu : ${filename}`
-      )
-    }
-  }
+type ValidatedCoreTable = {
+  contract: CoreDataContract
+  columns: string[]
+  colDefsSql: string
+}
 
-  const seenDelivered = new Set<string>()
-  const csvEntries: Array<{ contract: CoreDataContract; input: CoreCsvInput }> = []
-  for (const input of options.delivered) {
-    const name = input.name.normalize('NFC')
-    if (name === CORE_META_FILENAME) continue
-    const lower = name.toLocaleLowerCase('fr')
-    if (seenDelivered.has(lower)) {
-      throw new CoreImportError(409, 'filename_conflict', `${name} est envoyé plusieurs fois.`)
-    }
-    seenDelivered.add(lower)
-    const contract = coreDataContractForFilename(name)
-    if (!contract) {
-      throw new CoreImportError(
-        400,
-        'invalid_core_filename',
-        `Fichier Core Data non reconnu : ${name}`
-      )
-    }
-    csvEntries.push({ contract, input })
+type InspectedStageSqlite = {
+  manifestText: string
+  manifestBytes: Uint8Array
+  meta: CoreMeta
+  tables: ValidatedCoreTable[]
+  expectedCoreFilenames: Set<string>
+  emails: Set<string>
+  phones: Set<string>
+}
+
+function isSqliteConstraintError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  const code = (error as { code?: unknown }).code
+  if (typeof code === 'string' && code.startsWith('SQLITE_CONSTRAINT')) return true
+  return (
+    error.message.includes('UNIQUE constraint failed') ||
+    error.message.includes('NOT NULL constraint failed') ||
+    error.message.includes('CHECK constraint failed') ||
+    error.message.includes('SQLITE_CONSTRAINT')
+  )
+}
+
+function extractContactsFromStage(
+  stageDb: Database,
+  tableName: 'baux' | 'candidatures',
+  columns: ReadonlySet<string>,
+  emails: Set<string>,
+  phones: Set<string>
+): void {
+  const emailCol = tableName === 'baux' ? 'emails_titulaires' : 'emails_candidats'
+  const phoneCol = tableName === 'baux' ? 'telephones_titulaires' : 'telephones_candidats'
+  const hasEmail = columns.has(emailCol)
+  const hasPhone = columns.has(phoneCol)
+  if (!hasEmail && !hasPhone) return
+
+  const selectCols = [
+    hasEmail ? `${quote(emailCol)} AS email_val` : 'NULL AS email_val',
+    hasPhone ? `${quote(phoneCol)} AS phone_val` : 'NULL AS phone_val'
+  ].join(', ')
+
+  const stmt = stageDb.query<{ email_val: unknown; phone_val: unknown }, []>(
+    `SELECT ${selectCols} FROM ${quote(tableName)}`
+  )
+  for (const row of stmt.iterate()) {
+    if (typeof row.email_val === 'string' && row.email_val) collectListLines(row.email_val, emails)
+    if (typeof row.phone_val === 'string' && row.phone_val) collectListLines(row.phone_val, phones)
   }
+}
 
-  // Validate manifest and pre-stage changed CSVs into a temporary SQLite file BEFORE
-  // acquiring BEGIN IMMEDIATE on datastore.sqlite so no async I/O yields under write lock.
-  const precheckDb = readDatastore().db
-  const previousMetaBytes = readOttoCoreMetaBytesInDb(precheckDb)
-  const previousMetaParsed = previousMetaBytes ? parseCoreMeta(previousMetaBytes) : null
-  const previousDateRef =
-    previousMetaParsed && previousMetaParsed.ok ? ecrituresDateRef(previousMetaParsed.meta) : null
-
-  const effectiveManifestBytes = options.manifestBytes ?? previousMetaBytes
-  if (!effectiveManifestBytes) {
+function inspectStageSqlite(stagePath: string): InspectedStageSqlite {
+  let stageDb: Database
+  try {
+    stageDb = new Database(stagePath, { readonly: true })
+  } catch {
     throw new CoreImportError(
       400,
-      'missing_core_manifest',
-      'Un lot Core Data HLM doit inclure core.meta.json (généré par otto build ou otto demo).'
+      'invalid_core_sqlite',
+      'La base Core Data HLM .sqlite ne peut pas être ouverte.'
     )
   }
-  const parsedMeta = parseCoreMeta(effectiveManifestBytes, options.expectedCoreFilenames)
-  if (!parsedMeta.ok) {
-    throw new CoreImportError(400, 'invalid_core_manifest', parsedMeta.message)
-  }
-  const nextDateRef = ecrituresDateRef(parsedMeta.meta)
-
-  const stagedByFilename = new Map<string, StagedCoreCsv>()
-  const entriesToStage: Array<{
-    contract: CoreDataContract
-    input: CoreCsvInput
-    sha256: string
-    sizeBytes: number
-  }> = []
-  for (const { contract, input } of csvEntries) {
-    const existing = findKnowledgeSourceByOriginalNameInDb(precheckDb, contract.filename)
-    const sha256 = 'path' in input ? input.sha256 : (input.sha256 ?? hashBytes(input.bytes))
-    const sizeBytes = 'path' in input ? input.bytes : input.bytes.byteLength
-    if (existing && existing.contentHash === sha256 && tableExists(precheckDb, contract.table)) {
-      continue
-    }
-    entriesToStage.push({ contract, input, sha256, sizeBytes })
-  }
-
-  const stagePath =
-    entriesToStage.length > 0
-      ? join(datastorePaths().root, `.core-import-${Bun.randomUUIDv7()}.sqlite`)
-      : null
 
   try {
-    if (stagePath) {
-      const stageDb = new Database(stagePath)
-      try {
-        stageDb.run('PRAGMA synchronous = OFF')
-        stageDb.run('PRAGMA journal_mode = OFF')
-        stageDb.run('PRAGMA temp_store = MEMORY')
-        stageDb.run('BEGIN')
-        for (const { contract, input, sha256, sizeBytes } of entriesToStage) {
-          const streamSource: AsyncIterable<Uint8Array> | Uint8Array =
-            'path' in input ? Bun.file(input.path).stream() : input.bytes
-          const staged = await stageCoreCsvToDb(stageDb, contract, streamSource)
-          stagedByFilename.set(contract.filename, {
-            contract,
-            sha256,
-            sizeBytes,
-            ...staged
-          })
-        }
-        stageDb.run('COMMIT')
-      } catch (error) {
-        if (stageDb.inTransaction) stageDb.run('ROLLBACK')
-        throw error
-      } finally {
-        stageDb.close()
+    let quickCheck: { quick_check: string } | null
+    try {
+      quickCheck = stageDb.query<{ quick_check: string }, []>('PRAGMA quick_check').get()
+    } catch {
+      throw new CoreImportError(
+        400,
+        'invalid_core_sqlite',
+        'La base Core Data HLM .sqlite est corrompue ou invalide.'
+      )
+    }
+    if (quickCheck?.quick_check !== 'ok') {
+      throw new CoreImportError(
+        400,
+        'invalid_core_sqlite',
+        'La base Core Data HLM .sqlite a échoué au contrôle d’intégrité.'
+      )
+    }
+
+    const masterObjects = stageDb
+      .query<{ type: string; name: string; sql: string | null }, []>(
+        `SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'`
+      )
+      .all()
+
+    for (const obj of masterObjects) {
+      if (obj.type !== 'table' && obj.type !== 'index') {
+        throw new CoreImportError(
+          400,
+          'invalid_core_sqlite',
+          `Objet SQLite non autorisé dans le lot Core Data : ${obj.type} « ${obj.name} ».`
+        )
+      }
+      if (obj.sql && VIRTUAL_TABLE_RE.test(obj.sql)) {
+        throw new CoreImportError(
+          400,
+          'invalid_core_sqlite',
+          `Table virtuelle SQLite interdite dans le lot Core Data : « ${obj.name} ».`
+        )
       }
     }
+
+    const userTableNames = masterObjects
+      .filter((obj) => obj.type === 'table')
+      .map((obj) => obj.name)
+
+    if (!userTableNames.includes('_core_meta')) {
+      throw new CoreImportError(
+        400,
+        'missing_core_manifest',
+        'La base Core Data HLM .sqlite doit contenir la table _core_meta (générée par otto build ou otto demo).'
+      )
+    }
+
+    let metaRows: Array<{ manifest: unknown }>
+    try {
+      metaRows = stageDb.query<{ manifest: unknown }, []>('SELECT manifest FROM "_core_meta"').all()
+    } catch {
+      throw new CoreImportError(
+        400,
+        'invalid_core_manifest',
+        'La table _core_meta doit exposer une colonne manifest.'
+      )
+    }
+    if (metaRows.length !== 1 || typeof metaRows[0]?.manifest !== 'string') {
+      throw new CoreImportError(
+        400,
+        'invalid_core_manifest',
+        'La table _core_meta doit contenir exactement une ligne manifest.'
+      )
+    }
+
+    const manifestText = metaRows[0].manifest
+    const manifestBytes = new TextEncoder().encode(manifestText)
+
+    const validatedTables: ValidatedCoreTable[] = []
+    for (const name of userTableNames) {
+      if (name === '_core_meta') continue
+      const contract = coreDataContractForTable(name)
+      if (!contract) {
+        throw new CoreImportError(
+          400,
+          'invalid_core_sqlite',
+          `Table non reconnue dans le contrat Core Data HLM : « ${name} ».`
+        )
+      }
+
+      const columns = stageDb
+        .query<{ name: string }, []>(`PRAGMA table_info(${quote(name)})`)
+        .all()
+        .map((row) => row.name)
+
+      if (columns.length === 0) {
+        throw new CoreImportError(
+          400,
+          'invalid_core_sqlite',
+          `La table ${name} ne contient aucune colonne.`
+        )
+      }
+      for (const col of columns) {
+        if (!contract.columnByName.has(col) && !EXTRA_COLUMN_RE.test(col)) {
+          throw new CoreImportError(
+            400,
+            'invalid_core_sqlite',
+            `Colonne non reconnue dans ${name} : ${col}.`
+          )
+        }
+      }
+      if (!columns.includes(contract.primaryKey)) {
+        throw new CoreImportError(
+          400,
+          'invalid_core_sqlite',
+          `Clé primaire ${contract.primaryKey} absente de ${name}.`
+        )
+      }
+
+      const colDefsSql = columns
+        .map((col) => {
+          const def = contract.columnByName.get(col)
+          const sqlType = sqlTypeForCoreColumn(def)
+          const pk = col === contract.primaryKey ? ' PRIMARY KEY NOT NULL' : ''
+          return `${quote(col)} ${sqlType}${pk}`
+        })
+        .join(', ')
+
+      validatedTables.push({ contract, columns, colDefsSql })
+    }
+
+    validatedTables.sort(
+      (left, right) =>
+        (CORE_ORDER.get(left.contract.table) ?? 99) - (CORE_ORDER.get(right.contract.table) ?? 99)
+    )
+
+    const expectedCoreFilenames = new Set(validatedTables.map((entry) => entry.contract.filename))
+    const parsedMeta = parseCoreMeta(manifestBytes, expectedCoreFilenames)
+    if (!parsedMeta.ok) {
+      throw new CoreImportError(400, 'invalid_core_manifest', parsedMeta.message)
+    }
+
+    const emails = new Set<string>()
+    const phones = new Set<string>()
+    for (const entry of validatedTables) {
+      if (entry.contract.table === 'baux' || entry.contract.table === 'candidatures') {
+        extractContactsFromStage(
+          stageDb,
+          entry.contract.table,
+          new Set(entry.columns),
+          emails,
+          phones
+        )
+      }
+    }
+
+    return {
+      manifestText,
+      manifestBytes,
+      meta: parsedMeta.meta,
+      tables: validatedTables,
+      expectedCoreFilenames,
+      emails,
+      phones
+    }
+  } finally {
+    stageDb.close()
+  }
+}
+
+async function runImportCoreDataSqlite(input: CoreSqliteInput): Promise<CoreSqliteImportResult> {
+  const ownsTempFile = 'bytes' in input
+  const stagePath = ownsTempFile
+    ? join(datastorePaths().root, `.core-import-${Bun.randomUUIDv7()}.sqlite`)
+    : input.path
+
+  let coreSha256: string
+  let sqliteByteLength: number
+
+  try {
+    if ('bytes' in input) {
+      await Bun.write(stagePath, input.bytes)
+      chmodSync(stagePath, 0o600)
+      coreSha256 = input.sha256 ?? hashBytes(input.bytes)
+      sqliteByteLength = input.bytes.byteLength
+    } else {
+      sqliteByteLength = input.sizeBytes ?? statSync(input.path).size
+      coreSha256 = input.sha256 ?? hashBytes(await Bun.file(input.path).bytes())
+    }
+
+    const inspected = inspectStageSqlite(stagePath)
+    const deliveredTableNames = inspected.tables.map((entry) => entry.contract.table)
 
     const db = openDatastore()
     let committed = false
     let attached = false
     try {
-      if (stagePath) {
-        db.run('ATTACH DATABASE ? AS import_stage', [stagePath])
-        attached = true
-      }
+      db.run('ATTACH DATABASE ? AS import_stage', [stagePath])
+      attached = true
 
       db.run('BEGIN IMMEDIATE')
 
-      const results: Array<{ source: KnowledgeSource; changed: boolean }> = []
-      let removedCount = 0
-      let ecrituresImported = false
-      const hasContacts = tableExists(db, 'contacts')
+      const existingSources = listKnowledgeSourcesInDb(db)
+      const existingCoreSources = existingSources.filter(
+        (source) => coreDataContractForFilename(source.originalName) !== null
+      )
+      const existingCoreSha = readOttoCoreSha256InDb(db)
+      const sameSnapshot =
+        existingCoreSha === coreSha256 &&
+        existingCoreSources.length === inspected.tables.length &&
+        inspected.tables.every((entry) => {
+          const found = findKnowledgeSourceByOriginalNameInDb(db, entry.contract.filename)
+          return (
+            found !== null &&
+            found.contentHash === coreSha256 &&
+            tableExists(db, entry.contract.table)
+          )
+        })
 
-      for (const source of listKnowledgeSourcesInDb(db)) {
+      if (sameSnapshot) {
+        const unchangedSources = inspected.tables.map((entry) => ({
+          source: findKnowledgeSourceByOriginalNameInDb(db, entry.contract.filename)!,
+          changed: false
+        }))
+        db.run('COMMIT')
+        committed = true
+        return {
+          sources: unchangedSources,
+          tables: deliveredTableNames,
+          changed: false,
+          removedCount: 0
+        }
+      }
+
+      let removedCount = 0
+      for (const source of existingCoreSources) {
         const contract = coreDataContractForFilename(source.originalName)
-        if (!contract || options.expectedCoreFilenames.has(contract.filename)) continue
+        if (!contract || inspected.expectedCoreFilenames.has(contract.filename)) continue
         deleteKnowledgeSourceInDb(db, source.id)
         db.run(`DROP TABLE IF EXISTS main.${quote(contract.table)}`)
         if (contract.table === 'ecritures_locataires' && tableExists(db, 'lease_balances')) {
@@ -534,83 +557,88 @@ export async function importCoreDataSnapshot(options: {
         removedCount++
       }
 
-      for (const { contract, input } of csvEntries) {
-        const existing = findKnowledgeSourceByOriginalNameInDb(db, contract.filename)
-        const staged = stagedByFilename.get(contract.filename)
-        if (!staged) {
-          const sha256 = 'path' in input ? input.sha256 : (input.sha256 ?? hashBytes(input.bytes))
-          if (existing && existing.contentHash === sha256 && tableExists(db, contract.table)) {
-            results.push({ source: existing, changed: false })
-            continue
-          }
-          throw new CoreImportError(
-            409,
-            'import_conflict',
-            `Le fichier ${contract.filename} a changé pendant l’import ; relancez le commit.`
-          )
+      const results: Array<{ source: KnowledgeSource; changed: boolean }> = []
+      const hasContacts = tableExists(db, 'contacts')
+
+      for (const entry of inspected.tables) {
+        const { contract, columns, colDefsSql } = entry
+        const quotedTable = quote(contract.table)
+        const stagingRef = `import_stage.${quotedTable}`
+        const quotedCols = columns.map(quote).join(', ')
+
+        if (contract.table === 'reclamations') {
+          emitReclamationDiff(db, stagingRef, new Set(columns))
         }
 
-        const quotedTable = quote(contract.table)
-        const stagingRef = `import_stage.${quote(staged.stagingTable)}`
-        if (contract.table === 'reclamations') {
-          emitReclamationDiff(db, stagingRef, staged.columns)
-        }
         db.run(`DROP TABLE IF EXISTS main.${quotedTable}`)
-        db.run(`CREATE TABLE main.${quotedTable} (${staged.colDefsSql})`)
-        db.run(`INSERT INTO main.${quotedTable} SELECT * FROM ${stagingRef}`)
+        db.run(`CREATE TABLE main.${quotedTable} (${colDefsSql})`)
+        try {
+          db.run(
+            `INSERT INTO main.${quotedTable} (${quotedCols}) SELECT ${quotedCols} FROM ${stagingRef}`
+          )
+        } catch (error) {
+          if (isSqliteConstraintError(error)) {
+            throw new CoreImportError(
+              400,
+              'invalid_core_sqlite',
+              `Contrainte SQLite violée dans ${contract.table} : ${error instanceof Error ? error.message : String(error)}`
+            )
+          }
+          throw error
+        }
+
         ensureDatastoreIndexes(db, contract.table)
         if (contract.table === 'reclamations' || contract.table === 'baux') {
           backfillActiviteFacets(db, contract.table)
         }
 
-        if (hasContacts && (staged.emails.size > 0 || staged.phones.size > 0)) {
-          insertCoreContacts(db, staged.emails, staged.phones)
-        }
-        if (contract.table === 'ecritures_locataires') ecrituresImported = true
-
+        const existing = findKnowledgeSourceByOriginalNameInDb(db, contract.filename)
         const doc = {
           originalName: contract.filename,
           fileType: 'csv' as const,
-          sizeBytes: staged.sizeBytes,
-          contentHash: staged.sha256,
-          fileHash: staged.sha256,
+          sizeBytes: sqliteByteLength,
+          contentHash: coreSha256,
+          fileHash: coreSha256,
           title: contract.table,
           sheetName: null,
           headerRow: null,
           headerHash: null,
           visibility: 'internal' as const
         }
-
         const saved = existing
           ? updateKnowledgeSourceFileInDb(db, existing.id, doc, null)!
           : insertKnowledgeSourceInDb(db, doc, null)
-        // Drop any legacy duplicate table from pre-v1.0 imports.
         dropSourceTable(db, saved.id)
-
         results.push({ source: saved, changed: true })
       }
 
-      if (
-        options.expectedCoreFilenames.has('core.ecritures_locataires.csv') &&
-        (ecrituresImported || nextDateRef !== previousDateRef)
-      ) {
-        rebuildLeaseBalances(db, nextDateRef)
+      if (hasContacts && (inspected.emails.size > 0 || inspected.phones.size > 0)) {
+        insertCoreContacts(db, inspected.emails, inspected.phones)
       }
 
-      if (options.manifestBytes !== null) {
-        writeOttoCoreMetaInDb(db, options.manifestBytes)
+      if (inspected.expectedCoreFilenames.has('core.ecritures_locataires.csv')) {
+        rebuildLeaseBalances(db, ecrituresDateRef(inspected.meta))
       }
+
+      writeOttoCoreMetaInDb(db, inspected.manifestBytes)
+      writeOttoCoreSha256InDb(db, coreSha256)
 
       assertKnowledgeCatalogValidInDb(db)
       db.run('COMMIT')
       committed = true
 
-      const changed = results.some((item) => item.changed) || removedCount > 0
-      if (ecrituresImported || changed) {
-        db.run('PRAGMA optimize(0x10002)')
+      db.run('PRAGMA optimize(0x10002)')
+
+      if (input.schedulePostImport !== false) {
+        void scheduleCorePostImport()
       }
 
-      return { sources: results, changed, removedCount }
+      return {
+        sources: results,
+        tables: deliveredTableNames,
+        changed: true,
+        removedCount
+      }
     } catch (error) {
       if (!committed && db.inTransaction) {
         try {
@@ -631,8 +659,16 @@ export async function importCoreDataSnapshot(options: {
       db.close()
     }
   } finally {
-    if (stagePath) {
+    if (ownsTempFile) {
       rmSync(stagePath, { force: true })
     }
   }
+}
+
+/**
+ * Unified atomic Core Data HLM v1.0 `.sqlite` importer shared by `PUT /otto/core`,
+ * Admin UI `.sqlite` uploads (`POST /knowledge/sources`), and `server/scripts/demo/index.ts`.
+ */
+export function importCoreDataSqlite(input: CoreSqliteInput): Promise<CoreSqliteImportResult> {
+  return serializeCoreImport(() => runImportCoreDataSqlite(input))
 }

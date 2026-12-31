@@ -24,7 +24,7 @@ import {
 } from '../../utils/knowledge/knowledge-sources'
 import { previewStoredSheetGrid } from '../../utils/knowledge/parse-upload'
 
-export const MAX_KNOWLEDGE_UPLOAD_BYTES = 100 * 1024 * 1024
+export const MAX_KNOWLEDGE_UPLOAD_BYTES = 256 * 1024 * 1024
 
 const PatchSourceBodySchema = z
   .object({

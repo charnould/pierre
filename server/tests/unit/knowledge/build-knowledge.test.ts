@@ -6,10 +6,11 @@ import { basename, join } from 'node:path'
 
 import { HIERARCHY_CONVENTION } from '../../../../shared/hierarchy'
 import { normalizeKnowledgeName } from '../../../../shared/knowledge'
-import { importCoreDataSnapshot } from '../../../utils/knowledge/core-import'
+import { importCoreDataSqlite } from '../../../utils/knowledge/core-import'
 import { buildKnowledgeDatabase, documentParts } from '../../../utils/knowledge/projection'
 import { importRows } from '../../../utils/knowledge/sqlite-table-import'
 import { migrateDatastore } from '../../../utils/migrations'
+import { buildCoreSqliteBytes } from '../../helpers/core-sqlite'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 
 const CONFIG_ID = 'cfg'
@@ -23,10 +24,6 @@ const paths = withTestDatastore('knowledge', {
 const KNOWLEDGE_ROOT = paths.knowledge
 const SOURCE_DIR = `${KNOWLEDGE_ROOT}/${CONFIG_ID}`
 const DB_PATH = `${SOURCE_DIR}/db.sqlite`
-
-function enc(text: string) {
-  return new TextEncoder().encode(text)
-}
 
 function writeJson(filename: string, rows: object[]) {
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))]
@@ -102,19 +99,9 @@ async function seedCoreSnapshot(extra: Record<string, string> = {}, stamp = '202
       '21231,Dijon,21,Côte-d’Or,Bourgogne-Franche-Comté\n',
     ...extra
   }
-  const extractions = Object.fromEntries(Object.keys(files).map((name) => [name, stamp]))
-  const meta = JSON.stringify({
-    version_standard: '1.0',
-    fuseau_horaire_iana: 'Europe/Paris',
-    extractions
-  })
-  await importCoreDataSnapshot({
-    delivered: Object.entries(files).map(([name, text]) => ({
-      name,
-      bytes: enc(text)
-    })),
-    expectedCoreFilenames: new Set(Object.keys(files)),
-    manifestBytes: enc(meta)
+  await importCoreDataSqlite({
+    bytes: buildCoreSqliteBytes(files, { stamp }),
+    schedulePostImport: false
   })
 }
 

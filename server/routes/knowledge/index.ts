@@ -19,7 +19,7 @@ const uploadBodyLimit = bodyLimit({
       {
         error: {
           code: 'file_too_large',
-          message: 'Le fichier dépasse 100 Mo.'
+          message: 'Le fichier dépasse 256 Mo.'
         }
       },
       413

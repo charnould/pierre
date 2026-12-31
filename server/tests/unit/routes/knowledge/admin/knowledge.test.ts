@@ -19,6 +19,7 @@ import * as markdownFormatter from '../../../../../utils/format-markdown'
 import { getKnowledgeCatalogSnapshot } from '../../../../../utils/knowledge/knowledge-sources'
 import * as projectionModule from '../../../../../utils/knowledge/projection'
 import { datastorePaths } from '../../../../../utils/paths'
+import { buildCoreSqliteFile } from '../../../../helpers/core-sqlite'
 import { withTestDatastore } from '../../../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../../../seed-setup'
 
@@ -32,33 +33,6 @@ const USER: User = {
   ...ADMIN,
   email: 'user@example.org',
   isAdministrator: false
-}
-
-const BASE_CORE_FILES: Record<string, string> = {
-  'core.patrimoine.csv':
-    'id_lot,statut_patrimonial,nature_du_lot,code_commune_insee\nLOT-1,en_exploitation,logement,21231\n',
-  'core.baux.csv':
-    'id_bail,id_client,id_lot_principal,type_titulaire,debut_bail_le\nBAIL-1,CLI-1,LOT-1,personne_physique,2020-01-01\n',
-  'core.communes.csv':
-    'code_commune_insee,nom_commune,code_departement,nom_departement,nom_region\n21231,Dijon,21,Côte-d’Or,Bourgogne-Franche-Comté\n'
-}
-
-async function buildCoreZip(
-  extra: Record<string, string>,
-  options: { includeSocle?: boolean; stamp?: string } = {}
-) {
-  const files = options.includeSocle === false ? { ...extra } : { ...BASE_CORE_FILES, ...extra }
-  const stamp = options.stamp ?? '2026-12-02T06:00:00'
-  const entries: Record<string, string> = { ...files }
-  if (options.includeSocle !== false && !('core.meta.json' in entries)) {
-    entries['core.meta.json'] = JSON.stringify({
-      version_standard: '1.0',
-      fuseau_horaire_iana: 'Europe/Paris',
-      extractions: Object.fromEntries(Object.keys(files).map((name) => [name, stamp]))
-    })
-  }
-  const bytes = await new Bun.Archive(entries, { format: 'zip' }).bytes()
-  return new File([bytes], 'core-data-hlm.zip')
 }
 
 function buildWorkbookBytes(sheets: Array<[string, unknown[][]]>) {
@@ -100,6 +74,7 @@ beforeEach(() => {
   postImportSpy = spyOn(projectionModule, 'scheduleCorePostImport').mockResolvedValue()
   const db = new Database(datastorePaths().database)
   db.run('DELETE FROM knowledge_records')
+  db.run("DELETE FROM settings WHERE key IN ('otto/core_meta', 'otto/core_sha256')")
   db.close()
 })
 
@@ -187,7 +162,7 @@ describe('administrator knowledge API', () => {
     )
   })
 
-  it('schedules post-import on Core Data .zip upload and rejects bare core.*.csv files', async () => {
+  it('schedules post-import on Core Data .sqlite upload and rejects bare core.*.csv or .zip files', async () => {
     const bareForm = new FormData()
     bareForm.set(
       'files[]',
@@ -202,38 +177,52 @@ describe('administrator knowledge API', () => {
     })
     expect(bareRes.status).toBe(400)
     expect(await bareRes.json()).toMatchObject({
-      error: { code: 'core_zip_required' }
+      error: { code: 'core_sqlite_required' }
     })
 
     const zipForm = new FormData()
     zipForm.set(
       'files[]',
-      await buildCoreZip({
-        'core.prestations_travaux.csv':
-          'id_prestation,id_commande,commande_emise_le\nTRV-1-01,TRV-1,2026-11-01\n'
-      })
-    )
-    expect((await request('/knowledge/sources', { method: 'POST', body: zipForm })).status).toBe(
-      201
-    )
-    expect(postImportSpy).toHaveBeenCalledTimes(1)
-  })
-
-  it('imports Core Data from an OTTO .zip archive and accepts ordinary CSV files separately', async () => {
-    const zipForm = new FormData()
-    zipForm.set(
-      'files[]',
-      await buildCoreZip({
-        'core.reclamations.csv':
-          'id_reclamation,date_heure_creation,message_initial\nREQ-1,2026-12-01T08:00:00,Fuite\n'
-      })
+      new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], 'core-data-hlm.zip')
     )
     const zipRes = await request('/knowledge/sources', {
       method: 'POST',
       body: zipForm
     })
-    expect(zipRes.status).toBe(201)
-    const zipBody = (await zipRes.json()) as {
+    expect(zipRes.status).toBe(400)
+    expect(await zipRes.json()).toMatchObject({
+      error: { code: 'core_sqlite_required' }
+    })
+
+    const sqliteForm = new FormData()
+    sqliteForm.set(
+      'files[]',
+      buildCoreSqliteFile({
+        'core.prestations_travaux.csv':
+          'id_prestation,id_commande,commande_emise_le\nTRV-1-01,TRV-1,2026-11-01\n'
+      })
+    )
+    expect((await request('/knowledge/sources', { method: 'POST', body: sqliteForm })).status).toBe(
+      201
+    )
+    expect(postImportSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('imports Core Data from an OTTO .sqlite database and accepts ordinary CSV files separately', async () => {
+    const sqliteForm = new FormData()
+    sqliteForm.set(
+      'files[]',
+      buildCoreSqliteFile({
+        'core.reclamations.csv':
+          'id_reclamation,date_heure_creation,message_initial\nREQ-1,2026-12-01T08:00:00,Fuite\n'
+      })
+    )
+    const sqliteRes = await request('/knowledge/sources', {
+      method: 'POST',
+      body: sqliteForm
+    })
+    expect(sqliteRes.status).toBe(201)
+    const sqliteBody = (await sqliteRes.json()) as {
       data: {
         sources: Array<{
           source: {
@@ -245,7 +234,7 @@ describe('administrator knowledge API', () => {
         }>
       }
     }
-    const recSource = zipBody.data.sources.find(
+    const recSource = sqliteBody.data.sources.find(
       (item) => item.source.coreDataTable === 'reclamations'
     )?.source
     expect(recSource).toMatchObject({
@@ -262,7 +251,7 @@ describe('administrator knowledge API', () => {
       body: ordinaryForm
     })
     expect(ordinaryRes.status).toBe(201)
-    const ordinaryBody = (await ordinaryRes.json()) as typeof zipBody
+    const ordinaryBody = (await ordinaryRes.json()) as typeof sqliteBody
     expect(ordinaryBody.data.sources[0]?.source).toMatchObject({
       originalName: 'indicateurs.csv',
       fileType: 'csv',
@@ -270,11 +259,11 @@ describe('administrator knowledge API', () => {
     })
   })
 
-  it('rejects invalid Core Data names inside .zip and keeps the previous snapshot when the new CSV cannot be read', async () => {
+  it('rejects invalid Core Data tables or corrupt .sqlite and keeps the previous snapshot intact', async () => {
     const wrongName = new FormData()
     wrongName.set(
       'files[]',
-      await buildCoreZip({ 'Core.reclamations.csv': 'a,b\n1,2\n' }, { includeSocle: false })
+      buildCoreSqliteFile({ 'core.inconnue.csv': 'a,b\n1,2\n' }, { includeSocle: false })
     )
     expect((await request('/knowledge/sources', { method: 'POST', body: wrongName })).status).toBe(
       400
@@ -283,7 +272,7 @@ describe('administrator knowledge API', () => {
     const valid = new FormData()
     valid.set(
       'files[]',
-      await buildCoreZip({
+      buildCoreSqliteFile({
         'core.reclamations.csv': 'id_reclamation,date_heure_creation\nREQ-1,2026-12-01T08:00:00\n'
       })
     )
@@ -300,7 +289,7 @@ describe('administrator knowledge API', () => {
     const replacement = new FormData()
     replacement.set(
       'files[]',
-      await buildCoreZip({
+      buildCoreSqliteFile({
         'core.reclamations.csv': 'id_reclamation,date_heure_creation\nREQ-2,2026-12-01T09:00:00\n'
       })
     )
@@ -320,12 +309,7 @@ describe('administrator knowledge API', () => {
     expect(listedRec.contentHash).not.toBe(createdRec.contentHash)
 
     const broken = new FormData()
-    broken.set(
-      'files[]',
-      await buildCoreZip({
-        'core.reclamations.csv': 'id_reclamation,date_heure_creation\n"unterminated'
-      })
-    )
+    broken.set('files[]', new File([new TextEncoder().encode('not-a-sqlite-db')], 'broken.sqlite'))
     expect((await request('/knowledge/sources', { method: 'POST', body: broken })).status).toBe(400)
     const afterBroken = (await (await request('/knowledge')).json()) as {
       data: { sources: Array<{ contentHash: string; title: string }> }
@@ -352,11 +336,11 @@ describe('administrator knowledge API', () => {
     expect((await request('/knowledge/sources', { method: 'POST', body: comma })).status).toBe(400)
   })
 
-  it('accepts a header-only Core snapshot inside a .zip', async () => {
+  it('accepts a header-only Core snapshot inside a .sqlite', async () => {
     const form = new FormData()
     form.set(
       'files[]',
-      await buildCoreZip({
+      buildCoreSqliteFile({
         'core.prestations_travaux.csv': 'id_prestation,id_commande,commande_emise_le\n'
       })
     )
@@ -695,7 +679,7 @@ describe('administrator knowledge API', () => {
 
   it('locks Core Data sources to internal visibility and refuses visibility changes', async () => {
     const form = new FormData()
-    form.set('files[]', await buildCoreZip({}))
+    form.set('files[]', buildCoreSqliteFile({}))
     const uploaded = await request('/knowledge/sources', {
       method: 'POST',
       body: form

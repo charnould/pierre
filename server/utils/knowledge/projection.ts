@@ -34,7 +34,6 @@ import { timezone } from '../setup-store'
 import { coreDataFingerprint, knowledgeOutputName } from './catalog-rules'
 import type { KnowledgeSource } from './catalog-schema'
 import { listKnowledgeSourceContentsInDb, readOttoCoreMetaBytesInDb } from './knowledge-sources'
-import { pruneExpiredOttoSessions } from './otto-staging'
 import { sourceTableName } from './source-tables'
 
 const PROJECTION_EPOCH = `${version}:projection-1`
@@ -868,7 +867,7 @@ export async function ensureKnowledgeProjection(
 /**
  * Startup cleanup & LRU hydration:
  * - removes orphan `.tmp-*` files in `<knowledge>/projections`
- * - purges legacy profile subdirectories in `<knowledge>/` (preserving `.otto` and `projections`)
+ * - purges legacy profile subdirectories and `.otto` staging under `<knowledge>/` (preserving `otto` and `projections`)
  * - hydrates the LRU map from `<knowledge>/projections/*.sqlite` sorted by `mtimeMs`
  */
 export async function initKnowledgeProjections(): Promise<void> {
@@ -876,9 +875,8 @@ export async function initKnowledgeProjections(): Promise<void> {
   const root = syncCacheRoot()
   lruEntries.clear()
   await mkdir(root, { recursive: true })
-  await pruneExpiredOttoSessions()
 
-  // Purge legacy profile directories / staging dirs under <knowledge>
+  // Purge legacy profile directories and deprecated .otto staging under <knowledge>
   const topEntries = await readdir(knowledgeRoot, { withFileTypes: true }).catch(
     (error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return []
@@ -887,7 +885,7 @@ export async function initKnowledgeProjections(): Promise<void> {
   )
   await Promise.all(
     topEntries
-      .filter((entry) => entry.name !== '.otto' && entry.name !== PROJECTIONS_DIR_NAME)
+      .filter((entry) => entry.name !== 'otto' && entry.name !== PROJECTIONS_DIR_NAME)
       .map((entry) => rm(join(knowledgeRoot, entry.name), { recursive: true, force: true }))
   )
 
