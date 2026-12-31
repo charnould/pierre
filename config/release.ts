@@ -120,7 +120,7 @@ const POLICIES: Record<Product, ReleasePolicy> = {
     ],
     latest: false,
     notes:
-      'Exécutable autonome OTTO — outil ETL, audit, livraison HTTPS, jeu de démonstration Habitat Côte-d’Or et schémas SQL / Frictionless v2 pour Core Data HLM.',
+      'Exécutable autonome OTTO — outil ETL, audit, livraison HTTPS, jeu de démonstration Pierre Habitat et schémas SQL / Frictionless v2 pour Core Data HLM.',
     packagePath: 'etl/package.json',
     prefix: 'otto-',
     sourcePaths: [

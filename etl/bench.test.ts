@@ -1097,7 +1097,7 @@ describe('benchmark Core Data HLM — vérité terrain, gabarits et neutralité'
       'fin_travaux_prevue_le',
       'fin_travaux_reelle_le',
       'CREATE TABLE',
-      'Habitat Côte-d’Or',
+      'Pierre Habitat',
       'version_standard'
     ]
 
