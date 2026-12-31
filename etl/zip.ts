@@ -21,7 +21,7 @@ export type ZipWriteEntry = {
   store?: boolean
 }
 
-export type ZipEntry = {
+type ZipEntry = {
   readonly name: string
   readonly dir: boolean
   readonly compressionMethod: number

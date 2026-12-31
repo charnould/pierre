@@ -1,15 +1,14 @@
-// Client HTTP ouvert `otto push` : auto-audit local + SHA-256 en une seule passe streaming,
-// déduplication par fichier (PLAN -> PUT zstd/gzip/identity -> COMMIT), zéro secret en argument.
+// Client HTTP ouvert `otto push` : auto-audit local + envoi 1-format `.sqlite` (HEAD/PUT /core)
+// ou annexes (GET/PUT /files) compressés en Zstd avec SHA-256.
 
-import { readdir, stat } from 'node:fs/promises'
+import { readdir, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
-import { CORE_DATA_SPEC_VERSION, CORE_META_FILENAME } from '../shared/core-data'
 import { createPalette, statusMark } from '../shared/terminal-ui'
-import { auditBundleForPush, type AuditReport, type FileDigest, formatReport } from './audit'
+import { auditBundle, type AuditReport, exportBundleToSqlite, formatReport } from './audit'
 import { OTTO_VERSION } from './update'
 
-export type PushEncoding = 'zstd' | 'gzip' | 'identity'
 type PushMode = 'core' | 'files'
 
 const ANNEX_CONTENT_TYPES: ReadonlyArray<readonly [extension: string, contentType: string]> = [
@@ -25,7 +24,6 @@ const ANNEX_CONTENT_TYPES: ReadonlyArray<readonly [extension: string, contentTyp
 const IGNORED_DIR_ENTRIES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini'])
 
 function contentTypeForFilename(filename: string): string {
-  if (filename === CORE_META_FILENAME) return 'application/json; charset=utf-8'
   const lower = filename.toLowerCase()
   for (const [ext, mime] of ANNEX_CONTENT_TYPES) {
     if (lower.endsWith(ext)) return mime
@@ -51,6 +49,15 @@ function sha256Hex(bytes: Uint8Array): string {
   return new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
 }
 
+function stripEtag(header: string | null): string | null {
+  if (!header) return null
+  const trimmed = header
+    .trim()
+    .replace(/^W\//u, '')
+    .replace(/^"(.*)"$/u, '$1')
+  return trimmed || null
+}
+
 export type PushDeps = {
   fetch?: (input: string, init?: RequestInit) => Promise<Response>
   sleep?: (ms: number) => Promise<void>
@@ -69,7 +76,7 @@ export type PushResult = {
   unchanged: boolean
   mode: PushMode
   url: string
-  encoding: PushEncoding | null
+  encoding: 'zstd' | null
   filesSent: number
   filesReused: number
   rawBytes: number
@@ -79,12 +86,10 @@ export type PushResult = {
   report?: AuditReport
 }
 
-const PLAN_TIMEOUT_MS = 30_000
+const META_TIMEOUT_MS = 30_000
 const PUT_TIMEOUT_MS = 120_000
-const COMMIT_TIMEOUT_MS = 30_000
 const RETRY_DELAYS_MS = [1_000, 3_000] as const
 const RETRYABLE_STATUSES = new Set([429, 502, 503, 504])
-const VALID_ENCODINGS = new Set<PushEncoding>(['zstd', 'gzip', 'identity'])
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
 
 export function normalizePushUrl(rawUrl: string): string {
@@ -186,90 +191,21 @@ export async function fetchWithRetry(
   )
 }
 
-function parsePlanPayload(
-  raw: unknown,
-  knownFiles: ReadonlyMap<string, FileDigest>
-): { id: string; missing: string[]; encoding: PushEncoding } {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error('Réponse PLAN invalide : objet JSON attendu.')
-  }
-  const obj = raw as Record<string, unknown>
-  const id = obj['id']
-  if (
-    typeof id !== 'string' ||
-    id.trim() === '' ||
-    id.includes('/') ||
-    id.includes('\\') ||
-    id.includes('..')
-  ) {
-    const label = typeof id === 'string' ? id : id == null ? '' : JSON.stringify(id)
-    throw new Error(`Identifiant de session PLAN invalide : « ${label} ».`)
-  }
-
-  const rawMissing = obj['missing']
-  if (!Array.isArray(rawMissing)) {
-    throw new Error('Réponse PLAN invalide : tableau « missing » attendu.')
-  }
-  const missing: string[] = []
-  const seen = new Set<string>()
-  for (const item of rawMissing) {
-    if (typeof item !== 'string' || !knownFiles.has(item)) {
-      throw new Error(`Fichier inconnu demandé dans PLAN.missing : « ${String(item)} ».`)
-    }
-    if (!seen.has(item)) {
-      seen.add(item)
-      missing.push(item)
-    }
-  }
-
-  const rawEncoding = obj['encoding'] ?? 'zstd'
-  if (typeof rawEncoding !== 'string' || !VALID_ENCODINGS.has(rawEncoding as PushEncoding)) {
-    const label = typeof rawEncoding === 'string' ? rawEncoding : JSON.stringify(rawEncoding)
-    throw new Error(
-      `Encodage non pris en charge dans PLAN.encoding : « ${label} » (attendu : zstd, gzip ou identity).`
-    )
-  }
-
-  return { id, missing, encoding: rawEncoding as PushEncoding }
+type PreparedAnnex = {
+  name: string
+  sha256: string
+  bytes: Uint8Array<ArrayBuffer>
 }
-
-function compressPayload(
-  bytes: Uint8Array<ArrayBuffer>,
-  encoding: PushEncoding
-): Uint8Array<ArrayBuffer> {
-  if (encoding === 'zstd') return Bun.zstdCompressSync(bytes) as Uint8Array<ArrayBuffer>
-  if (encoding === 'gzip') return Bun.gzipSync(bytes)
-  return bytes
-}
-
-type PreparedPushSource =
-  | {
-      mode: 'core'
-      valid: boolean
-      specVersion: string
-      digests: ReadonlyMap<string, FileDigest>
-      readFileBytes: (filename: string) => Promise<Uint8Array<ArrayBuffer>>
-      close: () => void
-      report: AuditReport
-    }
-  | {
-      mode: 'files'
-      valid: true
-      digests: ReadonlyMap<string, FileDigest>
-      readFileBytes: (filename: string) => Promise<Uint8Array<ArrayBuffer>>
-      close: () => void
-    }
 
 async function prepareAnnexFiles(
   filePaths: readonly string[],
   noPii: boolean
-): Promise<PreparedPushSource> {
+): Promise<PreparedAnnex[]> {
   if (noPii) {
     throw new Error('Option --no-pii réservée aux lots Core Data HLM.')
   }
   const utf8 = new TextDecoder('utf-8', { fatal: true })
-  const digests = new Map<string, FileDigest>()
-  const pathByName = new Map<string, string>()
+  const items: PreparedAnnex[] = []
   const seenLower = new Set<string>()
 
   for (const filePath of filePaths) {
@@ -301,31 +237,17 @@ async function prepareAnnexFiles(
         throw new Error(`Le fichier « ${name} » n’est pas encodé en UTF-8 valide.`)
       }
     }
-    digests.set(name, { sha256: sha256Hex(bytes), bytes: bytes.byteLength })
-    pathByName.set(name, filePath)
+    items.push({ name, sha256: sha256Hex(bytes), bytes })
   }
 
-  const sorted = new Map<string, FileDigest>(
-    [...digests.entries()].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  return items.toSorted((left, right) =>
+    left.name < right.name ? -1 : left.name > right.name ? 1 : 0
   )
-
-  return {
-    mode: 'files',
-    valid: true,
-    digests: sorted,
-    readFileBytes: async (filename: string) => {
-      const target = pathByName.get(filename)
-      if (!target) throw new Error(`Fichier introuvable : ${filename}`)
-      return new Uint8Array(await Bun.file(target).arrayBuffer())
-    },
-    close: () => {}
-  }
 }
 
-async function preparePushSource(
-  sourcePath: string,
-  options: { strict: boolean; noPii: boolean }
-): Promise<PreparedPushSource> {
+type DetectedSource = { mode: 'core'; isSqlite: boolean } | { mode: 'files'; filePaths: string[] }
+
+async function detectPushSource(sourcePath: string): Promise<DetectedSource> {
   let info
   try {
     info = await stat(sourcePath)
@@ -335,19 +257,9 @@ async function preparePushSource(
 
   if (info.isFile()) {
     const lower = sourcePath.toLowerCase()
-    if (lower.endsWith('.zip') || lower.endsWith('.sqlite')) {
-      const audit = await auditBundleForPush(sourcePath, options)
-      return {
-        mode: 'core',
-        valid: audit.report.valid,
-        specVersion: audit.report.specVersion ?? CORE_DATA_SPEC_VERSION,
-        digests: audit.digests,
-        readFileBytes: audit.readFileBytes,
-        close: audit.close,
-        report: audit.report
-      }
-    }
-    return prepareAnnexFiles([sourcePath], options.noPii)
+    if (lower.endsWith('.sqlite')) return { mode: 'core', isSqlite: true }
+    if (lower.endsWith('.zip')) return { mode: 'core', isSqlite: false }
+    return { mode: 'files', filePaths: [sourcePath] }
   }
 
   if (info.isDirectory()) {
@@ -366,24 +278,13 @@ async function preparePushSource(
       throw new Error(`Dossier vide : aucun fichier à pousser dans ${sourcePath}.`)
     }
 
-    const hasCoreFiles = fileNames.some((name) => isCoreFilename(name))
-    if (hasCoreFiles) {
-      const audit = await auditBundleForPush(sourcePath, options)
-      return {
-        mode: 'core',
-        valid: audit.report.valid,
-        specVersion: audit.report.specVersion ?? CORE_DATA_SPEC_VERSION,
-        digests: audit.digests,
-        readFileBytes: audit.readFileBytes,
-        close: audit.close,
-        report: audit.report
-      }
+    if (fileNames.some((name) => isCoreFilename(name))) {
+      return { mode: 'core', isSqlite: false }
     }
-
-    return prepareAnnexFiles(
-      fileNames.map((name) => join(sourcePath, name)),
-      options.noPii
-    )
+    return {
+      mode: 'files',
+      filePaths: fileNames.map((name) => join(sourcePath, name))
+    }
   }
 
   throw new Error(`Type de source non pris en charge : ${sourcePath}`)
@@ -402,15 +303,25 @@ export async function pushBundle(
 
   const url = normalizePushUrl(rawUrl)
   const token = await resolveAuthToken(env)
+  const netDeps = {
+    fetch:
+      options.deps?.fetch ?? ((input: string, init?: RequestInit) => globalThis.fetch(input, init)),
+    sleep: options.deps?.sleep ?? ((ms: number) => Bun.sleep(ms))
+  }
+  const baseHeaders: Record<string, string> = {
+    'User-Agent': `otto/${OTTO_VERSION}`,
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  }
 
-  // 1. Gatekeeper local + SHA-256 canonique avant le moindre octet réseau.
-  const prepared = await preparePushSource(sourcePath, { strict, noPii })
-  try {
-    if (!prepared.valid) {
+  const detected = await detectPushSource(sourcePath)
+
+  if (detected.mode === 'core') {
+    const report = await auditBundle(sourcePath, { strict, noPii })
+    if (!report.valid) {
       return {
         pushed: false,
         unchanged: false,
-        mode: prepared.mode,
+        mode: 'core',
         url,
         encoding: null,
         filesSent: 0,
@@ -418,159 +329,200 @@ export async function pushBundle(
         rawBytes: 0,
         wireBytes: 0,
         durationMs: Math.max(0, now() - startedAt),
-        report: prepared.report
+        report
       }
     }
 
-    const manifestFiles: Record<string, { sha256: string; bytes: number }> = {}
-    for (const [name, digest] of prepared.digests) {
-      manifestFiles[name] = digest
-    }
-
-    const netDeps = {
-      fetch:
-        options.deps?.fetch ??
-        ((input: string, init?: RequestInit) => globalThis.fetch(input, init)),
-      sleep: options.deps?.sleep ?? ((ms: number) => Bun.sleep(ms))
-    }
-
-    const baseHeaders: Record<string, string> = {
-      'User-Agent': OTTO_VERSION,
-      ...(token ? { Authorization: `Bearer ${token}` } : {})
-    }
-
-    // 2. Étape PLAN : POST <url>
-    const planPayload =
-      prepared.mode === 'core'
-        ? { spec_version: prepared.specVersion, files: manifestFiles }
-        : { files: manifestFiles }
-
-    const planResponse = await fetchWithRetry(
-      url,
-      {
-        method: 'POST',
-        headers: {
-          ...baseHeaders,
-          'Content-Type': 'application/json',
-          Accept: 'application/json'
-        },
-        body: JSON.stringify(planPayload)
-      },
-      PLAN_TIMEOUT_MS,
-      netDeps
-    )
-
-    if (planResponse.status === 204 || planResponse.status === 304) {
-      return {
-        pushed: true,
-        unchanged: true,
-        mode: prepared.mode,
-        url,
-        encoding: null,
-        filesSent: 0,
-        filesReused: prepared.digests.size,
-        rawBytes: 0,
-        wireBytes: 0,
-        durationMs: Math.max(0, now() - startedAt),
-        ...(prepared.mode === 'core' ? { report: prepared.report } : {})
-      }
-    }
-
-    if (planResponse.status !== 200 && planResponse.status !== 201) {
-      const excerpt = await readErrorExcerpt(planResponse)
-      throw new Error(`PLAN refusé par ${url} (HTTP ${planResponse.status})${excerpt}`)
-    }
-
-    let planJson: unknown
+    let tmpSqlitePath: string | null = null
     try {
-      planJson = await planResponse.json()
-    } catch {
-      throw new Error(`Réponse PLAN non JSON de ${url}.`)
-    }
-    const plan = parsePlanPayload(planJson, prepared.digests)
-
-    // 3. Étape PUT : lecture & envoi séquentiel uniquement pour les fichiers manquants.
-    let rawBytes = 0
-    let wireBytes = 0
-    for (const filename of plan.missing) {
-      const raw = await prepared.readFileBytes(filename)
-      const sha256 = prepared.digests.get(filename)!.sha256
-      const wire = compressPayload(raw, plan.encoding)
-      const putUrl = `${url}/${encodeURIComponent(plan.id)}/${encodeURIComponent(filename)}`
-      const putHeaders: Record<string, string> = {
-        ...baseHeaders,
-        'Content-Type': contentTypeForFilename(filename),
-        'X-Content-SHA256': sha256,
-        ...(plan.encoding !== 'identity' ? { 'Content-Encoding': plan.encoding } : {})
+      let raw: Uint8Array<ArrayBuffer>
+      if (detected.isSqlite) {
+        raw = new Uint8Array(await Bun.file(sourcePath).arrayBuffer())
+      } else {
+        tmpSqlitePath = join(tmpdir(), `otto-push-${Bun.randomUUIDv7()}.sqlite`)
+        await exportBundleToSqlite(sourcePath, tmpSqlitePath)
+        raw = new Uint8Array(await Bun.file(tmpSqlitePath).arrayBuffer())
       }
 
+      const sha256 = sha256Hex(raw)
+      const coreUrl = `${url}/core`
+
+      const headResponse = await fetchWithRetry(
+        coreUrl,
+        { method: 'HEAD', headers: baseHeaders },
+        META_TIMEOUT_MS,
+        netDeps
+      )
+      await headResponse.body?.cancel().catch(() => {})
+
+      if (headResponse.status === 200 && stripEtag(headResponse.headers.get('etag')) === sha256) {
+        return {
+          pushed: true,
+          unchanged: true,
+          mode: 'core',
+          url,
+          encoding: null,
+          filesSent: 0,
+          filesReused: 1,
+          rawBytes: 0,
+          wireBytes: 0,
+          durationMs: Math.max(0, now() - startedAt),
+          report
+        }
+      }
+      if (headResponse.status !== 200 && headResponse.status !== 404) {
+        const excerpt = await readErrorExcerpt(headResponse)
+        throw new Error(`HEAD refusé par ${coreUrl} (HTTP ${headResponse.status})${excerpt}`)
+      }
+
+      const wire = Bun.zstdCompressSync(raw) as Uint8Array<ArrayBuffer>
       const putResponse = await fetchWithRetry(
-        putUrl,
+        coreUrl,
         {
           method: 'PUT',
-          headers: putHeaders,
+          headers: {
+            ...baseHeaders,
+            'Content-Type': 'application/vnd.sqlite3',
+            'Content-Encoding': 'zstd',
+            'X-Content-SHA256': sha256,
+            Accept: 'application/json'
+          },
           body: wire
         },
         PUT_TIMEOUT_MS,
         netDeps
       )
+
+      if (putResponse.status === 204) {
+        return {
+          pushed: true,
+          unchanged: true,
+          mode: 'core',
+          url,
+          encoding: null,
+          filesSent: 0,
+          filesReused: 1,
+          rawBytes: 0,
+          wireBytes: 0,
+          durationMs: Math.max(0, now() - startedAt),
+          report
+        }
+      }
       if (!putResponse.ok) {
         const excerpt = await readErrorExcerpt(putResponse)
-        throw new Error(`Transfert refusé pour ${filename} (HTTP ${putResponse.status})${excerpt}`)
+        throw new Error(`Transfert Core Data refusé (HTTP ${putResponse.status})${excerpt}`)
       }
-      await putResponse.body?.cancel().catch(() => {})
-      rawBytes += raw.byteLength
-      wireBytes += wire.byteLength
-    }
 
-    // 4. Étape COMMIT : POST <url>/<id>/commit
-    const commitUrl = `${url}/${encodeURIComponent(plan.id)}/commit`
-    const commitResponse = await fetchWithRetry(
-      commitUrl,
+      let serverResponse: unknown
+      try {
+        const text = (await putResponse.text()).trim()
+        if (text) serverResponse = JSON.parse(text) as unknown
+      } catch {
+        // Empty or non-JSON 2xx body tolerated.
+      }
+
+      return {
+        pushed: true,
+        unchanged: false,
+        mode: 'core',
+        url,
+        encoding: 'zstd',
+        filesSent: 1,
+        filesReused: 0,
+        rawBytes: raw.byteLength,
+        wireBytes: wire.byteLength,
+        durationMs: Math.max(0, now() - startedAt),
+        ...(serverResponse !== undefined ? { serverResponse } : {}),
+        report
+      }
+    } finally {
+      if (tmpSqlitePath) {
+        await rm(tmpSqlitePath, { force: true }).catch(() => {})
+      }
+    }
+  }
+
+  // Annex files mode: GET /files -> PUT /files/:filename
+  const annexes = await prepareAnnexFiles(detected.filePaths, noPii)
+  const filesUrl = `${url}/files`
+  const listRes = await fetchWithRetry(
+    filesUrl,
+    { method: 'GET', headers: { ...baseHeaders, Accept: 'application/json' } },
+    META_TIMEOUT_MS,
+    netDeps
+  )
+  if (!listRes.ok) {
+    const excerpt = await readErrorExcerpt(listRes)
+    throw new Error(`GET ${filesUrl} refusé (HTTP ${listRes.status})${excerpt}`)
+  }
+
+  let remoteHashes = new Map<string, string>()
+  try {
+    const parsed = (await listRes.json()) as { data?: Record<string, unknown> }
+    if (parsed?.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)) {
+      remoteHashes = new Map(
+        Object.entries(parsed.data)
+          .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+          .map(([name, hash]) => [name.normalize('NFC').toLocaleLowerCase('fr'), hash])
+      )
+    }
+  } catch {
+    throw new Error(`Réponse JSON invalide sur ${filesUrl}.`)
+  }
+
+  let filesSent = 0
+  let filesReused = 0
+  let rawBytes = 0
+  let wireBytes = 0
+
+  for (const annex of annexes) {
+    if (remoteHashes.get(annex.name.toLocaleLowerCase('fr')) === annex.sha256) {
+      filesReused += 1
+      continue
+    }
+    const wire = Bun.zstdCompressSync(annex.bytes) as Uint8Array<ArrayBuffer>
+    const putUrl = `${filesUrl}/${encodeURIComponent(annex.name)}`
+    const putRes = await fetchWithRetry(
+      putUrl,
       {
-        method: 'POST',
+        method: 'PUT',
         headers: {
           ...baseHeaders,
-          Accept: 'application/json',
-          'Idempotency-Key': plan.id
-        }
+          'Content-Type': contentTypeForFilename(annex.name),
+          'Content-Encoding': 'zstd',
+          'X-Content-SHA256': annex.sha256,
+          Accept: 'application/json'
+        },
+        body: wire
       },
-      COMMIT_TIMEOUT_MS,
+      PUT_TIMEOUT_MS,
       netDeps
     )
-
-    if (!commitResponse.ok) {
-      const excerpt = await readErrorExcerpt(commitResponse)
-      throw new Error(`COMMIT refusé par ${commitUrl} (HTTP ${commitResponse.status})${excerpt}`)
+    if (putRes.status === 204) {
+      filesReused += 1
+      continue
     }
-
-    let serverResponse: unknown
-    try {
-      const text = (await commitResponse.text()).trim()
-      if (text) serverResponse = JSON.parse(text) as unknown
-    } catch {
-      // Corps non JSON ou vide autorisé sur COMMIT 2xx.
+    if (!putRes.ok) {
+      const excerpt = await readErrorExcerpt(putRes)
+      throw new Error(`Transfert refusé pour ${annex.name} (HTTP ${putRes.status})${excerpt}`)
     }
+    await putRes.body?.cancel().catch(() => {})
+    filesSent += 1
+    rawBytes += annex.bytes.byteLength
+    wireBytes += wire.byteLength
+  }
 
-    const filesSent = plan.missing.length
-    const filesReused = prepared.digests.size - filesSent
-
-    return {
-      pushed: true,
-      unchanged: false,
-      mode: prepared.mode,
-      url,
-      encoding: plan.encoding,
-      filesSent,
-      filesReused,
-      rawBytes,
-      wireBytes,
-      durationMs: Math.max(0, now() - startedAt),
-      ...(serverResponse !== undefined ? { serverResponse } : {}),
-      ...(prepared.mode === 'core' ? { report: prepared.report } : {})
-    }
-  } finally {
-    prepared.close()
+  return {
+    pushed: true,
+    unchanged: filesSent === 0,
+    mode: 'files',
+    url,
+    encoding: filesSent > 0 ? 'zstd' : null,
+    filesSent,
+    filesReused,
+    rawBytes,
+    wireBytes,
+    durationMs: Math.max(0, now() - startedAt)
   }
 }
 

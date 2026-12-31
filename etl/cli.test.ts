@@ -50,8 +50,9 @@ describe('OTTO (8 verbes)', () => {
       'build   <source> <sortie> [--no-pii] [--date YYYY-MM-DD[THH:MM:SS]] [--json]'
     )
     expect(home.out).toContain('push    <source> <url> [--strict] [--no-pii] [--json]')
+    expect(home.out).toContain('pull    <url> <sortie.sqlite> [--no-documents] [--json]')
     expect(home.out).toContain(
-      'pull    <url> <sortie> [--tables <a,b>] [--since <iso>] [--no-documents] [--json]'
+      'ack     <url> [id ...] [--status envoye|echoue] [--reason <texte>] [--json]'
     )
     expect(home.out).toContain('demo    [sortie] [--date YYYY-MM-DD]')
     expect(home.out).toContain(
@@ -320,8 +321,9 @@ describe('OTTO (8 verbes)', () => {
       const server = Bun.serve({
         hostname: '127.0.0.1',
         port: 0,
-        fetch() {
-          return new Response(null, { status: 304 })
+        fetch(req) {
+          if (req.method === 'HEAD') return new Response(null, { status: 404 })
+          return new Response(null, { status: 204 })
         }
       })
       try {

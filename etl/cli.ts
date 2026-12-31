@@ -14,6 +14,7 @@ import {
   statusMark,
   type TerminalCapabilities
 } from '../shared/terminal-ui'
+import { ackActivities, type AckStatus, formatAckReport, parseActivityIds } from './ack'
 import { auditBundle, formatReport } from './audit'
 import {
   type BenchDeps,
@@ -58,8 +59,13 @@ const COMMANDS: ReadonlyArray<readonly [verb: string, signature: string, descrip
   ],
   [
     'pull',
-    '<url> <sortie> [--tables <a,b>] [--since <iso>] [--no-documents] [--json]',
-    'Synchronise un miroir local (.sqlite ou dossier) depuis /otto'
+    '<url> <sortie.sqlite> [--no-documents] [--json]',
+    'Synchronise un miroir SQLite atomique et ses pièces validées depuis /otto'
+  ],
+  [
+    'ack',
+    '<url> [id ...] [--status envoye|echoue] [--reason <texte>] [--json]',
+    'Acquitte les activités ERP transmises (arguments ou stdin)'
   ],
   ['demo', '[sortie] [--date YYYY-MM-DD]', 'Génère le jeu de démonstration Pierre Habitat'],
   [
@@ -109,6 +115,8 @@ export type CliIo = {
   updateDeps?: UpdateDeps
   pushDeps?: PushDeps
   pullDeps?: PushDeps
+  ackDeps?: PushDeps
+  stdin?: () => Promise<string>
   benchDeps?: BenchDeps
 }
 
@@ -291,28 +299,14 @@ async function runPull(
 ): Promise<number> {
   let url: string | null = null
   let output: string | null = null
-  let tables: string[] | undefined
-  let since: string | undefined
   let noDocuments = false
   let json = false
 
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i]!
+  for (const arg of args) {
     if (arg === '--no-documents') {
       noDocuments = true
     } else if (arg === '--json') {
       json = true
-    } else if (arg === '--since' || arg.startsWith('--since=')) {
-      ;[since, i] = readOptValue(args, i, '--since')
-    } else if (arg === '--tables' || arg.startsWith('--tables=')) {
-      const [raw, nextIdx] = readOptValue(args, i, '--tables')
-      i = nextIdx
-      const parsed = raw
-        .split(',')
-        .map((part) => part.trim())
-        .filter(Boolean)
-      if (parsed.length === 0) throw new Error('Option --tables vide.')
-      tables = parsed
     } else if (arg.startsWith('-')) {
       throw new Error(`Option inconnue : ${arg}`)
     } else if (url === null) {
@@ -326,19 +320,80 @@ async function runPull(
 
   if (url === null || output === null) {
     throw new Error(
-      'Arguments manquants : otto pull <url> <sortie> [--tables <a,b>] [--since <iso>] [--no-documents] [--json]'
+      'Arguments manquants : otto pull <url> <sortie.sqlite> [--no-documents] [--json]'
     )
   }
 
   const resolvedOutput = resolve(io.cwd ?? process.cwd(), output)
   const result = await pullBundle(url, resolvedOutput, {
-    ...(tables ? { tables } : {}),
-    ...(since ? { since } : {}),
     noDocuments,
     env,
     deps: io.pullDeps ?? io.pushDeps
   })
   io.stdout(json ? `${JSON.stringify(result, null, 2)}\n` : formatPullReport(result, { color }))
+  if (!json) await notifyIfUpdateAvailable(io, env, tty, color)
+  return 0
+}
+
+async function runAck(
+  args: readonly string[],
+  io: CliIo,
+  env: Record<string, string | undefined>,
+  tty: boolean,
+  color: boolean
+): Promise<number> {
+  let url: string | null = null
+  const rawIdTokens: string[] = []
+  let status: AckStatus = 'envoye'
+  let reason: string | undefined
+  let json = false
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (arg === '--json') {
+      json = true
+    } else if (arg === '--status' || arg.startsWith('--status=')) {
+      const [raw, nextIdx] = readOptValue(args, i, '--status')
+      i = nextIdx
+      if (raw !== 'envoye' && raw !== 'echoue') {
+        throw new Error(`Statut invalide pour --status : « ${raw} » (attendu : envoye ou echoue).`)
+      }
+      status = raw
+    } else if (arg === '--reason' || arg.startsWith('--reason=')) {
+      ;[reason, i] = readOptValue(args, i, '--reason')
+    } else if (arg.startsWith('-')) {
+      throw new Error(`Option inconnue : ${arg}`)
+    } else if (url === null) {
+      url = arg
+    } else {
+      rawIdTokens.push(arg)
+    }
+  }
+
+  if (url === null) {
+    throw new Error(
+      'URL manquante : otto ack <url> [id ...] [--status envoye|echoue] [--reason <texte>] [--json]'
+    )
+  }
+
+  let ids: number[]
+  if (rawIdTokens.length > 0) {
+    ids = parseActivityIds(rawIdTokens.join(' '))
+  } else if (io.stdin) {
+    ids = parseActivityIds(await io.stdin())
+  } else if (!process.stdin.isTTY) {
+    ids = parseActivityIds(await Bun.stdin.text())
+  } else {
+    ids = []
+  }
+
+  const result = await ackActivities(url, ids, {
+    status,
+    ...(reason !== undefined ? { reason } : {}),
+    env,
+    deps: io.ackDeps ?? io.pushDeps
+  })
+  io.stdout(json ? `${JSON.stringify(result, null, 2)}\n` : formatAckReport(result, { color }))
   if (!json) await notifyIfUpdateAvailable(io, env, tty, color)
   return 0
 }
@@ -562,6 +617,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     if (command === 'build') return await runBuild(rest, io, env, tty, color)
     if (command === 'push') return await runPush(rest, io, env, tty, color)
     if (command === 'pull') return await runPull(rest, io, env, tty, color)
+    if (command === 'ack') return await runAck(rest, io, env, tty, color)
     if (command === 'demo') return await runDemo(rest, io, env, tty, color)
     if (command === 'schema') return runSchema(rest, io)
     if (command === 'bench') return await runBench(rest, io, env, tty, color)

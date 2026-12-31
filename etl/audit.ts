@@ -18,11 +18,18 @@ import {
   EXTRA_COLUMN_RE,
   FORBIDDEN_EXTRA_ALIASES,
   isSentinel,
+  parseCoreMeta,
   RECOMMENDED_ECRITURE_SIGNS
 } from '../shared/core-data'
-import { csvField, CsvSyntaxError, parseCsvStream } from '../shared/csv'
+import { CsvSyntaxError, parseCsvStream } from '../shared/csv'
 import { createPalette, padDisplay, statusMark } from '../shared/terminal-ui'
-import { type BundleData, serializeMetaJson, SQLITE_META_TABLE, type TableData } from './bundle'
+import {
+  type BundleData,
+  serializeMetaJson,
+  SQLITE_META_TABLE,
+  type TableData,
+  writeBundle
+} from './bundle'
 import { lookupCommune, resolveFormerCog } from './communes'
 import { isValidCanonicalEmail, isValidCanonicalPhone } from './contacts'
 import {
@@ -32,7 +39,7 @@ import {
   isValidIanaTimeZone,
   isValidLocalDateTime
 } from './dates'
-import { inspectZipLayout, readZip, type ZipEntry } from './zip'
+import { inspectZipLayout, readZip } from './zip'
 
 type Severity = 'ERROR' | 'WARNING'
 
@@ -97,18 +104,6 @@ export type AuditOptions = {
 
 export type MemoryBundle = Record<string, string | Uint8Array> | Map<string, string | Uint8Array>
 
-export type FileDigest = {
-  sha256: string
-  bytes: number
-}
-
-export type PushAuditResult = {
-  report: AuditReport
-  digests: Map<string, FileDigest>
-  readFileBytes: (filename: string) => Promise<Uint8Array<ArrayBuffer>>
-  close: () => void
-}
-
 type CsvStreamSource = () => Promise<Uint8Array> | AsyncIterable<Uint8Array> | Uint8Array | string
 
 type TableInput =
@@ -123,7 +118,6 @@ type ResolvedBundle = {
   meta: MetaInput | null
   tables: Map<string, TableInput>
   allFilenames: Set<string>
-  readCanonicalBytes?: (filename: string) => Promise<Uint8Array<ArrayBuffer>>
   close: () => void
 }
 
@@ -306,86 +300,6 @@ function isValidMoisConcerne(s: string): boolean {
   return month >= 1 && month <= 12
 }
 
-function normalizeLfBytes(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
-  if (!bytes.includes(0x0d)) return bytes
-  const out = new Uint8Array(bytes.length)
-  let written = 0
-  for (let i = 0; i < bytes.length; i++) {
-    const b = bytes[i]!
-    if (b === 0x0d && bytes[i + 1] === 0x0a) continue
-    out[written++] = b
-  }
-  return out.subarray(0, written)
-}
-
-/** Hasher SHA-256 incrémental normalisant `\r\n` -> `\n` à travers les frontières de chunks. */
-class LfSha256Hasher {
-  readonly #hasher = new Bun.CryptoHasher('sha256')
-  #bytes = 0
-  #pendingCr = false
-
-  update(chunk: Uint8Array): void {
-    const len = chunk.byteLength
-    if (len === 0) return
-
-    const start = 0
-    if (this.#pendingCr) {
-      this.#pendingCr = false
-      if (chunk[0] === 0x0a) {
-        // Le CR précédent faisait partie d’un CRLF : ignoré, LF sera traité dans la tranche.
-      } else {
-        this.#hasher.update(CR_BYTE)
-        this.#bytes++
-      }
-    }
-
-    // Chemin rapide : aucun octet CR dans le chunk (99 % des fichiers LF).
-    if (!chunk.includes(0x0d)) {
-      this.#hasher.update(chunk)
-      this.#bytes += len
-      return
-    }
-
-    let end = len
-    if (chunk[len - 1] === 0x0d) {
-      this.#pendingCr = true
-      end = len - 1
-    }
-
-    let segStart = start
-    for (let i = start; i < end; i++) {
-      if (chunk[i] === 0x0d && i + 1 < end && chunk[i + 1] === 0x0a) {
-        if (i > segStart) {
-          const slice = chunk.subarray(segStart, i)
-          this.#hasher.update(slice)
-          this.#bytes += slice.byteLength
-        }
-        segStart = i + 1
-      }
-    }
-    if (end > segStart) {
-      const slice = chunk.subarray(segStart, end)
-      this.#hasher.update(slice)
-      this.#bytes += slice.byteLength
-    }
-  }
-
-  updateText(text: string): void {
-    this.update(textEncoder.encode(text))
-  }
-
-  digest(): FileDigest {
-    if (this.#pendingCr) {
-      this.#pendingCr = false
-      this.#hasher.update(CR_BYTE)
-      this.#bytes++
-    }
-    return { sha256: this.#hasher.digest('hex'), bytes: this.#bytes }
-  }
-}
-
-const CR_BYTE = new Uint8Array([0x0d])
-
 async function readRawSourceBytes(source: CsvStreamSource): Promise<Uint8Array<ArrayBuffer>> {
   const value = await source()
   if (typeof value === 'string') return textEncoder.encode(value)
@@ -423,41 +337,6 @@ function sqlCellToString(value: unknown, isBool: boolean): string {
     return String(value)
   }
   return ''
-}
-
-function formatCsvRowLine(fields: readonly string[]): string {
-  const len = fields.length
-  if (len === 0) return '\n'
-  let line = csvField(fields[0] ?? '')
-  for (let i = 1; i < len; i++) {
-    line += `,${csvField(fields[i] ?? '')}`
-  }
-  return `${line}\n`
-}
-
-function sqliteTableToCsvBytes(db: Database, tableName: DatastoreTable): Uint8Array<ArrayBuffer> {
-  const schema = CONTRACT_BY_TABLE.get(tableName)!
-  const stmt = db.query<Record<string, unknown>, []>(`SELECT * FROM "${tableName}"`)
-  const columns = stmt.columnNames
-  const colCount = columns.length
-  const isBool = new Uint8Array(colCount)
-  for (let i = 0; i < colCount; i++) {
-    isBool[i] = schema.columnByName.get(columns[i]!)?.type === 'BOOL' ? 1 : 0
-  }
-
-  const lines: string[] = [columns.join(',')]
-  for (const raw of stmt.iterate()) {
-    if (colCount === 0) {
-      lines.push('')
-      continue
-    }
-    let line = csvField(sqlCellToString(raw[columns[0]!], isBool[0] === 1))
-    for (let i = 1; i < colCount; i++) {
-      line += `,${csvField(sqlCellToString(raw[columns[i]!], isBool[i] === 1))}`
-    }
-    lines.push(line)
-  }
-  return textEncoder.encode(`${lines.join('\n')}\n`)
 }
 
 function resolveFromMemory(input: MemoryBundle, collector: Collector): ResolvedBundle {
@@ -515,7 +394,6 @@ async function resolveFromDirectory(
   let meta: MetaInput | null = null
   const tables = new Map<string, TableInput>()
   const allFilenames = new Set<string>()
-  const fullPaths = new Map<string, string>()
 
   const entries = await readdir(dirPath, { withFileTypes: true })
   for (const entry of entries) {
@@ -523,7 +401,6 @@ async function resolveFromDirectory(
     if (!entry.isFile()) continue
     if (isNormativeFilename(entry.name)) {
       const fullPath = join(dirPath, entry.name)
-      fullPaths.set(entry.name, fullPath)
       allFilenames.add(entry.name)
       if (entry.name === CORE_META_FILENAME) {
         meta = { kind: 'bytes', source: fileReadSource(fullPath) }
@@ -545,12 +422,6 @@ async function resolveFromDirectory(
     meta,
     tables,
     allFilenames,
-    readCanonicalBytes: async (filename) => {
-      const fullPath = fullPaths.get(filename)
-      if (!fullPath) throw new Error(`Fichier absent du lot : ${filename}`)
-      const raw = new Uint8Array(await Bun.file(fullPath).arrayBuffer())
-      return normalizeLfBytes(raw)
-    },
     close: () => {}
   }
 }
@@ -576,7 +447,6 @@ async function resolveFromZip(zipPath: string, collector: Collector): Promise<Re
   let meta: MetaInput | null = null
   const tables = new Map<string, TableInput>()
   const allFilenames = new Set<string>()
-  const zipEntries = new Map<string, ZipEntry>()
 
   for (const { entry, path, normalized } of layout.entries) {
     if (normalized.includes('/')) {
@@ -590,7 +460,6 @@ async function resolveFromZip(zipPath: string, collector: Collector): Promise<Re
       continue
     }
     if (isNormativeFilename(normalized)) {
-      zipEntries.set(normalized, entry)
       allFilenames.add(normalized)
       if (normalized === CORE_META_FILENAME) {
         meta = { kind: 'bytes', source: () => entry.bytes() }
@@ -610,11 +479,6 @@ async function resolveFromZip(zipPath: string, collector: Collector): Promise<Re
     meta,
     tables,
     allFilenames,
-    readCanonicalBytes: (filename) => {
-      const entry = zipEntries.get(filename)
-      if (!entry) return Promise.reject(new Error(`Fichier absent du lot ZIP : ${filename}`))
-      return Promise.resolve(normalizeLfBytes(entry.bytes()))
-    },
     close: () => {}
   }
 }
@@ -680,15 +544,6 @@ function resolveFromSqlite(sqlitePath: string): ResolvedBundle {
     meta: metaText !== null ? { kind: 'string', text: metaText } : null,
     tables,
     allFilenames,
-    readCanonicalBytes: (filename) => {
-      if (filename === CORE_META_FILENAME) {
-        if (metaText === null) return Promise.reject(new Error(`Manifeste absent : ${sqlitePath}`))
-        return Promise.resolve(normalizeLfBytes(textEncoder.encode(metaText)))
-      }
-      const schema = CONTRACT_BY_FILENAME.get(filename)
-      if (!schema) return Promise.reject(new Error(`Table absente : ${filename}`))
-      return Promise.resolve(normalizeLfBytes(sqliteTableToCsvBytes(db, schema.table)))
-    },
     close
   }
 }
@@ -1419,35 +1274,12 @@ function schemaIndexOf(schema: CoreDataContract, colName: string): number {
   return -1
 }
 
-function wrapHashingStream(
-  source: AsyncIterable<Uint8Array> | Uint8Array | string,
-  hasher: LfSha256Hasher
-): AsyncIterable<Uint8Array> | Uint8Array | string {
-  if (typeof source === 'string') {
-    hasher.updateText(source)
-    return source
-  }
-  if (source instanceof Uint8Array) {
-    hasher.update(source)
-    return source
-  }
-  return {
-    async *[Symbol.asyncIterator]() {
-      for await (const chunk of source) {
-        hasher.update(chunk)
-        yield chunk
-      }
-    }
-  }
-}
-
 async function streamTable(
   schema: CoreDataContract,
   input: TableInput,
   dateRef: string | null,
   fkTargets: ReadonlyMap<string, ForeignKeyLookup>,
   collector: Collector,
-  digests: Map<string, FileDigest> | null,
   onRow: (view: RowView, line: number) => void
 ): Promise<AuditedFileSummary> {
   const schemaCols = schema.columns
@@ -1615,30 +1447,23 @@ async function streamTable(
       isBool[i] = schema.columnByName.get(columns[i]!)?.type === 'BOOL' ? 1 : 0
     }
 
-    const hasher = digests ? new LfSha256Hasher() : null
-    if (hasher) hasher.updateText(`${columns.join(',')}\n`)
-
     const fields: string[] = Array.from({ length: colCount }, () => '')
     let line = 2
     for (const raw of stmt.iterate()) {
       for (let i = 0; i < colCount; i++) {
         fields[i] = sqlCellToString(raw[columns[i]!], isBool[i] === 1)
       }
-      if (hasher) hasher.updateText(formatCsvRowLine(fields))
       processFields(fields, line++)
     }
 
-    if (hasher && digests) digests.set(schema.filename, hasher.digest())
     return { name: schema.filename, rows, columns: columnCount }
   }
 
   // CSV streaming (dossier, ZIP, MemoryBundle)
   try {
-    const hasher = digests ? new LfSha256Hasher() : null
     const rawSource = await input.source()
-    const streamSource = hasher ? wrapHashingStream(rawSource, hasher) : rawSource
 
-    const meta = await parseCsvStream(streamSource, (record) => {
+    const meta = await parseCsvStream(rawSource, (record) => {
       if (plan === null) {
         if (record.blank) {
           collector.error('ERR_EMPTY_FILE', {
@@ -1671,8 +1496,6 @@ async function streamTable(
 
       processFields(record.fields, record.line)
     })
-
-    if (hasher && digests) digests.set(schema.filename, hasher.digest())
 
     if (meta.hasBom) {
       collector.error('ERR_UTF8_BOM', {
@@ -1809,8 +1632,7 @@ function checkSpatialDrift(
 async function runAuditResolved(
   bundle: ResolvedBundle,
   collector: Collector,
-  strict: boolean,
-  digests: Map<string, FileDigest> | null
+  strict: boolean
 ): Promise<AuditReport> {
   const fileSummaries: AuditedFileSummary[] = []
 
@@ -1839,11 +1661,6 @@ async function runAuditResolved(
     let text: string | null = null
     if (bundle.meta.kind === 'string') {
       text = bundle.meta.text
-      if (digests) {
-        const hasher = new LfSha256Hasher()
-        hasher.updateText(text)
-        digests.set(CORE_META_FILENAME, hasher.digest())
-      }
       if (text.charCodeAt(0) === 0xfeff) {
         collector.error('ERR_UTF8_BOM', {
           file: CORE_META_FILENAME,
@@ -1853,11 +1670,6 @@ async function runAuditResolved(
       }
     } else {
       const rawBytes = await readRawSourceBytes(bundle.meta.source)
-      if (digests) {
-        const hasher = new LfSha256Hasher()
-        hasher.update(rawBytes)
-        digests.set(CORE_META_FILENAME, hasher.digest())
-      }
       let payloadBytes: Uint8Array = rawBytes
       if (
         payloadBytes.length >= 3 &&
@@ -2079,18 +1891,10 @@ async function runAuditResolved(
   if (communesInput) {
     const schema = CONTRACT_BY_TABLE.get('communes')!
     const iCode = schemaIndexOf(schema, 'code_commune_insee')
-    const summary = await streamTable(
-      schema,
-      communesInput,
-      null,
-      fkTargets,
-      collector,
-      digests,
-      (row) => {
-        const code = row.texts[iCode]!
-        if (code !== null) communes.add(code)
-      }
-    )
+    const summary = await streamTable(schema, communesInput, null, fkTargets, collector, (row) => {
+      const code = row.texts[iCode]!
+      if (code !== null) communes.add(code)
+    })
     fileSummaries.push(summary)
     fkTargets.set('communes.code_commune_insee', {
       filename: schema.filename,
@@ -2131,7 +1935,6 @@ async function runAuditResolved(
       patDateRef,
       fkTargets,
       collector,
-      digests,
       (row, line) => {
         patRowCount++
         const idLot = row.texts[iLot]!
@@ -2293,7 +2096,6 @@ async function runAuditResolved(
       bauxDateRef,
       fkTargets,
       collector,
-      digests,
       (row, line) => {
         bauxRowCount++
         const idBail = row.texts[iBail]!
@@ -2483,7 +2285,6 @@ async function runAuditResolved(
       candDateRef,
       fkTargets,
       collector,
-      digests,
       (row, line) => {
         const idCand = row.texts[iCand]!
         const idLot = row.texts[iLot]!
@@ -2578,128 +2379,120 @@ async function runAuditResolved(
     const iBail = schemaIndexOf(schema, 'id_bail')
     const iClient = schemaIndexOf(schema, 'id_client_declarant')
 
-    const summary = await streamTable(
-      schema,
-      recInput,
-      null,
-      fkTargets,
-      collector,
-      digests,
-      (row, line) => {
-        const idRec = row.texts[iRec]!
-        const creeA = row.texts[iCreeA]!
-        const clotureA = row.texts[iClotureA]!
-        const message = row.texts[iMsg]!
-        const idLot = row.texts[iLot]!
-        const residence = row.texts[iResidence]!
-        const batiment = row.texts[iBat]!
-        const entree = row.texts[iEntree]!
-        const etage = row.nums[iEtage]!
-        const idBail = row.texts[iBail]!
-        const idClient = row.texts[iClient]!
+    const summary = await streamTable(schema, recInput, null, fkTargets, collector, (row, line) => {
+      const idRec = row.texts[iRec]!
+      const creeA = row.texts[iCreeA]!
+      const clotureA = row.texts[iClotureA]!
+      const message = row.texts[iMsg]!
+      const idLot = row.texts[iLot]!
+      const residence = row.texts[iResidence]!
+      const batiment = row.texts[iBat]!
+      const entree = row.texts[iEntree]!
+      const etage = row.nums[iEtage]!
+      const idBail = row.texts[iBail]!
+      const idClient = row.texts[iClient]!
 
-        if (idRec !== null) reclamationIds.add(idRec)
+      if (idRec !== null) reclamationIds.add(idRec)
 
-        if (creeA && timeZone && isNonExistentLocalTime(creeA, timeZone)) {
-          collector.warn('WARN_DST_NONEXISTENT_TIME', {
+      if (creeA && timeZone && isNonExistentLocalTime(creeA, timeZone)) {
+        collector.warn('WARN_DST_NONEXISTENT_TIME', {
+          file: schema.filename,
+          line,
+          column: 'date_heure_creation',
+          value: creeA,
+          message: `Horaire inexistant au passage à l’heure d’été dans ${timeZone} : ${creeA}.`
+        })
+      }
+      if (clotureA && timeZone && isNonExistentLocalTime(clotureA, timeZone)) {
+        collector.warn('WARN_DST_NONEXISTENT_TIME', {
+          file: schema.filename,
+          line,
+          column: 'date_heure_cloture',
+          value: clotureA,
+          message: `Horaire inexistant au passage à l’heure d’été dans ${timeZone} : ${clotureA}.`
+        })
+      }
+
+      if (recMeta) {
+        if (creeA && isDateTimeAfter(creeA, recMeta.dateExtraction, timeZone)) {
+          collector.warn('WARN_FUTURE_OBSERVED_DATE', {
             file: schema.filename,
             line,
             column: 'date_heure_creation',
             value: creeA,
-            message: `Horaire inexistant au passage à l’heure d’été dans ${timeZone} : ${creeA}.`
+            message: `date_heure_creation (${creeA}) postérieur à l’horodatage d’extraction (${recMeta.dateExtraction}).`
           })
         }
-        if (clotureA && timeZone && isNonExistentLocalTime(clotureA, timeZone)) {
-          collector.warn('WARN_DST_NONEXISTENT_TIME', {
+        if (clotureA && isDateTimeAfter(clotureA, recMeta.dateExtraction, timeZone)) {
+          collector.warn('WARN_FUTURE_OBSERVED_DATE', {
             file: schema.filename,
             line,
             column: 'date_heure_cloture',
             value: clotureA,
-            message: `Horaire inexistant au passage à l’heure d’été dans ${timeZone} : ${clotureA}.`
+            message: `date_heure_cloture (${clotureA}) postérieur à l’horodatage d’extraction (${recMeta.dateExtraction}).`
           })
-        }
-
-        if (recMeta) {
-          if (creeA && isDateTimeAfter(creeA, recMeta.dateExtraction, timeZone)) {
-            collector.warn('WARN_FUTURE_OBSERVED_DATE', {
-              file: schema.filename,
-              line,
-              column: 'date_heure_creation',
-              value: creeA,
-              message: `date_heure_creation (${creeA}) postérieur à l’horodatage d’extraction (${recMeta.dateExtraction}).`
-            })
-          }
-          if (clotureA && isDateTimeAfter(clotureA, recMeta.dateExtraction, timeZone)) {
-            collector.warn('WARN_FUTURE_OBSERVED_DATE', {
-              file: schema.filename,
-              line,
-              column: 'date_heure_cloture',
-              value: clotureA,
-              message: `date_heure_cloture (${clotureA}) postérieur à l’horodatage d’extraction (${recMeta.dateExtraction}).`
-            })
-          }
-        }
-
-        if (creeA && clotureA && isDateTimeAfter(creeA, clotureA, timeZone)) {
-          collector.warn('WARN_DATE_INVERSION', {
-            file: schema.filename,
-            line,
-            column: 'date_heure_cloture',
-            value: `${clotureA} < ${creeA}`,
-            message: `Inversion chronologique : date_heure_cloture (${clotureA}) < date_heure_creation (${creeA}).`
-          })
-        }
-
-        if (message === null) {
-          collector.warn('WARN_EMPTY_MESSAGE', {
-            file: schema.filename,
-            line,
-            column: 'message_initial',
-            message: 'Réclamation sans message initial.'
-          })
-        }
-
-        if (entree !== null && batiment === null) {
-          collector.warn('WARN_ENTREE_WITHOUT_BATIMENT', {
-            file: schema.filename,
-            line,
-            column: 'entree',
-            value: entree,
-            message: `entree « ${entree} » renseigné sans batiment.`
-          })
-        }
-
-        if (
-          idLot === null &&
-          batiment === null &&
-          residence === null &&
-          idBail === null &&
-          idClient === null
-        ) {
-          collector.warn('WARN_RECLAMATION_UNANCHORED', {
-            file: schema.filename,
-            line,
-            message: 'Réclamation sans aucune clé spatiale ni personne.'
-          })
-        }
-
-        if (patrimoineInput) {
-          checkSpatialDrift(
-            schema.filename,
-            line,
-            idLot,
-            residence,
-            batiment,
-            entree,
-            etage,
-            lots,
-            knownBatimentEntrees,
-            batimentResidence,
-            collector
-          )
         }
       }
-    )
+
+      if (creeA && clotureA && isDateTimeAfter(creeA, clotureA, timeZone)) {
+        collector.warn('WARN_DATE_INVERSION', {
+          file: schema.filename,
+          line,
+          column: 'date_heure_cloture',
+          value: `${clotureA} < ${creeA}`,
+          message: `Inversion chronologique : date_heure_cloture (${clotureA}) < date_heure_creation (${creeA}).`
+        })
+      }
+
+      if (message === null) {
+        collector.warn('WARN_EMPTY_MESSAGE', {
+          file: schema.filename,
+          line,
+          column: 'message_initial',
+          message: 'Réclamation sans message initial.'
+        })
+      }
+
+      if (entree !== null && batiment === null) {
+        collector.warn('WARN_ENTREE_WITHOUT_BATIMENT', {
+          file: schema.filename,
+          line,
+          column: 'entree',
+          value: entree,
+          message: `entree « ${entree} » renseigné sans batiment.`
+        })
+      }
+
+      if (
+        idLot === null &&
+        batiment === null &&
+        residence === null &&
+        idBail === null &&
+        idClient === null
+      ) {
+        collector.warn('WARN_RECLAMATION_UNANCHORED', {
+          file: schema.filename,
+          line,
+          message: 'Réclamation sans aucune clé spatiale ni personne.'
+        })
+      }
+
+      if (patrimoineInput) {
+        checkSpatialDrift(
+          schema.filename,
+          line,
+          idLot,
+          residence,
+          batiment,
+          entree,
+          etage,
+          lots,
+          knownBatimentEntrees,
+          batimentResidence,
+          collector
+        )
+      }
+    })
     fileSummaries.push(summary)
     fkTargets.set('reclamations.id_reclamation', {
       filename: schema.filename,
@@ -2742,7 +2535,6 @@ async function runAuditResolved(
       travDateRef,
       fkTargets,
       collector,
-      digests,
       (row, line) => {
         const idCommande = row.texts[iCmd]!
         const libellePrestation = row.texts[iLib]!
@@ -2912,7 +2704,6 @@ async function runAuditResolved(
       null,
       fkTargets,
       collector,
-      digests,
       (row, line) => {
         const idBail = row.texts[iBail]!
         const exigible = row.texts[iExigible]!
@@ -3060,7 +2851,7 @@ export async function auditBundle(
   const collector = new Collector(options.noPii ?? false)
   const bundle = await resolveInput(input, collector)
   try {
-    return await runAuditResolved(bundle, collector, strict, null)
+    return await runAuditResolved(bundle, collector, strict)
   } finally {
     bundle.close()
   }
@@ -3074,45 +2865,66 @@ export async function auditBundleData(
   const strict = options.strict ?? false
   const collector = new Collector(options.noPii ?? false)
   const bundle = resolveFromBundleData(bundleData)
-  return runAuditResolved(bundle, collector, strict, null)
+  return runAuditResolved(bundle, collector, strict)
 }
 
-/**
- * Audit + calcul SHA-256 canonique UTF-8 LF en une seule passe streaming pour `otto push`.
- * Les octets complets d’un fichier ne sont lus qu’à la demande (uniquement pour `plan.missing`).
- */
-export async function auditBundleForPush(
-  sourcePath: string,
-  options: AuditOptions = {}
-): Promise<PushAuditResult> {
-  const strict = options.strict ?? false
-  const collector = new Collector(options.noPii ?? false)
+/** Convertit un lot Core Data HLM (dossier CSV ou `.zip`) en base `.sqlite` canonique. */
+export async function exportBundleToSqlite(sourcePath: string, outputPath: string): Promise<void> {
+  const collector = new Collector(false)
   const bundle = await resolveInput(sourcePath, collector)
-  const digests = new Map<string, FileDigest>()
-
   try {
-    const report = await runAuditResolved(bundle, collector, strict, digests)
-    const sorted = new Map<string, FileDigest>(
-      [...digests.entries()].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    )
-    if (!report.valid) {
-      bundle.close()
-      return {
-        report,
-        digests: sorted,
-        readFileBytes: () => Promise.reject(new Error('Lot non conforme.')),
-        close: () => {}
+    if (!bundle.meta) {
+      throw new Error(`Manifeste obligatoire absent du lot : ${CORE_META_FILENAME}.`)
+    }
+    const metaText =
+      bundle.meta.kind === 'string'
+        ? bundle.meta.text
+        : new TextDecoder('utf-8', { fatal: true }).decode(
+            await readRawSourceBytes(bundle.meta.source)
+          )
+    const parsedMeta = parseCoreMeta(metaText)
+    if (!parsedMeta.ok) {
+      throw new Error(parsedMeta.message)
+    }
+
+    const tables = new Map<DatastoreTable, TableData>()
+    for (const [filename, tableInput] of bundle.tables) {
+      const schema = CONTRACT_BY_FILENAME.get(filename)
+      if (!schema) continue
+      if (tableInput.kind === 'memory') {
+        tables.set(schema.table, tableInput.table)
+      } else if (tableInput.kind === 'sqlite') {
+        const stmt = tableInput.db.query<Record<string, unknown>, []>(
+          `SELECT * FROM "${tableInput.tableName}"`
+        )
+        const columns = stmt.columnNames
+        const isBool = columns.map((col) => schema.columnByName.get(col)?.type === 'BOOL')
+        const rows: string[][] = []
+        for (const raw of stmt.iterate()) {
+          rows.push(columns.map((col, idx) => sqlCellToString(raw[col], isBool[idx] === true)))
+        }
+        tables.set(schema.table, { columns, rows })
+      } else {
+        let columns: string[] | null = null
+        const rows: string[][] = []
+        await parseCsvStream(await tableInput.source(), (record) => {
+          if (record.blank) return
+          if (columns === null) {
+            columns = record.fields.map((field) => field.trim())
+          } else {
+            rows.push([...record.fields])
+          }
+        })
+        if (columns === null) {
+          throw new Error(`Fichier CSV vide : ${filename}`)
+        }
+        tables.set(schema.table, { columns, rows })
       }
     }
-    return {
-      report,
-      digests: sorted,
-      readFileBytes: bundle.readCanonicalBytes!,
-      close: bundle.close
-    }
-  } catch (error) {
+
+    await writeBundle(outputPath, { meta: parsedMeta.meta, tables })
+  } finally {
     bundle.close()
-    throw error
   }
 }
 

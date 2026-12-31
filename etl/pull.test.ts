@@ -1,17 +1,67 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { runCli } from './cli'
-import { pullBundle } from './pull'
+import { formatPullReport, pullBundle } from './pull'
 
 function sha256Hex(bytes: Uint8Array): string {
   return new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
 }
 
-describe('otto pull', () => {
+async function buildMockOttoSqlite(
+  dir: string,
+  options: {
+    etag: string
+    erpDateRef: string
+    docs: Array<{ id: string; filename: string; bytes: Uint8Array }>
+  }
+): Promise<Uint8Array> {
+  const path = join(dir, `mock-${options.etag}.sqlite`)
+  const db = new Database(path, { create: true })
+  try {
+    db.run(
+      `CREATE TABLE "_otto_meta" (
+        erp_date_ref TEXT,
+        generated_at TEXT NOT NULL,
+        core_fp TEXT NOT NULL,
+        etag TEXT NOT NULL,
+        spec_version TEXT NOT NULL
+      )`
+    )
+    db.run(`INSERT INTO "_otto_meta" VALUES (?, '2026-06-10T10:00:00Z', 'corefp', ?, '1.0')`, [
+      options.erpDateRef,
+      options.etag
+    ])
+    db.run(
+      `CREATE TABLE "documents" (
+        id_document TEXT PRIMARY KEY NOT NULL,
+        nom_fichier TEXT NOT NULL,
+        taille_octets INTEGER NOT NULL,
+        sha256 TEXT NOT NULL
+      )`
+    )
+    for (const doc of options.docs) {
+      db.run('INSERT INTO "documents" VALUES (?, ?, ?, ?)', [
+        doc.id,
+        doc.filename,
+        doc.bytes.byteLength,
+        sha256Hex(doc.bytes)
+      ])
+    }
+    db.run('PRAGMA journal_mode = DELETE')
+  } finally {
+    db.close()
+  }
+  const bytes = new Uint8Array(await Bun.file(path).arrayBuffer())
+  await rm(path, { force: true })
+  return bytes
+}
+
+describe('otto pull (GET /otto/db + ETag/304 + <base>.documents/)', () => {
   let workDir: string
 
   beforeEach(async () => {
@@ -22,283 +72,162 @@ describe('otto pull', () => {
     await rm(workDir, { recursive: true, force: true })
   })
 
-  it('builds an auto-incremental .sqlite mirror across paginated pages and upserts deltas on subsequent runs', async () => {
-    const requestedUrls: string[] = []
-    let runNumber = 1
+  it('rejects non-.sqlite output path with exit code 2', async () => {
+    let stderr = ''
+    const code = await runCli(['pull', 'https://ia.bailleur.fr/otto', join(workDir, 'export')], {
+      env: { OTTO_TOKEN: 'tok', OTTO_NO_UPDATE_CHECK: '1' },
+      stdout: () => {},
+      stderr: (t) => {
+        stderr += t
+      }
+    })
+    expect(code).toBe(2)
+    expect(stderr).toContain('.sqlite')
+  })
+
+  it('downloads Zstd-compressed /db, syncs Windows-safe documents, auto-repairs on 304, and prunes orphans', async () => {
+    const pdf1 = new TextEncoder().encode('%PDF-1.4 doc one')
+    const pdf2 = new TextEncoder().encode('%PDF-1.4 doc two')
+    const dbV1 = await buildMockOttoSqlite(workDir, {
+      etag: 'etag_v1_000000000000000000000001',
+      erpDateRef: '2026-06-10',
+      docs: [
+        { id: 'doc-1', filename: 'relance:2026?.pdf', bytes: pdf1 },
+        { id: 'doc-2', filename: 'attestation.pdf', bytes: pdf2 }
+      ]
+    })
+    const dbV2 = await buildMockOttoSqlite(workDir, {
+      etag: 'etag_v2_000000000000000000000002',
+      erpDateRef: '2026-06-11',
+      docs: [{ id: 'doc-1', filename: 'relance:2026?.pdf', bytes: pdf1 }]
+    })
+
+    let currentVersion: 1 | 2 = 1
+    let dbDownloads = 0
+    let docDownloads = 0
 
     async function mockFetch(input: string, init?: RequestInit): Promise<Response> {
-      requestedUrls.push(input)
       const headers = new Headers(init?.headers)
       expect(headers.get('authorization')).toBe('Bearer secret-token')
       const url = new URL(input)
 
-      if (url.pathname === '/otto') {
-        return Response.json({
-          data: {
-            syncedAt: runNumber === 1 ? '2026-06-10T10:00:00Z' : '2026-06-11T10:00:00Z',
-            erpDateRef: '2026-06-10',
-            tables: [
-              {
-                name: 'baux',
-                primaryKey: 'id_bail',
-                rows: 2,
-                updatedAt: '2026-06-10T09:00:00Z'
-              },
-              {
-                name: 'activites',
-                primaryKey: 'id_activite',
-                rows: 1,
-                updatedAt: '2026-06-10T09:30:00Z'
-              }
-            ]
-          }
-        })
-      }
-
-      if (url.pathname === '/otto/baux') {
-        if (runNumber === 1) {
-          const after = url.searchParams.get('after')
-          if (!after) {
-            return Response.json({
-              data: [{ id_bail: 'BAIL-1', statut: 'actif' }],
-              meta: {
-                table: 'baux',
-                primaryKey: 'id_bail',
-                columns: ['id_bail', 'statut'],
-                syncedAt: '2026-06-10T10:00:00Z',
-                nextAfter: 'BAIL-1'
-              }
-            })
-          }
-          return Response.json({
-            data: [{ id_bail: 'BAIL-2', statut: 'actif' }],
-            meta: {
-              table: 'baux',
-              primaryKey: 'id_bail',
-              columns: ['id_bail', 'statut'],
-              syncedAt: '2026-06-10T10:00:00Z',
-              nextAfter: null
-            }
-          })
+      if (url.pathname === '/otto/db') {
+        const expectedEtag =
+          currentVersion === 1
+            ? 'etag_v1_000000000000000000000001'
+            : 'etag_v2_000000000000000000000002'
+        if (headers.get('if-none-match') === `"${expectedEtag}"`) {
+          return new Response(null, { status: 304, headers: { ETag: `"${expectedEtag}"` } })
         }
-        // Run 2: auto-since + new column evolution
-        expect(url.searchParams.get('since')).toBe('2026-06-10T10:00:00Z')
-        return Response.json({
-          data: [
-            {
-              id_bail: 'BAIL-1',
-              statut: 'en_preavis',
-              emails_hard_bounce: 'bad@ex.fr'
-            }
-          ],
-          meta: {
-            table: 'baux',
-            primaryKey: 'id_bail',
-            columns: ['id_bail', 'statut', 'emails_hard_bounce'],
-            syncedAt: '2026-06-11T10:00:00Z',
-            nextAfter: null
+        dbDownloads += 1
+        const payload = currentVersion === 1 ? dbV1 : dbV2
+        // Return Zstd-compressed bytes to test magic sniffing (simulates raw mock Response)
+        return new Response(new Uint8Array(Bun.zstdCompressSync(payload)), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/vnd.sqlite3',
+            'Content-Encoding': 'zstd',
+            ETag: `"${expectedEtag}"`
           }
         })
       }
 
-      if (url.pathname === '/otto/activites') {
-        if (runNumber === 1) {
-          return Response.json({
-            data: [{ id_activite: 1, auteur: '@alice', statut: 'a_envoyer' }],
-            meta: {
-              table: 'activites',
-              primaryKey: 'id_activite',
-              columns: ['id_activite', 'auteur', 'statut'],
-              syncedAt: '2026-06-10T10:00:00Z',
-              nextAfter: null
-            }
-          })
-        }
-        expect(url.searchParams.get('since')).toBe('2026-06-10T10:00:00Z')
-        return Response.json({
-          data: [
-            { id_activite: 1, auteur: '@alice', statut: 'envoye' },
-            { id_activite: 2, auteur: '@bob', statut: 'a_envoyer' }
-          ],
-          meta: {
-            table: 'activites',
-            primaryKey: 'id_activite',
-            columns: ['id_activite', 'auteur', 'statut'],
-            syncedAt: '2026-06-11T10:00:00Z',
-            nextAfter: null
-          }
-        })
+      if (url.pathname === '/otto/documents/doc-1/content') {
+        docDownloads += 1
+        return new Response(pdf1, { status: 200 })
       }
-
-      return new Response('Not found', { status: 404 })
+      if (url.pathname === '/otto/documents/doc-2/content') {
+        docDownloads += 1
+        return new Response(pdf2, { status: 200 })
+      }
+      return new Response('not found', { status: 404 })
     }
 
     const sqlitePath = join(workDir, 'pierre.sqlite')
-    const res1 = await pullBundle('https://ia.bailleur.fr/otto', sqlitePath, {
-      env: { OTTO_TOKEN: 'secret-token' },
-      deps: { fetch: mockFetch, sleep: async () => {} }
-    })
-    expect(res1.format).toBe('sqlite')
-    expect(res1.tables.find((t) => t.name === 'baux')?.rows).toBe(2)
+    const docsDir = join(workDir, 'pierre.documents')
 
-    runNumber = 2
-    const res2 = await pullBundle('https://ia.bailleur.fr/otto', sqlitePath, {
-      env: { OTTO_TOKEN: 'secret-token' },
-      deps: { fetch: mockFetch, sleep: async () => {} }
-    })
-    expect(res2.tables.find((t) => t.name === 'baux')?.sinceUsed).toBe('2026-06-10T10:00:00Z')
-
-    using db = new Database(sqlitePath, { readonly: true })
-    const baux = db
-      .query<{ id_bail: string; statut: string; emails_hard_bounce: string | null }, []>(
-        'SELECT id_bail, statut, emails_hard_bounce FROM baux ORDER BY id_bail'
-      )
-      .all()
-    expect(baux).toEqual([
-      {
-        id_bail: 'BAIL-1',
-        statut: 'en_preavis',
-        emails_hard_bounce: 'bad@ex.fr'
-      },
-      { id_bail: 'BAIL-2', statut: 'actif', emails_hard_bounce: null }
-    ])
-
-    const activites = db
-      .query<{ id_activite: number; statut: string }, []>(
-        'SELECT id_activite, statut FROM activites ORDER BY id_activite'
-      )
-      .all()
-    expect(activites).toEqual([
-      { id_activite: 1, statut: 'envoye' },
-      { id_activite: 2, statut: 'a_envoyer' }
-    ])
-
-    const meta = db
-      .query<{ table_name: string; synced_at: string }, []>(
-        'SELECT table_name, synced_at FROM _otto_meta ORDER BY table_name'
-      )
-      .all()
-    expect(meta).toEqual([
-      { table_name: 'activites', synced_at: '2026-06-11T10:00:00Z' },
-      { table_name: 'baux', synced_at: '2026-06-11T10:00:00Z' }
-    ])
-  })
-
-  it('exports pure RFC 4180 CSVs and SHA-256-deduplicated documents in directory mode, and supports CLI flags', async () => {
-    const pdfBytes = new TextEncoder().encode('%PDF-1.4 sample')
-    const pdfSha = sha256Hex(pdfBytes)
-    let contentDownloads = 0
-
-    async function mockFetch(input: string): Promise<Response> {
-      const url = new URL(input)
-      if (url.pathname === '/otto') {
-        return Response.json({
-          data: {
-            syncedAt: '2026-06-10T10:00:00Z',
-            erpDateRef: '2026-06-10',
-            tables: [
-              {
-                name: 'activites',
-                primaryKey: 'id_activite',
-                rows: 1,
-                updatedAt: null
-              },
-              {
-                name: 'documents',
-                primaryKey: 'id_document',
-                rows: 1,
-                updatedAt: null
-              }
-            ]
-          }
-        })
-      }
-      if (url.pathname === '/otto/activites') {
-        return Response.json({
-          data: [{ id_activite: 1, auteur: '@alice', contenu: '+33612345678' }],
-          meta: {
-            table: 'activites',
-            primaryKey: 'id_activite',
-            columns: ['id_activite', 'auteur', 'contenu'],
-            syncedAt: '2026-06-10T10:00:00Z',
-            nextAfter: null
-          }
-        })
-      }
-      if (url.pathname === '/otto/documents') {
-        return Response.json({
-          data: [
-            {
-              id_document: 'doc-1',
-              nom_fichier: 'courrier.pdf',
-              sha256: pdfSha
-            }
-          ],
-          meta: {
-            table: 'documents',
-            primaryKey: 'id_document',
-            columns: ['id_document', 'nom_fichier', 'sha256'],
-            syncedAt: '2026-06-10T10:00:00Z',
-            nextAfter: null
-          }
-        })
-      }
-      if (url.pathname === '/otto/documents/doc-1/content') {
-        contentDownloads += 1
-        return new Response(pdfBytes, {
-          status: 200,
-          headers: { 'Content-Type': 'application/pdf', ETag: `"${pdfSha}"` }
-        })
-      }
-      return new Response('Not found', { status: 404 })
-    }
-
-    const outDir = join(workDir, 'export')
+    // 1. Initial pull via CLI --json
     let stdout = ''
-    let stderr = ''
-    const code1 = await runCli(['pull', 'https://ia.bailleur.fr/otto', outDir, '--json'], {
-      env: { OTTO_TOKEN: 'tok', OTTO_NO_UPDATE_CHECK: '1' },
+    const code = await runCli(['pull', 'https://ia.bailleur.fr/otto', sqlitePath, '--json'], {
+      env: { OTTO_TOKEN: 'secret-token', OTTO_NO_UPDATE_CHECK: '1' },
       stdout: (t) => {
         stdout += t
       },
-      stderr: (t) => {
-        stderr += t
-      },
+      stderr: () => {},
       pullDeps: { fetch: mockFetch, sleep: async () => {} }
     })
-    expect(code1).toBe(0)
-    expect(stderr).toBe('')
-    const parsed1 = JSON.parse(stdout) as {
-      documentsDownloaded: number
-      documentsReused: number
-    }
-    expect(parsed1.documentsDownloaded).toBe(1)
-    expect(parsed1.documentsReused).toBe(0)
-    expect(contentDownloads).toBe(1)
+    expect(code).toBe(0)
+    const r1 = JSON.parse(stdout) as Awaited<ReturnType<typeof pullBundle>>
+    expect(r1).toEqual({
+      sqlite: sqlitePath,
+      documentsDir: docsDir,
+      unchanged: false,
+      etag: 'etag_v1_000000000000000000000001',
+      erpDateRef: '2026-06-10',
+      documentsDownloaded: 2,
+      documentsReused: 0,
+      documentsPruned: 0
+    })
+    expect(dbDownloads).toBe(1)
+    expect(docDownloads).toBe(2)
+    // Windows-safe filename sanitization (: and ? replaced with _)
+    const doc1Path = join(docsDir, 'doc-1_relance_2026_.pdf')
+    const doc2Path = join(docsDir, 'doc-2_attestation.pdf')
+    expect(new Uint8Array(await Bun.file(doc1Path).arrayBuffer())).toEqual(pdf1)
+    expect(new Uint8Array(await Bun.file(doc2Path).arrayBuffer())).toEqual(pdf2)
 
-    const csv = await Bun.file(join(outDir, 'activites.csv')).text()
-    expect(csv).toContain('1,@alice,+33612345678')
-    expect(
-      new Uint8Array(await Bun.file(join(outDir, 'documents', 'doc-1_courrier.pdf')).arrayBuffer())
-    ).toEqual(pdfBytes)
-
-    // Second run deduplicates by local SHA-256 without re-downloading
-    const res2 = await pullBundle('https://ia.bailleur.fr/otto', outDir, {
-      env: { OTTO_TOKEN: 'tok' },
+    // 2. Delete one local document, pull again -> 304 on /db, auto-repairs missing doc-2!
+    await rm(doc2Path)
+    const r2 = await pullBundle('https://ia.bailleur.fr/otto', sqlitePath, {
+      env: { OTTO_TOKEN: 'secret-token' },
       deps: { fetch: mockFetch, sleep: async () => {} }
     })
-    expect(res2.documentsDownloaded).toBe(0)
-    expect(res2.documentsReused).toBe(1)
-    expect(contentDownloads).toBe(1)
+    expect(r2.unchanged).toBe(true)
+    expect(r2.documentsReused).toBe(1)
+    expect(r2.documentsDownloaded).toBe(1)
+    expect(r2.documentsPruned).toBe(0)
+    expect(dbDownloads).toBe(1)
+    expect(docDownloads).toBe(3)
+    expect(existsSync(doc2Path)).toBe(true)
+    expect(formatPullReport(r2)).toContain('INCHANGÉ')
 
-    // --no-documents skips binary downloads into a fresh dir
-    const noDocDir = join(workDir, 'export-nodoc')
-    const res3 = await pullBundle('https://ia.bailleur.fr/otto', noDocDir, {
+    // 3. Server moves to v2 (doc-2 removed) -> downloads new sqlite, reuses doc-1, prunes doc-2!
+    currentVersion = 2
+    const r3 = await pullBundle('https://ia.bailleur.fr/otto', sqlitePath, {
+      env: { OTTO_TOKEN: 'secret-token' },
+      deps: { fetch: mockFetch, sleep: async () => {} }
+    })
+    expect(r3.unchanged).toBe(false)
+    expect(r3.etag).toBe('etag_v2_000000000000000000000002')
+    expect(r3.erpDateRef).toBe('2026-06-11')
+    expect(r3.documentsDownloaded).toBe(0)
+    expect(r3.documentsReused).toBe(1)
+    expect(r3.documentsPruned).toBe(1)
+    expect(existsSync(doc2Path)).toBe(false)
+
+    // 4. --no-documents skips document directory altogether
+    const noDocSqlite = join(workDir, 'nodoc.sqlite')
+    const r4 = await pullBundle('https://ia.bailleur.fr/otto', noDocSqlite, {
       noDocuments: true,
-      env: { OTTO_TOKEN: 'tok' },
+      env: { OTTO_TOKEN: 'secret-token' },
       deps: { fetch: mockFetch, sleep: async () => {} }
     })
-    expect(res3.documentsDownloaded).toBe(0)
-    expect(contentDownloads).toBe(1)
+    expect(r4.documentsDir).toBeNull()
+    expect(r4.documentsDownloaded).toBe(0)
+    expect(existsSync(join(workDir, 'nodoc.documents'))).toBe(false)
+  })
+
+  it('rejects non-SQLite response payload from /db without touching existing mirror', async () => {
+    const sqlitePath = join(workDir, 'safe.sqlite')
+    await expect(
+      pullBundle('https://ia.bailleur.fr/otto', sqlitePath, {
+        env: { OTTO_TOKEN: 'tok' },
+        deps: {
+          fetch: async () => new Response('<html>502 proxy error</html>', { status: 200 }),
+          sleep: async () => {}
+        }
+      })
+    ).rejects.toThrow(/SQLite attendu/)
+    expect(existsSync(sqlitePath)).toBe(false)
   })
 })
