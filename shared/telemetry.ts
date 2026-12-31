@@ -20,7 +20,7 @@ export const TELEMETRY_EVENTS = [
   'operation.campagne',
   'operation.collecte',
   'modele.carl',
-  'modele.dictee',
+  'modele.morse',
   'donnees.otto_entrant',
   'donnees.otto_sortant'
 ] as const

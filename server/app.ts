@@ -22,13 +22,13 @@ import { intakes } from './routes/intakes'
 import { knowledge } from './routes/knowledge'
 import { ledger } from './routes/ledger'
 import { classifyCarl } from './routes/models'
+import { getMorse, morseBodyLimit, postMorse } from './routes/morse'
 import { otto } from './routes/otto'
 import { publicRoutes } from './routes/public'
 import { publicIntake } from './routes/public-intake'
 import { relocation } from './routes/relocation'
 import { repayment } from './routes/repayment'
 import { setup } from './routes/setup'
-import { getSpeech, postSpeech, speechBodyLimit } from './routes/speech'
 import { postTelemetry } from './routes/telemetry'
 import { tickets } from './routes/tickets'
 import { timeline } from './routes/timeline'
@@ -274,8 +274,8 @@ export function createApp() {
   })
   app.use('/carl', modelCors)
   app.post('/carl', smallJsonLimit, classifyCarl)
-  app.get('/speech', getSpeech)
-  app.post('/speech/transcribe', authenticate, speechBodyLimit, postSpeech)
+  app.get('/morse', getMorse)
+  app.post('/morse', authenticate, morseBodyLimit, postMorse)
   app.all('/internal/llm/*', (c) => {
     const subpath = c.req.path.replace(/^\/internal\/llm\/?/, '')
     return proxyLlmRequest(c.req.raw, subpath)

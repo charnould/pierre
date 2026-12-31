@@ -202,7 +202,7 @@ type IntakePublicBootBase = {
 
 export type IntakeUnlockedPayload = {
   form: IntakeConfig['form']
-  speechUrl: string | null
+  morseUrl: string | null
   initialSubmissionId: string
 }
 

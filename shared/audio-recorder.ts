@@ -1,7 +1,7 @@
 const RATE = 16_000
 const SHORTEST = 0.3
 
-export type DictationRecording = {
+export type Recording = {
   stop: () => Promise<Uint8Array | null>
   cancel: () => void
   level: () => number
@@ -40,7 +40,7 @@ async function toPcm16(blob: Blob): Promise<Uint8Array | null> {
   }
 }
 
-export async function startDictationRecording(deviceId?: string): Promise<DictationRecording> {
+export async function startRecording(deviceId?: string): Promise<Recording> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: deviceConstraint(deviceId)
   })

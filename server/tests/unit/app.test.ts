@@ -49,7 +49,7 @@ describe('createApp', () => {
       ['GET', '/chat/config'],
       ['DELETE', `/chat/sessions/${Bun.randomUUIDv7()}`],
       ['POST', '/workflows'],
-      ['POST', '/speech/transcribe']
+      ['POST', '/morse']
     ] as const) {
       const response = await app.request(path, { method })
       expect(response.status, `${method} ${path}`).toBe(401)
@@ -69,10 +69,18 @@ describe('createApp', () => {
         ['POST', '/webhooks/rcs'],
         ['POST', '/telemetry'],
         ['POST', '/carl'],
-        ['GET', '/speech']
+        ['GET', '/morse']
       ] as const) {
         const response = await app.request(path, { method })
         expect(response.status, `${method} ${path}`).not.toBe(404)
+      }
+      for (const [method, path] of [
+        ['GET', '/speech'],
+        ['POST', '/speech'],
+        ['POST', '/speech/transcribe']
+      ] as const) {
+        const response = await app.request(path, { method })
+        expect(response.status, `${method} ${path}`).toBe(404)
       }
     } finally {
       if (prevCollector === undefined) delete Bun.env['PIERRE_TELEMETRY_COLLECTOR']

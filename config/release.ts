@@ -154,7 +154,7 @@ const POLICIES: Record<Product, ReleasePolicy> = {
       'pierre-linux-amd64.smolmachine'
     ],
     latest: false,
-    notes: 'Serveur PIERRE, ONNX Runtime et bibliothèque de dictée vocale',
+    notes: 'Serveur PIERRE, ONNX Runtime et bibliothèque MORSE',
     packagePath: 'server/package.json',
     prefix: 'server-',
     sourcePaths: ['server/package.json', 'server/microvm'],

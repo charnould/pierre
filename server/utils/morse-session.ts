@@ -1,4 +1,4 @@
-import { encodePcmFrame } from './speech-protocol'
+import { encodePcmFrame } from './morse'
 
 const IDLE_MS = 5 * 60 * 1000
 const TIMEOUT_MS = 15_000
@@ -10,13 +10,13 @@ type Job = {
   reject: (error: Error) => void
 }
 
-export class SpeechBusyError extends Error {
+export class MorseBusyError extends Error {
   constructor() {
-    super('Trop de dictées en attente.')
+    super('Trop de transcriptions MORSE en attente.')
   }
 }
 
-class SpeechFailedError extends Error {}
+class MorseFailedError extends Error {}
 
 type Worker = {
   write: (frame: Uint8Array) => void
@@ -30,7 +30,7 @@ let active = false
 let worker: Worker | null = null
 let idle: ReturnType<typeof setTimeout> | null = null
 
-export function setSpeechWorkerForTests(next: (() => Worker) | null): void {
+export function setMorseWorkerForTests(next: (() => Worker) | null): void {
   spawnWorker = next ?? spawnProcess
   stopWorker()
   queue = []
@@ -52,8 +52,8 @@ function armIdle(): void {
 
 function workerCommand(): string[] {
   const entry = Bun.argv[1]
-  if (entry && !entry.endsWith('pierre')) return [process.execPath, entry, 'speech-worker']
-  return [process.execPath, 'speech-worker']
+  if (entry && !entry.endsWith('pierre')) return [process.execPath, entry, 'morse-worker']
+  return [process.execPath, 'morse-worker']
 }
 
 function spawnProcess(): Worker {
@@ -101,7 +101,7 @@ function spawnProcess(): Worker {
       if (waiter) {
         const current = waiter
         waiter = null
-        current.reject(new SpeechFailedError('Le worker de transcription s’est arrêté.'))
+        current.reject(new MorseFailedError('Le worker MORSE s’est arrêté.'))
       }
     }
   }
@@ -114,7 +114,7 @@ function spawnProcess(): Worker {
       const queued = lines.shift()
       if (queued !== undefined) return Promise.resolve(queued)
       if (closed) {
-        return Promise.reject(new SpeechFailedError('Le worker de transcription s’est arrêté.'))
+        return Promise.reject(new MorseFailedError('Le worker MORSE s’est arrêté.'))
       }
       return new Promise((resolve, reject) => {
         waiter = { resolve, reject }
@@ -132,7 +132,7 @@ async function runJob(pcm: Uint8Array): Promise<string> {
     worker.readLine(),
     new Promise<string>((_, reject) => {
       timeoutId = setTimeout(
-        () => reject(new SpeechFailedError('La transcription a expiré.')),
+        () => reject(new MorseFailedError('La transcription MORSE a expiré.')),
         TIMEOUT_MS
       )
     })
@@ -149,7 +149,7 @@ async function runJob(pcm: Uint8Array): Promise<string> {
     parsed = JSON.parse(line)
   } catch {
     stopWorker()
-    throw new SpeechFailedError('Réponse de transcription illisible.')
+    throw new MorseFailedError('Réponse MORSE illisible.')
   }
   if (
     !parsed ||
@@ -162,8 +162,8 @@ async function runJob(pcm: Uint8Array): Promise<string> {
     const message =
       parsed && typeof parsed === 'object' && 'error' in parsed && typeof parsed.error === 'string'
         ? parsed.error
-        : 'La transcription a échoué.'
-    throw new SpeechFailedError(message)
+        : 'La transcription MORSE a échoué.'
+    throw new MorseFailedError(message)
   }
   return parsed.text
 }
@@ -181,15 +181,17 @@ async function pump(): Promise<void> {
   try {
     job.resolve(await runJob(job.pcm))
   } catch (error) {
-    job.reject(error instanceof Error ? error : new SpeechFailedError('La transcription a échoué.'))
+    job.reject(
+      error instanceof Error ? error : new MorseFailedError('La transcription MORSE a échoué.')
+    )
   } finally {
     active = false
     void pump()
   }
 }
 
-export function transcribeSpeech(pcm: Uint8Array): Promise<string> {
-  if (queue.length >= MAX_WAITING) return Promise.reject(new SpeechBusyError())
+export function transcribeMorse(pcm: Uint8Array): Promise<string> {
+  if (queue.length >= MAX_WAITING) return Promise.reject(new MorseBusyError())
   return new Promise((resolve, reject) => {
     queue.push({ pcm, resolve, reject })
     void pump()

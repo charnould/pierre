@@ -11,7 +11,7 @@ import { deleteAllUsers } from '../../../utils/handle-user'
 import { resetIntakeRateLimits } from '../../../utils/intakes/rate-limit'
 import { createIntakeSessionCookie } from '../../../utils/intakes/session'
 import { findKnowledgeSourcesByFilename } from '../../../utils/knowledge/knowledge-sources'
-import { setSpeechWorkerForTests } from '../../../utils/speech-session'
+import { setMorseWorkerForTests } from '../../../utils/morse-session'
 import { INTAKE_CSS, INTAKE_JS } from '../../../views/assets'
 import { withTestDatastore } from '../../helpers/with-test-datastore'
 import { seedInstanceSetup } from '../../seed-setup'
@@ -77,7 +77,7 @@ withTestDatastore('intake_routes', {
 
 beforeEach(async () => {
   resetIntakeRateLimits()
-  setSpeechWorkerForTests(null)
+  setMorseWorkerForTests(null)
   await deleteAllUsers()
   using db = openDatastore()
   const intakeTables = db
@@ -108,7 +108,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
-  setSpeechWorkerForTests(null)
+  setMorseWorkerForTests(null)
 })
 
 describe('intakes authenticated and public routes', () => {
@@ -288,8 +288,8 @@ describe('intakes authenticated and public routes', () => {
     expect(blocked.status).toBe(429)
   })
 
-  it('rejects /repondre/:token/speech for invalid token and handles runtime readiness', async () => {
-    const missing = await app.request('/repondre/unknown-token/speech', {
+  it('rejects /repondre/:token/morse for invalid token and handles runtime readiness', async () => {
+    const missing = await app.request('/repondre/unknown-token/morse', {
       method: 'POST',
       body: new Uint8Array(64)
     })
@@ -311,19 +311,19 @@ describe('intakes authenticated and public routes', () => {
       ).json()) as { data: IntakeRecord }
     ).data
 
-    setSpeechWorkerForTests(() => ({
+    setMorseWorkerForTests(() => ({
       write: () => undefined,
       readLine: async () => JSON.stringify({ ok: true, text: 'Fuite dans la cuisine.' }),
       kill: () => undefined
     }))
 
-    // Password-protected speech requires a valid session cookie
-    const unauthSpeech = await app.request(`/repondre/${published.token}/speech`, {
+    // Password-protected MORSE requires a valid session cookie
+    const unauthMorse = await app.request(`/repondre/${published.token}/morse`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: new Uint8Array(16_000)
     })
-    expect(unauthSpeech.status).toBe(401)
+    expect(unauthMorse.status).toBe(401)
 
     const unlockRes = await app.request(`/repondre/${published.token}/unlock`, {
       method: 'POST',
@@ -333,7 +333,7 @@ describe('intakes authenticated and public routes', () => {
     expect(unlockRes.status).toBe(200)
     const sessionCookie = (unlockRes.headers.get('set-cookie') ?? '').split(';')[0]!
 
-    const speechRes = await app.request(`/repondre/${published.token}/speech`, {
+    const morseRes = await app.request(`/repondre/${published.token}/morse`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/octet-stream',
@@ -341,10 +341,10 @@ describe('intakes authenticated and public routes', () => {
       },
       body: new Uint8Array(16_000)
     })
-    expect([200, 503]).toContain(speechRes.status)
-    if (speechRes.status === 200) {
-      expect(speechRes.headers.get('set-cookie')).toContain('pierre_intake_session=')
-      expect(await speechRes.json()).toEqual({
+    expect([200, 503]).toContain(morseRes.status)
+    if (morseRes.status === 200) {
+      expect(morseRes.headers.get('set-cookie')).toContain('pierre_intake_session=')
+      expect(await morseRes.json()).toEqual({
         data: { text: 'Fuite dans la cuisine.' }
       })
     }

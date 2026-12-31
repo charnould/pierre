@@ -141,7 +141,7 @@ const MODEL_PROBES: Record<ModelName, { url: string; body?: string; timeoutMs: n
     timeoutMs: 8000
   },
   morse: {
-    url: 'http://127.0.0.1:3000/speech',
+    url: 'http://127.0.0.1:3000/morse',
     timeoutMs: 5000
   }
 }

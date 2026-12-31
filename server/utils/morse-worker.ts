@@ -2,9 +2,8 @@ import { dlopen, FFIType, ptr } from 'bun:ffi'
 import { join } from 'node:path'
 
 import { MODEL_SPECS } from '../../shared/models'
+import { morseLibraryDir, morseLibraryName, pcm16ToFloat32, takePcmFrame } from './morse'
 import { modelDir } from './paths'
-import { pcm16ToFloat32, takePcmFrame } from './speech-protocol'
-import { speechLibraryDir, speechLibraryName } from './speech-runtime'
 
 const THREADS = Math.min(6, navigator.hardwareConcurrency || 1)
 
@@ -14,9 +13,9 @@ function fail(message: string): never {
 }
 
 function openLibrary() {
-  const dir = speechLibraryDir()
+  const dir = morseLibraryDir()
   if (!dir) fail('Bibliothèque de transcription absente.')
-  const library = dlopen(join(dir, speechLibraryName()), {
+  const library = dlopen(join(dir, morseLibraryName()), {
     transcribe_init_backends: { args: [FFIType.cstring], returns: FFIType.i32 },
     transcribe_session_params_init: {
       args: [FFIType.ptr],
@@ -48,7 +47,7 @@ function openLibrary() {
   )
   const session = slot[0]
   if (opened !== 0 || session === undefined || session === 0n) {
-    fail(`Le modèle de dictée ne se charge pas (${opened}).`)
+    fail(`Le modèle MORSE ne se charge pas (${opened}).`)
   }
   return { library, session }
 }
@@ -65,7 +64,7 @@ function transcribe(
   return run.symbols.transcribe_full_text(session) ?? ''
 }
 
-export async function runSpeechWorker(): Promise<void> {
+export async function runMorseWorker(): Promise<void> {
   const { library, session } = openLibrary()
   let pending = new Uint8Array(0)
   const reader = Bun.stdin.stream().getReader()
@@ -86,7 +85,8 @@ export async function runSpeechWorker(): Promise<void> {
           const text = transcribe(session, Uint8Array.from(taken.pcm), library)
           console.log(JSON.stringify({ ok: true, text }))
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'La transcription a échoué.'
+          const message =
+            error instanceof Error ? error.message : 'La transcription MORSE a échoué.'
           console.log(JSON.stringify({ ok: false, error: message }))
         }
       }

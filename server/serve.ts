@@ -60,9 +60,9 @@ if (COMMAND === '--version' || COMMAND === '-v') {
   process.exit(0)
 }
 
-if (COMMAND === 'speech-worker') {
-  const { runSpeechWorker } = await import('./utils/speech-worker')
-  await runSpeechWorker()
+if (COMMAND === 'morse-worker') {
+  const { runMorseWorker } = await import('./utils/morse-worker')
+  await runMorseWorker()
   process.exit(0)
 }
 

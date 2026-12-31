@@ -7,8 +7,8 @@ import { clientAddress } from '../utils/client-address'
 import { readJsonBody } from '../utils/http-body'
 import { IntakesError } from '../utils/intakes/errors'
 import {
+  checkIntakeMorseLimit,
   checkIntakePasswordLimit,
-  checkIntakeSpeechLimit,
   checkIntakeSubmitLimit,
   recordIntakePasswordFailure
 } from '../utils/intakes/rate-limit'
@@ -21,12 +21,12 @@ import {
 import { recordIntakeSubmission } from '../utils/intakes/submissions'
 import { validateIntakeSubmission } from '../utils/intakes/submit'
 import { ensureMasterKey } from '../utils/master-key'
+import { morseReady } from '../utils/morse'
 import { name } from '../utils/setup-store'
-import { speechReady } from '../utils/speech-runtime'
 import { emptyPage } from '../views/empty'
 import { intakePage } from '../views/intake'
 import { sendBinary } from './intakes'
-import { speechBodyLimit, transcribeSpeechRequest } from './speech'
+import { morseBodyLimit, postMorse } from './morse'
 
 const SUBMIT_BODY_LIMIT = 26 * 1024 * 1024
 const UNLOCK_BODY_LIMIT = 16 * 1024
@@ -124,7 +124,7 @@ publicIntake.get('/:token', async (c) => {
       intake,
       token,
       locked,
-      speechEnabled: speechReady(),
+      morseEnabled: morseReady(),
       initialSubmissionId: Bun.randomUUIDv7()
     })
   )
@@ -180,7 +180,7 @@ publicIntake.post(
     return c.json({
       data: {
         form: intake.config.form,
-        speechUrl: speechReady() ? `${actionUrl}/speech` : null,
+        morseUrl: morseReady() ? `${actionUrl}/morse` : null,
         initialSubmissionId: Bun.randomUUIDv7()
       }
     })
@@ -285,7 +285,7 @@ publicIntake.post(
   }
 )
 
-publicIntake.post('/:token/speech', speechBodyLimit, async (c) => {
+publicIntake.post('/:token/morse', morseBodyLimit, async (c) => {
   const token = c.req.param('token')
   const intake = getActiveIntakeByToken(token)
   if (!intake) {
@@ -300,12 +300,12 @@ publicIntake.post('/:token/speech', speechBodyLimit, async (c) => {
     )
   }
 
-  const limit = checkIntakeSpeechLimit(clientAddress(c.req.raw))
+  const limit = checkIntakeMorseLimit(clientAddress(c.req.raw))
   if (!limit.ok) {
     return rateLimitedResponse(
       c,
       limit.retryAfter,
-      'Trop de dictées successives. Veuillez patienter.'
+      'Trop de transcriptions MORSE successives. Veuillez patienter.'
     )
   }
 
@@ -313,5 +313,5 @@ publicIntake.post('/:token/speech', speechBodyLimit, async (c) => {
     await setSlidingSessionCookie(c, token, intake)
   }
 
-  return transcribeSpeechRequest(c)
+  return postMorse(c)
 })

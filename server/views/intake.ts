@@ -9,10 +9,10 @@ export function intakePage(params: {
   intake: Pick<IntakeRecord, 'config' | 'logoVersion'>
   token: string
   locked: boolean
-  speechEnabled: boolean
+  morseEnabled: boolean
   initialSubmissionId: string
 }) {
-  const { organizationName, intake, token, locked, speechEnabled, initialSubmissionId } = params
+  const { organizationName, intake, token, locked, morseEnabled, initialSubmissionId } = params
   const { form } = intake.config
   const actionUrl = `/repondre/${encodeURIComponent(token)}`
   const unlockUrl = `${actionUrl}/unlock`
@@ -33,7 +33,7 @@ export function intakePage(params: {
         unlockUrl,
         locked: false,
         form,
-        speechUrl: speechEnabled ? `${actionUrl}/speech` : null,
+        morseUrl: morseEnabled ? `${actionUrl}/morse` : null,
         initialSubmissionId
       }
   const bootJson = JSON.stringify(boot).replace(/</g, '\\u003c')
