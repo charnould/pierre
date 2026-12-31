@@ -15,7 +15,7 @@ cli/dist/
 
 .env
 
-.wip/
+
 .cursor/
 .agents/
 skills-lock.json
