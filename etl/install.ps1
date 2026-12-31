@@ -11,7 +11,7 @@ if (-not [Environment]::Is64BitOperatingSystem) {
 
 $Tag = $env:OTTO_TAG
 if (-not $Tag) {
-  if ($PinnedTag -ne '__TAG__') {
+  if ($PinnedTag -match '^otto-\d+\.\d+\.\d+$') {
     $Tag = $PinnedTag
   } else {
     $Channel = Invoke-RestMethod `
