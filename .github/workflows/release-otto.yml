@@ -1,0 +1,118 @@
+name: Release · OTTO
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - etl/package.json
+  workflow_dispatch:
+
+concurrency:
+  group: release-otto
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  prepare:
+    name: Prepare release
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
+      ref: ${{ steps.release.outputs.ref }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-bun
+        with:
+          install: 'false'
+
+      - name: Reconcile release state
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun config/release.ts prepare otto
+
+  build:
+    name: Build & smoke (${{ matrix.asset }})
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: otto-linux-x64
+          - os: ubuntu-24.04-arm
+            asset: otto-linux-arm64
+          - os: macos-latest
+            asset: otto-macos-arm64
+          - os: windows-latest
+            asset: otto-windows-x64.exe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - uses: ./.github/actions/setup-bun
+        with:
+          filter: '@pierre/etl'
+
+      - name: Test, build & smoke OTTO
+        shell: bash
+        run: |
+          bun --cwd etl check
+          bun test --cwd etl
+          bun config/build-product.ts otto etl/dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: etl/dist/${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish & verify channel installer
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REF: ${{ needs.prepare.outputs.ref }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-bun
+        with:
+          install: 'false'
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: otto-*
+          path: otto-dist
+          merge-multiple: true
+
+      - name: Publish
+        run: bun config/release.ts publish otto "$REF" otto-dist
+
+      - name: Smoke test published channel installer
+        run: |
+          mkdir -p "$RUNNER_TEMP/otto-bin"
+          OTTO_DEST="$RUNNER_TEMP/otto-bin/otto" \
+            bash -c 'curl -fsSL --retry 12 --retry-delay 5 "https://github.com/charnould/pierre/releases/download/channels/otto-install.sh" | sh'
+          test "$("$RUNNER_TEMP/otto-bin/otto" --version)" = "$TAG"
