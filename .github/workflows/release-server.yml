@@ -60,8 +60,6 @@ jobs:
           ref: ${{ needs.prepare.outputs.ref }}
 
       - uses: ./.github/actions/setup-bun
-        with:
-          filter: '@pierre/server'
 
       - name: Build Server, ONNX & Transcribe
         run: bun config/build-product.ts server release-assets
