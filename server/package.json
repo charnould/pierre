@@ -8,7 +8,7 @@
     "@hono/bun": "^1.0.3",
     "@huggingface/tokenizers": "^0.3.0",
     "docxtemplater": "catalog:",
-    "hono": "^5.0.6",
+    "hono": "^5.0.7",
     "libphonenumber-js": "catalog:",
     "mammoth": "^1.13.1",
     "onnxruntime-node": "^1.31.1",

@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   // Static/emitted assets not imported as TS modules.
-  "ignore": ["desktop/out/**/*", "desktop/src/assets/report/**/*"],
+  "ignore": ["desktop/src/assets/report/**/*"],
   "workspaces": {
     ".": {
       "entry": ["config/release.test.ts", "config/root-tests/*.test.ts", "shared/**/*.test.ts"]
