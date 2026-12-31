@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 
 import { DEFAULT_INSURANCE_CONFIG, DEFAULT_INSURANCE_MESSAGES } from '../../../../shared/insurance'
 import { openDatastore } from '../../../utils/datastore-db'
+import { writeOttoCoreMetaInDb } from '../../../utils/knowledge/knowledge-sources'
 import {
   aboutReady,
   anyChatbotReady,
@@ -74,28 +75,43 @@ describe('setup store', () => {
     )
   })
 
-  it('defaults timezone to Europe/Paris until global is stored', async () => {
+  it('defaults timezone to Europe/Paris until a Core Data manifesto is stored', async () => {
     expect(timezone()).toBe('Europe/Paris')
     await writeSetup(
       'global',
       new TextEncoder().encode('{"name":"PIERRE","timezone":"Indian/Reunion"}')
     )
+    expect(timezone()).toBe('Europe/Paris')
+    const db = openDatastore()
+    try {
+      writeOttoCoreMetaInDb(
+        db,
+        new TextEncoder().encode(
+          JSON.stringify({
+            version_standard: '1.0',
+            fuseau_horaire_iana: 'Indian/Reunion',
+            extractions: {
+              'core.patrimoine.csv': '2026-06-15T06:00:00',
+              'core.baux.csv': '2026-06-15T06:00:00',
+              'core.communes.csv': '2026-06-15T06:00:00'
+            }
+          })
+        )
+      )
+    } finally {
+      db.close()
+    }
     expect(timezone()).toBe('Indian/Reunion')
   })
 
   it('pretty-prints stored JSON with JSON.stringify', async () => {
-    await writeSetup(
-      'global',
-      new TextEncoder().encode('{"name":"PIERRE","timezone":"Europe/Paris"}')
-    )
+    await writeSetup('global', new TextEncoder().encode('{"name":"PIERRE"}'))
     const db = openDatastore()
     try {
       const row = db
         .query<{ value: Uint8Array }, [string]>('SELECT value FROM settings WHERE key = ?')
         .get('global')
-      expect(new TextDecoder().decode(row!.value)).toBe(
-        '{\n  "name": "PIERRE",\n  "timezone": "Europe/Paris"\n}\n'
-      )
+      expect(new TextDecoder().decode(row!.value)).toBe('{\n  "name": "PIERRE"\n}\n')
     } finally {
       db.close()
     }

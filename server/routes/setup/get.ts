@@ -15,7 +15,8 @@ import {
   repaymentGaps,
   repaymentMessages,
   repaymentReady,
-  ticketsReady
+  ticketsReady,
+  timezone
 } from '../../utils/setup-store'
 
 function documentTags() {
@@ -37,6 +38,7 @@ export function getSetup(c: AuthContext) {
   return c.json({
     data: {
       name: name(),
+      timezone: timezone(),
       tickets,
       repayments: repayment
         ? {

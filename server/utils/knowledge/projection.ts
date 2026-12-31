@@ -5,11 +5,7 @@ import { basename, join } from 'node:path'
 
 import { AI_READABLE_ACTIVITY_MODULES, type KnowledgeVisibility } from '../../../shared/access'
 import { type ActivityModule } from '../../../shared/activities'
-import {
-  coreDataContractForFilename,
-  DATASTORE_TABLES,
-  parseCoreMeta
-} from '../../../shared/core-data'
+import { coreDataContractForFilename, DATASTORE_TABLES } from '../../../shared/core-data'
 import { sha512Hex } from '../../../shared/crypto'
 import { intakeTableName } from '../../../shared/intakes'
 import { isKnowledgeSourceConfigured, normalizeKnowledgeName } from '../../../shared/knowledge'
@@ -33,7 +29,7 @@ import {
 import { timezone } from '../setup-store'
 import { coreDataFingerprint, knowledgeOutputName } from './catalog-rules'
 import type { KnowledgeSource } from './catalog-schema'
-import { listKnowledgeSourceContentsInDb, readOttoCoreMetaBytesInDb } from './knowledge-sources'
+import { listKnowledgeSourceContentsInDb } from './knowledge-sources'
 import { sourceTableName } from './source-tables'
 
 const PROJECTION_EPOCH = `${version}:projection-1`
@@ -558,16 +554,7 @@ function readDiskProjectionEntry(
   }
 }
 
-function resolveProjectionTimeZone(db: Database): string {
-  try {
-    const raw = readOttoCoreMetaBytesInDb(db)
-    if (raw) {
-      const parsed = parseCoreMeta(new TextDecoder().decode(raw))
-      if (parsed.ok) return parsed.meta.fuseau_horaire_iana
-    }
-  } catch {
-    // Fallback to instance timezone.
-  }
+function resolveProjectionTimeZone(): string {
   return timezone()
 }
 
@@ -682,7 +669,7 @@ async function runProjectionBuild(
   const allSources = listKnowledgeSourceContentsInDb(db)
   const selectedSources = selectSourcesForSpec(allSources, spec)
   const stamps = computeStamps(db, spec, allSources, selectedSources)
-  const profileTimeZone = resolveProjectionTimeZone(db)
+  const profileTimeZone = resolveProjectionTimeZone()
 
   const sqlTables: ProfileSqlTable[] = []
   const tableDescriptions = new Map<string, string>()

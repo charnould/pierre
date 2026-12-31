@@ -346,7 +346,7 @@ export async function seedDemoSetup(): Promise<void> {
     Bun.file(join(TEMPLATES_DIR, 'Global - docx - Courrier postal type.docx')).bytes()
   ])
 
-  await writeSetup('global', jsonBytes({ name: 'PIERRE', timezone: 'Europe/Paris' }))
+  await writeSetup('global', jsonBytes({ name: 'PIERRE' }))
   await writeSetup('email/html', utf8(EMAIL_HTML))
   await writeSetup('email/logo.png', logoBytes)
 

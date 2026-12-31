@@ -22,7 +22,7 @@ export const repaymentSchedule = {
 
 /** Lignes minimales pour les tests qui exercent un module déjà paramétré. */
 export async function seedInstanceSetup(): Promise<void> {
-  await writeSetup('global', text({ name: 'PIERRE', timezone: 'Europe/Paris' }))
+  await writeSetup('global', text({ name: 'PIERRE' }))
   await writeSetup('email/html', agents('{{ logo_inline_cid }} {{ message }}'))
   await writeSetup('email/logo.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]))
   await writeSetup('about/AGENTS.md', agents('Synthèse.'))

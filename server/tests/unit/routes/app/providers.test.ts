@@ -353,10 +353,7 @@ describe('prestataires', () => {
     expect((await guest.request('/setup/providers')).status).toBe(404)
     expect((await guest.request('/setup/toString')).status).toBe(404)
     expect((await app.request('/setup/providers')).status).toBe(404)
-    await writeSetup(
-      'global',
-      new TextEncoder().encode('{"name":"PIERRE","timezone":"Europe/Paris"}')
-    )
+    await writeSetup('global', new TextEncoder().encode('{"name":"PIERRE"}'))
     expect((await guest.request('/setup/global')).status).toBe(404)
     await writeSetup('email/logo.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]))
     const logo = await guest.request('/setup/email/logo.png')

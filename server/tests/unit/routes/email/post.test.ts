@@ -133,7 +133,7 @@ const paths = withTestDatastore('email_post', {
     function text(value: unknown) {
       return new TextEncoder().encode(JSON.stringify(value))
     }
-    await writeSetup('global', text({ name: 'PIERRE', timezone: 'Europe/Paris' }))
+    await writeSetup('global', text({ name: 'PIERRE' }))
     await writeSetup('email/html', new TextEncoder().encode('{{ logo_inline_cid }} {{ message }}'))
     await writeSetup('email/logo.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]))
     await emailProviders()

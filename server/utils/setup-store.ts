@@ -31,6 +31,7 @@ import { CapabilitySchema, ChatbotAccessSchema } from './_schema'
 import reportPrompt from './automations/report-prompt.md' with { type: 'text' }
 import { openDatastore, readDatastore } from './datastore-db'
 import { formatMarkdown } from './format-markdown'
+import { readOttoCoreMeta } from './knowledge/knowledge-sources'
 import { ModuleMessageError, parseModuleMessages, sortModuleMessages } from './module-messages'
 import { minimalChildEnv } from './paths'
 import aboutPrompt from './prompts/about.md' with { type: 'text' }
@@ -270,15 +271,6 @@ function onlyKeys(root: object, allowed: readonly string[], label: string): void
   }
 }
 
-function isIana(tz: string): boolean {
-  try {
-    Intl.DateTimeFormat(undefined, { timeZone: tz })
-    return true
-  } catch {
-    return false
-  }
-}
-
 const PUBLIC_FORBIDDEN_CAPABILITIES = new Set<string>([
   'records',
   'activities:write',
@@ -483,12 +475,8 @@ function parseSchedule(value: unknown): void {
 
 function parseGlobal(root: Record<string, unknown>): {
   name: string
-  timezone: string
 } {
-  const agentName = requireString(root['name'], 'name')
-  const tz = requireString(root['timezone'], 'timezone')
-  if (!isIana(tz)) throw new SetupError('fuseau IANA requis.')
-  return { name: agentName, timezone: tz }
+  return { name: requireString(root['name'], 'name') }
 }
 
 function parseRelocation(root: Record<string, unknown>): RelocationConfig {
@@ -769,8 +757,7 @@ export function name(): string {
 }
 
 export function timezone(): string {
-  const value = jsonText('global')?.['timezone']
-  return typeof value === 'string' && isIana(value.trim()) ? value.trim() : 'Europe/Paris'
+  return readOttoCoreMeta()?.fuseau_horaire_iana ?? 'Europe/Paris'
 }
 
 export function internalChatbot(id: string): ChatbotSetup | null {

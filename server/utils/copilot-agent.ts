@@ -110,7 +110,7 @@ export function formatSessionBlock(
       else grouped.set(stamp, [contract.table])
     }
     if (grouped.size > 0) {
-      const tz = meta.fuseau_horaire_iana
+      const tz = timezone()
       const currentLine = `Date et heure courantes (${tz}) : ${localIsoNow(now, tz)}`
       if (grouped.size === 1) {
         const entry = [...grouped.entries()][0]!

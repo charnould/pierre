@@ -39,13 +39,14 @@ describe('setup chatbot readiness routes', () => {
     const routed = app()
 
     const emptySetup = (await (await routed.request('/setup')).json()) as {
-      data: { chatbot: boolean }
+      data: { chatbot: boolean; timezone: string }
     }
     const emptyAdmin = (await (await routed.request('/admin/setup')).json()) as {
       texts: Record<string, string | null>
       ready: Record<string, boolean>
     }
     expect(emptySetup.data.chatbot).toBe(false)
+    expect(emptySetup.data.timezone).toBe('Europe/Paris')
     expect(emptyAdmin.ready['chatbots/default']).toBe(false)
     expect(emptyAdmin.texts['chatbots/default']).toBeNull()
     expect(emptyAdmin.texts['chatbots/default/AGENTS.md']).toBeNull()
