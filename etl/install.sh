@@ -35,13 +35,17 @@ resolve_latest_tag() {
 
 ASSET=$(detect_asset)
 
+is_otto_tag() {
+  printf '%s\n' "$1" | grep -Eq '^otto-[0-9]+\.[0-9]+\.[0-9]+$'
+}
+
 if [ -n "${OTTO_TAG:-}" ]; then
   TAG="${OTTO_TAG}"
-elif [ "$TAG" = "__TAG__" ]; then
+elif ! is_otto_tag "$TAG"; then
   TAG=$(resolve_latest_tag)
 fi
 
-if [ -z "$TAG" ] || [ "$TAG" = "__TAG__" ]; then
+if ! is_otto_tag "$TAG"; then
   echo "Impossible de déterminer la dernière version publiée de otto." >&2
   exit 1
 fi
