@@ -1,108 +1,75 @@
 import { intakeTableNameFromOriginalName } from '@pierre/shared/intakes'
-import { isKnowledgeSourceAssigned } from '@pierre/shared/knowledge'
-import { BUSINESS_MODULES } from '@pierre/shared/modules'
+import {
+  isKnowledgeSourceConfigured,
+  type KnowledgeData,
+  type KnowledgeSource
+} from '@pierre/shared/knowledge'
 
-import type { KnowledgeBuild, KnowledgeData, KnowledgeSource } from '@/shared/types/knowledge'
+export type KnowledgeItemState = 'absent' | 'unconfigured' | 'ready'
 
-export { isKnowledgeSourceAssigned }
-
-export type KnowledgeBuckets = {
-  coreData: Array<{
-    contract: KnowledgeData['coreDataTables'][number]
-    source: KnowledgeSource | null
-  }>
-  intakes: KnowledgeSource[]
-  other: KnowledgeSource[]
-}
-
-export type KnowledgeItemState =
-  'absent' | 'unassigned' | 'pending' | 'running' | 'succeeded' | 'failed'
-
-export const buildKnowledgeBuckets = (
+export function buildKnowledgeBuckets(
   sources: readonly KnowledgeSource[],
   coreDataTables: KnowledgeData['coreDataTables'],
   query = ''
-): KnowledgeBuckets => {
-  const coreSources = new Map(
-    sources
-      .filter((source) => source.coreDataTable !== null)
-      .map((source) => [source.coreDataTable!, source])
+) {
+  const coreByTable = new Map(
+    sources.filter((s) => s.coreDataTable !== null).map((s) => [s.coreDataTable!, s])
   )
-  const normalizedQuery = query.trim().toLocaleLowerCase('fr')
-  const matchesQuery = (source: KnowledgeSource): boolean => {
-    if (!normalizedQuery) return true
-    return [source.originalName, source.sheetName ?? '', source.title].some((value) =>
-      value.toLocaleLowerCase('fr').includes(normalizedQuery)
-    )
-  }
-  const intakes = sources
-    .filter((source) => source.coreDataTable === null && source.fileType === 'intake')
-    .filter(matchesQuery)
-    .sort(
-      (a, b) =>
-        a.title.localeCompare(b.title, 'fr') || a.originalName.localeCompare(b.originalName, 'fr')
-    )
-  const other = sources
-    .filter((source) => source.coreDataTable === null && source.fileType !== 'intake')
-    .filter(matchesQuery)
-    .sort(
-      (a, b) =>
-        a.originalName.localeCompare(b.originalName, 'fr') ||
-        (a.sheetName ?? a.title).localeCompare(b.sheetName ?? b.title, 'fr')
-    )
+  const q = query.trim().toLocaleLowerCase('fr')
+  const nonCore = sources.filter(
+    (s) =>
+      s.coreDataTable === null &&
+      (!q ||
+        [s.originalName, s.sheetName ?? '', s.title].some((v) =>
+          v.toLocaleLowerCase('fr').includes(q)
+        ))
+  )
   return {
     coreData: coreDataTables.map((contract) => ({
       contract,
-      source: coreSources.get(contract.table) ?? null
+      source: coreByTable.get(contract.table) ?? null
     })),
-    intakes,
-    other
+    intakes: nonCore
+      .filter((s) => s.fileType === 'intake')
+      .toSorted(
+        (a, b) =>
+          a.title.localeCompare(b.title, 'fr') || a.originalName.localeCompare(b.originalName, 'fr')
+      ),
+    other: nonCore
+      .filter((s) => s.fileType !== 'intake')
+      .toSorted(
+        (a, b) =>
+          a.originalName.localeCompare(b.originalName, 'fr') ||
+          (a.sheetName ?? a.title).localeCompare(b.sheetName ?? b.title, 'fr')
+      )
   }
 }
 
-export const knowledgeAssignmentSummary = (
-  source: Pick<KnowledgeSource, 'profileIds' | 'moduleIds'>,
-  profiles: ReadonlyArray<{ id: string; label: string }>
-): { profiles: string[]; modules: string[] } => ({
-  profiles: source.profileIds.map(
-    (id) => profiles.find((profile) => profile.id === id)?.label ?? id
-  ),
-  modules: BUSINESS_MODULES.filter((module) => source.moduleIds.includes(module.id)).map(
-    (module) => module.label
-  )
-})
-
-export const knowledgeItemState = (
-  source: KnowledgeSource | null,
-  build: KnowledgeBuild | null,
-  needsRebuild: boolean
-): KnowledgeItemState => {
+export function knowledgeItemState(source: KnowledgeSource | null): KnowledgeItemState {
   if (!source) return 'absent'
-  if (!isKnowledgeSourceAssigned(source)) return 'unassigned'
-  if (build?.status === 'queued' || build?.status === 'running') return 'running'
-  const itemStatus = build?.items.find(({ key }) => key === source.id)?.status
-  if (build?.status === 'failed' && itemStatus === 'failed') return 'failed'
-  if (needsRebuild) return 'pending'
-  return itemStatus ?? 'pending'
+  if (!isKnowledgeSourceConfigured(source)) return 'unconfigured'
+  return 'ready'
 }
 
-export const knowledgeFileKind = (
+export function knowledgeFileKind(
   fileType: KnowledgeSource['fileType'] | undefined
-): 'table' | 'document' => (fileType === 'md' || fileType === 'docx' ? 'document' : 'table')
+): 'table' | 'document' {
+  return fileType === 'md' || fileType === 'docx' ? 'document' : 'table'
+}
 
-export const knowledgeRowTitle = (
-  source: KnowledgeSource | null,
-  coreData?: { filename: string }
-): string => (coreData ? coreData.filename : (source?.title ?? ''))
+export function knowledgeRowTitle(source: KnowledgeSource | null, coreData?: { filename: string }) {
+  return coreData ? coreData.filename : (source?.title ?? '')
+}
 
-export const knowledgeRowDescription = (
+export function knowledgeRowDescription(
   source: KnowledgeSource | null,
   coreData?: { label: string }
-): string => {
-  if (coreData) return coreData.label
-  if (!source) return ''
-  if (source.fileType === 'intake') {
-    return intakeTableNameFromOriginalName(source.originalName) ?? source.originalName
-  }
-  return source.originalName
+) {
+  return coreData
+    ? coreData.label
+    : !source
+      ? ''
+      : source.fileType === 'intake'
+        ? (intakeTableNameFromOriginalName(source.originalName) ?? source.originalName)
+        : source.originalName
 }

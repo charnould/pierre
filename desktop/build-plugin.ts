@@ -2,8 +2,6 @@ import { mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 
-import { transformSync } from 'oxc-transform-react'
-
 const DESKTOP = import.meta.dir
 const REPO = join(DESKTOP, '..')
 export const DEV_ASSETS = join(tmpdir(), 'pierre-desktop-dev-assets')
@@ -12,10 +10,6 @@ const assetPaths = new Map<string, string>()
 
 function inNodeModules(path: string): boolean {
   return /[/\\]node_modules[/\\]/.test(path)
-}
-
-function langOf(path: string): 'jsx' | 'tsx' {
-  return path.endsWith('.tsx') ? 'tsx' : 'jsx'
 }
 
 /** Tailwind 4.3.3 via its CLI, so @theme, @source and package CSS stay intact. */
@@ -62,7 +56,10 @@ async function findAsset(spec: string, cssFile: string): Promise<string> {
 
   const suffix = clean.replace(/^\.?\//, '')
   const glob = new Bun.Glob(`**/${suffix}`)
-  for await (const file of glob.scan({ cwd: join(REPO, 'node_modules/.bun'), absolute: true })) {
+  for await (const file of glob.scan({
+    cwd: join(REPO, 'node_modules/.bun'),
+    absolute: true
+  })) {
     assetPaths.set(clean, file)
     return file
   }
@@ -128,6 +125,22 @@ function linkModule(href: string): string {
 `
 }
 
+async function writeAssets(dir: string, assets: EmittedSheet['assets']): Promise<void> {
+  await mkdir(dir, { recursive: true })
+  await Promise.all(assets.map((asset) => Bun.write(join(dir, asset.name), asset.bytes)))
+}
+
+/** `GET /styles/<chemin depuis src>` : la feuille, compilée à la demande. */
+export async function devStylesheet(pathname: string): Promise<Response> {
+  const cssFile = join(DESKTOP, 'src', pathname)
+  if (!cssFile.endsWith('.css') || !(await Bun.file(cssFile).exists())) {
+    return new Response(null, { status: 404 })
+  }
+  const { css, assets } = await relocateUrls(await compileCss(cssFile), cssFile, '/assets/')
+  await writeAssets(DEV_ASSETS, assets)
+  return new Response(css, { headers: { 'content-type': 'text/css', 'cache-control': 'no-store' } })
+}
+
 function createPierrePlugin(mode: 'document' | 'external') {
   const sheets: EmittedSheet[] = []
 
@@ -143,34 +156,24 @@ function createPierrePlugin(mode: 'document' | 'external') {
         if (mode === 'external') {
           const relocated = await relocateUrls(compiled, args.path, '../assets/')
           const cssName = `${basename(args.path, '.css')}-${contentHash(new TextEncoder().encode(relocated.css))}.css`
-          sheets.push({ cssName, css: relocated.css, assets: relocated.assets })
+          sheets.push({
+            cssName,
+            css: relocated.css,
+            assets: relocated.assets
+          })
           return { contents: 'export {}', loader: 'js' }
         }
 
         const relocated = await relocateUrls(compiled, args.path, './')
         const cssName = `${basename(args.path, '.css')}-${contentHash(new TextEncoder().encode(relocated.css))}.css`
-        await mkdir(assetDir, { recursive: true })
+        await writeAssets(assetDir, relocated.assets)
         await Bun.write(join(assetDir, cssName), relocated.css)
-        for (const asset of relocated.assets) {
-          await Bun.write(join(assetDir, asset.name), asset.bytes)
-        }
-        return { contents: linkModule(`./assets/${cssName}`), loader: 'js' }
-      })
-
-      build.onLoad({ filter: /\.[jt]sx$/ }, async (args) => {
-        if (inNodeModules(args.path)) return undefined
-        const source = await Bun.file(args.path).text()
-        const lang = langOf(args.path)
-        const result = transformSync(args.path, source, {
-          lang,
-          jsx: 'preserve',
-          reactCompiler: true
-        })
-        if (result.fatal) {
-          const detail = result.errors.map((error) => error.message).join('\n')
-          throw new Error(detail || `React compiler failed for ${args.path}`)
-        }
-        return { contents: result.code, loader: lang }
+        const link = linkModule(`./assets/${cssName}`)
+        if (build.config.outdir) return { contents: link, loader: 'js' }
+        // En dev, Bun garde cette feuille jusqu’à l’arrêt du serveur : les classes ajoutées depuis y
+        // manquent. Une seconde, compilée à chaque chargement de la page, passe donc après elle.
+        const path = args.path.slice(join(DESKTOP, 'src').length + 1).replaceAll('\\', '/')
+        return { contents: link + linkModule(`/styles/${path}`), loader: 'js' }
       })
     }
   }
@@ -181,4 +184,6 @@ function createPierrePlugin(mode: 'document' | 'external') {
 const documentBuild = createPierrePlugin('document')
 
 export default documentBuild.plugin
-export const externalSheets = () => createPierrePlugin('external')
+export function externalSheets() {
+  return createPierrePlugin('external')
+}

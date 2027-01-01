@@ -1,10 +1,9 @@
-import { restoreSession } from '@/features/auth'
+import type { UserPrincipal } from '@pierre/shared/users'
+
 import { hydrateCustomizationFromServer } from '@/shared/lib/instance-customization'
-import { readStoredTab, tabAfterAutoLogin } from '@/shared/lib/session-tab'
-import { isSettingsConfigured } from '@/shared/lib/settings-configured'
+import { readStoredTab } from '@/shared/lib/session-tab'
 import { canAccessTab, type Tab } from '@/shared/lib/tab-registry'
-import type { Settings } from '@/shared/types'
-import type { UserPrincipal } from '@/shared/types/users'
+import type { Settings } from '@/shared/types/settings'
 
 export type DesktopStartup =
   | { status: 'missing-settings' }
@@ -20,19 +19,15 @@ export type DesktopStartup =
 export async function loadDesktopStartup(): Promise<DesktopStartup> {
   const settings = await window.api?.getSettings()
   if (!settings) return { status: 'missing-settings' }
-  if (!isSettingsConfigured(settings)) return { status: 'logged-out', settings }
+  if (!settings.url?.trim()) return { status: 'logged-out', settings }
   const [result, agentName] = await Promise.all([
-    restoreSession(),
-    hydrateCustomizationFromServer(settings.url!)
+    window.api?.restoreSession
+      ? window.api.restoreSession()
+      : Promise.resolve({ ok: false as const, message: 'api_unavailable' }),
+    hydrateCustomizationFromServer(settings.url)
   ])
   if (!result.ok) return { status: 'logged-out', settings }
-  const restored = tabAfterAutoLogin(readStoredTab())
+  const restored = readStoredTab() ?? 'home'
   const tab = canAccessTab(restored, result.user) ? restored : 'home'
-  return {
-    status: 'logged-in',
-    settings,
-    user: result.user,
-    tab,
-    agentName
-  }
+  return { status: 'logged-in', settings, user: result.user, tab, agentName }
 }

@@ -23,7 +23,7 @@ export function computeCenteredPosition(
 }
 
 export function parseWindowBoundsFromSettings(raw: Record<string, unknown>): WindowBounds | null {
-  const parsed = parseWindowSettings(raw.window)
+  const parsed = parseWindowSettings(raw['window'])
   if (!parsed?.width || !parsed?.height) return null
 
   const bounds: WindowBounds = {

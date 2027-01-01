@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
+import type { UserPrincipal } from '@pierre/shared/users'
 import { mockServerApi } from '@test/dom-harness'
 
 import { resetCustomization } from '@/shared/lib/instance-customization'
-import type { UserPrincipal } from '@/shared/types/users'
 
 import { loadDesktopStartup } from './startup'
 
@@ -11,7 +11,7 @@ const user: UserPrincipal = {
   email: 'alice@bailleur.fr',
   isAdministrator: false,
   moduleIds: ['repayment'],
-  chatbotIds: [],
+  profileId: null,
   preferredName: null
 }
 
@@ -39,7 +39,16 @@ describe('loadDesktopStartup', () => {
       value: storage
     })
     storage.removeItem('pierre:activeTab')
-    const restore = mockServerApi({ getSetup: async () => ({ data: { name: 'Hélios' } }) })
+    const restore = mockServerApi({
+      getSetup: async () => ({
+        data: {
+          name: 'Hélios',
+          timezone: 'Europe/Paris',
+          docxSkillIds: [],
+          chatbot: false
+        }
+      })
+    })
     window.api = {
       getSettings: async () => ({ url: 'https://pierre.test' }),
       restoreSession: async () => ({ ok: true, user })

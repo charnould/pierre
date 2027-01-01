@@ -2,14 +2,14 @@ import { describe, expect, test } from 'bun:test'
 
 import { setupDesktopTestDom } from '@test/dom-harness'
 
-import { isFocusInHiddenPanel } from './release-hidden-panel-focus'
+import { isFocusInHiddenPanel } from './dom-utils'
 
 setupDesktopTestDom()
 
 describe('isFocusInHiddenPanel', () => {
   test('returns true for input inside hidden tab-panel', () => {
     const panel = document.createElement('div')
-    panel.dataset.tabPanel = ''
+    panel.dataset['tabPanel'] = ''
     panel.className = 'hidden'
     const input = document.createElement('input')
     panel.append(input)
@@ -20,7 +20,7 @@ describe('isFocusInHiddenPanel', () => {
 
   test('returns true when panel has pointer-events none', () => {
     const panel = document.createElement('div')
-    panel.dataset.tabPanel = ''
+    panel.dataset['tabPanel'] = ''
     panel.style.pointerEvents = 'none'
     const textarea = document.createElement('textarea')
     panel.append(textarea)
@@ -31,7 +31,7 @@ describe('isFocusInHiddenPanel', () => {
 
   test('returns false for visible panel', () => {
     const panel = document.createElement('div')
-    panel.dataset.tabPanel = ''
+    panel.dataset['tabPanel'] = ''
     const input = document.createElement('input')
     panel.append(input)
     document.body.append(panel)

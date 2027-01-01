@@ -1,25 +1,24 @@
 import type { AiStreamEvent } from '@pierre/shared/ai-stream-events'
+import type { ChatTurn } from '@pierre/shared/chat'
 
-export type ChatStreamRequest = {
+type ChatStreamRequest = {
   configId: string
   convId: string
-  dataParam: string
   message: string
   files: File[]
+  history: ChatTurn[]
 }
-
-export type ChatQuestionnaireRequest = {
+type ChatQuestionnaireRequest = {
   convId: string
   requestId: string
   responseSecret: string
   answers: Array<{ question: string; answer: string }>
 }
-
 export type ChatTransport = {
   stream: (
-    request: ChatStreamRequest,
-    onEvent: (event: AiStreamEvent) => void,
+    req: ChatStreamRequest,
+    onEvent: (e: AiStreamEvent) => void,
     signal: AbortSignal
   ) => Promise<void>
-  submitQuestionnaire: (request: ChatQuestionnaireRequest) => Promise<boolean>
+  submitQuestionnaire: (req: ChatQuestionnaireRequest) => Promise<boolean>
 }

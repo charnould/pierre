@@ -1,51 +1,41 @@
 import { isDesktopAgentIdentity } from '@pierre/shared/agent-identity'
 
-import { useAgentIdentity } from '@/contexts/AgentIdentityContext'
+import { useAgentIdentity } from '@/contexts/agent-identity-context'
 import { AgentAvatar } from '@/shared/components/timeline/timeline-actor-avatar'
 import { Badge } from '@/shared/components/ui/badge'
-import { UserAvatar } from '@/shared/components/UserAvatar'
-import { useUserAvatar } from '@/shared/hooks/useUserAvatar'
+import { UserAvatar } from '@/shared/components/user-avatar'
+import { useUserAvatar } from '@/shared/hooks/use-user-avatar'
 import { formatMentionDisplay } from '@/shared/lib/activities/mentions'
 import { cn } from '@/shared/lib/utils'
 
-interface Props {
-  /** Login or email — resolved to org displayName, else capitalized login. */
+export function CollaboratorChip(p: {
   identity: string
-  /** h-4 — notification rail mentions. Default h-5 matches colorize chips. */
   compact?: boolean
   title?: string
   className?: string
-}
-
-/** Identity chip: avatar + name, same anatomy as comment mentions. */
-export function CollaboratorChip({ identity, compact = false, title, className }: Props) {
+}) {
   const agent = useAgentIdentity()
-  const isAgent = isDesktopAgentIdentity(identity, agent.name)
-  const avatar = useUserAvatar(isAgent ? undefined : identity)
-  const name = isAgent ? agent.name : formatMentionDisplay(identity)
+  const isAgent = isDesktopAgentIdentity(p.identity, agent.name)
+  const avatar = useUserAvatar(isAgent ? undefined : p.identity)
+  const name = isAgent ? agent.name : formatMentionDisplay(p.identity)
 
   return (
     <Badge
       variant="secondary"
-      title={title}
-      className={cn(
-        'max-w-full min-w-0 gap-1 overflow-hidden px-0 py-0 ps-px pe-1 align-middle leading-none',
-        !compact && 'pe-1.5',
-        className
-      )}
+      size="chip"
+      compact={p.compact}
+      title={p.title}
+      className={cn('max-w-full min-w-0 overflow-hidden align-middle', p.className)}
     >
       {isAgent ? (
-        <AgentAvatar
-          size="xs"
-          className={cn('aspect-square shrink-0', compact ? 'size-3!' : 'size-3.5!')}
-        />
+        <AgentAvatar size="xs" className="aspect-square size-4! shrink-0" />
       ) : (
         <UserAvatar
           photoUrl={avatar}
           name={name}
-          login={identity}
+          login={p.identity}
           size="sm"
-          className={cn('aspect-square shrink-0', compact ? 'size-3!' : 'size-3.5!')}
+          className="aspect-square size-4! shrink-0"
         />
       )}
       <span className="truncate">{name}</span>

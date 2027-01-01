@@ -115,7 +115,9 @@ describe('applyChatStreamEvent', () => {
 
   test('stream_end leaves authoritative message content unchanged', () => {
     const messages = [
-      assistantMessage({ parts: [{ type: 'text', contentIndex: 0, text: 'authoritative' }] })
+      assistantMessage({
+        parts: [{ type: 'text', contentIndex: 0, text: 'authoritative' }]
+      })
     ]
     const result = applyChatStreamEvent(messages, { type: 'stream_end' }, null)
     expect(result.messages).toEqual(messages)
@@ -123,7 +125,9 @@ describe('applyChatStreamEvent', () => {
 
   test('attachment acknowledgment leaves visible message content unchanged', () => {
     const messages = [
-      assistantMessage({ parts: [{ type: 'text', contentIndex: 0, text: 'answer' }] })
+      assistantMessage({
+        parts: [{ type: 'text', contentIndex: 0, text: 'answer' }]
+      })
     ]
     const result = applyChatStreamEvent(messages, { type: 'attachment_uploads_ready' }, null)
 

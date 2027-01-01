@@ -1,20 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 
-import { shouldNavigateHomeOnEscape } from './app-escape-home'
+import { shouldNavigateHomeOnEscape } from './dom-utils'
 
 describe('shouldNavigateHomeOnEscape', () => {
-  test('navigates from the chat page when the quick chat is closed', () => {
-    expect(
-      shouldNavigateHomeOnEscape({
-        activeTab: 'chat',
-        isLoggedIn: true,
-        isTypingInField: false,
-        hasOpenDialog: false,
-        hasOpenChatWindow: false
-      })
-    ).toBe(true)
-  })
-
   test('navigates from a métier when logged in', () => {
     expect(
       shouldNavigateHomeOnEscape({
@@ -48,7 +36,7 @@ describe('shouldNavigateHomeOnEscape', () => {
     ).toBe(false)
   })
 
-  test('delegates about to workflow keyboard', () => {
+  test('never closes an open dossier, whose thread would be lost', () => {
     expect(
       shouldNavigateHomeOnEscape({
         activeTab: 'about',
@@ -89,18 +77,6 @@ describe('shouldNavigateHomeOnEscape', () => {
         isTypingInField: false,
         hasOpenDialog: false,
         hasOpenFindInPage: true
-      })
-    ).toBe(false)
-  })
-
-  test('blocked while the chat window is open', () => {
-    expect(
-      shouldNavigateHomeOnEscape({
-        activeTab: 'repayment',
-        isLoggedIn: true,
-        isTypingInField: false,
-        hasOpenDialog: false,
-        hasOpenChatWindow: true
       })
     ).toBe(false)
   })

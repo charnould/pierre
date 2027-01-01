@@ -1,4 +1,5 @@
-import type { ActivitiesListResponse } from '../../src/shared/types/activities'
+import type { ActivitiesListResponse } from '@pierre/shared/activities'
+
 import type { SettingsStore } from './settings-store'
 
 /** Same cadence as the renderer inbox poll (`useNotifications`). */
@@ -17,7 +18,7 @@ type NotificationBadgePollerOptions = {
   /** True while the main renderer is alive and owns the combined badge. */
   hasMainWindow: () => boolean
   setUnreadCount: (count: number) => void
-  fetchUnreadCount: (url: string) => Promise<number | null>
+  fetchUnreadCount: (url: string) => Promise<number | 'unauthorized' | null>
   intervalMs?: number
 }
 
@@ -34,13 +35,13 @@ export function createNotificationBadgePoller(
   let timer: ReturnType<typeof setInterval> | null = null
   let inFlight = false
 
-  const clearTimer = () => {
+  function clearTimer() {
     if (timer === null) return
     clearInterval(timer)
     timer = null
   }
 
-  const tick = async () => {
+  async function tick() {
     if (!loggedIn || inFlight) return
     if (opts.hasMainWindow()) return
 
@@ -50,6 +51,12 @@ export function createNotificationBadgePoller(
     inFlight = true
     try {
       const count = await opts.fetchUnreadCount(url)
+      if (count === 'unauthorized') {
+        loggedIn = false
+        clearTimer()
+        opts.setUnreadCount(0)
+        return
+      }
       if (count === null) return
       // Window may have reappeared while the request was in flight.
       if (opts.hasMainWindow()) return
@@ -59,7 +66,7 @@ export function createNotificationBadgePoller(
     }
   }
 
-  const ensureTimer = () => {
+  function ensureTimer() {
     if (!loggedIn || timer !== null) return
     timer = setInterval(() => {
       void tick()
@@ -93,7 +100,7 @@ export function createNotificationBadgePoller(
 
 /** Inbox rows already filtered to unread when `unreadOnly=true`. */
 export function countUnreadRows(data: ActivitiesListResponse['data']): number {
-  return data.filter((row) => row.read === false).length
+  return data.filter((row) => !row.read).length
 }
 
 export function readSettingsUrl(store: SettingsStore | null): string | null {

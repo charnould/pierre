@@ -2,11 +2,12 @@ import { describe, expect, test } from 'bun:test'
 
 import {
   buildRegeneratePayload,
+  chatHistory,
   findLastUserMessage,
-  readAskUserAnswers,
   truncateAfterLastUserMessage
 } from '@/features/chat/lib/chat-session-messages'
 import type { Message } from '@/features/chat/lib/chat-session-types'
+import { readAskUserAnswers } from '@/shared/lib/read-ask-user-answers'
 
 function userMessage(content: string): Message {
   return {
@@ -25,6 +26,21 @@ function assistantMessage(text: string): Message {
 }
 
 describe('chat session messages', () => {
+  test('chatHistory keeps the last turns as plain text within the server limits', () => {
+    const thinking: Message = {
+      id: 'a',
+      role: 'assistant',
+      parts: [{ type: 'thinking', contentIndex: 0, thinking: 'secret' }]
+    }
+    expect(chatHistory([userMessage('Bonjour'), thinking, assistantMessage('Réponse')])).toEqual([
+      { role: 'user', text: 'Bonjour' },
+      { role: 'assistant', text: 'Réponse' }
+    ])
+    const long = chatHistory(Array.from({ length: 30 }, () => userMessage('x'.repeat(12_000))))
+    expect(long).toHaveLength(20)
+    expect(long[0]?.text).toHaveLength(10_000)
+  })
+
   test('findLastUserMessage returns the latest user turn', () => {
     const messages: Message[] = [
       userMessage('first'),
@@ -53,7 +69,9 @@ describe('chat session messages', () => {
   })
 
   test('buildRegeneratePayload reuses persisted attachments without file bytes', () => {
-    const attachment = new File(['content'], 'rapport.pdf', { type: 'application/pdf' })
+    const attachment = new File(['content'], 'rapport.pdf', {
+      type: 'application/pdf'
+    })
     const message = userMessage('')
     message.attachments = [{ name: attachment.name, type: attachment.type, size: attachment.size }]
     message.attachmentsPersisted = true
@@ -66,7 +84,9 @@ describe('chat session messages', () => {
   })
 
   test('buildRegeneratePayload retains bytes for an upload that did not persist', () => {
-    const attachment = new File(['content'], 'rapport.pdf', { type: 'application/pdf' })
+    const attachment = new File(['content'], 'rapport.pdf', {
+      type: 'application/pdf'
+    })
     const message = userMessage('Analyse')
     message.attachments = [{ name: attachment.name, type: attachment.type, size: attachment.size }]
     message.attachmentFiles = [attachment]

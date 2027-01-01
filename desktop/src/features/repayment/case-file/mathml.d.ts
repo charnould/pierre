@@ -1,17 +1,15 @@
-export {}
-
-type MathMLProps = React.HTMLAttributes<MathMLElement> & {
+export type MathmlProps = React.HTMLAttributes<MathMLElement> & {
   display?: 'block' | 'inline'
 }
 
 declare module 'react' {
   namespace JSX {
     interface IntrinsicElements {
-      math: React.DetailedHTMLProps<MathMLProps, MathMLElement>
-      mfrac: React.DetailedHTMLProps<MathMLProps, MathMLElement>
-      mo: React.DetailedHTMLProps<MathMLProps, MathMLElement>
-      mrow: React.DetailedHTMLProps<MathMLProps, MathMLElement>
-      mtext: React.DetailedHTMLProps<MathMLProps, MathMLElement>
+      math: React.DetailedHTMLProps<MathmlProps, MathMLElement>
+      mfrac: React.DetailedHTMLProps<MathmlProps, MathMLElement>
+      mo: React.DetailedHTMLProps<MathmlProps, MathMLElement>
+      mrow: React.DetailedHTMLProps<MathmlProps, MathMLElement>
+      mtext: React.DetailedHTMLProps<MathmlProps, MathMLElement>
     }
   }
 }

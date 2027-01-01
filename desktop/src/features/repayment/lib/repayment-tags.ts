@@ -1,3 +1,5 @@
+import type { Activity } from '@pierre/shared/activities'
+
 import {
   canonicalizeCaseTags,
   normalizeCaseTagOptions,
@@ -5,46 +7,39 @@ import {
 } from '@/shared/lib/activities/case-workflow-config'
 import { repaymentSetup } from '@/shared/lib/instance-customization'
 import type { ColumnValueStyle } from '@/shared/lib/ui-settings/tickets-table'
-import { type Activity, parseCaseChangeContent } from '@/shared/types/activities'
 
-import { sortRepaymentActivitiesDesc } from './repayment-activity-order'
+import { sortRepaymentActivitiesDesc } from './repayment-advancement'
 
-export function repaymentTagOptions(): string[] {
+export type RepaymentTagOption = { label: string; color: ColumnValueStyle }
+export const REPAYMENT_TAG_COLOR: ColumnValueStyle = {
+  bgColor: '#E8E8E8',
+  textColor: '#333333'
+}
+export function repaymentTagOptions() {
   return normalizeCaseTagOptions(repaymentSetup().tags)
 }
-
-export type RepaymentTagOption = {
-  label: string
-  color: ColumnValueStyle
+export function canonicalizeRepaymentTags(sel: readonly string[]) {
+  return canonicalizeCaseTags(sel, repaymentTagOptions())
 }
-
-export const REPAYMENT_TAG_COLOR: ColumnValueStyle = { bgColor: '#E8E8E8', textColor: '#333333' }
-
-export function canonicalizeRepaymentTags(selected: readonly string[]): string[] {
-  return canonicalizeCaseTags(selected, repaymentTagOptions())
+export function sameRepaymentTagSet(l: readonly string[], r: readonly string[]) {
+  return sameCaseTagSet(l, r, repaymentTagOptions())
 }
-
-export function sameRepaymentTagSet(left: readonly string[], right: readonly string[]): boolean {
-  return sameCaseTagSet(left, right, repaymentTagOptions())
-}
-
 export function getRepaymentTagMeta(label: string): RepaymentTagOption {
-  return { label, color: REPAYMENT_TAG_COLOR }
-}
-
-/** Latest tag snapshot from shared case tag activities. */
-export function deriveRepaymentTagsFromSorted(activities: readonly Activity[]): string[] {
-  for (const row of activities) {
-    if (row.type !== 'case.tags_changed') continue
-    const parsed = parseCaseChangeContent(row.contenu)
-    if (!parsed || !Array.isArray(parsed.after)) continue
-    return canonicalizeRepaymentTags(
-      parsed.after.map((entry) => (typeof entry === 'string' ? entry : entry.label))
-    )
+  return {
+    label,
+    color: REPAYMENT_TAG_COLOR
   }
-  return []
 }
 
-export function deriveRepaymentTags(activities: Activity[]): string[] {
-  return deriveRepaymentTagsFromSorted(sortRepaymentActivitiesDesc(activities))
+export function deriveRepaymentTagsFromSorted(activities: readonly Activity[]): string[] {
+  const row = activities.find(
+    (r) => r.type === 'changement' && r.subject === 'etiquettes' && Array.isArray(r.details.apres)
+  )
+  return row && row.type === 'changement' && Array.isArray(row.details.apres)
+    ? canonicalizeRepaymentTags(row.details.apres)
+    : []
+}
+
+export function deriveRepaymentTags(a: Activity[]) {
+  return deriveRepaymentTagsFromSorted(sortRepaymentActivitiesDesc(a))
 }

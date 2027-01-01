@@ -19,11 +19,15 @@ describe('createSettingsStore integration', () => {
 
     await Promise.all([
       store.patchTicketsTableSerialized({ hiddenColumns: ['motif'] }),
-      store.patchTicketsTableSerialized({ columnOrder: ['id_reclamation', 'motif'] })
+      store.patchTicketsTableSerialized({
+        columnOrder: ['id_reclamation', 'motif']
+      })
     ])
 
     const raw = JSON.parse(readFileSync(uiPath, 'utf-8')) as {
-      tickets?: { table?: { hiddenColumns?: string[]; columnOrder?: string[] } }
+      tickets?: {
+        table?: { hiddenColumns?: string[]; columnOrder?: string[] }
+      }
     }
 
     expect(raw.tickets?.table?.hiddenColumns).toEqual(['motif'])
@@ -73,7 +77,7 @@ describe('createSettingsStore integration', () => {
     }
 
     expect(raw.tickets?.table?.columnOrder).toEqual(['id_reclamation'])
-    expect(raw.tickets?.table?.columnValues?.avancement).toBeDefined()
+    expect(raw.tickets?.table?.columnValues?.['avancement']).toBeDefined()
     expect(readFileSync(uiPath, 'utf-8').endsWith('\n')).toBe(true)
 
     rmSync(dir, { recursive: true, force: true })
@@ -94,7 +98,7 @@ describe('createSettingsStore integration', () => {
           }
         }
       },
-      workflow: { ticketsOutputSplit: { contextePercent: 40 } }
+      mascot: { enabled: false }
     })
     await store.writeUiSettingsSerialized({
       tickets: { table: { columnOrder: ['id_reclamation'] } }
@@ -116,7 +120,9 @@ describe('createSettingsStore integration', () => {
     await store.patchTicketsTableSerialized({
       columnFilters: { avancement: ['travaux commandés'] }
     })
-    const settings = await store.patchTicketsTableSerialized({ columnFilters: {} })
+    const settings = await store.patchTicketsTableSerialized({
+      columnFilters: {}
+    })
 
     const raw = JSON.parse(readFileSync(uiPath, 'utf-8')) as {
       tickets?: { table?: { columnFilters?: Record<string, string[]> } }
@@ -128,31 +134,14 @@ describe('createSettingsStore integration', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  it('persists automations panel split across read/write', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pierre-ui-settings-'))
-    const uiPath = join(dir, 'ui-settings.json')
-    const store = createSettingsStore(join(dir, 'settings.json'), uiPath)
-
-    const settings = await store.patchAutomationsSerialized({
-      panelSplit: { listPercent: 40 }
-    })
-
-    expect(settings.automations?.panelSplit).toEqual({ listPercent: 40 })
-
-    const raw = JSON.parse(readFileSync(uiPath, 'utf-8')) as {
-      automations?: { panelSplit?: { listPercent?: number } }
-    }
-    expect(raw.automations?.panelSplit).toEqual({ listPercent: 40 })
-
-    rmSync(dir, { recursive: true, force: true })
-  })
-
   it('persists window bounds without dropping other sections', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pierre-ui-settings-'))
     const uiPath = join(dir, 'ui-settings.json')
     const store = createSettingsStore(join(dir, 'settings.json'), uiPath)
 
-    await store.patchTicketsTableSerialized({ columnOrder: ['id_reclamation'] })
+    await store.patchTicketsTableSerialized({
+      columnOrder: ['id_reclamation']
+    })
     const settings = await store.patchWindowSerialized({
       width: 1280,
       height: 900,
@@ -178,54 +167,6 @@ describe('createSettingsStore integration', () => {
       y: 80
     })
     expect(raw.tickets?.table?.columnOrder).toEqual(['id_reclamation'])
-
-    rmSync(dir, { recursive: true, force: true })
-  })
-
-  it('persists updates panel split without dropping other sections', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pierre-ui-settings-'))
-    const uiPath = join(dir, 'ui-settings.json')
-    const store = createSettingsStore(join(dir, 'settings.json'), uiPath)
-
-    await store.patchWorkflowSerialized({
-      ticketsOutputSplit: { contextePercent: 28 }
-    })
-    const settings = await store.patchUpdatesSerialized({
-      panelSplit: { listPercent: 28 }
-    })
-
-    expect(settings.updates?.panelSplit).toEqual({ listPercent: 28 })
-
-    const raw = JSON.parse(readFileSync(uiPath, 'utf-8')) as {
-      updates?: { panelSplit?: { listPercent?: number } }
-      workflow?: { ticketsOutputSplit?: { contextePercent?: number } }
-    }
-    expect(raw.updates?.panelSplit).toEqual({ listPercent: 28 })
-    expect(raw.workflow?.ticketsOutputSplit).toEqual({ contextePercent: 28 })
-
-    rmSync(dir, { recursive: true, force: true })
-  })
-
-  it('persists tickets and about workflow splits independently', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pierre-ui-settings-'))
-    const uiPath = join(dir, 'ui-settings.json')
-    const store = createSettingsStore(join(dir, 'settings.json'), uiPath)
-
-    await store.patchWorkflowSerialized({
-      ticketsOutputSplit: { contextePercent: 40 }
-    })
-    await store.patchWorkflowSerialized({
-      aboutOutputSplit: { contextePercent: 55 }
-    })
-
-    const raw = JSON.parse(readFileSync(uiPath, 'utf-8')) as {
-      workflow?: {
-        ticketsOutputSplit?: { contextePercent?: number }
-        aboutOutputSplit?: { contextePercent?: number }
-      }
-    }
-    expect(raw.workflow?.ticketsOutputSplit).toEqual({ contextePercent: 40 })
-    expect(raw.workflow?.aboutOutputSplit).toEqual({ contextePercent: 55 })
 
     rmSync(dir, { recursive: true, force: true })
   })
@@ -261,10 +202,10 @@ describe('createSettingsStore integration', () => {
     const uiPath = join(dir, 'ui-settings.json')
     const store = createSettingsStore(join(dir, 'settings.json'), uiPath)
 
-    await store.patchTicketsTableSerialized({ columnOrder: ['id_reclamation', 'motif'] })
-    await store.patchWorkflowSerialized({
-      ticketsOutputSplit: { contextePercent: 40 }
+    await store.patchTicketsTableSerialized({
+      columnOrder: ['id_reclamation', 'motif']
     })
+    await store.patchMascotSerialized({ enabled: false })
 
     const settings = await store.resetUiSettingsSerialized()
 
@@ -309,7 +250,6 @@ const ROUND_TRIP_CASES: RoundTripCase[] = [
         pinnedColumns: ['id_reclamation'],
         columnWidths: { motif: 240 },
         columnFilters: { motif: ['fuite'] },
-        columnLabels: { motif: 'Motif' },
         columnValueBadge: { fontWeight: 600, textColor: '#FFFFFF' },
         columnValues: CUSTOM_COLUMN_VALUES
       }),
@@ -319,40 +259,11 @@ const ROUND_TRIP_CASES: RoundTripCase[] = [
       pinnedColumns: ['id_reclamation'],
       columnWidths: { motif: 240 },
       columnFilters: { motif: ['fuite'] },
-      columnLabels: { motif: 'Motif' },
       columnValueBadge: { fontWeight: 600, textColor: '#FFFFFF' },
       columnValues: CUSTOM_COLUMN_VALUES
     },
     read: (settings) => settings.tickets?.table,
     fileKeys: ['tickets']
-  },
-  {
-    section: 'workflow',
-    patch: (store) =>
-      store.patchWorkflowSerialized({
-        ticketsOutputSplit: { contextePercent: 40 },
-        aboutOutputSplit: { contextePercent: 55 }
-      }),
-    persisted: {
-      ticketsOutputSplit: { contextePercent: 40 },
-      aboutOutputSplit: { contextePercent: 55 }
-    },
-    read: (settings) => settings.workflow,
-    fileKeys: ['workflow']
-  },
-  {
-    section: 'automations',
-    patch: (store) => store.patchAutomationsSerialized({ panelSplit: { listPercent: 40 } }),
-    persisted: { panelSplit: { listPercent: 40 } },
-    read: (settings) => settings.automations,
-    fileKeys: ['automations']
-  },
-  {
-    section: 'updates',
-    patch: (store) => store.patchUpdatesSerialized({ panelSplit: { listPercent: 42 } }),
-    persisted: { panelSplit: { listPercent: 42 } },
-    read: (settings) => settings.updates,
-    fileKeys: ['updates']
   },
   {
     section: 'window',
@@ -381,22 +292,19 @@ const POPULATED_DOCUMENT: Record<string, unknown> = {
   mascot: { enabled: true, x: 33, y: 44 },
   tickets: {
     table: {
-      columnLabels: { motif: 'Motif' },
       columnOrder: ['id_reclamation', 'motif'],
       hiddenColumns: ['description'],
       pinnedColumns: ['id_reclamation'],
       columnWidths: { motif: 200 },
       columnFilters: { motif: ['fuite'] },
       columnValueBadge: { fontWeight: 500, textColor: '#FFFFFF' },
-      columnValues: { avancement: { 'en cours': { bgColor: '#B5C2F4', textColor: '#2A40A0' } } }
+      columnValues: {
+        avancement: {
+          'en cours': { bgColor: '#ECF1FE', textColor: '#2347B8' }
+        }
+      }
     }
-  },
-  workflow: {
-    ticketsOutputSplit: { contextePercent: 30 },
-    aboutOutputSplit: { contextePercent: 31 }
-  },
-  automations: { panelSplit: { listPercent: 32 } },
-  updates: { panelSplit: { listPercent: 34 } }
+  }
 }
 
 function setupUiSettings() {
@@ -468,19 +376,15 @@ describe('ui-settings persistence round-trip', () => {
   it('keeps every section written in the same session', async () => {
     const { store, cleanup } = setupUiSettings()
 
-    await store.patchTicketsTableSerialized({ columnOrder: ['id_reclamation'] })
-    await store.patchWorkflowSerialized({ ticketsOutputSplit: { contextePercent: 44 } })
-    await store.patchAutomationsSerialized({ panelSplit: { listPercent: 45 } })
-    await store.patchUpdatesSerialized({ panelSplit: { listPercent: 44 } })
+    await store.patchTicketsTableSerialized({
+      columnOrder: ['id_reclamation']
+    })
     await store.patchWindowSerialized({ width: 1300, height: 910 })
     await store.patchMascotSerialized({ enabled: false, x: 7 })
 
     const reloaded = resolveUiSettingsFromRaw(store.readUiSettingsRaw())
 
     expect(reloaded.tickets?.table?.columnOrder).toEqual(['id_reclamation'])
-    expect(reloaded.workflow?.ticketsOutputSplit).toEqual({ contextePercent: 44 })
-    expect(reloaded.automations?.panelSplit).toEqual({ listPercent: 45 })
-    expect(reloaded.updates?.panelSplit).toEqual({ listPercent: 44 })
     expect(reloaded.window).toEqual({ width: 1300, height: 910 })
     expect(reloaded.mascot).toEqual({
       ...DEFAULT_MASCOT_SETTINGS,
@@ -505,21 +409,18 @@ describe('ui-settings persistence round-trip', () => {
       y: 44
     })
     expect(reloaded.tickets?.table).toEqual({
-      columnLabels: { motif: 'Motif' },
       columnOrder: ['id_reclamation', 'motif'],
       hiddenColumns: ['description'],
       pinnedColumns: ['id_reclamation'],
       columnWidths: { motif: 200 },
       columnFilters: { motif: ['fuite'] },
       columnValueBadge: { fontWeight: 500, textColor: '#FFFFFF' },
-      columnValues: { avancement: { 'en cours': { bgColor: '#B5C2F4', textColor: '#2A40A0' } } }
+      columnValues: {
+        avancement: {
+          'en cours': { bgColor: '#ECF1FE', textColor: '#2347B8' }
+        }
+      }
     })
-    expect(reloaded.workflow).toEqual({
-      ticketsOutputSplit: { contextePercent: 30 },
-      aboutOutputSplit: { contextePercent: 31 }
-    })
-    expect(reloaded.automations).toEqual({ panelSplit: { listPercent: 32 } })
-    expect(reloaded.updates).toEqual({ panelSplit: { listPercent: 34 } })
 
     cleanup()
   })
@@ -533,8 +434,8 @@ describe('ui-settings persistence round-trip', () => {
           ...POPULATED_DOCUMENT,
           markdown: {
             panelSplit: { listPercent: 36 },
-            rootPath: '/tmp/n',
-            lastOpenFile: '/tmp/n/a.md'
+            rootPath: join(tmpdir(), 'n'),
+            lastOpenFile: join(tmpdir(), 'n', 'a.md')
           },
           sidebar: { collapsed: true }
         },
@@ -546,11 +447,11 @@ describe('ui-settings persistence round-trip', () => {
     await store.patchMascotSerialized({ enabled: true })
     const raw = store.readUiSettingsRaw()
 
-    expect(raw.markdown).toBeUndefined()
-    expect(raw.sidebar).toBeUndefined()
-    expect(raw.window).toEqual(POPULATED_DOCUMENT.window)
-    expect(raw.tickets).toEqual(POPULATED_DOCUMENT.tickets)
-    expect(raw.workflow).toEqual(POPULATED_DOCUMENT.workflow)
+    expect(raw['markdown']).toBeUndefined()
+    expect(raw['sidebar']).toBeUndefined()
+    expect(raw['window']).toEqual(POPULATED_DOCUMENT['window'])
+    expect(raw['tickets']).toEqual(POPULATED_DOCUMENT['tickets'])
+    expect(raw['workflow']).toEqual(POPULATED_DOCUMENT['workflow'])
 
     cleanup()
   })
@@ -562,7 +463,7 @@ describe('ui-settings persistence round-trip', () => {
       `${JSON.stringify(
         {
           ...POPULATED_DOCUMENT,
-          markdown: { rootPath: '/tmp/n' },
+          markdown: { rootPath: join(tmpdir(), 'n') },
           sidebar: { collapsed: true }
         },
         null,
@@ -573,11 +474,11 @@ describe('ui-settings persistence round-trip', () => {
     await seedMissingUiSettingsDefaults(store)
     const raw = store.readUiSettingsRaw()
 
-    expect(raw.markdown).toBeUndefined()
-    expect(raw.sidebar).toBeUndefined()
-    expect(raw.window).toEqual(POPULATED_DOCUMENT.window)
-    expect(raw.mascot).toEqual(POPULATED_DOCUMENT.mascot)
-    expect(raw.tickets).toEqual(POPULATED_DOCUMENT.tickets)
+    expect(raw['markdown']).toBeUndefined()
+    expect(raw['sidebar']).toBeUndefined()
+    expect(raw['window']).toEqual(POPULATED_DOCUMENT['window'])
+    expect(raw['mascot']).toEqual(POPULATED_DOCUMENT['mascot'])
+    expect(raw['tickets']).toEqual(POPULATED_DOCUMENT['tickets'])
 
     cleanup()
   })
@@ -602,7 +503,6 @@ describe('createSettingsStore public settings', () => {
     const settings = {
       url: 'https://example.test',
       email: 'agent@example.test',
-      updatesNotify: 'all',
       updatesReadSlugs: ['desktop-session'],
       showOwnActivity: true,
       followedActivityAuthors: ['colleague@example.test']

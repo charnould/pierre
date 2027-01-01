@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { buildMain, buildPreloads, buildReportAssets } from './build'
-import { DEV_ASSETS } from './build-plugin'
+import { DEV_ASSETS, devStylesheet } from './build-plugin'
 import index from './index.html'
 import mascot from './mascot.html'
 
@@ -11,12 +11,16 @@ const DESKTOP = import.meta.dir
 
 export async function startRenderer(port = 0) {
   await mkdir(DEV_ASSETS, { recursive: true })
+  const pdfWorker = Bun.resolveSync('pdfjs-dist/build/pdf.worker.min.mjs', DESKTOP)
+  await Bun.write(join(DEV_ASSETS, 'pdf.worker.mjs'), Bun.file(pdfWorker))
   return Bun.serve({
     port,
     routes: {
       '/': index,
       '/mascot.html': mascot,
-      '/assets/*': { dir: DEV_ASSETS }
+      '/assets/*': { dir: DEV_ASSETS },
+      '/styles/*': (req) =>
+        devStylesheet(decodeURIComponent(new URL(req.url).pathname.slice('/styles/'.length)))
     },
     development: {
       hmr: true,
@@ -33,7 +37,8 @@ async function rebuildMain() {
 
 function watchSources(onChange: () => void) {
   for (const dir of ['electron', 'preload', 'src/shared']) {
-    watch(join(DESKTOP, dir), { recursive: true }, () => onChange())
+    const watcher = watch(join(DESKTOP, dir), { recursive: true }, () => onChange())
+    watcher.on('error', (error) => console.error(`[dev] watch error in ${dir}:`, error))
   }
 }
 
@@ -46,7 +51,7 @@ async function main() {
   let queued = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  const restart = async () => {
+  async function restart() {
     const previous = child
     child = null
     previous?.kill()
@@ -62,7 +67,7 @@ async function main() {
     })
   }
 
-  const reload = async () => {
+  async function reload() {
     if (pending) {
       queued = true
       return
@@ -82,7 +87,7 @@ async function main() {
     }
   }
 
-  const schedule = () => {
+  function schedule() {
     clearTimeout(timer)
     timer = setTimeout(() => void reload(), 80)
   }
@@ -91,11 +96,11 @@ async function main() {
   await reload()
   console.log(rendererUrl)
 
-  const shutdown = () => {
+  function shutdown() {
     stopping = true
     clearTimeout(timer)
     child?.kill()
-    server.stop(true)
+    void server.stop(true)
     process.exit(0)
   }
   process.on('SIGINT', shutdown)

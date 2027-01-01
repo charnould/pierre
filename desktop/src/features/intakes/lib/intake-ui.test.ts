@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 
+import type { IntakeField, IntakeRecord } from '@pierre/shared/intakes'
+
 import {
   cleanIntakeFields,
   createDraftIntakeField,
@@ -10,40 +12,42 @@ import {
   toDraftIntakeFields,
   validateIntakeDraft
 } from '@/features/intakes/lib/intake-ui'
-import type { IntakeField, IntakeRecord } from '@/shared/types/intakes'
 
-const sampleRecord = (overrides: Partial<IntakeRecord> = {}): IntakeRecord => ({
-  id: 'intake-1',
-  name: 'Enquête chauffage',
-  description: 'Collecte saisonnière',
-  tableName: 'enquete_chauffage',
-  publishToKnowledge: false,
-  owner: 'alice@example.org',
-  mentions: ['bob@example.org'],
-  token: 'tok-123',
-  config: {
-    form: {
-      title: 'Enquête chauffage',
-      fields: [{ type: 'short_text', label: 'Nom', required: true }]
+function sampleRecord(overrides: Partial<IntakeRecord> = {}): IntakeRecord {
+  return {
+    id: 'intake-1',
+    name: 'Enquête chauffage',
+    description: 'Collecte saisonnière',
+    tableName: 'enquete_chauffage',
+    publishToKnowledge: false,
+    owner: 'alice@example.org',
+    mentions: ['bob@example.org'],
+    token: 'tok-123',
+    config: {
+      form: {
+        title: 'Enquête chauffage',
+        fields: [{ type: 'short_text', label: 'Nom', required: true }]
+      },
+      access: { passwords: [] },
+      notifications: { frequency: 'immediate' }
     },
-    access: { passwords: [] },
-    notifications: { frequency: 'immediate' }
-  },
-  status: 'published',
-  createdAt: '2026-11-01T10:00:00Z',
-  publishedAt: '2026-11-02T10:00:00Z',
-  closedAt: null,
-  lastNotifiedAt: null,
-  nextNotifyAt: null,
-  submissionCount: 4,
-  lastSubmissionAt: '2026-11-20T09:00:00Z',
-  lockedColumns: ['nom'],
-  logoVersion: null,
-  ...overrides
-})
+    status: 'published',
+    createdAt: '2026-11-01T10:00:00Z',
+    publishedAt: '2026-11-02T10:00:00Z',
+    closedAt: null,
+    lastNotifiedAt: null,
+    nextNotifyAt: null,
+    submissionCount: 4,
+    lastSubmissionAt: '2026-11-20T09:00:00Z',
+    lockedColumns: ['nom'],
+    logoVersion: null,
+    ...overrides
+  }
+}
 
-const draftEntries = (fields: IntakeField[], locked = false): DraftIntakeField[] =>
-  toDraftIntakeFields(fields, locked)
+function draftEntries(fields: IntakeField[], locked = false): DraftIntakeField[] {
+  return toDraftIntakeFields(fields, locked)
+}
 
 describe('intake-ui helpers', () => {
   it('builds public intake URL cleanly', () => {
@@ -54,8 +58,18 @@ describe('intake-ui helpers', () => {
   })
 
   it('filters and sorts intakes', () => {
-    const a = sampleRecord({ id: 'a', name: 'Zeta', submissionCount: 1, status: 'draft' })
-    const b = sampleRecord({ id: 'b', name: 'Alpha', submissionCount: 10, status: 'published' })
+    const a = sampleRecord({
+      id: 'a',
+      name: 'Zeta',
+      submissionCount: 1,
+      status: 'draft'
+    })
+    const b = sampleRecord({
+      id: 'b',
+      name: 'Alpha',
+      submissionCount: 10,
+      status: 'published'
+    })
 
     expect(filterAndSortIntakes([a, b], '', 'name').map((i) => i.id)).toEqual(['b', 'a'])
     expect(filterAndSortIntakes([a, b], '', 'submissions').map((i) => i.id)).toEqual(['b', 'a'])

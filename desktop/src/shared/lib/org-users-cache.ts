@@ -1,91 +1,87 @@
+import type { OrgUser } from '@pierre/shared/users'
+
 import { serverApi } from '@/shared/api'
-import type { OrgUser } from '@/shared/types/users'
 
 import { bytesToDataUri } from './avatar/data-uri'
 import { parseActivityAuthor } from './timeline/parse-activity-author'
 
 const cache = new Map<string, OrgUser[]>()
 const inflight = new Map<string, Promise<OrgUser[]>>()
-const photoByLogin = new Map<string, string>()
-const bytesByLogin = new Map<string, number>()
+const photoCache = new Map<string, { uri: string; version?: number }>()
 const userByLogin = new Map<string, OrgUser>()
 const userByEmail = new Map<string, OrgUser>()
 const photoInflight = new Map<string, Promise<void>>()
+const listeners = new Set<() => void>()
+
 let usersListVersion = 0
 let activeUrl = ''
 let indexedUsers: OrgUser[] | null = null
 let activationVersion = 0
-const cacheListeners = new Set<() => void>()
 
-function bump(): void {
-  for (const listener of cacheListeners) listener()
+function bump() {
+  return listeners.forEach((fn) => fn())
 }
-
-const normalizedUrl = (url: string): string => {
+function normUrl(url: string) {
   try {
     return new URL(url).toString().replace(/\/$/, '')
   } catch {
     return url.replace(/\/$/, '')
   }
 }
-const photoKey = (url: string, email: string): string =>
-  `${normalizedUrl(url)}\0${email.trim().toLowerCase()}`
+function photoKey(url: string, email: string) {
+  return `${normUrl(url)}\0${email.trim().toLowerCase()}`
+}
+function loginKeyFrom(raw: string) {
+  return raw.trim().toLowerCase().replace(/^@/, '').split('@')[0] ?? ''
+}
 
 function indexOrgUsers(url: string, users: OrgUser[]): void {
-  const nextUrl = normalizedUrl(url)
+  const nextUrl = normUrl(url)
   if (activeUrl === nextUrl && indexedUsers === users) return
   activeUrl = nextUrl
   indexedUsers = users
   userByLogin.clear()
   userByEmail.clear()
-  const usersByLogin = new Map<string, OrgUser[]>()
+  const byLogin = new Map<string, OrgUser[]>()
   for (const user of users) {
-    const loginKey = user.login.toLowerCase()
-    usersByLogin.set(loginKey, [...(usersByLogin.get(loginKey) ?? []), user])
-    const emailKey = user.email.trim().toLowerCase()
-    if (emailKey) userByEmail.set(emailKey, user)
-    if (!user.hasAvatar) {
-      photoByLogin.delete(photoKey(activeUrl, emailKey))
-      bytesByLogin.delete(photoKey(activeUrl, emailKey))
-    }
+    const lk = user.login.toLowerCase()
+    byLogin.set(lk, [...(byLogin.get(lk) ?? []), user])
+    const ek = user.email.trim().toLowerCase()
+    if (ek) userByEmail.set(ek, user)
+    if (!user.hasAvatar) photoCache.delete(photoKey(activeUrl, ek))
   }
-  for (const [login, matches] of usersByLogin) {
-    if (matches.length === 1) userByLogin.set(login, matches[0]!)
+  for (const [login, matches] of byLogin) {
+    const [only] = matches
+    if (matches.length === 1 && only) userByLogin.set(login, only)
   }
   usersListVersion += 1
   bump()
 }
 
-function loadPhoto(url: string, user: OrgUser): void {
-  if (!user.hasAvatar || !serverApi.getAvatar) return
-  const emailKey = user.email.trim().toLowerCase()
-  const cacheKey = photoKey(url, emailKey)
-  const version = user.avatarVersion
-  if (bytesByLogin.get(cacheKey) === version && photoByLogin.has(cacheKey)) return
-  const key = `${cacheKey}:${version}`
-  if (photoInflight.has(key)) return
-  const pending = (async () => {
-    try {
-      const bytes = await serverApi.getAvatar({ url, email: user.email })
-      if (!bytes) return
-      photoByLogin.set(cacheKey, bytesToDataUri(bytes, 'image/webp'))
-      bytesByLogin.set(cacheKey, version)
-      bump()
-    } finally {
-      photoInflight.delete(key)
-    }
-  })()
-  photoInflight.set(key, pending)
-}
-
 export function ensureUserAvatar(login: string): void {
-  if (!activeUrl) return
-  const user = resolveOrgUserByLoginOrEmail(login)
-  if (!user) return
-  loadPhoto(activeUrl, user)
+  const user = activeUrl ? resolveOrgUserByLoginOrEmail(login) : null
+  if (!user?.hasAvatar || !serverApi.getAvatar) return
+  const ck = photoKey(activeUrl, user.email)
+  const version = user.avatarVersion
+  const key = `${ck}:${version}`
+  if (photoCache.get(ck)?.version === version || photoInflight.has(key)) return
+  const url = activeUrl
+  photoInflight.set(
+    key,
+    serverApi
+      .getAvatar({ url, email: user.email })
+      .then((bytes) => {
+        if (!bytes) return
+        photoCache.set(ck, {
+          uri: bytesToDataUri(bytes, 'image/webp'),
+          version
+        })
+        bump()
+      })
+      .finally(() => photoInflight.delete(key))
+  )
 }
 
-/** Fetches org users for a server URL, with in-memory cache + in-flight dedupe. */
 export async function fetchOrgUsers(url: string): Promise<OrgUser[]> {
   const activation = ++activationVersion
   const hit = cache.get(url)
@@ -93,21 +89,15 @@ export async function fetchOrgUsers(url: string): Promise<OrgUser[]> {
     indexOrgUsers(url, hit)
     return hit
   }
-
   let pending = inflight.get(url)
   if (!pending) {
-    pending = (async () => {
-      try {
-        if (!serverApi.getUsers) return []
-        const res = await serverApi.getUsers({ url })
-        if (!res) return []
-        const users = res.data ?? []
-        cache.set(url, users)
+    pending = (serverApi.getUsers ? serverApi.getUsers({ url }) : Promise.resolve(null))
+      .then((res) => {
+        const users = res?.data ?? []
+        if (res) cache.set(url, users)
         return users
-      } finally {
-        inflight.delete(url)
-      }
-    })()
+      })
+      .finally(() => inflight.delete(url))
     inflight.set(url, pending)
   }
   const users = await pending
@@ -115,112 +105,64 @@ export async function fetchOrgUsers(url: string): Promise<OrgUser[]> {
   return users
 }
 
-export async function resolveOrgUsersUrl(url: string | undefined): Promise<string | undefined> {
-  if (url) return url
-  const settings = await window.api?.getSettings?.()
-  return settings?.url
+export async function resolveOrgUsersUrl(url?: string): Promise<string | undefined> {
+  return url || (await window.api?.getSettings?.())?.url
 }
 
-/** Login key from a raw login or email (`alice` / `alice@bailleur.fr` → `alice`). */
-function loginKeyFrom(raw: string): string {
-  const lower = raw.trim().toLowerCase()
-  const at = lower.indexOf('@')
-  return at > 0 ? lower.slice(0, at) : lower
-}
-
-/** Sync lookup of a collaborator by login, email, or email local-part. */
-export function resolveOrgUser(login: string): OrgUser | null {
-  return resolveOrgUserByLoginOrEmail(login)
-}
-
-/** Sync lookup by login, email, or email local-part (populated by fetchOrgUsers). */
 export function resolveOrgUserByLoginOrEmail(raw: string): OrgUser | null {
-  const id = parseActivityAuthor(raw).id
-  if (!id) return null
-  const lower = id.toLowerCase()
-
-  const byEmail = userByEmail.get(lower)
-  if (byEmail) return byEmail
-
-  const loginKey = loginKeyFrom(lower)
-  if (!loginKey) return null
-  return userByLogin.get(loginKey) ?? null
+  const lower = parseActivityAuthor(raw).id.toLowerCase()
+  return lower ? (userByEmail.get(lower) ?? userByLogin.get(loginKeyFrom(lower)) ?? null) : null
 }
-
-/**
- * Collaborator label for tables / dossier: custom displayName → login → email.
- * `displayName` from the API always falls back to login; treat equal (case-insensitive)
- * as “no custom name”.
- * Optional `fallbackLogin` wins over raw email when the collaborator is unknown to the org cache.
- */
 export function formatOrgCollaboratorLabel(raw: string, fallbackLogin?: string | null): string {
   const trimmed = raw.trim()
-  const loginHint = fallbackLogin?.trim() ?? ''
-
-  const user = resolveOrgUserByLoginOrEmail(trimmed || loginHint)
-  if (user) {
-    const login = user.login.trim()
-    const displayName = user.displayName?.trim() ?? ''
-    if (displayName && displayName.toLowerCase() !== login.toLowerCase()) return displayName
-    if (login) return login
-    return user.email.trim() || trimmed || loginHint
-  }
-
-  if (loginHint) return loginHint
-  return trimmed
+  const hint = fallbackLogin?.trim() ?? ''
+  const user = resolveOrgUserByLoginOrEmail(trimmed || hint)
+  if (!user) return hint || trimmed
+  const login = user.login.trim()
+  const dn = user.displayName?.trim() ?? ''
+  return dn && dn.toLowerCase() !== login.toLowerCase()
+    ? dn
+    : login || user.email.trim() || trimmed || hint
 }
 
-/** Sync lookup of a collaborator's photo data-URI by login, email, or email local-part. */
 export function resolveUserAvatar(login: string): string | null {
   const user = resolveOrgUserByLoginOrEmail(login)
-  if (user) return photoByLogin.get(photoKey(activeUrl, user.email)) ?? null
-  const key = login.trim().toLowerCase()
-  if (!key) return null
-  return photoByLogin.get(photoKey(activeUrl, key)) ?? null
+  const key = user ? user.email : login.trim().toLowerCase()
+  return key ? (photoCache.get(photoKey(activeUrl, key))?.uri ?? null) : null
 }
 
 export function subscribeOrgUsersCache(listener: () => void): () => void {
-  cacheListeners.add(listener)
-  return () => {
-    cacheListeners.delete(listener)
-  }
+  listeners.add(listener)
+  return () => listeners.delete(listener)
 }
-
 export function getOrgUsersListVersion(): number {
   return usersListVersion
 }
 
-/** After upload / reset — update local photo/name and drop list cache. `undefined` photo leaves it. */
 export function applyLocalAvatar(
   login: string,
   photoUrl: string | null | undefined,
   displayName?: string,
   url: string = activeUrl
 ): void {
-  const loginKey = loginKeyFrom(login)
-  if (!loginKey) return
-  const existing = userByEmail.get(login.trim().toLowerCase()) ?? userByLogin.get(loginKey) ?? null
-  const avatarKey = photoKey(url, existing?.email ?? login)
-  if (photoUrl !== undefined) {
-    if (photoUrl) photoByLogin.set(avatarKey, photoUrl)
-    else {
-      photoByLogin.delete(avatarKey)
-      bytesByLogin.delete(avatarKey)
-    }
-  }
+  const lk = loginKeyFrom(login)
+  if (!lk) return
+  const existing = userByEmail.get(login.trim().toLowerCase()) ?? userByLogin.get(lk) ?? null
+  const ak = photoKey(url, existing?.email ?? login)
+  if (photoUrl) photoCache.set(ak, { uri: photoUrl })
+  else if (photoUrl === null) photoCache.delete(ak)
   if (existing) {
     const next = {
       ...existing,
       hasAvatar: photoUrl === undefined ? existing.hasAvatar : Boolean(photoUrl),
-      avatarBytes:
-        photoUrl === undefined ? existing.avatarBytes : photoUrl ? existing.avatarBytes : 0,
-      ...(displayName !== undefined ? { displayName } : {})
+      avatarBytes: photoUrl === null ? 0 : existing.avatarBytes,
+      ...(displayName !== undefined && { displayName })
     }
     if (userByLogin.get(existing.login.toLowerCase()) === existing) {
       userByLogin.set(existing.login.toLowerCase(), next)
     }
-    const emailKey = existing.email.trim().toLowerCase()
-    if (emailKey) userByEmail.set(emailKey, next)
+    const ek = existing.email.trim().toLowerCase()
+    if (ek) userByEmail.set(ek, next)
   }
   indexedUsers = null
   if (displayName !== undefined) usersListVersion += 1
@@ -229,23 +171,12 @@ export function applyLocalAvatar(
   bump()
 }
 
-/** Sync display name for a login or email (custom or login fallback). */
 export function resolveOrgUserDisplayName(login: string): string {
-  const user = resolveOrgUserByLoginOrEmail(login)
-  const name = user?.displayName?.trim()
-  if (name) return name
-  return login.trim()
+  return resolveOrgUserByLoginOrEmail(login)?.displayName?.trim() || login.trim()
 }
 
-/** Test helper — clears the module cache between unit tests. */
 export function clearOrgUsersCache(): void {
-  cache.clear()
-  inflight.clear()
-  photoByLogin.clear()
-  bytesByLogin.clear()
-  photoInflight.clear()
-  userByLogin.clear()
-  userByEmail.clear()
+  for (const m of [cache, inflight, photoCache, photoInflight, userByLogin, userByEmail]) m.clear()
   activeUrl = ''
   indexedUsers = null
   activationVersion = 0

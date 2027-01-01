@@ -36,9 +36,9 @@ describe('createIpcChatTransport', () => {
       {
         configId: 'default',
         convId: '00000000-0000-4000-8000-000000000001',
-        dataParam: '',
         message: 'bonjour',
-        files: []
+        files: [],
+        history: [{ role: 'user', text: 'avant' }]
       },
       (event) => {
         events.push(event.type)
@@ -51,7 +51,8 @@ describe('createIpcChatTransport', () => {
       url: 'https://pierre.test',
       config: 'default',
       message: 'bonjour',
-      files: []
+      files: [],
+      history: [{ role: 'user', text: 'avant' }]
     })
     expect(events).toEqual(['stream_end'])
 
@@ -84,9 +85,9 @@ describe('createIpcChatTransport', () => {
       {
         configId: 'default',
         convId: '00000000-0000-4000-8000-000000000001',
-        dataParam: '',
         message: 'bonjour',
-        files: []
+        files: [],
+        history: []
       },
       () => {},
       abort.signal

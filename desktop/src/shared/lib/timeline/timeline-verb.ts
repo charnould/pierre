@@ -1,146 +1,112 @@
 import {
   type Activity,
+  type ActivityListItem,
+  type ActivityType,
   type CommunicationChannel,
-  communicationChannelLabel,
-  isCommunicationOpenedType,
-  parseActivityContent,
-  parseCaseChangeContent,
-  parseCommunicationOpenedContent,
-  parseSignatureContent
-} from '@/shared/types/activities'
+  communicationChannelLabel
+} from '@pierre/shared/activities'
 
-function channelNoun(channel: CommunicationChannel): string {
-  switch (channel) {
-    case 'rcs':
-      return 'un RCS'
-    case 'sms':
-      return 'un SMS'
-    case 'email':
-      return 'un courriel'
-    case 'postal_letter':
-      return 'un courrier postal simple'
-    case 'postal_registered_letter_with_acknowledgement':
-      return 'une lettre recommandée avec accusé de réception (LRAR)'
-    case 'electronic_registered_delivery':
-      return 'un envoi recommandé électronique (ERE)'
-    case 'electronic_registered_letter':
-      return 'une lettre recommandée électronique (LRE)'
+const CHANNEL_NOUNS: Record<CommunicationChannel, string> = {
+  rcs: 'un RCS',
+  sms: 'un SMS',
+  email: 'un courriel',
+  courrier_simple: 'un courrier postal simple',
+  lettre_recommandee_avec_accuse_de_reception:
+    'une lettre recommandée avec accusé de réception (LRAR)',
+  envoi_recommande_electronique: 'un envoi recommandé électronique (ERE)',
+  lettre_recommandee_electronique: 'une lettre recommandée électronique (LRE)',
+  erp: 'un message ERP'
+}
+
+const BOOST_NOUNS: Record<ActivityType, string> = {
+  note: 'note',
+  tache: 'tâche',
+  message_sortant: 'communication',
+  message_entrant: 'communication',
+  changement: 'mise à jour de dossier',
+  dossier_impayes: 'plan d’apurement',
+  campagne: 'campagne',
+  automatisation: 'rapport',
+  collecte: 'réponse de formulaire',
+  brouillon_ia: 'document',
+  attestation_assurance: 'attestation d’assurance'
+}
+
+const RELOCATION_VERBS: Record<string, string> = {
+  disponibilite_du_logement_le: 'a modifié la disponibilité du logement',
+  pre_etat_des_lieux_sortie_prevu_le: 'a planifié la visite-conseil',
+  pre_etat_des_lieux_sortie_realise_le: 'a enregistré la visite-conseil',
+  etat_des_lieux_sortie_prevu_le: 'a planifié l’état des lieux de sortie',
+  etat_des_lieux_sortie_realise_le: 'a enregistré l’état des lieux de sortie',
+  signature_bail_le: 'a enregistré la signature du bail',
+  etat_des_lieux_entree_prevu_le: 'a planifié l’état des lieux d’entrée',
+  etat_des_lieux_entree_realise_le: 'a enregistré l’état des lieux d’entrée'
+}
+
+const FIXED: Record<string, string> = {
+  automatisation: 'a publié un rapport',
+  collecte: 'a reçu une réponse',
+  campagne: 'a exécuté une campagne',
+  'tache:termine': 'a réalisé une tâche',
+  'tache:ignore': 'a ignoré une tâche',
+  'dossier_impayes:cloture': 'a clôturé un plan d’apurement',
+  'dossier_impayes:finalise': 'a finalisé un plan d’apurement',
+  'brouillon_ia:finalise': 'a finalisé un document',
+  'attestation_assurance:valide': 'a validé l’attestation d’assurance',
+  'attestation_assurance:rejete': 'a rejeté l’attestation d’assurance',
+  'attestation_assurance:rouvert': 'a rouvert l’arbitrage de l’attestation'
+}
+
+export function timelineActivityVerb(
+  row: Activity & { boost?: ActivityListItem['boost'] }
+): string {
+  if (row.boost) {
+    const mark = row.boost.emoji.trim()
+    return `a boosté votre ${BOOST_NOUNS[row.type] ?? 'action'}${mark ? ` ${mark}` : ''}`
   }
-}
-
-function communicationVerb(row: Activity): string {
-  const content = parseCommunicationOpenedContent(row.contenu)
-  const channel = row.channel
-  if (!channel) return 'a publié une communication'
-  if (row.type === 'communication.imported') return 'a importé un courriel'
-  const inbound = /^(tenant|candidate|external):/.test(row.auteur)
-  const verb = inbound
-    ? `a répondu par ${communicationChannelLabel(channel)}`
-    : `a envoyé ${channelNoun(channel)}`
-  const extras = [content?.action, row.bulkId ? 'Traitement de masse' : null].filter(
-    (value): value is string => Boolean(value)
-  )
-  return extras.length > 0 ? `${verb} · ${extras.join(' · ')}` : verb
-}
-
-export function timelineActivityVerb(row: Activity): string {
-  if (isCommunicationOpenedType(row.type)) return communicationVerb(row)
+  const hit = FIXED[row.type] ?? (row.status ? FIXED[`${row.type}:${row.status}`] : undefined)
+  if (hit) return hit
 
   switch (row.type) {
-    case 'note.published':
-      return 'a laissé une note'
-    case 'note.updated':
-      return 'a modifié une note'
-    case 'note.withdrawn':
-      return 'a retiré une note'
-    case 'task.created':
-      return 'a créé une tâche'
-    case 'task.updated':
-      return 'a modifié une tâche'
-    case 'task.completed':
-      return 'a réalisé une tâche'
-    case 'task.ignored':
-      return 'a ignoré une tâche'
-    case 'task.reopened':
-      return 'a rouvert une tâche'
-    case 'task.deleted':
-      return 'a supprimé une tâche'
-    case 'case.group_changed':
-      return 'a changé la phase'
-    case 'case.bucket_changed':
-      return 'a déplacé le dossier de panier'
-    case 'case.assignee_changed': {
-      const change = parseCaseChangeContent(row.contenu)
-      return change?.before ? 'a réaffecté le dossier' : 'a affecté le dossier'
+    case 'note':
+      return row.updatedAt ? 'a modifié une note' : 'a laissé une note'
+    case 'tache':
+      return row.updatedAt ? 'a modifié une tâche' : 'a créé une tâche'
+    case 'dossier_impayes':
+      return row.updatedAt ? 'a modifié un plan d’apurement' : 'a créé un plan d’apurement'
+    case 'attestation_assurance':
+      return 'a pré-analysé une attestation d’assurance'
+    case 'brouillon_ia':
+      return row.details.evaluation
+        ? 'a évalué un document'
+        : row.updatedAt
+          ? 'a régénéré un document'
+          : 'a généré un document'
+    case 'message_entrant':
+      return `a répondu par ${communicationChannelLabel(row.channel)}`
+    case 'message_sortant': {
+      if (row.status === 'impossible') return 'n’a trouvé aucune route exploitable'
+      if (row.status === 'importe') return 'a importé un courriel'
+      if (row.status === 'hors_envoi' && row.module !== 'assurances')
+        return 'a appliqué une campagne'
+      const verb = row.channel ? `a envoyé ${CHANNEL_NOUNS[row.channel]}` : 'a envoyé un message'
+      return row.details.action ? `${verb} · ${row.details.action}` : verb
     }
-    case 'case.tags_changed':
-      return 'a mis à jour les tags'
-    case 'ticket.field_changed': {
-      const content = parseActivityContent(row.type, row.contenu)
-      const field =
-        content && 'field' in content && typeof content.field === 'string'
-          ? content.field
-          : 'le ticket'
-      return `a modifié ${field}`
+    case 'changement': {
+      if (row.subject === 'etape')
+        return row.module === 'impayes' ? 'a changé la phase' : 'a déplacé le dossier de panier'
+      if (row.subject === 'referents') {
+        const hadPrev = Array.isArray(row.details.avant)
+          ? row.details.avant.length > 0
+          : Boolean(row.details.avant)
+        return hadPrev ? 'a réaffecté le dossier' : 'a affecté le dossier'
+      }
+      if (row.subject === 'etiquettes') return 'a mis à jour les tags'
+      if (row.subject === 'pause')
+        return row.details.apres === 'oui' ? 'a mis en pause les relances' : 'a repris les relances'
+      return RELOCATION_VERBS[row.subject] ?? `a modifié ${row.subject}`
     }
-    case 'repayment_plan.created':
-      return 'a créé un plan d’apurement'
-    case 'repayment_plan.updated':
-      return 'a modifié un plan d’apurement'
-    case 'repayment_plan.finalized':
-      return 'a finalisé un plan d’apurement'
-    case 'repayment_plan.closed':
-      return 'a clôturé un plan d’apurement'
-    case 'artifact.generated':
-      return 'a généré un document'
-    case 'artifact.regenerated':
-      return 'a régénéré un document'
-    case 'artifact.finalized':
-      return 'a finalisé un document'
-    case 'artifact.discarded':
-      return 'a écarté un document'
-    case 'artifact.feedback_recorded':
-      return 'a évalué un document'
-    case 'automation.reported':
-      return 'a publié un rapport'
-    case 'intake.submitted':
-      return 'a reçu une réponse'
-    case 'bulk.ran':
-      return 'a exécuté un traitement de masse'
-    case 'bulk.applied':
-      return 'a appliqué un traitement de masse'
-    case 'bulk.no_route':
-      return 'n’a trouvé aucune route exploitable'
-    case 'ledger.movement_recorded':
-      return 'a enregistré un mouvement comptable'
-    case 'document.generated':
-      return 'a généré un document'
-    case 'document.sent_for_signature': {
-      const content = parseSignatureContent(row.contenu)
-      const title = content?.document.title ?? 'un document'
-      return `a envoyé ${title} pour signature électronique`
-    }
-    case 'document.signed': {
-      const content = parseSignatureContent(row.contenu)
-      return `a signé ${content?.document.title ?? 'le document'}`
-    }
-    case 'document.signature_refused':
-      return 'a refusé de signer un document'
-    case 'document.signature_expired':
-      return 'n’a pas signé un document à temps'
-    case 'document.signature_cancelled':
-      return 'a annulé une demande de signature'
-    case 'document.signature_recorded': {
-      const content = parseSignatureContent(row.contenu)
-      return `a consigné la signature de ${content?.document.title ?? 'un document'}`
-    }
-    case 'communication.ok':
-    case 'communication.failed':
-    case 'activity.read':
-    case 'activity.unread':
-    case 'activity.reaction_changed':
-      return 'a mis à jour une activité'
     default:
-      return 'a publié une activité'
+      return ''
   }
 }

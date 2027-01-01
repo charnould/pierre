@@ -1,11 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import {
-  ACTIVE_TAB_STORAGE_KEY,
-  readStoredTab,
-  tabAfterAutoLogin,
-  writeStoredTab
-} from './session-tab'
+import { ACTIVE_TAB_STORAGE_KEY, readStoredTab, writeStoredTab } from './session-tab'
 
 function mockStorage(): Storage {
   const map = new Map<string, string>()
@@ -18,64 +13,26 @@ function mockStorage(): Storage {
     get length() {
       return map.size
     }
-  } as Storage
+  }
 }
 
 describe('session-tab', () => {
-  test('readStoredTab returns null for invalid value', () => {
-    const s = mockStorage()
-    s.setItem(ACTIVE_TAB_STORAGE_KEY, 'invalid')
-    expect(readStoredTab(s)).toBeNull()
-  })
-
-  test('readStoredTab returns null for obsolete tab ids', () => {
-    const s = mockStorage()
-    s.setItem(ACTIVE_TAB_STORAGE_KEY, 'agent')
-    expect(readStoredTab(s)).toBeNull()
-  })
-
-  test('readStoredTab keeps the chat tab', () => {
+  test('ignores an unknown tab', () => {
     const s = mockStorage()
     s.setItem(ACTIVE_TAB_STORAGE_KEY, 'chat')
-    expect(readStoredTab(s)).toBe('chat')
+    expect(readStoredTab(s)).toBeNull()
   })
 
-  test('writeStoredTab persists workflow tab', () => {
+  test('remembers a workflow tab', () => {
     const s = mockStorage()
     writeStoredTab('tickets', s)
     expect(readStoredTab(s)).toBe('tickets')
   })
 
-  test('readStoredTab returns null for retired tab ids', () => {
-    const s = mockStorage()
-    s.setItem(ACTIVE_TAB_STORAGE_KEY, 'request')
-    expect(readStoredTab(s)).toBeNull()
-    s.setItem(ACTIVE_TAB_STORAGE_KEY, 'markdown')
-    expect(readStoredTab(s)).toBeNull()
-  })
-
-  test('writeStoredTab clears storage for settings', () => {
+  test.each(['settings', 'about'] as const)('forgets the stored tab on %s', (tab) => {
     const s = mockStorage()
     writeStoredTab('tickets', s)
-    writeStoredTab('settings', s)
-    expect(readStoredTab(s)).toBeNull()
-  })
-
-  test('tabAfterAutoLogin prefers stored tab over home', () => {
-    expect(tabAfterAutoLogin('about')).toBe('about')
-    expect(tabAfterAutoLogin(null)).toBe('home')
-    expect(tabAfterAutoLogin('settings')).toBe('home')
-  })
-
-  test('readStoredTab keeps repayment tab', () => {
-    const s = mockStorage()
-    s.setItem(ACTIVE_TAB_STORAGE_KEY, 'repayment')
-    expect(readStoredTab(s)).toBe('repayment')
-  })
-
-  test('readStoredTab rejects the retired outreach id', () => {
-    const s = mockStorage()
-    s.setItem(ACTIVE_TAB_STORAGE_KEY, 'outreach')
+    writeStoredTab(tab, s)
     expect(readStoredTab(s)).toBeNull()
   })
 })

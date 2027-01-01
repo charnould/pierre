@@ -2,7 +2,6 @@
 
 import { PreviewCard as PreviewCardPrimitive } from '@base-ui/react/preview-card'
 import { cn } from 'cn'
-import * as React from 'react'
 
 function HoverCard({ ...props }: PreviewCardPrimitive.Root.Props) {
   return <PreviewCardPrimitive.Root data-slot="hover-card" {...props} />

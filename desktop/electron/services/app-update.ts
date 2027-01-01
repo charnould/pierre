@@ -1,4 +1,4 @@
-import type { AppUpdateState } from '../../src/shared/types/ipc'
+import type { AppUpdateState } from '../../src/shared/types/window-api'
 import { shouldEnableAutoUpdater } from '../auto-updater'
 
 const SEMVER_PATTERN = /\b(\d+\.\d+\.\d+)\b/
@@ -52,12 +52,12 @@ export function createAppUpdater(opts: AppUpdaterOptions): AppUpdater {
   let state: AppUpdateState = { status: 'idle' }
   let started = false
 
-  const stopPolling = () => {
+  function stopPolling() {
     handle?.stopUpdates()
     handle = null
   }
 
-  const transition = (next: AppUpdateState) => {
+  function transition(next: AppUpdateState) {
     state = next
     opts.onStateChange(next)
   }

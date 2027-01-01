@@ -7,27 +7,17 @@ import type {
   ChatToolPart
 } from '@/features/chat/lib/chat-session-types'
 
-type ChatWorkPart = ChatThinkingPart | ChatToolPart
-
 export type ChatRenderGroup =
-  { type: 'text'; part: ChatTextPart } | { type: 'work'; parts: ChatWorkPart[] }
+  | { type: 'text'; part: ChatTextPart }
+  | { type: 'work'; parts: Array<ChatThinkingPart | ChatToolPart> }
 
 export function groupChatParts(parts: ChatMessagePart[]): ChatRenderGroup[] {
   const groups: ChatRenderGroup[] = []
-
   for (const part of dropTextBeforeLastTool(parts)) {
-    if (part.type === 'text') {
-      groups.push({ type: 'text', part })
-      continue
-    }
-
-    const previous = groups.at(-1)
-    if (previous?.type === 'work') {
-      previous.parts.push(part)
-    } else {
-      groups.push({ type: 'work', parts: [part] })
-    }
+    const prev = groups.at(-1)
+    if (part.type === 'text') groups.push({ type: 'text', part })
+    else if (prev?.type === 'work') prev.parts.push(part)
+    else groups.push({ type: 'work', parts: [part] })
   }
-
   return groups
 }

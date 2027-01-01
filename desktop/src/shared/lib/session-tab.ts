@@ -1,5 +1,5 @@
 import { warnRenderer } from './renderer-log'
-import { isTab, type Tab } from './tabs'
+import { isTab, type Tab } from './tab-registry'
 
 /** sessionStorage key for the last active tab (survives Vite HMR remounts in dev). */
 export const ACTIVE_TAB_STORAGE_KEY = 'pierre:activeTab'
@@ -20,26 +20,12 @@ export function readStoredTab(storage: Storage = sessionStorage): Tab | null {
   }
 }
 
-/**
- * Persists the active tab (no-op for `settings` — login screen is not restored after HMR).
- */
+/** Sans effet durable pour `settings` (connexion) et `about`, vide sans dossier choisi. */
 export function writeStoredTab(tab: Tab, storage: Storage = sessionStorage): void {
   try {
-    if (tab === 'settings') {
-      storage.removeItem(ACTIVE_TAB_STORAGE_KEY)
-      return
-    }
-    storage.setItem(ACTIVE_TAB_STORAGE_KEY, tab)
+    if (tab === 'settings' || tab === 'about') storage.removeItem(ACTIVE_TAB_STORAGE_KEY)
+    else storage.setItem(ACTIVE_TAB_STORAGE_KEY, tab)
   } catch (error) {
     warnRenderer('session-tab.writeStoredTab', error)
   }
-}
-
-/**
- * Tab to show after a successful auto-login on cold start.
- * Prefers a stored workflow/chat tab over forcing the home hub.
- */
-export function tabAfterAutoLogin(stored: Tab | null): Tab {
-  if (stored && stored !== 'settings') return stored
-  return 'home'
 }

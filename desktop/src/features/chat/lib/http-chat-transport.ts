@@ -1,67 +1,51 @@
-import type { AiStreamEvent } from '@pierre/shared/ai-stream-events'
 import { parseAiStreamLine } from '@pierre/shared/ai-stream-events'
 
-import { createNdjsonLineBuffer } from '@/shared/lib/ndjson-buffer'
+import { createNdjsonLineBuffer } from '@/shared/lib/ndjson-stream'
 
-import type { ChatQuestionnaireRequest, ChatStreamRequest, ChatTransport } from './chat-transport'
-
-async function readNdjsonStream(
-  body: ReadableStream<Uint8Array>,
-  onEvent: (event: AiStreamEvent) => void
-): Promise<void> {
-  const reader = body.getReader()
-  const decoder = new TextDecoder('utf-8')
-  const lineBuffer = createNdjsonLineBuffer((line) => {
-    const event = parseAiStreamLine(line)
-    if (event) onEvent(event)
-  })
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (value) lineBuffer.push(decoder.decode(value, { stream: true }))
-    }
-    const tail = decoder.decode()
-    if (tail) lineBuffer.push(tail)
-    lineBuffer.flush()
-  } catch (error) {
-    lineBuffer.clear()
-    throw error
-  }
-}
+import type { ChatTransport } from './chat-transport'
 
 export function createHttpChatTransport(): ChatTransport {
   return {
-    async stream(request: ChatStreamRequest, onEvent, signal) {
+    async stream({ configId, convId, message, files }, onEvent, signal) {
       const form = new FormData()
-      form.set('configId', request.configId)
-      form.set('message', request.message)
-      form.set('conversationId', request.convId)
-      form.set('data', request.dataParam)
-      for (const file of request.files) {
-        form.append('files', file)
+      for (const [k, v] of Object.entries({
+        configId,
+        message,
+        conversationId: convId
+      }))
+        form.set(k, v)
+      for (const file of files) form.append('files', file)
+      const res = await fetch('/chat', { method: 'POST', body: form, signal })
+      if (!res.ok || !res.body) throw new Error('Chat stream failed')
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder('utf-8')
+      const buf = createNdjsonLineBuffer((line) => {
+        const event = parseAiStreamLine(line)
+        if (event) onEvent(event)
+      })
+      try {
+        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+          if (chunk.value) buf.push(decoder.decode(chunk.value, { stream: true }))
+        }
+        buf.push(decoder.decode())
+        buf.flush()
+      } catch (error) {
+        buf.clear()
+        throw error
       }
-
-      const response = await fetch('/chat', { method: 'POST', body: form, signal })
-      if (!response.ok || !response.body) {
-        throw new Error('Chat stream failed')
-      }
-      await readNdjsonStream(response.body, onEvent)
     },
-
-    async submitQuestionnaire(request: ChatQuestionnaireRequest) {
-      const response = await fetch('/chat/responses', {
+    async submitQuestionnaire({ convId, requestId, responseSecret, answers }) {
+      const res = await fetch('/chat/responses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          conversationId: request.convId,
-          requestId: request.requestId,
-          responseSecret: request.responseSecret,
-          answers: request.answers
+          conversationId: convId,
+          requestId,
+          responseSecret,
+          answers
         })
       })
-      return response.ok
+      return res.ok
     }
   }
 }

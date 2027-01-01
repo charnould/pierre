@@ -52,7 +52,10 @@ describe('attachment files', () => {
   })
 
   test('includes files already uploaded in the conversation quotas', () => {
-    const count = mergeAttachmentFiles([], [file('new.pdf')], { files: 5, bytes: 5 })
+    const count = mergeAttachmentFiles([], [file('new.pdf')], {
+      files: 5,
+      bytes: 5
+    })
     expect(count.files).toEqual([])
     expect(count.errors).toEqual(['Vous pouvez joindre au maximum 5 fichiers.'])
 

@@ -11,7 +11,7 @@ export function createStreamBatcher(
   let buffer = ''
   let timer: ReturnType<typeof setTimeout> | null = null
 
-  const flushNow = () => {
+  function flushNow() {
     if (timer) {
       clearTimeout(timer)
       timer = null

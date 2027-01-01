@@ -1,9 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
 
+import type { ActivityListItem } from '@pierre/shared/activities'
+import type { LedgerMovementRow } from '@pierre/shared/ledger'
 import { installDesktopTestDom, mockServerApi } from '@test/dom-harness'
-
-import type { Activity } from '@/shared/types/activities'
-import type { LedgerMovementRow } from '@/shared/types/ledger'
 
 import { invalidateRepaymentTimelineCache } from '../lib/repayment-timeline-cache'
 import { useRepaymentTenantTimeline } from './use-repayment-tenant-timeline'
@@ -30,10 +29,12 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-const timelineResponse = (movements: LedgerMovementRow[]) => ({
-  data: { movements, notifications: [], openActionEvents: [] },
-  errors: { movements: false, notifications: false, openActions: false }
-})
+function timelineResponse(movements: LedgerMovementRow[]) {
+  return {
+    data: { movements, notifications: [], openActionEvents: [] },
+    errors: { movements: false, notifications: false, openActions: false }
+  }
+}
 
 describe('useRepaymentTenantTimeline', () => {
   test('forced refresh supersedes an older request', async () => {
@@ -78,21 +79,21 @@ describe('useRepaymentTenantTimeline', () => {
     expect(requestIndex).toBe(2)
 
     requests[1]!.resolve(
-      timelineResponse([{ date_exigibilite: '2026-06-01', montant_en_euros: 200 }])
+      timelineResponse([{ exigible_le: '2026-06-01', variation_dette_ttc_en_euros: 200 }])
     )
     await act(async () => {
       await forcedRefresh
     })
-    expect(renders.at(-1)!.movements[0]?.date_exigibilite).toBe('2026-06-01')
+    expect(renders.at(-1)!.movements[0]?.exigible_le).toBe('2026-06-01')
 
     requests[0]!.resolve(
-      timelineResponse([{ date_exigibilite: '2026-05-01', montant_en_euros: 100 }])
+      timelineResponse([{ exigible_le: '2026-05-01', variation_dette_ttc_en_euros: 100 }])
     )
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(renders.at(-1)!.movements[0]?.date_exigibilite).toBe('2026-06-01')
+    expect(renders.at(-1)!.movements[0]?.exigible_le).toBe('2026-06-01')
 
     await act(async () => {
       root.unmount()
@@ -108,23 +109,36 @@ describe('useRepaymentTenantTimeline', () => {
     const url = 'https://keep-ready.test'
     invalidateRepaymentTimelineCache(url, 'CLI-1', 'LOC-1')
     setRepaymentTimelineCache(repaymentTimelineCacheKey(url, 'CLI-1', 'LOC-1'), {
-      movements: [{ date_exigibilite: '2026-06-01', montant_en_euros: 10 }],
+      movements: [{ exigible_le: '2026-06-01', variation_dette_ttc_en_euros: 10 }],
       notifications: [
         {
           id: 7,
-          createdAt: '2026-08-17T10:00:00',
-          rattachement: 'repayment:LOC-1',
-          auteur: 'user:bob@exemple.fr',
-          id_client: 'CLI-1',
-          id_locataire: 'LOC-1',
+          threadId: null,
+          module: 'impayes',
+          type: 'note',
+          targetRef: 'LOC-1',
+          id_bail: 'LOC-1',
           id_lot: null,
-          type: 'note.published',
+          id_reclamation: null,
+          id_client: 'CLI-1',
+          occurredAt: '2026-08-17T10:00:00Z',
+          updatedAt: null,
+          author: '@bob',
+          updatedBy: null,
+          dueOn: null,
           channel: null,
+          recipient: null,
+          status: null,
+          subject: null,
+          content: 'Relance',
+          details: null,
           mentions: [],
-          contenu: JSON.stringify({ version: 1, text: 'Relance' }),
+          idempotencyKey: null,
+          externalId: null,
           my: null,
           read: true,
-          reaction: null
+          reaction: null,
+          reactions: {}
         }
       ],
       openActionEvents: [],
@@ -161,7 +175,9 @@ describe('useRepaymentTenantTimeline', () => {
     expect(renders.at(-1)!.refreshing).toBe(true)
     expect(renders.at(-1)!.notifications[0]?.id).toBe(7)
 
-    pending.resolve(timelineResponse([{ date_exigibilite: '2026-07-01', montant_en_euros: 20 }]))
+    pending.resolve(
+      timelineResponse([{ exigible_le: '2026-07-01', variation_dette_ttc_en_euros: 20 }])
+    )
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
@@ -180,23 +196,34 @@ describe('useRepaymentTenantTimeline', () => {
       await import('../lib/repayment-timeline-cache')
     const url = 'https://apply-patch.test'
     invalidateRepaymentTimelineCache(url, 'CLI-1', 'LOC-1')
-    const note = {
+    const note: ActivityListItem = {
       id: 8,
-      createdAt: '2026-08-17T10:00:00',
-      rattachement: 'repayment:LOC-1',
-      auteur: 'user:bob@exemple.fr',
-      id_client: 'CLI-1',
-      id_locataire: 'LOC-1',
+      threadId: null,
+      module: 'impayes',
+      type: 'note',
+      targetRef: 'LOC-1',
+      id_bail: 'LOC-1',
       id_lot: null,
-      type: 'note.published' as const,
+      id_reclamation: null,
+      id_client: 'CLI-1',
+      occurredAt: '2026-08-17T10:00:00Z',
+      updatedAt: null,
+      author: '@bob',
+      updatedBy: null,
+      dueOn: null,
       channel: null,
+      recipient: null,
+      status: null,
+      subject: null,
+      content: 'Relance',
+      details: null,
       mentions: [],
-      contenu: JSON.stringify({ version: 1, text: 'Relance' }),
-      threadId: 'note-thread',
-      revision: 1,
+      idempotencyKey: null,
+      externalId: null,
       my: null,
       read: true,
-      reaction: null
+      reaction: null,
+      reactions: {}
     }
     setRepaymentTimelineCache(repaymentTimelineCacheKey(url, 'CLI-1', 'LOC-1'), {
       movements: [],
@@ -226,45 +253,28 @@ describe('useRepaymentTenantTimeline', () => {
     })
 
     await act(async () => {
-      const reaction: Activity = {
-        id: 2,
-        createdAt: '2026-09-14T10:01:00Z',
-        rattachement: note.rattachement,
-        auteur: 'user:alice@exemple.fr',
-        id_client: note.id_client,
-        id_locataire: note.id_locataire,
-        id_lot: note.id_lot,
-        type: 'activity.reaction_changed',
-        channel: null,
-        mentions: [],
-        contenu: JSON.stringify({ version: 1, source_activity_id: note.id, emoji: '👏' })
-      }
-      renders.at(-1)!.applyActivityPatch(reaction)
+      renders.at(-1)!.applyActivityPatch({
+        ...note,
+        reaction: '👏',
+        reactions: { '@alice': '👏' }
+      })
     })
     expect(renders.at(-1)!.initialLoading).toBe(false)
     expect(renders.at(-1)!.notifications[0]?.reaction).toBe('👏')
 
     await act(async () => {
-      const update: Activity = {
-        id: 3,
-        createdAt: '2026-09-14T10:02:00Z',
-        rattachement: note.rattachement,
-        auteur: 'user:bob@exemple.fr',
-        id_client: note.id_client,
-        id_locataire: note.id_locataire,
-        id_lot: note.id_lot,
-        type: 'note.updated',
-        channel: null,
-        mentions: [],
-        contenu: JSON.stringify({ version: 1, text: 'Relance corrigée' }),
-        threadId: note.threadId,
-        revision: 2
-      }
-      renders.at(-1)!.applyActivityPatch(update)
+      renders.at(-1)!.applyActivityPatch({
+        ...note,
+        updatedAt: '2026-09-14T10:02:00Z',
+        updatedBy: '@bob',
+        content: 'Relance corrigée',
+        reaction: '👏',
+        reactions: { '@alice': '👏' }
+      })
     })
     expect(renders.at(-1)!.notifications[0]).toMatchObject({
-      id: 3,
-      contenu: JSON.stringify({ version: 1, text: 'Relance corrigée' }),
+      id: 8,
+      content: 'Relance corrigée',
       reaction: '👏'
     })
 

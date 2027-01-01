@@ -24,7 +24,7 @@ describe('principalFailureFromStatus', () => {
 })
 
 describe('authRequestHeaders', () => {
-  it('sends the server origin so Better Auth accepts Electron POSTs', () => {
+  it('sends the server origin so the auth endpoint accepts Electron POSTs', () => {
     expect(authRequestHeaders('http://localhost:3000/')).toEqual({
       'Content-Type': 'application/json',
       Origin: 'http://localhost:3000'
@@ -33,7 +33,7 @@ describe('authRequestHeaders', () => {
 })
 
 describe('isPierreAuthCookie', () => {
-  it('matches Better Auth cookie names only', () => {
+  it('matches PIERRE session cookie names only', () => {
     expect(isPierreAuthCookie('pierre.session_token')).toBe(true)
     expect(isPierreAuthCookie('__Secure-pierre.session_token')).toBe(true)
     expect(isPierreAuthCookie('__Host-pierre.session_token')).toBe(true)

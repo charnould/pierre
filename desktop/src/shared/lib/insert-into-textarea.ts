@@ -5,8 +5,7 @@ function needsSpace(before: string, text: string): boolean {
 }
 
 function writeValue(field: HTMLTextAreaElement, value: string, caret: number) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
-  setter?.call(field, value)
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(field, value)
   field.dispatchEvent(new Event('input', { bubbles: true }))
   field.setSelectionRange(caret, caret)
 }
@@ -21,7 +20,7 @@ export function insertIntoTextarea(field: HTMLTextAreaElement, text: string) {
   const after = field.value.slice(end)
   const chunk = `${needsSpace(before, spoken) ? ' ' : ''}${spoken}`
   field.focus()
-  const inserted = document.execCommand?.('insertText', false, chunk) === true
+  const inserted = document.execCommand?.('insertText', false, chunk)
   if (inserted && field.value.includes(spoken)) return
   const next = before + chunk + after
   writeValue(field, next, before.length + chunk.length)

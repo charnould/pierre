@@ -45,12 +45,15 @@ function MessageScrollerViewport({
 
 function MessageScrollerContent({
   className,
+  padded = false,
   ...props
-}: React.ComponentProps<typeof MessageScrollerPrimitive.Content>) {
+}: React.ComponentProps<typeof MessageScrollerPrimitive.Content> & {
+  padded?: boolean
+}) {
   return (
     <MessageScrollerPrimitive.Content
       data-slot="message-scroller-content"
-      className={cn('flex h-max min-h-full flex-col gap-6', className)}
+      className={cn('flex h-max min-h-full flex-col gap-6', padded && 'px-6 py-6', className)}
       {...props}
     />
   )

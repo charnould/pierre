@@ -3,29 +3,18 @@ import { cn } from 'cn'
 import * as React from 'react'
 
 export type AvatarSize = 'xs' | 'sm' | 'default' | 'lg'
-type AvatarFallbackTone =
-  | 'default'
-  | 'user-initials'
-  | 'timeline-bot'
-  | 'timeline-database'
-  | 'timeline-user'
-  | 'timeline-tenant'
-  | 'timeline-external'
-  | 'timeline-candidate'
 
 function Avatar({
   className,
   size = 'default',
   ...props
-}: AvatarPrimitive.Root.Props & {
-  size?: AvatarSize
-}) {
+}: AvatarPrimitive.Root.Props & { size?: AvatarSize }) {
   return (
     <AvatarPrimitive.Root
       data-slot="avatar"
       data-size={size}
       className={cn(
-        'group/avatar after:border-border relative flex size-8 shrink-0 overflow-hidden rounded-full select-none after:pointer-events-none after:absolute after:inset-0 after:rounded-full after:border data-[size=lg]:size-10 data-[size=sm]:size-6 data-[size=xs]:size-4',
+        'group/avatar after:border-border [container-type:size] relative flex size-8 shrink-0 overflow-hidden rounded-full select-none after:pointer-events-none after:absolute after:inset-0 after:rounded-full after:border data-[size=lg]:size-10 data-[size=sm]:size-6 data-[size=xs]:size-4',
         className
       )}
       {...props}
@@ -47,7 +36,7 @@ function AvatarFallback({
   className,
   tone = 'default',
   ...props
-}: AvatarPrimitive.Fallback.Props & { tone?: AvatarFallbackTone }) {
+}: AvatarPrimitive.Fallback.Props & { tone?: 'default' | 'user-initials' }) {
   return (
     <AvatarPrimitive.Fallback
       data-slot="avatar-fallback"

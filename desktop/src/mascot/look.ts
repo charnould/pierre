@@ -1,6 +1,21 @@
 import { type AvatarHex, parseAvatarHex } from '@pierre/shared/avatar'
 
-import { createRng } from './profiles'
+export function clamp(v: number, lo = 0, hi = 1) {
+  return v < lo ? lo : v > hi ? hi : v
+}
+export function r2(v: number) {
+  return Math.round(v * 100) / 100
+}
+
+export function createRng(seed: number) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
 
 export const MASCOT_SHAPES = [
   'cercle',
@@ -14,236 +29,144 @@ export const MASCOT_SHAPES = [
 ] as const
 
 export type MascotShape = (typeof MASCOT_SHAPES)[number]
-
-export const DEFAULT_MASCOT_SHAPE: MascotShape = 'galet'
-
-/** Bleu acier — lisible sur un bureau Windows clair ou sombre. */
-export const DEFAULT_MASCOT_COLOR: AvatarHex = '#5a7eb5'
-
-/** Corail — pastille non-lus, volontairement pop. */
-export const DEFAULT_MASCOT_BADGE_COLOR: AvatarHex = '#ff6a45'
-
 export type MascotColor = AvatarHex
-
 export type MascotLook = {
   shape: MascotShape
   color: MascotColor
   badgeColor: MascotColor
 }
 
-/** Repos : visage un peu bas-gauche, dans le volume. */
+export const DEFAULT_MASCOT_SHAPE: MascotShape = 'galet'
+export const DEFAULT_MASCOT_COLOR: AvatarHex = '#5a7eb5'
+export const DEFAULT_MASCOT_BADGE_COLOR: AvatarHex = '#ff6a45'
+export const DEFAULT_MASCOT_LOOK: MascotLook = {
+  shape: DEFAULT_MASCOT_SHAPE,
+  color: DEFAULT_MASCOT_COLOR,
+  badgeColor: DEFAULT_MASCOT_BADGE_COLOR
+}
 export const MASCOT_REST_GAZE = { x: -0.34, y: 0.28 } as const
 
 const SHAPE_SET = new Set<string>(MASCOT_SHAPES)
-
-function isMascotShape(value: unknown): value is MascotShape {
-  return typeof value === 'string' && SHAPE_SET.has(value)
+export function isMascotShape(v: unknown): v is MascotShape {
+  return typeof v === 'string' && SHAPE_SET.has(v)
 }
-
-export function parseMascotShape(value: unknown): MascotShape | undefined {
-  return isMascotShape(value) ? value : undefined
+export function parseMascotShape(v: unknown): MascotShape | undefined {
+  return isMascotShape(v) ? v : undefined
 }
-
-export function parseMascotColor(value: unknown): MascotColor | undefined {
-  const parsed = parseAvatarHex(typeof value === 'string' ? value.toLowerCase() : value)
-  return parsed ?? undefined
+export function parseMascotColor(v: unknown): MascotColor | undefined {
+  return parseAvatarHex(typeof v === 'string' ? v.toLowerCase() : v) ?? undefined
 }
-
-function pick<T>(items: readonly T[], random: () => number): T {
-  return items[Math.min(items.length - 1, Math.floor(random() * items.length))]!
-}
-
-export function mascotLooksEqual(a: MascotLook, b: MascotLook): boolean {
+export function mascotLooksEqual(a: MascotLook, b: MascotLook) {
   return a.shape === b.shape && a.color === b.color && a.badgeColor === b.badgeColor
 }
 
-function clamp01(n: number): number {
-  return Math.min(1, Math.max(0, n))
+function byteHex(n: number) {
+  return Math.round(clamp(n, 0, 255))
+    .toString(16)
+    .padStart(2, '0')
 }
-
-function hexToRgb(hex: string): [number, number, number] {
-  return [
-    Number.parseInt(hex.slice(1, 3), 16),
-    Number.parseInt(hex.slice(3, 5), 16),
-    Number.parseInt(hex.slice(5, 7), 16)
-  ]
-}
-
-function rgbToHex(r: number, g: number, b: number): MascotColor {
-  const byte = (n: number) =>
-    Math.round(Math.min(255, Math.max(0, n)))
-      .toString(16)
-      .padStart(2, '0')
-  return `#${byte(r)}${byte(g)}${byte(b)}`
+function hexToRgb(hex: string) {
+  return [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
 }
 
 function mixRgb(hex: string, toward: number, amount: number): MascotColor {
-  const [r, g, b] = hexToRgb(hex)
-  const t = clamp01(amount)
-  return rgbToHex(r + (toward - r) * t, g + (toward - g) * t, b + (toward - b) * t)
+  const t = clamp(amount)
+  const [r, g, b] = hexToRgb(parseMascotColor(hex) ?? DEFAULT_MASCOT_COLOR)
+  return `#${byteHex(r + (toward - r) * t)}${byteHex(g + (toward - g) * t)}${byteHex(b + (toward - b) * t)}`
 }
 
-/** Light stop of the body volume. */
-export function lightenHex(hex: string, amount = 0.5): MascotColor {
-  return mixRgb(parseMascotColor(hex) ?? DEFAULT_MASCOT_COLOR, 255, amount)
+export function lightenHex(hex: string, amount = 0.5) {
+  return mixRgb(hex, 255, amount)
 }
-
-/** Dark stop of the body volume. */
-export function darkenHex(hex: string, amount = 0.55): MascotColor {
-  return mixRgb(parseMascotColor(hex) ?? DEFAULT_MASCOT_COLOR, 0, amount)
+export function darkenHex(hex: string, amount = 0.55) {
+  return mixRgb(hex, 0, amount)
 }
 
 function hexToHsl(hex: string): [number, number, number] {
-  const [r8, g8, b8] = hexToRgb(hex)
-  const r = r8 / 255
-  const g = g8 / 255
-  const b = b8 / 255
-  const max = Math.max(r, g, b)
-  const min = Math.min(r, g, b)
+  const [r, g, b] = hexToRgb(hex).map((v) => v / 255) as [number, number, number]
+  const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)]
   const l = (max + min) / 2
   if (max === min) return [0, 0, l]
   const d = max - min
   const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-  let h = 0
-  if (max === r) h = (g - b) / d + (g < b ? 6 : 0)
-  else if (max === g) h = (b - r) / d + 2
-  else h = (r - g) / d + 4
+  const h =
+    max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4
   return [h * 60, s, l]
 }
 
-/** Hue / sat / light shift around a picker hex. */
-export function shiftHue(hex: string, dH: number, dS = 0, dL = 0): MascotColor {
-  const parsed = parseMascotColor(hex) ?? DEFAULT_MASCOT_COLOR
-  const [h, s, l] = hexToHsl(parsed)
-  return hslToHex((((h + dH) % 360) + 360) % 360, clamp01(s + dS), clamp01(l + dL))
-}
-
-type PaintPool = { cx: number; cy: number; r: number; color: MascotColor; opacity: number }
-
-export type MascotBodyPaint = {
-  vol: {
-    cx: number
-    cy: number
-    r: number
-    lit: MascotColor
-    wash: MascotColor
-    mid: MascotColor
-    blush: MascotColor
-    dim: MascotColor
+export function hslToHex(h: number, s: number, l: number): MascotColor {
+  const hue = ((h % 360) + 360) % 360
+  const a = s * Math.min(l, 1 - l)
+  function ch(n: number) {
+    const k = (n + hue / 30) % 12
+    return byteHex(255 * (l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1)))
   }
-  cool: PaintPool
-  warm: PaintPool
-  deep: PaintPool
-  caustic: PaintPool
-  sheen: PaintPool
-  limb: PaintPool
-  rim: { color: MascotColor; opacity: number }
+  return `#${ch(0)}${ch(8)}${ch(4)}`
 }
 
-const r2 = (v: number) => Math.round(v * 100) / 100
+export function shiftHue(hex: string, dH: number, dS = 0, dL = 0): MascotColor {
+  const [h, s, l] = hexToHsl(parseMascotColor(hex) ?? DEFAULT_MASCOT_COLOR)
+  return hslToHex(h + dH, clamp(s + dS), clamp(l + dL))
+}
+
+const POOLS = [
+  ['cool', 22, 10, 2, 12, 56, 12, [-48, -32, 0.16, 0.08, -0.04], 0.5, 0.1],
+  ['warm', 10, 12, 28, 8, 48, 10, [42, 40, 0.18, 0.1, 0.04], 0.46, 0.1],
+  ['deep', -26, -8, 22, 10, 52, 10, [-82, -28, 0.14, -0.06, -0.04], 0.4, 0.1],
+  ['caustic', -14, -8, -12, -8, 32, 8, [-58, -18, 0.1, 0.14, 0.05], 0.28, 0.08],
+  ['sheen', -14, -8, -18, -8, 44, 8, null, 0.28, 0.08],
+  ['limb', -40, -8, -42, -8, 54, 8, null, 0.3, 0.08]
+] as const
 
 /** Volume + iridescence derived from one picker colour. Seeded, stable per hex. */
-export function mascotBodyPaint(color: MascotColor): MascotBodyPaint {
+export function mascotBodyPaint(color: MascotColor) {
   const hex = parseMascotColor(color) ?? DEFAULT_MASCOT_COLOR
   const rng = createRng(Number.parseInt(hex.slice(1), 16))
-  const [, s] = hexToHsl(hex)
-  const satBoost = s < 0.28 ? 0.34 - s : 0.14
-  const wash = shiftHue(hex, -28 - rng() * 16, 0.12 + satBoost * 0.35, 0.12 + rng() * 0.05)
+  const s = hexToHsl(hex)[1]
+  const sat = s < 0.28 ? 0.34 - s : 0.14
+  function j(base: number, span: number) {
+    return r2(base + rng() * span)
+  }
+  function sh([dh, dhS, ds, dl, dlS]: readonly [number, number, number, number, number]) {
+    return shiftHue(hex, dh + rng() * dhS, ds + sat, dl + rng() * dlS)
+  }
+  const wash = shiftHue(hex, -28 - rng() * 16, 0.12 + sat * 0.35, 0.12 + rng() * 0.05)
   const lit = lightenHex(wash, 0.28 + rng() * 0.08)
 
   return {
     vol: {
-      cx: r2(-16 - rng() * 10),
-      cy: r2(-20 - rng() * 10),
-      r: r2(92 + rng() * 14),
+      cx: j(-16, -10),
+      cy: j(-20, -10),
+      r: j(92, 14),
       lit,
       wash,
       mid: hex,
-      blush: shiftHue(hex, 32 + rng() * 28, 0.1 + satBoost * 0.4, 0.06 + rng() * 0.04),
-      dim: shiftHue(hex, -12 + rng() * 10, 0.08 + satBoost * 0.2, -0.08 - rng() * 0.04)
+      blush: shiftHue(hex, 32 + rng() * 28, 0.1 + sat * 0.4, 0.06 + rng() * 0.04),
+      dim: shiftHue(hex, -12 + rng() * 10, 0.08 + sat * 0.2, -0.08 - rng() * 0.04)
     },
-    cool: {
-      cx: r2(22 + rng() * 10),
-      cy: r2(2 + rng() * 12),
-      r: r2(56 + rng() * 12),
-      color: shiftHue(hex, -48 - rng() * 32, 0.16 + satBoost, 0.08 - rng() * 0.04),
-      opacity: r2(0.5 + rng() * 0.1)
-    },
-    warm: {
-      cx: r2(10 + rng() * 12),
-      cy: r2(28 + rng() * 8),
-      r: r2(48 + rng() * 10),
-      color: shiftHue(hex, 42 + rng() * 40, 0.18 + satBoost, 0.1 + rng() * 0.04),
-      opacity: r2(0.46 + rng() * 0.1)
-    },
-    deep: {
-      cx: r2(-26 - rng() * 8),
-      cy: r2(22 + rng() * 10),
-      r: r2(52 + rng() * 10),
-      color: shiftHue(hex, -82 - rng() * 28, 0.14 + satBoost, -0.06 - rng() * 0.04),
-      opacity: r2(0.4 + rng() * 0.1)
-    },
-    caustic: {
-      cx: r2(-14 - rng() * 8),
-      cy: r2(-12 - rng() * 8),
-      r: r2(32 + rng() * 8),
-      color: shiftHue(hex, -58 - rng() * 18, 0.1 + satBoost, 0.14 + rng() * 0.05),
-      opacity: r2(0.28 + rng() * 0.08)
-    },
-    sheen: {
-      cx: r2(-14 - rng() * 8),
-      cy: r2(-18 - rng() * 8),
-      r: r2(44 + rng() * 8),
-      color: lit,
-      opacity: r2(0.28 + rng() * 0.08)
-    },
-    limb: {
-      cx: r2(-40 - rng() * 8),
-      cy: r2(-42 - rng() * 8),
-      r: r2(54 + rng() * 8),
-      color: lit,
-      opacity: r2(0.3 + rng() * 0.08)
-    },
-    rim: {
-      color: shiftHue(hex, -8 + rng() * 14, 0.16 + satBoost, -0.06 - rng() * 0.04),
-      opacity: r2(0.32 + rng() * 0.08)
+    pools: POOLS.map(([id, x, xS, y, yS, r, rS, tint, op, opS]) => ({
+      id,
+      cx: j(x, xS),
+      cy: j(y, yS),
+      r: j(r, rS),
+      color: tint ? sh(tint) : lit,
+      opacity: j(op, opS)
+    })),
+    rim: { color: sh([-8, 14, 0.16, -0.06, -0.04]), opacity: j(0.32, 0.08) }
+  }
+}
+
+export function randomMascotLook(avoid?: MascotLook, rnd = Math.random): MascotLook {
+  function hex() {
+    return hslToHex(rnd() * 360, 0.48 + rnd() * 0.38, 0.4 + rnd() * 0.22)
+  }
+  for (let i = 0; ; i++) {
+    const idx = Math.min(MASCOT_SHAPES.length - 1, Math.floor(rnd() * MASCOT_SHAPES.length))
+    const next: MascotLook = {
+      shape: MASCOT_SHAPES[idx]!,
+      color: hex(),
+      badgeColor: hex()
     }
+    if (i === 7 || !avoid || !mascotLooksEqual(next, avoid)) return next
   }
-}
-
-function hslToHex(h: number, s: number, l: number): MascotColor {
-  const a = s * Math.min(l, 1 - l)
-  const f = (n: number) => {
-    const k = (n + h / 30) % 12
-    const c = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1)
-    return Math.round(255 * c)
-      .toString(16)
-      .padStart(2, '0')
-  }
-  return `#${f(0)}${f(8)}${f(4)}`
-}
-
-function randomSaturatedHex(random: () => number): MascotColor {
-  return hslToHex(random() * 360, 0.48 + random() * 0.38, 0.4 + random() * 0.22)
-}
-
-/** Nouvelle forme + couleurs, distincte de `avoid` si le tirage le permet. */
-export function randomMascotLook(
-  avoid?: MascotLook,
-  random: () => number = Math.random
-): MascotLook {
-  let next: MascotLook = {
-    shape: DEFAULT_MASCOT_SHAPE,
-    color: DEFAULT_MASCOT_COLOR,
-    badgeColor: DEFAULT_MASCOT_BADGE_COLOR
-  }
-  for (let i = 0; i < 8; i++) {
-    next = {
-      shape: pick(MASCOT_SHAPES, random),
-      color: randomSaturatedHex(random),
-      badgeColor: randomSaturatedHex(random)
-    }
-    if (!avoid || !mascotLooksEqual(next, avoid)) return next
-  }
-  return next
 }

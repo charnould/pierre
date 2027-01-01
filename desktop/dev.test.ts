@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'bun:test'
+import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import { startRenderer } from './dev'
 
 const REFRESH = /reactRefresh|hmr\.reactRefreshAccept|\$RefreshReg\$/
-const COMPILER = 'react/compiler-runtime'
 
 async function collectScripts(page: URL, html: string): Promise<string> {
   const srcs = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].flatMap((match) =>
@@ -30,7 +31,7 @@ async function collectScripts(page: URL, html: string): Promise<string> {
 }
 
 describe('renderer dev server', () => {
-  it('serves both pages with fast refresh and the compiler', async () => {
+  it('serves both pages with fast refresh and compiled stylesheets', async () => {
     const server = await startRenderer()
     try {
       const indexResponse = await fetch(new URL('/', server.url))
@@ -41,7 +42,6 @@ describe('renderer dev server', () => {
       const mascotHtml = await mascotResponse.text()
       expect(mascotHtml).toContain('<script')
       const source = await collectScripts(new URL('/', server.url), indexHtml)
-      expect(source).toContain(COMPILER)
       expect(source).toMatch(REFRESH)
       const stylesheets = [...new Set(source.match(/\.\/assets\/[^"'\\\s]+\.css/g) ?? [])]
       expect(stylesheets.length).toBeGreaterThan(0)
@@ -54,7 +54,28 @@ describe('renderer dev server', () => {
       )
       expect(bodies.some((css) => css.includes('--font-sans'))).toBe(true)
     } finally {
-      server.stop(true)
+      await server.stop(true)
+    }
+  }, 120_000)
+
+  it('serves classes added after startup, which the bundled stylesheet misses', async () => {
+    const server = await startRenderer()
+    const probe = join(import.meta.dir, 'src/dev-stylesheet-probe.ts')
+    // Composée ici pour que Tailwind ne la lise pas dans ce test.
+    const size = `${1000 + 237}px`
+    try {
+      const html = await (await fetch(server.url)).text()
+      expect(await collectScripts(server.url, html)).toContain('/styles/globals.css')
+      const stylesheet = new URL('/styles/globals.css', server.url)
+      expect(await (await fetch(stylesheet)).text()).not.toContain(size)
+      await Bun.write(probe, `export const PROBE = 'pt-[${size}]'\n`)
+      const response = await fetch(stylesheet)
+      expect(response.headers.get('content-type')).toBe('text/css')
+      expect(await response.text()).toContain(size)
+      expect((await fetch(new URL('/styles/absent.css', server.url))).status).toBe(404)
+    } finally {
+      await rm(probe, { force: true })
+      await server.stop(true)
     }
   }, 120_000)
 })

@@ -1,10 +1,7 @@
+import type { Activity, ActivityListItem } from '@pierre/shared/activities'
+import type { LedgerMovementRow } from '@pierre/shared/ledger'
+
 import { serverApi } from '@/shared/api'
-import {
-  type Activity,
-  type ActivityListItem,
-  parseActivityMetaContent
-} from '@/shared/types/activities'
-import type { LedgerMovementRow } from '@/shared/types/ledger'
 
 export type RepaymentTimelineCacheEntry = {
   movements: LedgerMovementRow[]
@@ -13,6 +10,7 @@ export type RepaymentTimelineCacheEntry = {
   movementsError: boolean
   notificationsError: boolean
   openActionsError: boolean
+  agentBusy?: boolean
 }
 
 type CacheRecord = RepaymentTimelineCacheEntry & {
@@ -20,14 +18,28 @@ type CacheRecord = RepaymentTimelineCacheEntry & {
   promise?: Promise<RepaymentTimelineCacheEntry>
 }
 
-const MAX_REPAYMENT_TIMELINES = 16
+export const EMPTY_TIMELINE_ENTRY: RepaymentTimelineCacheEntry = {
+  movements: [],
+  notifications: [],
+  openActionEvents: [],
+  movementsError: false,
+  notificationsError: false,
+  openActionsError: false,
+  agentBusy: false
+}
+
 const cache = new Map<string, CacheRecord>()
 const generations = new Map<string, number>()
+function nextGen(k: string) {
+  const g = (generations.get(k) ?? 0) + 1
+  generations.set(k, g)
+  return g
+}
 
-function retainTimeline(key: string, record: CacheRecord): void {
+function retain(key: string, record: CacheRecord) {
   cache.delete(key)
   cache.set(key, record)
-  while (cache.size > MAX_REPAYMENT_TIMELINES) {
+  while (cache.size > 16) {
     const oldest = cache.keys().next().value
     if (oldest === undefined) return
     cache.delete(oldest)
@@ -35,187 +47,105 @@ function retainTimeline(key: string, record: CacheRecord): void {
   }
 }
 
-export function clearRepaymentTimelineCache(): void {
+export function clearRepaymentTimelineCache() {
   cache.clear()
   generations.clear()
 }
-
-export function repaymentTimelineCacheKey(
-  url: string,
-  id_client: string | undefined,
-  id_locataire: string | undefined
-): string {
-  return JSON.stringify([url, id_client ?? null, id_locataire ?? null])
+export function repaymentTimelineCacheKey(url: string, clientId?: string, leaseId?: string) {
+  return JSON.stringify([url, clientId ?? null, leaseId ?? null])
 }
 
 export function getRepaymentTimelineCache(key: string): RepaymentTimelineCacheEntry | null {
-  const entry = cache.get(key)
-  if (!entry) return null
-  return {
-    movements: entry.movements,
-    notifications: entry.notifications,
-    openActionEvents: entry.openActionEvents,
-    movementsError: entry.movementsError,
-    notificationsError: entry.notificationsError,
-    openActionsError: entry.openActionsError
-  }
+  const e = cache.get(key)
+  if (!e) return null
+  const { generation: _generation, promise: _promise, ...entry } = e
+  return entry
 }
-
-export function setRepaymentTimelineCache(key: string, entry: RepaymentTimelineCacheEntry): void {
-  const generation = (generations.get(key) ?? 0) + 1
-  generations.set(key, generation)
-  retainTimeline(key, {
+export function setRepaymentTimelineCache(key: string, entry: RepaymentTimelineCacheEntry) {
+  return retain(key, {
     ...entry,
-    generation,
+    generation: nextGen(key),
     promise: undefined
   })
 }
-
-export function invalidateRepaymentTimelineCache(
-  url: string,
-  id_client: string | undefined,
-  id_locataire: string | undefined
-): void {
-  const key = repaymentTimelineCacheKey(url, id_client, id_locataire)
-  generations.set(key, (generations.get(key) ?? 0) + 1)
+export function invalidateRepaymentTimelineCache(url: string, clientId?: string, leaseId?: string) {
+  const key = repaymentTimelineCacheKey(url, clientId, leaseId)
+  nextGen(key)
   cache.delete(key)
 }
-
-function replaceActivityById(
+export function replaceActivityById(
   rows: ActivityListItem[],
   activity: Activity | ActivityListItem
-): ActivityListItem[] {
-  if (activity.type === 'activity.reaction_changed') {
-    const reaction = parseActivityMetaContent(activity.contenu)
-    if (!reaction) return rows
-    return rows.map((row) =>
-      row.id === reaction.source_activity_id ? { ...row, reaction: reaction.emoji ?? null } : row
-    )
-  }
+) {
   let found = false
-  const next = rows.map((row) => {
-    const sameActivity = row.id === activity.id
-    const sameNoteThread =
-      activity.type === 'note.updated' &&
-      activity.threadId != null &&
-      row.threadId === activity.threadId
-    if (!sameActivity && !sameNoteThread) return row
-    found = true
-    return { ...row, ...activity }
-  })
+  const next = rows.map((r) => (r.id === activity.id ? ((found = true), { ...r, ...activity }) : r))
   return found ? next : rows
 }
-
-/** Applies a confirmed PATCH locally and invalidates any in-flight prefetch. */
-export function patchRepaymentTimelineActivity(
-  key: string,
-  activity: Activity | ActivityListItem
-): void {
+export function patchRepaymentTimelineActivity(key: string, activity: Activity | ActivityListItem) {
   const existing = cache.get(key)
-  const generation = (generations.get(key) ?? 0) + 1
-  generations.set(key, generation)
-  if (!existing) return
-  retainTimeline(key, {
-    ...existing,
-    notifications: replaceActivityById(existing.notifications, activity),
-    openActionEvents: replaceActivityById(existing.openActionEvents, activity),
-    generation,
-    promise: undefined
-  })
+  const generation = nextGen(key)
+  if (existing) {
+    retain(key, {
+      ...existing,
+      notifications: replaceActivityById(existing.notifications, activity),
+      openActionEvents: replaceActivityById(existing.openActionEvents, activity),
+      generation,
+      promise: undefined
+    })
+  }
 }
 
-export function prefetchRepaymentTimeline(params: {
+function fail(fb: RepaymentTimelineCacheEntry): RepaymentTimelineCacheEntry {
+  return {
+    ...fb,
+    movementsError: true,
+    notificationsError: true,
+    openActionsError: true
+  }
+}
+
+export function prefetchRepaymentTimeline(p: {
   url: string
   id_client?: string
-  id_locataire?: string
+  id_bail?: string
   force?: boolean
 }): Promise<RepaymentTimelineCacheEntry> {
-  const key = repaymentTimelineCacheKey(params.url, params.id_client, params.id_locataire)
+  const key = repaymentTimelineCacheKey(p.url, p.id_client, p.id_bail)
   const existing = cache.get(key)
-  if (!params.force && existing?.promise) return existing.promise
-
-  const generation = (generations.get(key) ?? 0) + 1
-  generations.set(key, generation)
-  const fallback: RepaymentTimelineCacheEntry = {
-    movements: existing?.movements ?? [],
-    notifications: existing?.notifications ?? [],
-    openActionEvents: existing?.openActionEvents ?? [],
-    movementsError: existing?.movementsError ?? false,
-    notificationsError: existing?.notificationsError ?? false,
-    openActionsError: existing?.openActionsError ?? false
+  if (!p.force && existing?.promise) return existing.promise
+  const generation = nextGen(key)
+  const fb: RepaymentTimelineCacheEntry = {
+    ...EMPTY_TIMELINE_ENTRY,
+    ...existing,
+    agentBusy: existing?.agentBusy ?? false
   }
-  const promise = fetchRepaymentTimeline(params, fallback).then((entry) => {
-    if (cache.get(key)?.generation === generation) {
-      retainTimeline(key, { ...entry, generation, promise: undefined })
+  const promise = (async (): Promise<RepaymentTimelineCacheEntry> => {
+    if (!p.id_bail) return EMPTY_TIMELINE_ENTRY
+    if (!serverApi.getRepaymentTimeline) return fail(fb)
+    try {
+      const res = await serverApi.getRepaymentTimeline({
+        url: p.url,
+        id_bail: p.id_bail
+      })
+      if (!res) return fail(fb)
+      const { errors: e, data: d } = res
+      return {
+        movements: e.movements ? fb.movements : d.movements,
+        notifications: e.notifications ? fb.notifications : d.notifications,
+        openActionEvents: e.openActions ? fb.openActionEvents : d.openActionEvents,
+        movementsError: e.movements,
+        notificationsError: e.notifications,
+        openActionsError: e.openActions,
+        agentBusy: Boolean(res.agentBusy)
+      }
+    } catch {
+      return fail(fb)
     }
+  })().then((entry) => {
+    if (cache.get(key)?.generation === generation)
+      retain(key, { ...entry, generation, promise: undefined })
     return entry
   })
-
-  retainTimeline(key, {
-    ...fallback,
-    generation,
-    promise
-  })
-
+  retain(key, { ...fb, generation, promise })
   return promise
-}
-
-async function fetchRepaymentTimeline(
-  params: {
-    url: string
-    id_client?: string
-    id_locataire?: string
-  },
-  fallback: RepaymentTimelineCacheEntry
-): Promise<RepaymentTimelineCacheEntry> {
-  const { url, id_locataire } = params
-  if (!id_locataire) {
-    return {
-      movements: [],
-      notifications: [],
-      openActionEvents: [],
-      movementsError: false,
-      notificationsError: false,
-      openActionsError: false
-    }
-  }
-  if (!serverApi.getRepaymentTimeline) {
-    return {
-      ...fallback,
-      movementsError: true,
-      notificationsError: true,
-      openActionsError: true
-    }
-  }
-
-  try {
-    const response = await serverApi.getRepaymentTimeline({ url, id_locataire })
-    if (!response) {
-      return {
-        ...fallback,
-        movementsError: true,
-        notificationsError: true,
-        openActionsError: true
-      }
-    }
-    return {
-      movements: response.errors.movements ? fallback.movements : response.data.movements,
-      notifications: response.errors.notifications
-        ? fallback.notifications
-        : response.data.notifications,
-      openActionEvents: response.errors.openActions
-        ? fallback.openActionEvents
-        : response.data.openActionEvents,
-      movementsError: response.errors.movements,
-      notificationsError: response.errors.notifications,
-      openActionsError: response.errors.openActions
-    }
-  } catch {
-    return {
-      ...fallback,
-      movementsError: true,
-      notificationsError: true,
-      openActionsError: true
-    }
-  }
 }

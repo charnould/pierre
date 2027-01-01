@@ -21,15 +21,15 @@ import {
 } from './column-value-palette'
 import { parseHexColor } from './tickets-table'
 
-const createSeededRandom =
-  (seed: number): (() => number) =>
-  () => {
+function createSeededRandom(seed: number): () => number {
+  return () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296
     return seed / 4294967296
   }
+}
 
 describe('column-value-palette', () => {
-  it('buildColumnValueColorGroups has 10 families with 18 variants each', () => {
+  it('buildColumnValueColorGroups has 12 curated OKLCH families with 15 variants each', () => {
     const groups = buildColumnValueColorGroups()
     expect(groups).toHaveLength(COLUMN_VALUE_FAMILY_COUNT)
     for (const group of groups) {
@@ -56,7 +56,9 @@ describe('column-value-palette', () => {
 
   it('generateColumnValueStyles assigns one unique pair per distinct value', () => {
     const values = ['urgent', 'normal', 'faible', 'urgent']
-    const styles = generateColumnValueStyles(values, { random: createSeededRandom(7) })
+    const styles = generateColumnValueStyles(values, {
+      random: createSeededRandom(7)
+    })
     expect(Object.keys(styles)).toEqual(['urgent', 'normal', 'faible'])
 
     const usedPairs = new Set(Object.values(styles).map(pairKey))
@@ -64,7 +66,9 @@ describe('column-value-palette', () => {
   })
 
   it('generateColumnValueStyles ignores empty facet values', () => {
-    const styles = generateColumnValueStyles(['', 'ouvert'], { random: createSeededRandom(1) })
+    const styles = generateColumnValueStyles(['', 'ouvert'], {
+      random: createSeededRandom(1)
+    })
     expect(Object.keys(styles)).toEqual(['ouvert'])
   })
 
@@ -77,14 +81,18 @@ describe('column-value-palette', () => {
 
   it('generateColumnValueStyles never reuses the same pair within one assignment', () => {
     const values = Array.from({ length: 25 }, (_, i) => `value-${i}`)
-    const styles = generateColumnValueStyles(values, { random: createSeededRandom(123) })
+    const styles = generateColumnValueStyles(values, {
+      random: createSeededRandom(123)
+    })
     const pairs = Object.values(styles).map(pairKey)
     expect(new Set(pairs).size).toBe(pairs.length)
   })
 
   it('generateColumnValueStyles uses many color families for 20 values', () => {
     const values = Array.from({ length: 20 }, (_, i) => `value-${i}`)
-    const styles = generateColumnValueStyles(values, { random: createSeededRandom(5) })
+    const styles = generateColumnValueStyles(values, {
+      random: createSeededRandom(5)
+    })
     const families = new Set(
       Object.values(styles).map((style) => familyIdForStyle(COLUMN_VALUE_COLOR_GROUPS, style))
     )
@@ -105,14 +113,21 @@ describe('column-value-palette', () => {
       }
     ]
     expect(() =>
-      generateColumnValueStyles(values, { groups: tinyGroups, random: createSeededRandom(1) })
+      generateColumnValueStyles(values, {
+        groups: tinyGroups,
+        random: createSeededRandom(1)
+      })
     ).toThrow(ColumnValuePaletteExhaustedError)
   })
 
   it('generateColumnValueStyles produces different assignments with different seeds', () => {
     const values = ['a', 'b', 'c', 'd']
-    const first = generateColumnValueStyles(values, { random: createSeededRandom(10) })
-    const second = generateColumnValueStyles(values, { random: createSeededRandom(99) })
+    const first = generateColumnValueStyles(values, {
+      random: createSeededRandom(10)
+    })
+    const second = generateColumnValueStyles(values, {
+      random: createSeededRandom(99)
+    })
     expect(first).not.toEqual(second)
   })
 
@@ -137,7 +152,7 @@ describe('column-value-palette', () => {
   })
 
   it('columnColorizeButtonLabel switches after first colorization', () => {
-    expect(columnColorizeButtonLabel(false)).toBe('Coloriser les colonnes')
+    expect(columnColorizeButtonLabel(false)).toBe('Coloriser les valeurs')
     expect(columnColorizeButtonLabel(true)).toBe('Recoloriser')
     expect(columnDecolorizeButtonLabel()).toBe('Décoloriser')
   })

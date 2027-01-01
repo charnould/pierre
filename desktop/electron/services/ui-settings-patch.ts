@@ -1,11 +1,8 @@
 import {
-  type AutomationsSettings,
   type MascotSettings,
   parseUiSettings,
   type TicketsTableSettings,
-  type UpdatesSettings,
-  type WindowSettings,
-  type WorkflowSettings
+  type WindowSettings
 } from '../../src/shared/lib/ui-settings/schema'
 
 /**
@@ -47,7 +44,7 @@ export function mergeTicketsTablePatch(
   current: Record<string, unknown>,
   partial: Partial<TicketsTableSettings>
 ): Record<string, unknown> {
-  const currentTickets = (current.tickets as Record<string, unknown> | undefined) ?? {}
+  const currentTickets = (current['tickets'] as Record<string, unknown> | undefined) ?? {}
 
   return {
     ...current,
@@ -60,27 +57,6 @@ export function parseAndPatchTicketsTable(
   partial: Partial<TicketsTableSettings>
 ): Record<string, unknown> {
   return parseUiSettings(mergeTicketsTablePatch(parseUiSettings(raw), partial))
-}
-
-export function parseAndPatchWorkflow(
-  raw: unknown,
-  partial: Partial<WorkflowSettings>
-): Record<string, unknown> {
-  return parseAndPatchSection(raw, 'workflow', partial)
-}
-
-export function parseAndPatchAutomations(
-  raw: unknown,
-  partial: Partial<AutomationsSettings>
-): Record<string, unknown> {
-  return parseAndPatchSection(raw, 'automations', partial)
-}
-
-export function parseAndPatchUpdates(
-  raw: unknown,
-  partial: Partial<UpdatesSettings>
-): Record<string, unknown> {
-  return parseAndPatchSection(raw, 'updates', partial)
 }
 
 export function parseAndPatchWindow(

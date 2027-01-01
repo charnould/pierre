@@ -1,169 +1,132 @@
-/**
- * Anneaux d’orbit et pastille adaptés de jeremy-prt/bloub (MIT).
- * https://github.com/jeremy-prt/bloub
- */
+/** Anneaux d’orbit, visage sphérique et pastille adaptés de jeremy-prt/bloub (MIT). */
 
-import { BODY_R, clamp, createRng, type HeadGaze, r2, REST_HEAD_GAZE, TAU } from './profiles'
+import { clamp, createRng, hslToHex, r2 } from './look'
+import { BODY_R, radiusAtAngle, TAU } from './profiles'
 
 export const ORBIT_DURATION = 3.6
-/** La pastille apparaît pendant l’extinction des anneaux. */
 export const ORBIT_PASTILLE_AT = 2.5
-/** Début du fondu OrbitFace → IdleFace. */
-const ORBIT_FACE_BLEND_AT = 2.6
-const ORBIT_FACE_BLEND_S = 0.7
 export const PASTILLE_POP_S = 0.45
-
-export const NOTIF_ANGLE = -42
-export const NOTIF_DIST = 1.003
-export const NOTIF_R = 0.15
 export const NOTIF_POP = 1.14
-export const NOTIF_MARGIN = 0.054
 
-export type ArcRender = {
-  id: string
-  front: string
-  back: string
-  width: number
-  opacity: number
-  grad: { x1: number; y1: number; x2: number; y2: number; stops: string[] }
-}
-
-type ArcSeed = {
-  a: number
-  k: number
-  tilt: number
-  speed: number
-  phase: number
-  sweep: number
-  hue: number
-  hueSpan: number
-  width: number
-  cx: number
-  cy: number
-}
-
-function wheel(hue: number, s = 0.55, l = 0.62): string {
-  const h = ((hue % 360) + 360) % 360
-  const c = (1 - Math.abs(2 * l - 1)) * s
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
-  const m = l - c / 2
-  const [r, g, b] =
-    h < 60
-      ? [c, x, 0]
-      : h < 120
-        ? [x, c, 0]
-        : h < 180
-          ? [0, c, x]
-          : h < 240
-            ? [0, x, c]
-            : h < 300
-              ? [x, 0, c]
-              : [c, 0, x]
-  const hex = (v: number) =>
-    Math.round((v + m) * 255)
-      .toString(16)
-      .padStart(2, '0')
-  return `#${hex(r)}${hex(g)}${hex(b)}`
-}
-
-function arcRender(seed: ArcSeed, t: number, scale: number, id: string, opacity = 1): ArcRender {
-  const spin = seed.phase + t * seed.speed * TAU
-  const cu = Math.cos(seed.tilt)
-  const su = Math.sin(seed.tilt)
-  const kz = Math.sqrt(Math.max(0, 1 - seed.k * seed.k))
-
-  const n = 64
-  const span = seed.sweep * TAU
-  let front = ''
-  let back = ''
-  let prev: boolean | null = null
-
-  for (let i = 0; i <= n; i++) {
-    const th = spin + (i / n) * span
-    const ct = Math.cos(th)
-    const st = Math.sin(th)
-    const x = seed.a * (ct * cu + st * -su * seed.k) + seed.cx
-    const y = seed.a * (ct * su + st * cu * seed.k) + seed.cy
-    const z = seed.a * st * kz
-    const behind = z < 0
-    const sx = r2(x * scale)
-    const sy = r2(y * scale)
-    const cmd = behind !== prev ? 'M' : 'L'
-    if (behind) back += `${cmd}${sx} ${sy}`
-    else front += `${cmd}${sx} ${sy}`
-    prev = behind
-  }
-
-  const gx = Math.cos(seed.tilt) * seed.a * scale
-  const gy = Math.sin(seed.tilt) * seed.a * scale
-  return {
-    id,
-    front,
-    back,
-    width: seed.width * scale,
-    opacity,
-    grad: {
-      x1: r2(seed.cx * scale - gx),
-      y1: r2(seed.cy * scale - gy),
-      x2: r2(seed.cx * scale + gx),
-      y2: r2(seed.cy * scale + gy),
-      stops: [wheel(seed.hue), wheel(seed.hue + seed.hueSpan * 0.5), wheel(seed.hue + seed.hueSpan)]
-    }
-  }
-}
-
-const RING_RNG = createRng(0xa11ce)
-
-const RINGS: ArcSeed[] = Array.from({ length: 6 }, (_, i) => ({
-  a: 1.3 + RING_RNG() * 0.1,
-  k: 0.05 + RING_RNG() * 0.4,
-  tilt: (i / 6) * Math.PI + RING_RNG() * 0.5,
-  speed: 3 + RING_RNG() * 0.7,
-  phase: RING_RNG() * TAU,
-  sweep: 0.6 + RING_RNG() * 0.25,
-  hue: (i * 360) / 6 + RING_RNG() * 30,
-  hueSpan: 60 + RING_RNG() * 60,
-  width: 0.05 + RING_RNG() * 0.012,
-  cx: 0,
-  cy: 0.1
+type Vec3 = [number, number, number]
+const DEG = Math.PI / 180
+const rng = createRng(0xa11ce)
+const RINGS = Array.from({ length: 6 }, (_, i) => ({
+  a: 1.3 + rng() * 0.1,
+  k: 0.05 + rng() * 0.4,
+  tilt: (i / 6) * Math.PI + rng() * 0.5,
+  speed: 3 + rng() * 0.7,
+  phase: rng() * TAU,
+  sweep: 0.6 + rng() * 0.25,
+  hue: (i * 360) / 6 + rng() * 30,
+  hueSpan: 60 + rng() * 60,
+  width: 0.05 + rng() * 0.012
 }))
 
-const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
+function wheel(hue: number) {
+  return hslToHex(hue, 0.55, 0.62)
+}
 
-export function orbitArcs(t: number, scale = BODY_R): ArcRender[] {
+export function easeInOutCubic(t: number): number {
+  const u = clamp(t)
+  return u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2
+}
+
+export function orbitArcs(t: number, scale = BODY_R) {
   const fade = clamp(t / 0.8) * clamp((ORBIT_DURATION - t) / 0.9)
-  return RINGS.map((s, i) =>
-    arcRender(s, t, scale, `rg${i}`, fade * clamp((t - i * 0.13) / 0.3))
-  ).filter((a) => a.opacity > 0.01)
+  return RINGS.flatMap((s, idx) => {
+    const opacity = fade * clamp((t - idx * 0.13) / 0.3)
+    if (opacity <= 0.01) return []
+    const cu = Math.cos(s.tilt)
+    const su = Math.sin(s.tilt)
+    const kz = Math.sqrt(Math.max(0, 1 - s.k * s.k))
+    const spin = s.phase + t * s.speed * TAU
+    const span = s.sweep * TAU
+    let front = ''
+    let back = ''
+    let prev: boolean | null = null
+    for (let i = 0; i <= 64; i++) {
+      const th = spin + (i / 64) * span
+      const ct = Math.cos(th)
+      const st = Math.sin(th)
+      const sx = r2(s.a * (ct * cu - st * su * s.k) * scale)
+      const sy = r2((s.a * (ct * su + st * cu * s.k) + 0.1) * scale)
+      const behind = s.a * st * kz < 0
+      const seg = `${behind !== prev ? 'M' : 'L'}${sx} ${sy}`
+      if (behind) back += seg
+      else front += seg
+      prev = behind
+    }
+    const [gx, gy, cy] = [cu * s.a * scale, su * s.a * scale, 0.1 * scale]
+    return [
+      {
+        id: `rg${idx}`,
+        front,
+        back,
+        width: s.width * scale,
+        opacity,
+        box: { x1: r2(-gx), y1: r2(cy - gy), x2: r2(gx), y2: r2(cy + gy) },
+        stops: [wheel(s.hue), wheel(s.hue + s.hueSpan * 0.5), wheel(s.hue + s.hueSpan)]
+      }
+    ]
+  })
 }
 
-/** 0 = visage orbit, 1 = idle. */
-export function orbitIdleBlend(t: number): number {
-  return clamp((t - ORBIT_FACE_BLEND_AT) / ORBIT_FACE_BLEND_S)
+export function orbitIdleBlend(t: number) {
+  return clamp((t - 2.6) / 0.7)
 }
 
-export function orbitGaze(t: number): HeadGaze & { eyeW: number; eyeH: number } {
+function spinVec(u: Vec3, v: Vec3, deg: number): [Vec3, Vec3] {
+  const [c, s] = [Math.cos(deg * DEG), Math.sin(deg * DEG)]
+  return [
+    [u[0] * c + v[0] * s, u[1] * c + v[1] * s, u[2] * c + v[2] * s],
+    [v[0] * c - u[0] * s, v[1] * c - u[1] * s, v[2] * c - u[2] * s]
+  ]
+}
+
+export function orbitEyes(t: number, radii: number[], eyelid: number) {
   const back = easeInOutCubic(clamp((t - 1.6) / 0.9))
+  const [hw, hh] = [0.105 * BODY_R, (0.2 + back * 0.035) * BODY_R]
+  const r = Math.min(hw, hh)
+  function arc(x: number, y: number) {
+    return `A${r2(r)} ${r2(r)} 0 0 1 ${r2(x)} ${r2(y)}`
+  }
+  const d = `M${r2(-hw)} ${r2(-hh + r)}${arc(-hw + r, -hh)}L${r2(hw - r)} ${r2(-hh)}${arc(hw, -hh + r)}L${r2(hw)} ${r2(hh - r)}${arc(hw - r, hh)}L${r2(-hw + r)} ${r2(hh)}${arc(-hw, hh - r)}Z`
+  const lid = 0.06 + 0.94 * clamp(eyelid)
+  let [f, right] = spinVec([0, 0, 1], [1, 0, 0], 28.49 + Math.sin(t * 6.5) * 65 * (1 - back))
+  let down: Vec3
+  ;[down, f] = spinVec([0, 1, 0], f, -4 + back * 32)
+  ;[right, down] = spinVec(right, down, -13)
+  return [-1, 1].flatMap((side) => {
+    const [ef, er] = spinVec(f, right, 15.46 * side)
+    if (ef[2] <= 0.02) return []
+    const [x, y] = [ef[0] * BODY_R, ef[1] * BODY_R]
+    const fit = radiusAtAngle(radii, Math.atan2(y, x))
+    const transform = `matrix(${r2(er[0])},${r2(er[1] * lid)},${r2(down[0])},${r2(down[1] * lid)},${r2(x * fit)},${r2(y * fit)})`
+    return [{ d, transform, opacity: clamp(ef[2] / 0.12) }]
+  })
+}
+
+export function pastilleLayout(radii: number[], scale: number) {
+  const a = -42 * DEG
+  const dist = radiusAtAngle(radii, a) * 1.003 * BODY_R
+  const r = 0.15 * BODY_R * scale
   return {
-    yaw: REST_HEAD_GAZE.yaw + Math.sin(t * 6.5) * 65 * (1 - back),
-    pitch: -4 + back * 32,
-    roll: -13,
-    eyeW: 0.21,
-    eyeH: 0.4 + back * 0.07
+    cx: Math.cos(a) * dist,
+    cy: Math.sin(a) * dist,
+    r,
+    notch: r + 0.054 * BODY_R
   }
 }
 
-/** Échelle de pastille : 1 au repos, jusqu’à NOTIF_POP. `local` en secondes depuis le début du pop. */
 export function pastillePopScale(local: number): number {
   const p = clamp(local / PASTILLE_POP_S)
-  if (p >= 1) return 1
-  return 1 + (NOTIF_POP - 1) * Math.sin(p * Math.PI) * (1 - p * 0.35)
+  return p >= 1 ? 1 : 1 + (NOTIF_POP - 1) * Math.sin(p * Math.PI) * (1 - p * 0.35)
 }
 
-export function shouldPlayOrbit(prevUnread: number, nextUnread: number): boolean {
-  return nextUnread > prevUnread
+export function shouldPlayOrbit(prev: number, next: number) {
+  return next > prev
 }
-
-export function shouldPlayPastillePop(prevUnread: number, nextUnread: number): boolean {
-  return prevUnread > 0 && nextUnread > prevUnread
+export function shouldPlayPastillePop(prev: number, next: number) {
+  return prev > 0 && next > prev
 }

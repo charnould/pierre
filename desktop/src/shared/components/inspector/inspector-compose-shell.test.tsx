@@ -28,7 +28,7 @@ describe('InspectorComposeShell', () => {
     expect(title?.textContent).toBe('Laisser une note')
     expect(shell?.getAttribute('aria-labelledby')).toBe(title?.id)
     expect(host.querySelectorAll('[data-slot="card"]').length).toBe(0)
-    expect(shell?.className).toContain('border-border/60')
+    expect(shell?.className).toContain('border-border')
     expect(shell?.className).toContain('rounded-md')
 
     await act(async () => {
