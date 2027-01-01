@@ -284,7 +284,7 @@ describe('synchronisation core-data-hlm.json ↔ spécification Markdown', () =>
     const conventionsMd = await readSpec('conventions.md')
     expect(conventionsMd).toContain('ne doit jamais contenir de PII')
 
-    const dpoMd = await Bun.file(join(SPEC_DIR, '../installation/decider/securite-rgpd.md')).text()
+    const dpoMd = await Bun.file(join(SPEC_DIR, '../decider/securite-rgpd.md')).text()
     expect(dpoMd).toContain('<!-- pii-matrix -->')
     expect(dpoMd).toContain('--no-pii')
     for (const table of CORE_DATA_CONTRACT) {
