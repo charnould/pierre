@@ -264,11 +264,6 @@ files = ["**/src/features/chat/chat-window.tsx"]
 "shadcn/no-inline-styles" = ["error", { allow = ["left", "top", "width", "height"] }]
 
 [[lint.overrides]]
-files = ["**/src/features/home/home-view.tsx"]
-[lint.overrides.rules]
-"shadcn/no-inline-styles" = ["error", { allow = ["font-size"] }]
-
-[[lint.overrides]]
 files = ["**/src/features/bulk/components/bulk-reports.tsx"]
 [lint.overrides.rules]
 "shadcn/no-inline-styles" = ["error", { allow = ["top"] }]
