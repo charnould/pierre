@@ -32,6 +32,7 @@ import { setup } from './routes/setup'
 import { postTelemetry } from './routes/telemetry'
 import { tickets } from './routes/tickets'
 import { timeline } from './routes/timeline'
+import { units } from './routes/units'
 import { webhooks } from './routes/webhooks'
 import { workflows } from './routes/workflows'
 import { postSignInEmail, postSignOut } from './utils/auth'
@@ -252,6 +253,7 @@ export function createApp() {
   app.route('/bulk', bulk)
   app.route('/tickets', tickets)
   app.route('/timeline', timeline)
+  app.route('/units', units)
   app.route('/ledger', ledger)
   app.route('/insurance', insurance)
   app.route('/relocation', relocation)

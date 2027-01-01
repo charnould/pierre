@@ -447,4 +447,40 @@ describe('streamCopilot execution', () => {
       await rm(workDir, { recursive: true, force: true })
     }
   })
+
+  it.each([
+    [false, true],
+    [true, false]
+  ])('replays dossier and history only on a fresh VM (reused=%p)', async (reused, replayed) => {
+    const fake = makeFakePiClient((emit) => {
+      queueMicrotask(() => emit({ type: 'agent_settled', status: 'completed' }))
+    })
+    for await (const _chunk of streamCopilot(
+      'conv-history',
+      'about',
+      'Et la fuite ?',
+      {
+        session: makeSession({ inlineDossier: true, dossierJson: '{"bail":1}' }),
+        history: [{ role: 'user', text: 'Prépare mon rendez-vous' }],
+        deps: {
+          acquireVm: async () =>
+            ({ reused, entry: { piClient: fake.client, thinkingLevel: 'medium' } }) as never,
+          releaseVm: () => {},
+          ensureKnowledgeProjection: stubProjection,
+          readAi: () => ({ type: 'openrouter' }) as never
+        }
+      },
+      'claude-sonnet',
+      undefined,
+      undefined,
+      'medium'
+    )) {
+      // consume
+    }
+    expect(fake.sentPrompts[0]).toBe(
+      replayed
+        ? '<dossier>\n{"bail":1}\n</dossier>\n\n<echanges_precedents>\n[{"role":"user","text":"Prépare mon rendez-vous"}]\n</echanges_precedents>\n\nEt la fuite ?'
+        : 'Et la fuite ?'
+    )
+  })
 })

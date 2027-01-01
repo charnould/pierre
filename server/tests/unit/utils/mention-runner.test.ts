@@ -109,13 +109,14 @@ describe('mention runner', () => {
       })
     })
     const cookie = (signIn.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
-    const form = new FormData()
-    form.set('skillId', 'mention')
-    form.set('payload', JSON.stringify({}))
     const res = await app.request('/workflows', {
       method: 'POST',
-      headers: { Cookie: cookie },
-      body: form
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({
+        conversationId: crypto.randomUUID(),
+        skillId: 'mention',
+        payload: {}
+      })
     })
     expect(res.status).toBe(404)
   })

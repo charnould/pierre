@@ -302,9 +302,10 @@ describe('prepareAiSession — Agent ∩ Caller attenuation & zero Confused Depu
     ).rejects.toThrow(/module IA inconnu/)
 
     // Insurance workflow payload & AGENTS.md instructions
-    expect(
-      parseWorkflowPayload(JSON.stringify({ id_bail: 'BAIL-7', context: 'Relancer' }), 'insurance')
-    ).toEqual({ id_bail: 'BAIL-7', context: 'Relancer' })
+    expect(parseWorkflowPayload({ id_bail: 'BAIL-7', context: 'Relancer' }, 'insurance')).toEqual({
+      id_bail: 'BAIL-7',
+      context: 'Relancer'
+    })
 
     await writeSetup('insurance/AGENTS.md', new TextEncoder().encode('Vérifier loi 1989.'))
     const agents = buildConversationAgentsContent({

@@ -11,74 +11,36 @@ describe('workflow-payload', () => {
     expect(WORKFLOW_USER_PROMPT).toBe('Exécute la mission.')
   })
 
-  it('parseWorkflowPayload accepts each synthese id key', () => {
-    for (const key of ['id_bail', 'id_client', 'id_lot', 'batiment'] as const) {
-      expect(
-        parseWorkflowPayload(
-          JSON.stringify({
-            [key]: '121284',
-            year_from: 2000,
-            year_to: 2029
-          })
-        )
-      ).toMatchObject({ [key]: '121284', year_from: 2000, year_to: 2029 })
+  it('accepts exactly one lease or one unit for about', () => {
+    expect(parseWorkflowPayload({ id_bail: 'B-1' }, 'about')).toEqual({ id_bail: 'B-1' })
+    expect(parseWorkflowPayload({ id_lot: 'L-1' }, 'about')).toEqual({ id_lot: 'L-1' })
+    for (const payload of [
+      {},
+      null,
+      'B-1',
+      { id_bail: 'B-1', id_lot: 'L-1' },
+      { id_client: 'C-1' },
+      { batiment: 'A' },
+      { id_bail: 'B-1', year_from: 2000, year_to: 2029 },
+      { id_bail: 'B-1', context: 'x' }
+    ]) {
+      expect(parseWorkflowPayload(payload, 'about')).toBeNull()
     }
   })
 
-  it('parseWorkflowPayload rejects zero or two id keys', () => {
-    expect(parseWorkflowPayload(JSON.stringify({ year_from: 2000, year_to: 2029 }))).toBeNull()
-    expect(
-      parseWorkflowPayload(
-        JSON.stringify({
-          id_bail: '121284',
-          id_client: '99',
-          year_from: 2000,
-          year_to: 2029
-        })
-      )
-    ).toBeNull()
-  })
-
-  it('parseWorkflowPayload rejects an empty or non-json body', () => {
-    expect(parseWorkflowPayload('')).toBeNull()
-    expect(parseWorkflowPayload('not-json')).toBeNull()
-  })
-
-  it('accepts a repayment mission without a period and rejects the about shape', () => {
-    expect(
-      parseWorkflowPayload(
-        JSON.stringify({ id_bail: 'LOC-1', context: 'Rédige une synthèse.' }),
-        'repayment'
-      )
-    ).toEqual({ id_bail: 'LOC-1', context: 'Rédige une synthèse.' })
-    expect(
-      parseWorkflowPayload(
-        JSON.stringify({ id_bail: 'LOC-1', year_from: 2020, year_to: 2026 }),
-        'repayment'
-      )
-    ).toBeNull()
-    expect(parseWorkflowPayload(JSON.stringify({ id_bail: 'LOC-1' }), 'repayment')).toBeNull()
-  })
-
-  it('accepts a replies mission and rejects a repayment payload', () => {
-    expect(
-      parseWorkflowPayload(
-        JSON.stringify({
-          id_reclamation: 'REQ-1',
-          context: 'Rédige une réponse possible.'
-        }),
-        'replies'
-      )
-    ).toEqual({
-      id_reclamation: 'REQ-1',
-      context: 'Rédige une réponse possible.'
+  it('requires a context for every other mission', () => {
+    const context = 'Rédige une synthèse.'
+    expect(parseWorkflowPayload({ id_bail: 'B-1', context }, 'repayment')).toEqual({
+      id_bail: 'B-1',
+      context
     })
-    expect(
-      parseWorkflowPayload(
-        JSON.stringify({ id_bail: 'LOC-1', context: 'Rédige une synthèse.' }),
-        'replies'
-      )
-    ).toBeNull()
+    expect(parseWorkflowPayload({ id_bail: 'B-1' }, 'repayment')).toBeNull()
+    expect(parseWorkflowPayload({ id_reclamation: 'R-1', context }, 'replies')).toEqual({
+      id_reclamation: 'R-1',
+      context
+    })
+    expect(parseWorkflowPayload({ id_bail: 'B-1', context }, 'replies')).toBeNull()
+    expect(parseWorkflowPayload({ id_bail: 'B-1' }, 'inconnu')).toBeNull()
   })
 
   it('injects the workflow payload once, through the marker or after the prompt', () => {

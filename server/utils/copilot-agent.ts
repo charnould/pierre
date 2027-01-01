@@ -22,6 +22,7 @@ import {
   type AskUserQuestion,
   dropTextBeforeLastTool
 } from '../../shared/ai-stream-events'
+import type { ChatTurn } from '../../shared/chat'
 import { CORE_DATA_CONTRACT, type CoreMeta } from '../../shared/core-data'
 import type {
   LlmCompactionRecord,
@@ -399,6 +400,8 @@ export type StreamCopilotOptions = {
   workflowPayload?: WorkflowPayload
   automationPrompt?: string
   moduleInstructions?: string | null
+  /** Tours précédents, rejoués seulement si la session IA a été recréée. */
+  history?: readonly ChatTurn[]
   onVmAcquired?: () => void
   usage?: {
     operation: LlmOperation
@@ -894,11 +897,17 @@ export async function* streamCopilot(
       }
 
       // Step 2 — Send prompt (Pi acks immediately, then streams events).
-      // Inline <dossier> prefix is sent ONLY to Pi on turn 1 of a fresh VM (never persisted).
-      const effectivePrompt =
-        !reused && session.inlineDossier && session.dossierJson
-          ? `<dossier>\n${session.dossierJson}\n</dossier>\n\n${prompt}`
-          : prompt
+      // Inline <dossier> and previous turns are sent ONLY to Pi on turn 1 of a fresh VM (never persisted).
+      const preamble: string[] = []
+      if (!reused && session.inlineDossier && session.dossierJson) {
+        preamble.push(`<dossier>\n${session.dossierJson}\n</dossier>`)
+      }
+      if (!reused && options.history?.length) {
+        preamble.push(
+          `<echanges_precedents>\n${JSON.stringify(options.history)}\n</echanges_precedents>`
+        )
+      }
+      const effectivePrompt = [...preamble, prompt].join('\n\n')
 
       console.log(`[AGENT] Step 2/2 — Sending prompt...`)
       const t3 = Date.now()

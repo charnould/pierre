@@ -202,6 +202,7 @@ type SummaryRow = {
   duration_ms: number
   tokens_total: number | null
   cost_usd: number | null
+  config_id: string | null
   model: string | null
   reasoning_effort: string | null
   tool_count: number | null
@@ -220,6 +221,7 @@ function summary(row: SummaryRow): LlmRunSummary {
     id: row.id,
     startedAt: row.started_at,
     operation: operation(row.operation),
+    configId: row.config_id ?? '',
     status: status(row.status),
     durationMs: row.duration_ms,
     tokensTotal: row.tokens_total,
@@ -252,6 +254,7 @@ export function listLlmRuns(
     .query<SummaryRow, [string, string, number, number]>(
       `SELECT id, started_at, operation, status, duration_ms, tokens_total,
               COALESCE(json_extract(payload, '$.providerCost'), json_extract(payload, '$.cost')) AS cost_usd,
+              json_extract(payload, '$.configId') AS config_id,
               json_extract(payload, '$.model') AS model,
               json_extract(payload, '$.reasoningEffort') AS reasoning_effort,
               json_array_length(json_extract(payload, '$.tools')) AS tool_count
@@ -270,6 +273,7 @@ export function getLlmRun(id: string): LlmRun | null {
     .query<SummaryRow & { payload: string }, [string]>(
       `SELECT id, started_at, operation, status, duration_ms, tokens_total, payload,
               COALESCE(json_extract(payload, '$.providerCost'), json_extract(payload, '$.cost')) AS cost_usd,
+              json_extract(payload, '$.configId') AS config_id,
               json_extract(payload, '$.model') AS model,
               json_extract(payload, '$.reasoningEffort') AS reasoning_effort,
               json_array_length(json_extract(payload, '$.tools')) AS tool_count

@@ -93,10 +93,6 @@ function resolveWorkflowAnchor(payload: WorkflowPayload): TimelineAnchor | null 
   if ('id_lot' in payload && payload.id_lot) {
     return { type: 'lot', id: payload.id_lot }
   }
-  if ('id_client' in payload && payload.id_client) {
-    const resolved = resolveLeaseIdForClient(readDatastore().db, payload.id_client)
-    return resolved ? { type: 'bail', id: resolved } : null
-  }
   return null
 }
 

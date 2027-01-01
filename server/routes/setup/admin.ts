@@ -1,7 +1,6 @@
 import type { AuthContext } from '../../utils/authenticate-user'
 import { readDatastore } from '../../utils/datastore-db'
 import {
-  aboutReady,
   AI_CAPABILITIES_SETUP_ID,
   anyChatbotReady,
   deleteInternalChatbot,
@@ -77,7 +76,7 @@ export function getAdminSetup(c: AuthContext) {
       repayment: repaymentReady() != null,
       insurance: true,
       relocation: true,
-      'about/AGENTS.md': aboutReady() != null,
+      'about/AGENTS.md': true,
       'report/AGENTS.md': true
     }
   })

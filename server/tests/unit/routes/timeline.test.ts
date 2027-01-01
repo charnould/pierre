@@ -545,7 +545,7 @@ describe('GET /timeline VM Bearer capability', () => {
       surface: {
         kind: 'workflow',
         skillId: 'about',
-        payload: { id_bail: 'BAIL-100', year_from: 2020, year_to: 2026 }
+        payload: { id_bail: 'BAIL-100' }
       },
       caller: { kind: 'staff', user: repUser as never }
     })
@@ -554,30 +554,18 @@ describe('GET /timeline VM Bearer capability', () => {
     expect(leaseSession.dossierJson).toContain('BAIL-100')
     expect(leaseSession.inlineDossier).toBe(true)
 
-    const clientSession = prepareAiSession({
+    const lotSession = prepareAiSession({
       convId: '0198f1a0-7b6c-7000-8000-000000000111',
       surface: {
         kind: 'workflow',
         skillId: 'about',
-        payload: { id_client: 'CLI-100', year_from: 2020, year_to: 2026 }
+        payload: { id_lot: 'LOT-100' }
       },
       caller: { kind: 'staff', user: ticketsUser as never }
     })
-    expect(clientSession.vmGrant?.timeline?.allowedModules.has('impayes')).toBe(false)
-    expect(clientSession.vmGrant?.timeline?.allowedModules.has('reclamations')).toBe(true)
-    expect(clientSession.dossierJson).toContain('BAIL-100')
-
-    const batimentSession = prepareAiSession({
-      convId: '0198f1a0-7b6c-7000-8000-000000000112',
-      surface: {
-        kind: 'workflow',
-        skillId: 'about',
-        payload: { batiment: 'BAT-1', year_from: 2020, year_to: 2026 }
-      },
-      caller: { kind: 'staff', user: repUser as never }
-    })
-    expect(batimentSession.vmGrant?.timeline?.maxCalls).toBe(MAX_TIMELINE_CALLS_PER_VM)
-    expect(batimentSession.dossierJson).toBeNull()
+    expect(lotSession.vmGrant?.timeline?.allowedModules.has('impayes')).toBe(false)
+    expect(lotSession.vmGrant?.timeline?.allowedModules.has('reclamations')).toBe(true)
+    expect(lotSession.dossierJson).toContain('BAIL-100')
   })
 
   it('GET /timeline?id_lot= projects all lot leases, scopes deadlines, and masks manual dateSources only on current couple', async () => {

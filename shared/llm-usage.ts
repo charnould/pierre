@@ -1,4 +1,5 @@
 import type { ActivityModule } from './activities'
+import { PROMPTS } from './prompts'
 import { zonedDateParts } from './zoned-date'
 
 export const LLM_OPERATIONS = ['chat', 'workflow', 'automation', 'mention'] as const
@@ -90,6 +91,8 @@ export type LlmRunSummary = {
   id: string
   startedAt: string
   operation: LlmOperation
+  /** Compétence ou chatbot à l’origine du traitement. */
+  configId: string
   status: LlmRunStatus
   durationMs: number
   tokensTotal: number | null
@@ -97,6 +100,14 @@ export type LlmRunSummary = {
   model: string
   reasoningEffort: string
   toolCount: number
+}
+
+/** « Générations · Synthèses ». Une conversation ou une compétence inconnue garde le libellé seul. */
+export function llmRunLabel(run: Pick<LlmRunSummary, 'operation' | 'configId'>): string {
+  const base = LLM_OPERATION_LABELS[run.operation]
+  const prompt =
+    run.operation === 'workflow' ? PROMPTS.find(({ id }) => id === run.configId) : undefined
+  return prompt ? `${base} · ${prompt.label}` : base
 }
 
 export type LlmRun = LlmRunSummary & { details: LlmRunDetails }

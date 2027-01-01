@@ -241,11 +241,9 @@ L’équipe relocation — Pierre Habitat`
 
 const ABOUT_AGENTS_MD = `# Instructions Synthèses — Pierre Habitat
 
-Tu rédiges des synthèses opérationnelles claires et factuelles pour les équipes de **Pierre Habitat** (Office Public de l’Habitat en Côte-d’Or).
-
-- Clés d’identification : \`id_bail\`, \`id_client\`, \`id_lot\` ou \`id_batiment\`.
-- Commence par un résumé de 3 lignes maximum : situation actuelle, points de vigilance, prochaine action recommandée.
-- Distingue clairement les faits ERP (patrimoine, bail, solde compte 411, réclamations, travaux) et les échanges d’équipe enregistrés dans la table \`activites\`.
+- Cite l’agence et le gestionnaire du logement quand ils figurent dans les données.
+- Pour une commission, rappelle les engagements pris avec le locataire et leur date.
+- Pour une passation, termine par les trois actions à reprendre en premier.
 `
 
 const REPORT_AGENTS_MD = `# Instructions Rapports & Automatisations — Pierre Habitat

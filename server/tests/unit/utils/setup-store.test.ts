@@ -4,7 +4,6 @@ import { DEFAULT_INSURANCE_CONFIG, DEFAULT_INSURANCE_MESSAGES } from '../../../.
 import { openDatastore } from '../../../utils/datastore-db'
 import { writeOttoCoreMetaInDb } from '../../../utils/knowledge/knowledge-sources'
 import {
-  aboutReady,
   anyChatbotReady,
   defaultChatbotReady,
   deleteInternalChatbot,
@@ -395,7 +394,7 @@ describe('setup store', () => {
   })
 
   it('treats module AGENTS.md as optional and allows clearing them', async () => {
-    expect(aboutReady()).toEqual({ prompt: '' })
+    expect(moduleInstructions('about')).toBeNull()
     await writeSetup(
       'tickets',
       new TextEncoder().encode(

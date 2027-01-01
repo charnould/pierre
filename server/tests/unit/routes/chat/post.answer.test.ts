@@ -10,9 +10,11 @@ import { conversationReservationCount } from '../../../../utils/vm-registry'
 let streamShouldFail = false
 const CONV_ID = '0198f1a0-7b6c-7000-8000-000000000001'
 let reservationObservedDuringStream = 0
+let received: { prompt: string; history?: unknown } | null = null
 
 const controller = createPostAnswerController({
-  stream: async function* () {
+  stream: async function* (_convId, _skill, prompt, options) {
+    received = { prompt, history: options.history }
     reservationObservedDuringStream = conversationReservationCount(CONV_ID)
     if (streamShouldFail) throw new Error('stream failed')
     yield { type: 'done' as const, fullContent: 'Réponse test' }
@@ -36,28 +38,26 @@ app.use('/workflows', async (c, next) => {
 })
 app.post('/workflows', controller)
 
-const ANSWER_PAYLOAD = JSON.stringify({
-  id_bail: '121284',
-  year_from: 2000,
-  year_to: 2029
-})
-
-function postAnswer(skill: string, authenticated = true, modules?: string) {
-  const formData = new FormData()
-  formData.set('conversationId', CONV_ID)
-  formData.set('skillId', skill)
-  formData.set('payload', ANSWER_PAYLOAD)
-
+function postAnswer(
+  skillId: string,
+  authenticated = true,
+  modules?: string,
+  extra: Record<string, unknown> = {}
+) {
   return app.fetch(
     new Request('http://localhost/workflows', {
       method: 'POST',
-      headers: authenticated
-        ? {
-            'x-test-user': 'true',
-            ...(modules === undefined ? {} : { 'x-test-modules': modules })
-          }
-        : undefined,
-      body: formData
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authenticated ? { 'x-test-user': 'true' } : {}),
+        ...(modules === undefined ? {} : { 'x-test-modules': modules })
+      },
+      body: JSON.stringify({
+        conversationId: CONV_ID,
+        skillId,
+        payload: { id_bail: '121284' },
+        ...extra
+      })
     })
   )
 }
@@ -76,7 +76,6 @@ describe('POST /workflows', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('application/x-ndjson')
     const body = await res.text()
-    expect(body).toContain('"type":"attachment_uploads_ready"')
     expect(body).toContain('"type":"stream_end"')
 
     expect(reservationObservedDuringStream).toBe(1)
@@ -136,5 +135,30 @@ describe('POST /workflows', () => {
     expect(await res.json()).toEqual({
       error: { code: 'forbidden', message: 'Insufficient permissions' }
     })
+  })
+
+  it('defaults to the mission prompt and forwards message and history', async () => {
+    await (await postAnswer('about')).text()
+    expect(received).toEqual({ prompt: 'Exécute la mission.', history: [] })
+    const history = [
+      { role: 'user', text: 'Prépare mon rendez-vous' },
+      { role: 'assistant', text: 'En bref…' }
+    ]
+    await (await postAnswer('about', true, undefined, { message: 'Et la fuite ?', history })).text()
+    expect(received).toEqual({ prompt: 'Et la fuite ?', history })
+  })
+
+  it.each([
+    [{ message: 'x'.repeat(10_001) }],
+    [{ message: '  ' }],
+    [{ history: [{ role: 'system', text: 'x' }] }],
+    [{ history: Array.from({ length: 21 }, () => ({ role: 'user', text: 'x' })) }],
+    [{ payload: { id_client: 'C-1' } }],
+    [{ payload: { id_bail: 'B-1', id_lot: 'L-1' } }],
+    [{ payload: { id_bail: 'B-1', context: 'x' } }],
+    [{ conversationId: 'nope' }],
+    [{ files: [] }]
+  ])('rejects %j', async (extra) => {
+    expect((await postAnswer('about', true, undefined, extra)).status).toBe(400)
   })
 })

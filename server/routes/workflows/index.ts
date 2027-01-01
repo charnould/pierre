@@ -1,26 +1,18 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
-import { MAX_MULTIPART_REQUEST_BYTES } from '../../utils/ai-attachments'
 import { authenticate, type AuthEnv } from '../../utils/authenticate-user'
 import { generateWorkflow } from './generate'
 
 export const workflows = new Hono<AuthEnv>()
 
+// 20 tours de 10 000 caractères, en UTF-8.
 workflows.post(
   '/',
   bodyLimit({
-    maxSize: MAX_MULTIPART_REQUEST_BYTES,
+    maxSize: 1024 * 1024,
     onError: (c) =>
-      c.json(
-        {
-          error: {
-            code: 'attachments_too_large',
-            message: 'Multipart request is too large'
-          }
-        },
-        413
-      )
+      c.json({ error: { code: 'body_too_large', message: 'Request body is too large' } }, 413)
   }),
   authenticate,
   generateWorkflow

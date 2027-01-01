@@ -2,7 +2,6 @@ import type { AuthContext } from '../../utils/authenticate-user'
 import { hasOttoPullToken } from '../../utils/otto-tokens'
 import { repaymentDocumentTags } from '../../utils/repayment-documents'
 import {
-  aboutReady,
   anyChatbotReady,
   insuranceConfig,
   insuranceMessages,
@@ -61,7 +60,6 @@ export function getSetup(c: AuthContext) {
         senderEmail: moduleEmailFrom('insurance')
       },
       docxSkillIds: tickets ? ['replies'] : [],
-      about: aboutReady(),
       chatbot: anyChatbotReady(),
       erpOutboundReady: hasOttoPullToken()
     }

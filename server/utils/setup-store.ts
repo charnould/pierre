@@ -688,10 +688,6 @@ export function insuranceMessages() {
   }
 }
 
-export function aboutReady(): { prompt: string } {
-  return { prompt: agentsText('about/AGENTS.md') ?? '' }
-}
-
 const BUILTIN_PROMPTS = {
   about: aboutPrompt.trim(),
   report: reportPrompt.trim(),
