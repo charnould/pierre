@@ -265,7 +265,7 @@ export function diffPublishedIntakeFields(
     }
     if (existingTableColumns.has(col)) {
       return {
-        error: `La colonne « ${col} » a déjà été utilisée sur cette collecte et ne peut pas être réutilisée`
+        error: `La colonne « ${col} » a déjà été utilisée sur ce formulaire et ne peut pas être réutilisée`
       }
     }
     addedFields.push(field)

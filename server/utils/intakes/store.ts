@@ -145,10 +145,10 @@ function rowToRecord(db: Database, row: IntakeDbRow): IntakeRecord {
 
 function requireManagedRow(db: Database, id: string, actor: CollaboratorActor): IntakeDbRow {
   const row = getIntakeRowById(db, id)
-  if (!row) throw new IntakesError('Collecte introuvable', 'not_found')
+  if (!row) throw new IntakesError('Formulaire introuvable', 'not_found')
   const mentions = parseMentionsJson(row.mentions)
   if (!canSeeCollaboratorResource(row.created_by, mentions, actor)) {
-    throw new IntakesError('Collecte introuvable', 'not_found')
+    throw new IntakesError('Formulaire introuvable', 'not_found')
   }
   if (!canManageCollaboratorResource(row.created_by, actor)) {
     throw new IntakesError('Action réservée au créateur ou à un administrateur', 'forbidden')
@@ -368,7 +368,7 @@ export function updateIntake(
     if (isPublished && patch.config !== undefined) {
       if (!nextConfig.form.fields.some(isIntakeInputField)) {
         throw new IntakesError(
-          'Une collecte publiée doit conserver au moins un champ saisissable',
+          'Un formulaire publié doit conserver au moins un champ saisissable',
           'invalid'
         )
       }
@@ -475,7 +475,7 @@ export function updateIntake(
 export function publishIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at !== null) {
-      throw new IntakesError('Cette collecte est déjà publiée', 'conflict')
+      throw new IntakesError('Ce formulaire est déjà publié', 'conflict')
     }
     const config = parseStoredIntakeConfig(existing.payload)
     const columnTypes = fieldsToColumnTypes(config.form.fields)
@@ -515,7 +515,7 @@ export function publishIntake(id: string, actor: CollaboratorActor): IntakeRecor
 export function revokeIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null) {
-      throw new IntakesError('Impossible de révoquer une collecte en brouillon', 'conflict')
+      throw new IntakesError('Impossible de révoquer un formulaire en brouillon', 'conflict')
     }
     const updated = db
       .query<IntakeDbRow, [string, string]>(
@@ -529,10 +529,10 @@ export function revokeIntake(id: string, actor: CollaboratorActor): IntakeRecord
 export function closeIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null) {
-      throw new IntakesError('Impossible de clôturer une collecte en brouillon', 'conflict')
+      throw new IntakesError('Impossible de clôturer un formulaire en brouillon', 'conflict')
     }
     if (existing.closed_at !== null) {
-      throw new IntakesError('Cette collecte est déjà clôturée', 'conflict')
+      throw new IntakesError('Ce formulaire est déjà clôturé', 'conflict')
     }
     const updated = db
       .query<IntakeDbRow, [string, string]>(
@@ -546,7 +546,7 @@ export function closeIntake(id: string, actor: CollaboratorActor): IntakeRecord 
 export function reopenIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null || existing.closed_at === null) {
-      throw new IntakesError('Cette collecte n’est pas clôturée', 'conflict')
+      throw new IntakesError('Ce formulaire n’est pas clôturé', 'conflict')
     }
     const config = parseStoredIntakeConfig(existing.payload)
     const nextNotifyAt =
@@ -563,7 +563,7 @@ export function reopenIntake(id: string, actor: CollaboratorActor): IntakeRecord
 export function purgeIntake(id: string, actor: CollaboratorActor): IntakeRecord {
   return withManagedIntake(id, actor, (db, existing) => {
     if (existing.published_at === null) {
-      throw new IntakesError('Impossible de purger une collecte en brouillon', 'conflict')
+      throw new IntakesError('Impossible de purger un formulaire en brouillon', 'conflict')
     }
     db.run(`DELETE FROM ${quoteSqlIdent(intakeTableName(existing.table_name))}`)
     db.run("DELETE FROM documents WHERE module = 'collectes' AND id_dossier = ?", [id])

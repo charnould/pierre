@@ -1,16 +1,16 @@
 import { PROMPTS } from './prompts'
 
 export const BUSINESS_MODULES = [
-  { id: 'tickets', label: 'Répondre aux réclamations' },
-  { id: 'automations', label: 'Créer des automatisations' },
-  { id: 'intake', label: 'Collectes' },
-  { id: 'bulk', label: 'Communiquer à grande échelle' },
-  { id: 'about', label: 'Obtenir une synthèse' },
-  { id: 'repayment', label: 'Piloter les impayés' },
-  { id: 'insurance', label: 'Renouveler les assurances' },
-  { id: 'relocation', label: 'Piloter la relocation' },
-  { id: 'attributions', label: 'Piloter les attributions' },
-  { id: 'ventes', label: 'Piloter les ventes' }
+  { id: 'tickets', label: 'Réclamations' },
+  { id: 'automations', label: 'Rapports' },
+  { id: 'intake', label: 'Formulaires' },
+  { id: 'bulk', label: 'Campagnes' },
+  { id: 'about', label: 'Dossiers' },
+  { id: 'repayment', label: 'Impayés' },
+  { id: 'insurance', label: 'Assurances' },
+  { id: 'relocation', label: 'Relocation' },
+  { id: 'attributions', label: 'Attributions' },
+  { id: 'ventes', label: 'Ventes' }
 ] as const
 
 export type BusinessModuleId = (typeof BUSINESS_MODULES)[number]['id']

@@ -239,14 +239,14 @@ Cordialement,
 L’équipe relocation — Pierre Habitat`
 ]
 
-const ABOUT_AGENTS_MD = `# Instructions Synthèses — Pierre Habitat
+const ABOUT_AGENTS_MD = `# Instructions Dossiers — Pierre Habitat
 
 - Cite l’agence et le gestionnaire du logement quand ils figurent dans les données.
 - Pour une commission, rappelle les engagements pris avec le locataire et leur date.
 - Pour une passation, termine par les trois actions à reprendre en premier.
 `
 
-const REPORT_AGENTS_MD = `# Instructions Rapports & Automatisations — Pierre Habitat
+const REPORT_AGENTS_MD = `# Instructions Rapports — Pierre Habitat
 
 Rédige des rapports synthétiques directement exploitables en réunion d’agence :
 - Chiffres clés en tête de rapport (volumes, montants, évolutions).

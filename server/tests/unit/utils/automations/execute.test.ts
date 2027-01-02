@@ -123,7 +123,7 @@ describe('report execution', () => {
           throw new Error('must not stream')
         }) as never
       )
-    ).rejects.toThrow('Propriétaire de l’automatisation introuvable.')
+    ).rejects.toThrow('Propriétaire du rapport introuvable.')
   })
 
   it('rejects a final message without exactly one report article', async () => {

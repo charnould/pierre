@@ -32,7 +32,7 @@ async function runIntake(
     console.error(`[intakes.${context}]`, error)
     return c.json(
       {
-        error: { code: 'internal_error', message: 'Erreur interne Collectes' }
+        error: { code: 'internal_error', message: 'Erreur interne Formulaires' }
       },
       500
     )

@@ -164,7 +164,7 @@ publicIntake.post(
     const token = c.req.param('token')
     const intake = getActiveIntakeByToken(token)
     if (!intake) {
-      return c.json({ error: { code: 'not_found', message: 'Collecte introuvable.' } }, 404)
+      return c.json({ error: { code: 'not_found', message: 'Formulaire introuvable.' } }, 404)
     }
 
     const parsedBody = await readJsonBody(c, 'JSON invalide.')
@@ -206,7 +206,7 @@ publicIntake.post(
     const token = c.req.param('token')
     const intake = getActiveIntakeByToken(token)
     if (!intake) {
-      return c.json({ error: { code: 'not_found', message: 'Collecte introuvable.' } }, 404)
+      return c.json({ error: { code: 'not_found', message: 'Formulaire introuvable.' } }, 404)
     }
 
     const address = clientAddress(c.req.raw)
@@ -278,7 +278,7 @@ publicIntake.post(
       return c.json({ data: { id: recorded.id } }, recorded.duplicate ? 200 : 201)
     } catch (error) {
       if (error instanceof IntakesError && error.code === 'not_found') {
-        return c.json({ error: { code: 'not_found', message: 'Collecte introuvable.' } }, 404)
+        return c.json({ error: { code: 'not_found', message: 'Formulaire introuvable.' } }, 404)
       }
       throw error
     }
@@ -289,7 +289,7 @@ publicIntake.post('/:token/morse', morseBodyLimit, async (c) => {
   const token = c.req.param('token')
   const intake = getActiveIntakeByToken(token)
   if (!intake) {
-    return c.json({ error: { code: 'not_found', message: 'Collecte introuvable.' } }, 404)
+    return c.json({ error: { code: 'not_found', message: 'Formulaire introuvable.' } }, 404)
   }
 
   const protectedByPassword = intake.config.access.passwords.length > 0

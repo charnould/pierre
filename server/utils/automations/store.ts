@@ -264,7 +264,7 @@ export async function updateAutomation(
   if (patch.capabilities !== undefined) {
     const ownerUser = await getUser(existing.owner)
     if (!ownerUser) {
-      throw new AutomationsError('Propriétaire de l’automatisation introuvable.', 'forbidden')
+      throw new AutomationsError('Propriétaire du rapport introuvable.', 'forbidden')
     }
     const checked = validateAutomationCapabilitiesForOwner(ownerUser, patch.capabilities)
     if (!checked.ok) {

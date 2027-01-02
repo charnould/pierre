@@ -76,10 +76,10 @@ export async function exportIntakeZip(
       !row ||
       !canSeeCollaboratorResource(row.created_by, parseMentionsJson(row.mentions), actor)
     ) {
-      throw new IntakesError('Collecte introuvable', 'not_found')
+      throw new IntakesError('Formulaire introuvable', 'not_found')
     }
     if (row.published_at === null) {
-      throw new IntakesError('La collecte n’est pas encore publiée', 'conflict')
+      throw new IntakesError('Le formulaire n’est pas encore publié', 'conflict')
     }
 
     tableName = row.table_name

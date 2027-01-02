@@ -253,7 +253,7 @@ export function validateAutomationCapabilitiesForOwner(
     return {
       ok: false,
       message:
-        'Le propriétaire de l’automatisation doit disposer d’au moins un module métier pour activer les données métier ou la publication d’activités.'
+        'Le propriétaire du rapport doit disposer d’au moins un module métier pour activer les données métier ou la publication d’activités.'
     }
   }
   if (normalized.includes('activities:write')) {
@@ -262,7 +262,7 @@ export function validateAutomationCapabilitiesForOwner(
       return {
         ok: false,
         message:
-          'Le propriétaire de l’automatisation ne dispose d’aucun module autorisant la publication d’activités.'
+          'Le propriétaire du rapport ne dispose d’aucun module autorisant la publication d’activités.'
       }
     }
   }

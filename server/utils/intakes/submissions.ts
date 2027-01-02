@@ -31,7 +31,7 @@ export function recordIntakeSubmission(
   }
 ): RecordSubmissionResult {
   if (!intake.token) {
-    throw new IntakesError('Collecte introuvable', 'not_found')
+    throw new IntakesError('Formulaire introuvable', 'not_found')
   }
 
   let duplicate = false
@@ -46,7 +46,7 @@ export function recordIntakeSubmission(
       )
       .get(intake.id, intake.token!)
     if (!active) {
-      throw new IntakesError('Collecte introuvable', 'not_found')
+      throw new IntakesError('Formulaire introuvable', 'not_found')
     }
 
     const physical = quoteSqlIdent(intakeTableName(active.table_name))

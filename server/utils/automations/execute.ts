@@ -32,7 +32,7 @@ export async function executeAutomation(
 ): Promise<{ kind: 'report'; content: string }> {
   const owner = await getUser(automation.owner)
   if (!owner) {
-    throw new AutomationsError('Propriétaire de l’automatisation introuvable.', 'forbidden')
+    throw new AutomationsError('Propriétaire du rapport introuvable.', 'forbidden')
   }
   const convId = Bun.randomUUIDv7()
   const session = prepareAiSession({

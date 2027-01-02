@@ -261,7 +261,7 @@ export function updateKnowledgeSourceMetadata(
           throw new KnowledgeSourceError(
             400,
             'invalid_source',
-            'Le nom d’une collecte ne peut pas être modifié depuis l’Encyclopédie.'
+            'Le nom d’un formulaire ne peut pas être modifié depuis l’Encyclopédie.'
           )
         }
         if (patch.headerRow !== undefined && current.fileType !== 'xlsx') {
@@ -336,7 +336,7 @@ export function deleteKnowledgeSource(id: string): KnowledgeSource | null {
           throw new KnowledgeSourceError(
             409,
             'intake_managed',
-            'Une collecte doit être retirée ou supprimée depuis le module Collectes.'
+            'Un formulaire doit être retiré ou supprimé depuis le module Formulaires.'
           )
         }
         return deleteKnowledgeSourceInDb(db, id)

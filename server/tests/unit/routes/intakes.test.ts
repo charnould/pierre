@@ -231,7 +231,7 @@ describe('intakes authenticated and public routes', () => {
     const renameBody = (await renameRes.json()) as {
       error: { code: string; message: string }
     }
-    expect(renameBody.error.message).toContain('collecte')
+    expect(renameBody.error.message).toContain('formulaire')
 
     const deleteKsRes = await app.request(`/knowledge/sources/${ks!.id}`, {
       method: 'DELETE',

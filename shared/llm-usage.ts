@@ -14,7 +14,7 @@ export type UsagePeriod = (typeof USAGE_PERIODS)[number]
 export const LLM_OPERATION_LABELS: Record<LlmOperation, string> = {
   chat: 'Conversations',
   workflow: 'Générations',
-  automation: 'Automatisations',
+  automation: 'Rapports',
   mention: 'Mentions'
 }
 
@@ -102,7 +102,7 @@ export type LlmRunSummary = {
   toolCount: number
 }
 
-/** « Générations · Synthèses ». Une conversation ou une compétence inconnue garde le libellé seul. */
+/** « Générations · Dossiers ». Une conversation ou une compétence inconnue garde le libellé seul. */
 export function llmRunLabel(run: Pick<LlmRunSummary, 'operation' | 'configId'>): string {
   const base = LLM_OPERATION_LABELS[run.operation]
   const prompt =

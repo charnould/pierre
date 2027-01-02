@@ -299,7 +299,7 @@ export function runDueIntakeDigests(now: Date = new Date()): number {
           } else {
             payload = {
               subject: row.name,
-              content: `${count} nouvelles réponses reçues sur la collecte « ${row.name} ».`,
+              content: `${count} nouvelles réponses reçues sur le formulaire « ${row.name} ».`,
               details: {
                 valeurs: {
                   'Nouvelles réponses': count,

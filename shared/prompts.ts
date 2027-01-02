@@ -1,7 +1,7 @@
 export const PROMPTS = [
   {
     id: 'about',
-    label: 'Synthèses',
+    label: 'Dossiers',
     access: 'about',
     autonomous: false
   },
