@@ -50,6 +50,6 @@ export function createGetAiBootController(dependencies: Partial<BootDependencies
 }
 
 /**
- * Returns chat boot JSON for native clients (e.g. Electron Discuter panel).
+ * Returns chat boot JSON for native clients (e.g. the Electron floating composer).
  */
 export const getChatConfig = createGetAiBootController()

@@ -259,11 +259,6 @@ files = ["**/src/features/chat/chat-panel.tsx"]
 "shadcn/no-inline-styles" = ["error", { allow = ["padding-bottom"] }]
 
 [[lint.overrides]]
-files = ["**/src/features/chat/chat-window.tsx"]
-[lint.overrides.rules]
-"shadcn/no-inline-styles" = ["error", { allow = ["left", "top", "width", "height"] }]
-
-[[lint.overrides]]
 files = ["**/src/features/bulk/components/bulk-reports.tsx"]
 [lint.overrides.rules]
 "shadcn/no-inline-styles" = ["error", { allow = ["top"] }]
