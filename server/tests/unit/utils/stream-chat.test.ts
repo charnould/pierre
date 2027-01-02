@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
+import type { ChatTurn } from '../../../../shared/chat'
 import type { AiContext } from '../../../utils/_schema'
 import type { PreparedAiSession } from '../../../utils/ai-access'
 import { streamChatAnswer } from '../../../utils/stream-chat'
@@ -45,11 +46,14 @@ async function collect(answer: ReturnType<typeof streamChatAnswer>) {
 }
 
 describe('streamChatAnswer', () => {
-  it('persists the final reply after a completed stream', async () => {
+  it('passes the previous turns on and persists the final reply', async () => {
+    const history: ChatTurn[] = [{ role: 'user', text: 'Ma question d’avant' }]
     let saved = ''
+    let replayed: unknown
     const lines = await collect(
-      streamChatAnswer(context, session, undefined, undefined, undefined, {
-        streamCopilot: async function* () {
+      streamChatAnswer(context, session, history, undefined, undefined, undefined, {
+        streamCopilot: async function* (_convId, _configId, _prompt, options) {
+          replayed = options.history
           yield { type: 'done', fullContent: 'Réponse' }
         },
         saveReply: async (savedContext) => {
@@ -58,6 +62,7 @@ describe('streamChatAnswer', () => {
       })
     )
     expect(saved).toBe('Réponse')
+    expect(replayed).toEqual(history)
     expect(lines.some((line) => line.includes('"stream_end"'))).toBe(true)
   })
 
@@ -67,6 +72,7 @@ describe('streamChatAnswer', () => {
       streamChatAnswer(
         context,
         session,
+        [],
         undefined,
         undefined,
         {

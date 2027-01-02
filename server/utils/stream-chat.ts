@@ -1,3 +1,4 @@
+import type { ChatTurn } from '../../shared/chat'
 import type { AiContext } from './_schema'
 import type { PreparedAiSession } from './ai-access'
 import type { PiImageContent, ProcessedPiAttachments } from './ai-attachments'
@@ -11,6 +12,7 @@ import { copilotChunkToNdjson, ndjsonLine } from './stream-to-ndjson'
 export function streamChatAnswer(
   context: AiContext,
   session: PreparedAiSession,
+  history: ChatTurn[],
   signal?: AbortSignal,
   attachments?: PiImageContent[],
   attachmentLifecycle?: Pick<ProcessedPiAttachments, 'claim' | 'rollback' | 'usage'>,
@@ -50,6 +52,7 @@ export function streamChatAnswer(
         context.content,
         {
           session,
+          history,
           usage: { operation: 'chat', userEmail: context.user_email },
           ...(attachmentLifecycle ? { onVmAcquired: claimAttachments } : {})
         },

@@ -12,6 +12,7 @@ import {
 } from '../../utils/ai-attachments'
 import type { AppContext } from '../../utils/authenticate-user'
 import { ChatConfigAccessError, resolveAuthorizedChatConfig } from '../../utils/chat-config-access'
+import { parseHistoryField } from '../../utils/chat-history'
 import { loadChatbotConfig } from '../../utils/chatbot-config'
 import { clientAddress } from '../../utils/client-address'
 import { findConversationOwner } from '../../utils/handle-conversation'
@@ -67,6 +68,11 @@ export function createPostAiController(dependencies: Partial<PostAiDependencies>
       if (formData.get('conv_id') != null || formData.get('config') != null) {
         releasePublicChat?.()
         return c.json({ error: { code: 'invalid_body', message: 'Unknown field' } }, 400)
+      }
+      // Le chat public n’a pas de mémoire : son historique n’est pas lu.
+      const history = user ? parseHistoryField(formData.get('history')) : []
+      if (!history) {
+        return c.json({ error: { code: 'invalid_body', message: 'Invalid history' } }, 400)
       }
       const configName = (formData.get('configId') as string | null) ?? ''
       const message = (formData.get('message') as string | null) ?? ''
@@ -130,6 +136,7 @@ export function createPostAiController(dependencies: Partial<PostAiDependencies>
         c,
         context,
         session,
+        history,
         images,
         processed,
         undefined,

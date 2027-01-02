@@ -18,6 +18,7 @@ let capturedContext: unknown
 let capturedFiles: File[] = []
 let capturedWorkspaceRoot = ''
 let capturedAttachments: unknown
+let capturedHistory: unknown
 let attachmentFailure: Error | undefined
 let reservationObservedDuringStaging = 0
 const attachmentLifecycle = { claim() {}, async rollback() {} }
@@ -47,8 +48,9 @@ const controller = createPostAiController({
       ...attachmentLifecycle
     }
   },
-  streamRequest: async (c, context, _session, attachments, lifecycle) => {
+  streamRequest: async (c, context, _session, history, attachments, lifecycle) => {
     capturedContext = context
+    capturedHistory = history
     capturedAttachments = attachments
     lifecycle?.claim()
     return c.body(
@@ -84,6 +86,7 @@ beforeEach(() => {
   capturedFiles = []
   capturedWorkspaceRoot = ''
   capturedAttachments = undefined
+  capturedHistory = undefined
   attachmentFailure = undefined
   reservationObservedDuringStaging = 0
 })
@@ -151,6 +154,7 @@ describe('POST /chat multipart and stream boundary', () => {
     form.set('message', 'Question')
     form.set('conversationId', CONV_ID)
     form.set('data', 'tenant-1|ticket-2')
+    form.set('history', JSON.stringify([{ role: 'user', text: 'Avant' }]))
     form.append('files', new File(['image'], 'photo.png', { type: 'image/png' }))
 
     const response = await app.request('/chat', { method: 'POST', body: form })
@@ -171,8 +175,25 @@ describe('POST /chat multipart and stream boundary', () => {
       role: 'user'
     })
     expect(capturedAttachments).toEqual([{ type: 'image', data: 'encoded', mimeType: 'image/png' }])
+    expect(capturedHistory).toEqual([{ role: 'user', text: 'Avant' }])
     expect(reservationObservedDuringStaging).toBe(1)
     expect(conversationReservationCount(CONV_ID)).toBe(0)
+  })
+
+  it.each([
+    'pas du JSON',
+    '[{"role":"system","text":"x"}]',
+    JSON.stringify(Array.from({ length: 21 }, () => ({ role: 'user', text: 'x' })))
+  ])('rejects an invalid history before any work: %.40s', async (history) => {
+    const form = new FormData()
+    form.set('configId', 'interne')
+    form.set('message', 'Question')
+    form.set('conversationId', CONV_ID)
+    form.set('history', history)
+    const response = await app.request('/chat', { method: 'POST', body: form })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ error: { code: 'invalid_body' } })
+    expect([capturedContext, conversationReservationCount(CONV_ID)]).toEqual([undefined, 0])
   })
 
   it('rejects files when attachments are disabled before reservation or processing', async () => {
@@ -338,7 +359,7 @@ describe('POST /chat multipart and stream boundary', () => {
     expect(processed).toBe(false)
   })
 
-  it('accepts an anonymous request for the public form config', async () => {
+  it('accepts an anonymous request for the public form config, and ignores its history', async () => {
     let processed = false
     const anonymousApp = new Hono()
     anonymousApp.post(
@@ -362,7 +383,8 @@ describe('POST /chat multipart and stream boundary', () => {
             ...attachmentLifecycle
           }
         },
-        streamRequest: async (c, _context, _session, _attachments, lifecycle) => {
+        streamRequest: async (c, _context, _session, history, _attachments, lifecycle) => {
+          capturedHistory = history
           lifecycle?.claim()
           return c.json({ ok: true })
         }
@@ -371,6 +393,7 @@ describe('POST /chat multipart and stream boundary', () => {
     const form = new FormData()
     form.set('configId', 'default')
     form.set('message', 'Bonjour')
+    form.set('history', JSON.stringify([{ role: 'user', text: 'Avant' }]))
     form.set('conversationId', CONV_ID)
 
     const response = await anonymousApp.request('/chat', {
@@ -381,6 +404,7 @@ describe('POST /chat multipart and stream boundary', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ ok: true })
     expect(processed).toBe(true)
+    expect(capturedHistory).toEqual([])
   })
 
   it('rejects too many files with the structured multipart error', async () => {

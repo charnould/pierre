@@ -2,12 +2,12 @@ import { stream } from 'hono/streaming'
 import { z } from 'zod'
 
 import { staffOwnerKey } from '../../../shared/access'
-import { CHAT_HISTORY_MAX_TURNS, CHAT_TURN_MAX_CHARS } from '../../../shared/chat'
 import { businessModuleForSkillId } from '../../../shared/modules'
 import type { PromptId } from '../../../shared/prompts'
 import { prepareAiSession } from '../../utils/ai-access'
 import type { AuthContext } from '../../utils/authenticate-user'
 import { userCanAccessModule } from '../../utils/authorize-role'
+import { ChatHistorySchema, TurnTextSchema } from '../../utils/chat-history'
 import { streamCopilot } from '../../utils/copilot-agent'
 import { findConversationOwner } from '../../utils/handle-conversation'
 import { parseJsonBody } from '../../utils/http-body'
@@ -16,18 +16,13 @@ import { copilotChunkToNdjson, ndjsonLine } from '../../utils/stream-to-ndjson'
 import { reserveConversation, vmOwnerKey } from '../../utils/vm-registry'
 import { parseWorkflowPayload, WORKFLOW_USER_PROMPT } from '../../utils/workflow-payload'
 
-const TurnTextSchema = z.string().trim().min(1).max(CHAT_TURN_MAX_CHARS)
-
 const WorkflowBodySchema = z
   .object({
     conversationId: z.uuid(),
     skillId: z.string(),
     payload: z.unknown(),
     message: TurnTextSchema.default(WORKFLOW_USER_PROMPT),
-    history: z
-      .array(z.object({ role: z.enum(['user', 'assistant']), text: TurnTextSchema }).strict())
-      .max(CHAT_HISTORY_MAX_TURNS)
-      .default([])
+    history: ChatHistorySchema
   })
   .strict()
 

@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import { stream } from 'hono/streaming'
 
+import type { ChatTurn } from '../../shared/chat'
 import type { AiContext } from './_schema'
 import type { PreparedAiSession } from './ai-access'
 import type { PiImageContent, ProcessedPiAttachments } from './ai-attachments'
@@ -23,6 +24,7 @@ export async function streamChatRequest(
   c: Context,
   context: AiContext,
   session: PreparedAiSession,
+  history: ChatTurn[],
   attachments?: PiImageContent[],
   attachmentLifecycle?: Pick<ProcessedPiAttachments, 'claim' | 'rollback'>,
   dependencies: StreamChatRequestDependencies = defaultDependencies,
@@ -49,6 +51,7 @@ export async function streamChatRequest(
         const { textStream } = dependencies.streamAnswer(
           context,
           session,
+          history,
           abortController.signal,
           attachments,
           attachmentLifecycle

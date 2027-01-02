@@ -48,7 +48,7 @@ describe('streamChatRequest attachment ownership', () => {
     const app = new Hono()
     app.onError(() => new Response('failed', { status: 500 }))
     app.post('/chat', (c) =>
-      streamChatRequest(c, {} as AiContext, stubSession, [], transaction.value, {
+      streamChatRequest(c, {} as AiContext, stubSession, [], [], transaction.value, {
         saveReply: async () => {
           throw new Error('database unavailable')
         },
@@ -66,7 +66,7 @@ describe('streamChatRequest attachment ownership', () => {
     const failed = lifecycle()
     const failingApp = new Hono()
     failingApp.post('/chat', (c) =>
-      streamChatRequest(c, {} as AiContext, stubSession, [], failed.value, {
+      streamChatRequest(c, {} as AiContext, stubSession, [], [], failed.value, {
         saveReply: async () => {},
         streamAnswer: () => ({
           textStream: (async function* () {
@@ -86,7 +86,7 @@ describe('streamChatRequest attachment ownership', () => {
     const claimed = lifecycle()
     const successfulApp = new Hono()
     successfulApp.post('/chat', (c) =>
-      streamChatRequest(c, {} as AiContext, stubSession, [], claimed.value, {
+      streamChatRequest(c, {} as AiContext, stubSession, [], [], claimed.value, {
         saveReply: async () => {},
         streamAnswer: () => {
           claimed.value.claim()
